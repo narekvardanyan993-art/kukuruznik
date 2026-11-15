@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Станок chka.am — конвейер и гейты движка e2 (docs/STANOK.md). Путь здания: пакет → init → intake → layers → insert → build → check → бета.
-Гейты G1, G2, G3, G5, G6, G7, G8, G9, G10, G13, G14 + гейт пакета, паритет, сверка шоу.
+Гейты G1, G2, G3, G5, G6, G7, G8, G9, G10, G13, G14, G15 + гейт пакета, паритет, сверка шоу.
 
   python3 tools/stanok.py check   --story surb-nikolay [--selftest]   # гейт пакета buildings-next/<slug>/ (tools/stanok_pack.py)
   python3 tools/stanok.py init    surb-nikolay [--spare] [--force]    # пакет → tests/<slug>/building.e2.json (заготовка), zones.json, work/<slug>/
@@ -31,7 +31,11 @@
         пакет контента здания для монтажа роликов: рисунки, ролики героев, шоу + index.json → content/raw/<slug>/
   python3 tools/stanok.py sheet   tests/<slug> [--frames 0,1] [--out DIR]   # листы 5 кнопок по кадрам (Chrome)
 
-  python3 tools/stanok.py migrate tests/pogos-petros            # building.json (v1) → building.e2.json (format 2; только эффекты, которые уже есть в e2)
+  python3 tools/stanok.py migrate tests/pogos-petros            # building.json (v1) → building.e2.json (format 2): эффекты e2, точки, надписи, открытка,
+        продажа, данные страницы (meta, facts, live, card…); чего в e2 ещё нет — в notYet. Повторный прогон — те же байты (кроме source)
+  G15 (check, по файлам) — переезд: inscriptions и sale e2 = v1 (доставка надписи пишет в v1; stanok insert --inscription переносит сам),
+        точки, их тексты, кадр надписи (?n=), открытка и продажа на странице e2 = CONFIG e1.62 из того же building.json v1
+  --chrome none — гейты только по файлам (в службе B-runner Chrome виснет): G1, G6б, G7, G10 и рендер G3 — ПРОПУЩЕНО
   python3 tools/stanok.py build   tests/pogos-petros --site DIR # страница e2: DIR/beta/e2/<id>/ + движок DIR/e/<версия>/ + manifest + штамп
   python3 tools/stanok.py build   tests/pogos-petros --site DIR --beta   # страница беты: DIR/beta/tests/<slug>-e2/ + движок DIR/beta/e/<версия>/
   python3 tools/stanok.py beta    tests/pogos-petros [--dry-run]  # ТОЛЬКО советник: бета e2 в main (worktree от origin/main, коммит только этих папок, пуш)
@@ -120,6 +124,7 @@ def build(bdir, site, page=None, e2=E2, building=None, quiet=False, eng_root='')
     page = (page or 'beta/e2/%s/' % cfg['id']).strip('/') + '/'
     eng_dir = site / eng_root / 'e' / ver
     eng = {n: (e2 / n).read_bytes() for n in ('viewer.js', 'prep.js')}
+    eng.update(lib_files(e2))                        # открытка: postcard.js, бумага, шрифты (копии e1.62 — e2/lib/, гейт G5)
     eng['VERSION'] = (ver + '\n').encode()
     for n, data in eng.items():                      # выпущенная версия неизменяема
         if (eng_dir / n).is_file() and (eng_dir / n).read_bytes() != data:
@@ -152,6 +157,7 @@ def build(bdir, site, page=None, e2=E2, building=None, quiet=False, eng_root='')
     # --- запись ---
     eng_dir.mkdir(parents=True, exist_ok=True)
     for n, data in eng.items():
+        (eng_dir / n).parent.mkdir(parents=True, exist_ok=True)
         (eng_dir / n).write_bytes(data)
     out = site / page
     (out / 'frames').mkdir(parents=True, exist_ok=True)
@@ -167,6 +173,30 @@ def build(bdir, site, page=None, e2=E2, building=None, quiet=False, eng_root='')
     return page
 
 
+LIB_FROM_E1 = 'engine'     # e2/lib/ — копии файлов e1.62 (открытка: postcard.js, paper/, fonts/); правятся только вместе с оригиналом, G5 сверяет байты
+
+
+def lib_files(e2=E2):
+    """Файлы библиотек движка (e2/lib/…) → {путь в e/<версия>/: байты}. Выходят рядом с viewer.js и неизменяемы вместе с версией."""
+    d = e2 / 'lib'
+    return {str(p.relative_to(d)): p.read_bytes() for p in sorted(d.rglob('*')) if p.is_file()} if d.is_dir() else {}
+
+
+def lib_check(e2=E2):
+    """G5 для библиотек: e2/lib/<файл> — байт в байт тот же, что <engine>/<файл> e1.62 (пока e1.62 живёт рядом). Исходники библиотек не входят
+    в sha исходников e2 (build.lock.json), поэтому их неизменность держит эта сверка: правка копии без оригинала — красный."""
+    probs, src = [], ROOT / LIB_FROM_E1
+    for n, data in lib_files(e2).items():
+        o = src / n
+        if not o.is_file():
+            probs.append('e2/lib/%s: нет оригинала %s/%s — сверить нечем' % (n, LIB_FROM_E1, n))
+        elif o.read_bytes() != data:
+            probs.append('e2/lib/%s не совпадает с %s/%s (копия e1.62 правлена? выпущенный движок неизменяем)' % (n, LIB_FROM_E1, n))
+    if 'postcard.js' not in lib_files(e2):
+        probs.append('e2/lib/postcard.js нет — открытке нечем рисовать')
+    return probs
+
+
 def page_config(site, page):
     html = (Path(site) / page / 'index.html').read_text(encoding='utf-8')
     m = re.search(r'window\.E2_BUILDING = (\{.*\});</script>', html)
@@ -178,7 +208,9 @@ def page_config(site, page):
 TUNING_MOVED = ('MAX_SHIFT_X', 'MAX_SHIFT_Y', 'ZOOM_NEAR', 'BREATH_AMPLITUDE', 'BUILDING_DEPTH_PIXEL', 'LAMP_BREATH', 'NIGHT_MAIN_WINS')
 TUNING_MOVED_FX = {'weather': ('WEATHER', 'WX_PARTICLES', 'RAIN_DROPS'),     # переезжают вместе со своим эффектом (пока его нет в схеме — notYet)
                    'sky': ('CLOUD_FIELD', 'CLOUD_FIELD_NIGHT', 'CLOUD_FIELD_SCALE', 'CLOUD_FIELD_SPEED')}
-FRAME_MOVED_FX = {'weather': ('snowMask', 'wx'), 'sky': ('cloudShadow',), 'actors': ('poses',), 'show': ('showVideo', 'parade')}
+FRAME_MOVED_FX = {'weather': ('snowMask', 'wx'), 'sky': ('cloudShadow',), 'actors': ('poses',), 'show': ('showVideo', 'parade'), 'hotspots': ('hotspots',)}
+# П5: данные страницы, продажи и открытки — переезжают как есть (та же форма, что в v1; схема проверяет типы, надписи и продажу вместе)
+TOP_MOVED = ('meta', 'app', 'links', 'facts', 'aboutFacts', 'postcardFile', 'postcard', 'live', 'card', 'sale', 'inscriptions')
 
 
 def frame_sky(f, kind, cf):
@@ -363,6 +395,7 @@ def migrate(bdir):
               'sky': frame_sky(f, kind, get('CLOUD_FIELD'))}
         fe['actors'] = {'list': frame_actors(f, kind, fe['weather'] if kind != 'interior' else {})}
         fe['show'] = frame_show(f)
+        fe['hotspots'] = {'list': [{k: h[k] for k in ('key', 'layer', 'u', 'v') if k in h} for h in f.get('hotspots') or []]}
         g = {'name': f['name'], 'kind': kind}
         if f.get('caption'):
             g['caption'] = f['caption']
@@ -375,15 +408,23 @@ def migrate(bdir):
         frames.append(g)
         not_yet |= {k for k, v in f.items() if k not in moved and v not in (None, [], {}, False, 0)
                     and not (k == 'fx' and 'show' in FX and not (v or {}).get('items'))}     # fx без деталей кодом = камера и время суток шоу — перенесены
+    top_s = stanok_schema.load_schema()['top']
+    top = {k: v1[k] for k in TOP_MOVED if k in v1 and k in top_s}
+    if v1.get('framesDir', 'frames/') != 'frames/':
+        top['framesDir'] = v1['framesDir']
+    not_top = sorted('top.' + k for k in v1 if k not in top and k not in ('format', 'id', 'text', 'look', 'tuning', 'frames', 'framesDir'))
+    not_top += ['look.captions'] if look.get('captions') else []                       # подписи кадров и шоу на экране — плашка (П6)
+    not_top += ['postcard.show'] if (top.get('postcard') or {}).get('show') else []   # «Во время праздника» на открытке e2 пока нет
     out = {'format': 2, 'id': v1['id'], 'source': '%s/building.json (v1, движок e1.62)' % bdir,
-           'notYet': sorted('frames[].' + k for k in not_yet) + sorted('tuning.' + k for k in tun if k not in tun_moved),
-           'text': v1.get('text'), 'look': {'frameSize': look['frameSize'], 'sunSide': look.get('sunSide', 'left')},
+           'notYet': sorted('frames[].' + k for k in not_yet) + sorted('tuning.' + k for k in tun if k not in tun_moved) + not_top}
+    out.update(top)
+    out.update({'text': v1.get('text'), 'look': {'frameSize': look['frameSize'], 'sunSide': look.get('sunSide', 'left')},
            'effects': {e: trim(v, FX[e]['building']) for e, v in (('parallax', par), ('tod', tod), ('lights', lights), ('weather', weather), ('sky', sky)) if e in FX},
-           'frames': frames}
+           'frames': frames})
     stanok_schema.resolve(out, src / v1.get('framesDir', 'frames/'))     # перенесённое обязано проходить схему
     p = src / CFG_NAME
     p.write_text(json.dumps(out, ensure_ascii=False, indent=1) + '\n', encoding='utf-8')
-    print('перенесено: %s (кадров %d; ещё не в e2: %d ключей — см. notYet)' % (p.relative_to(ROOT), len(frames), len(out['notYet'])))
+    print('перенесено: %s (кадров %d; ещё не в e2: %d ключей — см. notYet)' % (p.relative_to(ROOT) if ROOT in p.parents else p, len(frames), len(out['notYet'])))
 
 
 # ---------------------------------------------------------------- эталон e1.62 без ещё не перенесённых эффектов (для паритета)
@@ -447,6 +488,11 @@ def gate_g5(site, page, bdir, e2=E2, building_raw=None):
         p = edir / n
         if not p.is_file() or p.read_bytes() != (e2 / n).read_bytes():
             probs.append('%s/%s на сайте не совпадает с e2/%s' % (os.path.relpath(edir, site), n, n))
+    probs += lib_check(e2)
+    for n, data in lib_files(e2).items():
+        p = edir / n
+        if not p.is_file() or p.read_bytes() != data:
+            probs.append('%s/%s на сайте не совпадает с e2/lib/%s' % (os.path.relpath(edir, site), n, n))
     man = json.loads((site / page / 'frames' / 'manifest.json').read_text(encoding='utf-8'))['files']
     for f in cfg['frames']:
         for key, url in f['files'].items():
@@ -492,6 +538,143 @@ def gate_g13(site, page):
     return probs
 
 
+# ---------------------------------------------------------------- П5: продажи и данные страницы — e2 против e1.62 (гейт G15, по файлам)
+SALE_FIELDS = ('inscriptions', 'sale')
+
+
+def sale_sync(bdir):
+    """Продажа надписи пишется в building.json v1 (на нём живёт e1.62: deliver_inscription, stanok insert --inscription). Здесь те же
+    inscriptions и sale переносятся в building.e2.json — только эти два поля, через схему (красная запись не пишется). Нет e2-файла — False."""
+    src = ROOT / bdir if not Path(bdir).is_absolute() else Path(bdir)
+    p1, p2 = src / 'building.json', src / CFG_NAME
+    if not p1.is_file() or not p2.is_file():
+        return False
+    v1, v2 = json.loads(p1.read_text(encoding='utf-8')), json.loads(p2.read_text(encoding='utf-8'))
+    out = {}
+    for k, v in v2.items():                       # порядок ключей прежний; новое поле — перед text
+        if k == 'text':
+            for f in SALE_FIELDS:
+                if f in v1 and f not in v2:
+                    out[f] = v1[f]
+        if k in SALE_FIELDS:
+            if k in v1:
+                out[k] = v1[k]
+            continue
+        out[k] = v
+    for f in SALE_FIELDS:
+        if f in v1 and f not in out:
+            out[f] = v1[f]
+    stanok_schema.resolve(out, src / out.get('framesDir', 'frames/'))
+    p2.write_text(json.dumps(out, ensure_ascii=False, indent=1) + '\n', encoding='utf-8')
+    return True
+
+
+def e1_page_data(b1, frames_url='frames/'):
+    """Что видит e1.62 (CONFIG живой страницы, tools/build_pages.make_config): точки по кадрам (с точками надписей), тексты точек, кадр
+    каждой надписи (?n=), открытка, продажа. Тот же make_config, что собирает live и бету e1.62."""
+    import build_pages
+    C = build_pages.make_config(b1, frames_url)
+    names = [f['name'] for f in build_pages.visible_frames(b1)]
+    hs = [[{k: h[k] for k in ('key', 'layer', 'u', 'v') if k in h} for h in fr] for fr in C['HOTSPOTS']]
+    texts = {h['key']: C['I18N'].get(h['key']) for fr in C['HOTSPOTS'] for h in fr}
+    return {'frames': names, 'hotspots': hs, 'texts': texts, 'inscr': {k: names[v] for k, v in (C.get('INSCR') or {}).items()},
+            'postcard': C.get('POSTCARD'), 'postcardFile': C.get('POSTCARD_FILE'), 'sale': C.get('SALE')}
+
+
+INSC_LBL = {'hy': 'Փորագրություն՝ %s · %s', 'ru': 'Надпись: %s · %s', 'en': 'Carved: %s · %s'}     # как в fx/inscriptions.js и build_pages.py
+
+
+def e2_page_data(cfg):
+    """То же самое — из настроек собранной страницы e2 (что получает движок): точки эффекта hotspots + точки надписей (fx/inscriptions.js)."""
+    names = [f['name'] for f in cfg['frames']]
+    hs = [[dict(h) for h in (f['effects'].get('hotspots') or {}).get('list', [])] for f in cfg['frames']]
+    texts = {h['key']: (cfg.get('facts') or {}).get(h['key']) for fr in hs for h in fr}
+    for x in cfg.get('inscriptions') or []:
+        key = 'insc:' + x['id']
+        hs[names.index(x['frame'])].append({'key': key, 'layer': x['layer'], 'u': x['u'], 'v': x['v']})
+        texts[key] = {l: INSC_LBL[l] % (x['text'], x['year']) for l in INSC_LBL}
+    pc = cfg.get('postcard')
+    if pc is not None:
+        pc = {k: v for k, v in pc.items() if v is not None}
+    return {'frames': names, 'hotspots': hs, 'texts': texts, 'inscr': {x['id']: x['frame'] for x in cfg.get('inscriptions') or []},
+            'postcard': pc, 'postcardFile': cfg.get('postcardFile'), 'sale': cfg.get('sale')}
+
+
+def _diff(a, b, path=''):
+    if isinstance(a, dict) and isinstance(b, dict):
+        out = []
+        for k in sorted(set(a) | set(b), key=str):
+            if k not in a or k not in b:
+                out.append('%s.%s — %s' % (path, k, 'только на e2' if k not in a else 'нет на e2'))
+            else:
+                out += _diff(a[k], b[k], '%s.%s' % (path, k))
+        return out
+    if isinstance(a, list) and isinstance(b, list):
+        if len(a) != len(b):
+            return ['%s — на e1.62 %d, на e2 %d' % (path, len(a), len(b))]
+        return [q for i, (x, y) in enumerate(zip(a, b)) for q in _diff(x, y, '%s[%d]' % (path, i))]
+    if isinstance(a, float) or isinstance(b, float):
+        return [] if isinstance(a, (int, float)) and isinstance(b, (int, float)) and abs(a - b) < 1e-9 else ['%s: e1.62 %r, e2 %r' % (path, a, b)]
+    return [] if a == b else ['%s: e1.62 %r, e2 %r' % (path, a, b)]
+
+
+def gate_g15(bdir, site, page, b1=None, b2=None):
+    """Переезд (docs/STANOK.md §2.4 п.6), по файлам: (а) продажи — inscriptions и sale в building.e2.json те же, что в building.json v1
+    (туда пишет доставка надписи), id надписи годится для ?n=; (б) данные страницы e2 (точки, их тексты, кадр каждой надписи, открытка,
+    продажа) = CONFIG e1.62 из building.json v1 — отличий нет (разрешённых отличий для данных нет: migration-allowed.json — про пиксели)."""
+    src = ROOT / bdir if not Path(bdir).is_absolute() else Path(bdir)
+    p1 = src / 'building.json'
+    if b1 is None:
+        if not p1.is_file():
+            return [], 'нет building.json v1 — сверять не с чем'
+        b1 = json.loads(p1.read_text(encoding='utf-8'))
+    b2 = b2 if b2 is not None else read_building(bdir)[0]
+    probs = []
+    for f in SALE_FIELDS:
+        if b1.get(f) != b2.get(f):
+            probs.append('%s в %s ≠ building.json v1 (продажа доставлена в v1, а в e2 нет): python3 tools/stanok.py migrate %s' % (f, CFG_NAME, bdir))
+    for x in b2.get('inscriptions') or []:
+        if not re.fullmatch(stanok_schema.INSC_ID, str(x.get('id'))):
+            probs.append('надпись %r: id не годится для ссылки ?n=<id>' % x.get('id'))
+    cfg = page_config(site, page)[0]
+    probs += ['данные страницы: ' + q for q in _diff(e1_page_data(b1), e2_page_data(cfg))]
+    n = sum(len(x) for x in e1_page_data(b1)['hotspots'])
+    return probs, ' (точек на e1.62 %d, надписей %d, мест продано %d из %d)' % (n, len(b1.get('inscriptions') or []),
+        (b1.get('sale') or {}).get('total', 0) - (b1.get('sale') or {}).get('left', 0), (b1.get('sale') or {}).get('total', 0))
+
+
+def selftest_g15(bdir):
+    """Красные случаи G15: продажа доставлена в v1, а в e2 нет; точка сдвинута; у открытки другое название; надпись на другом кадре."""
+    res = []
+    src = ROOT / bdir if not Path(bdir).is_absolute() else Path(bdir)
+    b1 = json.loads((src / 'building.json').read_text(encoding='utf-8'))
+    b2 = read_building(bdir)[0]
+    names = [f['name'] for f in b2['frames']]
+
+    def run(v1, v2):
+        site = Path(tempfile.mkdtemp(prefix='stanok-g15-'))
+        try:
+            page = build(bdir, site, building=v2, quiet=True)
+            return gate_g15(bdir, site, page, b1=v1, b2=v2)[0]
+        finally:
+            shutil.rmtree(site, ignore_errors=True)
+    sold = json.loads(json.dumps(b1))
+    sold.setdefault('inscriptions', []).append({'id': 'g15-test', 'frame': names[1], 'u': 0.5, 'v': 0.6, 'text': 'TEST', 'year': '2026', 'layer': 'building', 'note': 'место B1'})
+    sold['sale'] = dict(sold.get('sale') or {'url': '/buy/', 'total': 8, 'left': 8}, left=(sold.get('sale') or {'left': 8})['left'] - 1)
+    res.append(('G15', 'продажа доставлена в building.json v1, а в building.e2.json нет', any('≠ building.json v1' in q for q in run(sold, b2))))
+    both = json.loads(json.dumps(b2)); both['inscriptions'] = sold['inscriptions']; both['sale'] = sold['sale']
+    res.append(('G15', 'та же продажа в обоих файлах — зелёный (контроль)', not run(sold, both)))
+    moved = json.loads(json.dumps(b2))
+    hl = next(f['effects']['hotspots']['list'] for f in moved['frames'] if (f['effects'].get('hotspots') or {}).get('list'))
+    hl[0]['u'] = round(hl[0]['u'] + 0.05, 4)
+    res.append(('G15', 'точка на e2 сдвинута на 5 % кадра', any('данные страницы' in q and '.u' in q for q in run(b1, moved))))
+    pc = json.loads(json.dumps(b2)); pc['postcard'] = dict(pc['postcard'], name=dict(pc['postcard']['name'], ru='Другое'))
+    res.append(('G15', 'у открытки e2 другое название', any('postcard' in q for q in run(b1, pc))))
+    other = json.loads(json.dumps(both)); other['inscriptions'][-1]['frame'] = names[2]
+    res.append(('G15', 'надпись на e2 на другом кадре (ссылка ?n= открыла бы не тот кадр)', any('inscr' in q for q in run(sold, other))))
+    return res
+
+
 def bad_configs(good):
     """Испорченные настройки для G8: (название, копия с одним дефектом, кусок ожидаемого сообщения)."""
     def mod(fn):
@@ -522,7 +705,29 @@ def bad_configs(good):
         ('у изюминки нет варианта в снег', mod(lambda b: next(a for f in b['frames'] for a in (f['effects'].get('actors') or {}).get('list', []) if a.get('emotion'))['media'].pop('snow')), 'снег'),
         ('ролик героя без маски', mod(lambda b: next(a for f in b['frames'] for a in (f['effects'].get('actors') or {}).get('list', []) if a.get('emotion'))['media']['day'][0].pop('mask')), 'маски'),
         ('крупный план с полным наклоном', mod(lambda b: (f0(b).update({'kind': 'close'}), f0(b)['effects']['parallax'].update({'tilt': 1}))), 'почти плоские'),
-    ]
+    ] + p5_bad_configs(good, mod)
+
+
+INSC_T = {'id': 'g8-one', 'u': 0.5, 'v': 0.6, 'text': 'TEST', 'year': '2026', 'layer': 'building', 'spot': 'B1'}
+
+
+def p5_bad_configs(good, mod):
+    """П5 (G8): точки, надписи, продажа, открытка — каждая испорченная копия обязана остановить сборку."""
+    f0 = lambda b: b['frames'][0]
+    fr = good['frames'][min(1, len(good['frames']) - 1)]['name']
+    ins = lambda **k: dict(INSC_T, frame=fr, **k)
+    out = [('текста точки нет в facts', mod(lambda b: f0(b)['effects'].setdefault('hotspots', {}).setdefault('list', []).append({'key': 'no_such_fact', 'layer': 'building', 'u': 0.5, 'v': 0.5})), 'нет в facts'),
+           ('точка за кадром', mod(lambda b: f0(b)['effects'].setdefault('hotspots', {}).setdefault('list', []).append({'key': 'x', 'layer': 'building', 'u': 1.2, 'v': 0.5})), 'доля кадра')]
+    if good.get('sale'):
+        left1 = lambda b, n=1: b['sale'].update({'left': b['sale']['total'] - n})
+        out += [('id надписи не годится для ?n=', mod(lambda b: (b.update({'inscriptions': [ins(id='Narek 1')]}), left1(b))), '?n='),
+                ('надпись на несуществующем кадре', mod(lambda b: (b.update({'inscriptions': [dict(ins(), frame='no_such_frame')]}), left1(b))), 'такого кадра нет'),
+                ('продажа: надпись есть, а sale.left не уменьшен', mod(lambda b: b.update({'inscriptions': [ins()]})), 'рассинхрон'),
+                ('одно место продано дважды', mod(lambda b: (b.update({'inscriptions': [ins(), ins(id='g8-two')]}), left1(b, 2))), 'продано дважды'),
+                ('sale.left больше total', mod(lambda b: b['sale'].update({'left': b['sale']['total'] + 1})), 'left')]
+    if good.get('postcard'):
+        out.append(('адрес открытки не chka.am', mod(lambda b: b['postcard'].update({'url': 'example.com/x'})), 'chka.am/<здание>'))
+    return out
 
 
 def gate_g8(bdir):
@@ -902,6 +1107,8 @@ def selftest(bdir, gates, chrome, e1site=None):
         e2 = copy_e2()
         (e2 / 'src' / 'fx' / 'tod.js').write_text((e2 / 'src' / 'fx' / 'tod.js').read_text(encoding='utf-8') + '\n// правка без смены версии\n', encoding='utf-8')
         res.append(('G5', 'правка e2/src без смены VERSION', red(build_engine.check(e2))))
+        (e2 / 'lib' / 'postcard.js').write_bytes((e2 / 'lib' / 'postcard.js').read_bytes() + '\n// правка копии e1.62\n'.encode('utf-8'))
+        res.append(('G5', 'копия postcard.js e1.62 (e2/lib) правлена без оригинала', any('e2/lib/postcard.js' in q for q in lib_check(e2))))
         s2 = Path(tempfile.mkdtemp(prefix='stanok-self-'))
         p2 = build(bdir, s2, quiet=True)
         fn = sorted((s2 / p2 / 'frames').glob('*.webp'))[0]
@@ -958,6 +1165,8 @@ def selftest(bdir, gates, chrome, e1site=None):
         res += stanok_layers.selftest_g9(bdir)
     if 'G14' in gates:
         res += stanok_actor.selftest_timing(bdir)
+    if 'G15' in gates:
+        res += selftest_g15(bdir)
     return res
 
 
@@ -1099,6 +1308,9 @@ def check(bdir, gates, chrome, do_selftest, frames=None, out=None, e1site=None):
     if 'G14' in gates:
         probs, n = stanok_actor.gate_timing(bdir, [f['name'] for i, f in enumerate(read_building(bdir)[0]['frames']) if str(i) in frames.split(',')] if frames else None)
         show('G14', probs, ' (роликов шоу и героев сверено с таймингами и масками: %d)' % n)
+    if 'G15' in gates:
+        probs, note = gate_g15(bdir, site, page)
+        show('G15', probs, note)
     if do_selftest:
         print('--- самопроверка: гейт обязан покраснеть на известной поломке ---')
         for g, case, ok in selftest(bdir, gates, chrome, e1site):
@@ -1296,6 +1508,8 @@ def cmd_insert(bdir, pos, opt):
         d = si.deliver(bdir, e, text, opt.get('spot'), dry=bool(opt.get('dry-run')))
         if d:
             print('%sнадпись в building.json: %s' % ('[dry-run] ' if opt.get('dry-run') else '', json.dumps(d, ensure_ascii=False)))
+            if not opt.get('dry-run') and sale_sync(bdir):
+                print('надпись и счётчик мест — и в %s (страница e2: точка «Надпись», ссылка ?n=%s)' % (CFG_NAME, e['id']))
     return 0
 
 
@@ -1393,7 +1607,7 @@ def main(argv):
             stanok_pack.status(slug)
         return 0
     bdir = pos[0].rstrip('/') or '/'          # абсолютный путь (временная копия здания) остаётся абсолютным
-    chrome = chrome_path(opt.get('chrome'))
+    chrome = None if opt.get('chrome') == 'none' else chrome_path(opt.get('chrome'))     # --chrome none — только гейты по файлам (Chrome под службой виснет)
     if cmd == 'migrate':
         migrate(bdir)
     elif cmd == 'build':
@@ -1406,7 +1620,7 @@ def main(argv):
     elif cmd == 'beta':
         return publish_beta_e2(bdir, dry=bool(opt.get('dry-run')))
     elif cmd == 'check':
-        gates = opt.get('gate', 'G1,G2,G3,G5,G6,G7,G8,G9,G10,G13,G14').split(',')
+        gates = opt.get('gate', 'G1,G2,G3,G5,G6,G7,G8,G9,G10,G13,G14,G15').split(',')
         return check(bdir, gates, chrome, bool(opt.get('selftest')), opt.get('frames'), opt.get('out'), opt.get('e1site'))
     elif cmd == 'parity':
         return parity(bdir, opt.get('out', tempfile.mkdtemp(prefix='stanok-parity-')), chrome, opt.get('frames'), opt.get('states', 'day,sunset,night,rain,snow'),

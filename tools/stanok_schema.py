@@ -138,6 +138,14 @@ def _value(v, s, where, kind=None):
         return v
     if t == 'actors':
         return _actors(v, where)
+    if t == 'hotspots':
+        return _hotspots(v, where)
+    if t == 'inscriptions':
+        return _inscriptions(v, where)
+    if t == 'sale':
+        return _sale(v, where)
+    if t == 'postcard':
+        return _postcard(v, where)
     if t == 'object':
         if v is False and s.get('orFalse'):
             return False
@@ -225,6 +233,115 @@ def _actors(v, where):
         g['media'] = gm
         out.append(g)
     return out
+
+
+# --- точки, надписи, продажа, открытка (П5: переезд с e1.62; формы — те же, что в building.json v1) ---
+HOTSPOT_KEYS = ('key', 'layer', 'u', 'v')
+INSC_KEYS = ('id', 'frame', 'u', 'v', 'text', 'year', 'layer', 'spot', 'note')
+INSC_ID = r'[a-z0-9-]{2,40}'          # та же форма, что ловит движок в ссылке ?n=<id> (e1.62 и e2): другая — ссылка покупателя не откроется
+SOLD_NOTE = re.compile(r'место\s+([A-Z][0-9])')     # как в tools/build_sale_pages.py: «место B1» в note — проданное место
+SALE_KEYS = ('url', 'total', 'left', 'note')
+POSTCARD_KEYS = ('name', 'years', 'url', 'no', 'show', 'fact')
+
+
+def _uv(x, where):
+    if not _is_num(x) or not 0 <= x <= 1:
+        fail('%s — нужна доля кадра 0…1, а здесь %r' % (where, x))
+    return x
+
+
+def _hotspots(v, where):
+    if not isinstance(v, list):
+        fail('%s — нужен список точек [{key, layer, u, v}, …], а здесь %r' % (where, v))
+    out = []
+    for i, h in enumerate(v):
+        w = '%s[%d]' % (where, i)
+        if not isinstance(h, dict):
+            fail('%s — точка не блок { … }' % w)
+        _check_keys(h, dict.fromkeys(HOTSPOT_KEYS), w)
+        out.append({'key': _value(h.get('key'), {'type': 'string'}, w + '.key'),
+                    'layer': _value(h.get('layer', 'building'), {'type': 'enum', 'values': ['building', 'bg']}, w + '.layer'),
+                    'u': _uv(h.get('u'), w + '.u'), 'v': _uv(h.get('v'), w + '.v')})
+    return out
+
+
+def _inscriptions(v, where):
+    if not isinstance(v, list):
+        fail('%s — нужен список надписей [{id, frame, u, v, text, year, layer, spot}, …], а здесь %r' % (where, v))
+    out, ids = [], set()
+    for i, x in enumerate(v):
+        w = '%s[%d]' % (where, i)
+        if not isinstance(x, dict):
+            fail('%s — надпись не блок { … }' % w)
+        _check_keys(x, dict.fromkeys(INSC_KEYS), w)
+        iid = x.get('id')
+        if not isinstance(iid, str) or not re.fullmatch(INSC_ID, iid):
+            fail('%s.id = %r — только строчная латиница, цифры и «-», 2–40 знаков: иначе личная ссылка ?n=<id> не откроется' % (w, iid))
+        if iid in ids:
+            fail('%s.id = %r — id надписи повторяется (две ссылки ?n= на одно)' % (w, iid))
+        ids.add(iid)
+        g = {'id': iid, 'frame': _value(x.get('frame'), {'type': 'name'}, w + '.frame'), 'u': _uv(x.get('u'), w + '.u'), 'v': _uv(x.get('v'), w + '.v'),
+             'text': _value(x.get('text'), {'type': 'string'}, w + '.text'),
+             'year': str(x['year']) if x.get('year') is not None else '',
+             'layer': _value(x.get('layer', 'building'), {'type': 'enum', 'values': ['building', 'bg']}, w + '.layer')}
+        sp = x.get('spot')
+        if sp is None:
+            m = SOLD_NOTE.search(str(x.get('note', '')))
+            sp = m.group(1) if m else None
+        if sp is not None and (not isinstance(sp, str) or not re.fullmatch(r'[A-Z][0-9]', sp)):
+            fail('%s.spot = %r — место витрины, например «B1»' % (w, sp))
+        g['spot'] = sp
+        if x.get('note') is not None:
+            g['note'] = _value(x['note'], {'type': 'string'}, w + '.note')
+        out.append(g)
+    return out
+
+
+def _sale(v, where):
+    if not isinstance(v, dict):
+        fail('%s — нужен блок {url, total, left}' % where)
+    _check_keys(v, dict.fromkeys(SALE_KEYS), where)
+    t, l = v.get('total'), v.get('left')
+    if not all(isinstance(q, int) and not isinstance(q, bool) for q in (t, l)) or not 0 <= l <= t:
+        fail('%s.total / left — целые, 0 ≤ left ≤ total, а здесь %r / %r' % (where, t, l))
+    out = {'url': _value(v.get('url'), {'type': 'string'}, where + '.url'), 'total': t, 'left': l}
+    if v.get('note') is not None:
+        out['note'] = _value(v['note'], {'type': 'string'}, where + '.note')
+    return out
+
+
+def _postcard(v, where):
+    if not isinstance(v, dict):
+        fail('%s — нужен блок {name, years, url, no, fact}' % where)
+    _check_keys(v, dict.fromkeys(POSTCARD_KEYS), where)
+    out = {'name': _value(v.get('name'), {'type': 'i18n'}, where + '.name'), 'years': _value(v.get('years'), {'type': 'i18n'}, where + '.years'),
+           'url': _value(v.get('url'), {'type': 'string'}, where + '.url')}
+    if not re.fullmatch(r'chka\.am(/[a-z0-9-]+)?', out['url']):
+        fail('%s.url = %r — адрес на открытке: chka.am/<здание>' % (where, out['url']))
+    no = v.get('no')
+    if no is not None and (not isinstance(no, int) or isinstance(no, bool) or not 1 <= no <= 999):
+        fail('%s.no = %r — номер экспоната, целое 1…999' % (where, no))
+    out['no'] = no
+    out['fact'] = _value(v['fact'], {'type': 'i18n'}, where + '.fact') if v.get('fact') is not None else None
+    if v.get('show') is not None:
+        out['show'] = v['show']       # момент праздника e1.62 — в e2 пока не читается (notYet)
+    return out
+
+
+def _sale_rules(out, names):
+    """Надписи и продажа вместе: кадр надписи есть, одно место не продано дважды, проданных = total − left (как сверяет витрина)."""
+    ins, sale = out.get('inscriptions') or [], out.get('sale')
+    for i, x in enumerate(ins):
+        if x['frame'] not in names:
+            fail('inscriptions[%d] (%s).frame = %r — такого кадра нет. Есть: %s' % (i, x['id'], x['frame'], ', '.join(names)))
+    sold = [x['spot'] for x in ins if x['spot']]
+    if len(set(sold)) != len(sold):
+        fail('inscriptions — одно место продано дважды: %s' % ', '.join(sorted(sold)))
+    if sale is not None:
+        if any(not x['spot'] for x in ins):
+            fail('inscriptions — надпись %s без места (spot или note «место XX»): витрина не знает, какое место продано' % next(x['id'] for x in ins if not x['spot']))
+        if len(sold) != sale['total'] - sale['left']:
+            fail('sale — рассинхрон с надписями: продано по inscriptions %d (%s), а sale.total − sale.left = %d' % (len(sold), ', '.join(sold) or '—', sale['total'] - sale['left']))
 
 
 def actor_files(lst):
@@ -392,6 +509,13 @@ def resolve(b, frames_dir=None, schema=None):
         _frame_budget(g, tag, S)
         frames.append(g)
     out['frames'] = frames
+    facts = out.get('facts') if isinstance(out.get('facts'), dict) else {}
+    for i, g in enumerate(frames):        # текст точки — из facts здания, на трёх языках (иначе карточка пустая)
+        for j, h in enumerate((g['effects'].get('hotspots') or {}).get('list', [])):
+            if h['key'] not in facts:
+                fail('кадр %d (%s), effects.hotspots.list[%d].key = %r — такого текста нет в facts. Есть: %s' % (i + 1, g['name'], j, h['key'], ', '.join(sorted(facts)) or '—'))
+            _value(facts[h['key']], {'type': 'i18n'}, 'facts.' + h['key'])
+    _sale_rules(out, [g['name'] for g in frames])
     if 'actors' in FX:     # «≥ 2 изюминки на здание» (docs/STANOK.md §4.6, G8)
         emo = [a['id'] for f in frames for a in (f['effects'].get('actors') or {}).get('list', []) if a['emotion']]
         if len(emo) < 2:

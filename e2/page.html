@@ -8,7 +8,7 @@
 <meta name="build-stamp" content="{{STAMP}}">
 <title>{{TITLE}} · e2</title>
 <style>
-  /* Полигон e2: только сцена и самое нужное для проверки. Панель, плашка, точки, открытка — П5–П6 (docs/STANOK.md §7). */
+  /* Страница e2: сцена, кнопки состояний, точки, надписи (?n=), открытка (П5). Панель, плашка, язык — П6 (docs/STANOK.md §7). */
   html, body { margin: 0; height: 100%; background: #f5ecda; overflow: hidden; }
   #stage { position: fixed; inset: 0; touch-action: none; }
   #stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
@@ -17,6 +17,55 @@
   #bar button.on { background: #2f2a25; color: #f8f1e0; }
   #bar button:disabled { opacity: .35; }
   html[data-ui="0"] #bar { display: none; }
+  /* Шрифт открытки и карточек — Noto Serif (OFL, fonts/LICENSE.txt), как у e1.62; файлы рядом с движком e/<версия>/fonts/ */
+  @font-face { font-family: "Chka Serif"; font-style: normal; font-weight: 400 700; font-display: swap;
+    src: url({{ENGINE}}fonts/NotoSerif-latin.woff2?v={{VERSION}}) format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+  @font-face { font-family: "Chka Serif"; font-style: normal; font-weight: 400 700; font-display: swap;
+    src: url({{ENGINE}}fonts/NotoSerif-cyrillic.woff2?v={{VERSION}}) format("woff2"); unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116; }
+  @font-face { font-family: "Chka Serif"; font-style: normal; font-weight: 400 700; font-display: swap;
+    src: url({{ENGINE}}fonts/NotoSerifArmenian-armenian.woff2?v={{VERSION}}) format("woff2"); unicode-range: U+0308, U+0530-058F, U+2010, U+2024, U+25CC, U+FB13-FB17; }
+  :root { --font: "Chka Serif", "Noto Serif", serif; --paper: #f5ecda; --ink: #2f2a25; --ease: cubic-bezier(.22, 1, .36, 1); }
+  /* Точки-подсказки (fx/hotspots.js) — как у живого e1.62: без цифр и обводок, мягкий пульс; карточка-бумага растёт из точки */
+  #hotspots { position: absolute; inset: 0; z-index: 6; pointer-events: none; }
+  .hs-dot { position: absolute; top: 0; left: 0; width: 22px; height: 22px; margin: -11px; border: none; padding: 0; background: none;
+    pointer-events: auto; cursor: pointer; opacity: 0; transition: opacity 400ms var(--ease); }
+  .hs-dot.show { opacity: 1; }
+  .hs-dot::before, .hs-dot::after { content: ''; position: absolute; left: 50%; top: 50%; border-radius: 50%; transform: translate(-50%, -50%); }
+  .hs-dot::before { width: 10px; height: 10px; background: #fff; border: 2px solid rgba(20,16,8,0.55); box-shadow: 0 1px 4px rgba(0,0,0,0.35); }
+  .hs-dot::after { width: 10px; height: 10px; background: rgba(255,255,255,0.7); animation: hsPulse 2.2s var(--ease) infinite; }
+  @keyframes hsPulse { 0% { transform: translate(-50%, -50%) scale(1); opacity: 0.7; } 100% { transform: translate(-50%, -50%) scale(2.8); opacity: 0; } }
+  .hs-dot.insc-me { animation: inscPulse 1.6s var(--ease) 3; border-radius: 50%; }
+  @keyframes inscPulse { 0% { box-shadow: 0 0 0 0 rgba(255,236,190,.9); } 100% { box-shadow: 0 0 0 22px rgba(255,236,190,0); } }
+  #hsPopup { position: fixed; z-index: 7; width: max-content; max-width: min(84vw, 360px); display: grid; row-gap: 10px; padding: 10px 14px;
+    font: 18px/1.35 var(--font); color: var(--ink); background: var(--paper); border: 2px solid var(--ink); border-radius: 4px; --shift: 0px;
+    transform-origin: calc(50% - var(--shift)) calc(100% + 16px); transform: translate(calc(-50% + var(--shift)), -100%) translateY(-16px) scale(0.9);
+    opacity: 0; pointer-events: none; transition: opacity 300ms var(--ease), transform 300ms var(--ease); }
+  #hsPopup.show { opacity: 1; pointer-events: auto; transform: translate(calc(-50% + var(--shift)), -100%) translateY(-16px) scale(1); transition-duration: 350ms; }
+  #hsPopup.below { transform-origin: calc(50% - var(--shift)) -16px; transform: translate(calc(-50% + var(--shift)), 0) translateY(16px) scale(0.9); }
+  #hsPopup.below.show { transform: translate(calc(-50% + var(--shift)), 0) translateY(16px) scale(1); }
+  #hsPopup::after { content: ''; position: absolute; left: calc(50% - var(--shift)); top: 100%; width: 14px; height: 14px; margin-left: -7px; margin-top: -8px;
+    background: var(--paper); border-right: 2px solid var(--ink); border-bottom: 2px solid var(--ink); transform: rotate(45deg); }
+  #hsPopup.below::after { top: 0; margin-top: -6px; border: none; border-left: 2px solid var(--ink); border-top: 2px solid var(--ink); }
+  #hsBack { min-height: 48px; font: 17px/1 var(--font); color: var(--ink); background: transparent; border: 1px solid var(--ink); border-radius: 3px; }
+  #gl { transition: filter 650ms var(--ease); }
+  #stage.reading #gl { filter: brightness(0.6) saturate(0.4) blur(6px); }
+  @media (prefers-reduced-motion: reduce) { .hs-dot::after { display: none; } }
+  /* Открытка (fx/postcard.js): кнопка сверху справа, окно снизу — превью лица и оборота, «Добавить оборот», «Сохранить» */
+  #cardBtn { position: fixed; top: calc(env(safe-area-inset-top, 0px) + 10px); right: 10px; z-index: 8; min-height: 44px; padding: 0 12px;
+    font: 15px/1 var(--font); color: var(--ink); background: rgba(248, 241, 224, .93); border: 1px solid var(--ink); border-radius: 3px; }
+  #cardBtn[hidden] { display: none; }
+  html[data-ui="0"] #cardBtn, html[data-ui="0"] #hotspots, html[data-ui="0"] #hsPopup { display: none; }   /* ?ui=0 — только сцена (снимки гейтов) */
+  #cardCfg { position: fixed; left: 0; right: 0; bottom: 0; z-index: 9; display: none; gap: 8px; padding: 12px 12px calc(env(safe-area-inset-bottom, 0px) + 12px);
+    background: var(--paper); border-top: 2px solid var(--ink); font: 16px/1.2 var(--font); color: var(--ink); grid-template-columns: 1fr 1fr; }
+  body.card-open #cardCfg { display: grid; }
+  #cardCfg .cc-prev { grid-column: 1 / -1; display: flex; gap: 10px; justify-content: center; }
+  #cardCfg canvas { width: 90px; height: 160px; border: 1px solid var(--ink); background: #fff; }
+  #cardCfg button { min-height: 48px; font: inherit; color: var(--ink); background: transparent; border: 1px solid var(--ink); border-radius: 3px; }
+  #cardBack[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+  #cardGo { grid-column: 1 / -1; background: var(--ink) !important; color: var(--paper) !important; }
+  #cardCfgClose { grid-column: 1 / -1; }
+  #cardToast { grid-column: 1 / -1; display: none; padding: 12px; text-align: center; border: 2px dashed var(--ink); }
+  #cardToast.on { display: block; }
 </style>
 </head>
 <body>

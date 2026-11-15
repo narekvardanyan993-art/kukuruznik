@@ -5,7 +5,11 @@
     "about": "Бюджет кадра (docs/STANOK.md §5.1; числа стартовые, уточняются замером в П6). cost — сумма очков эффектов, включённых на кадре (очки — ключ cost у эффекта ниже); lookups — выборок текстур на пиксель в собранном шейдере сцены; particles — потолок частиц осадков по ступеням full / lite / min. Выше бюджета — сборка останавливается и называет самый дорогой эффект",
     "cost": 13,
     "lookups": 32,
-    "particles": [400, 150, 60]
+    "particles": [
+      400,
+      150,
+      60
+    ]
   },
   "top": {
     "format": {
@@ -54,12 +58,14 @@
       "optional": true
     },
     "postcardFile": {
-      "type": "any",
-      "optional": true
+      "type": "string",
+      "optional": true,
+      "about": "имя файла открытки при скачивании (pogos-petros.png → pogos-petros.jpg / pogos-petros-back.jpg)"
     },
     "postcard": {
-      "type": "any",
-      "optional": true
+      "type": "postcard",
+      "optional": true,
+      "about": "открытка «в сторис» (эффект postcard): табличка name и years, адрес url, номер экспоната no, факт для оборота fact; show — момент праздника e1.62 (в e2 пока не читается)"
     },
     "live": {
       "type": "any",
@@ -70,12 +76,14 @@
       "optional": true
     },
     "sale": {
-      "type": "any",
-      "optional": true
+      "type": "sale",
+      "optional": true,
+      "about": "продажа мест под надписи (машина продаж): url, total, left — целые; left = total − проданные места (inscriptions)"
     },
     "inscriptions": {
-      "type": "any",
-      "optional": true
+      "type": "inscriptions",
+      "optional": true,
+      "about": "купленные надписи (эффект inscriptions): точка «Надпись» и личная ссылка ?n=<id>. Пишут stanok insert --inscription и deliver_inscription (в building.json v1), сюда переносит migrate"
     },
     "look": {
       "type": "object",
@@ -116,10 +124,6 @@
     },
     "caption": {
       "type": "i18n",
-      "optional": true
-    },
-    "hotspots": {
-      "type": "any",
       "optional": true
     },
     "effects": {
@@ -514,7 +518,11 @@
           "file": "crown",
           "pattern": "{name}_crown.png",
           "maker": "crown",
-          "params": {"box": "frame:box", "exclude": "frame:exclude", "maxPx": "building:maxPx"},
+          "params": {
+            "box": "frame:box",
+            "exclude": "frame:exclude",
+            "maxPx": "building:maxPx"
+          },
           "from": {
             "bg": "{name}_bg.webp",
             "building": "{name}_building.webp",
@@ -526,7 +534,11 @@
           "file": "windfield",
           "pattern": "{name}_windfield.png",
           "maker": "windfield",
-          "params": {"box": "frame:box", "exclude": "frame:exclude", "maxPx": "building:maxPx"},
+          "params": {
+            "box": "frame:box",
+            "exclude": "frame:exclude",
+            "maxPx": "building:maxPx"
+          },
           "from": {
             "bg": "{name}_bg.webp",
             "building": "{name}_building.webp",
@@ -582,7 +594,9 @@
         "on": {
           "type": "bool",
           "default": false,
-          "byKind": {"interior": false},
+          "byKind": {
+            "interior": false
+          },
           "about": "кроны этого кадра качаются (нужны box и мелкая работа станка: маска кроны)"
         },
         "box": {
@@ -1228,6 +1242,33 @@
           "about": "время суток по ходу шоу [[с, p], …] (p: 0 день, 1 закат, 2.1667 ночь); null — шоу не трогает время суток"
         }
       }
+    },
+    "hotspots": {
+      "cost": 0,
+      "about": "точки-подсказки кадра (как у e1.62): точка на объекте едет с наклоном по глубине своего слоя, по тапу — карточка с текстом из facts здания на языке страницы. Без шейдера",
+      "files": {},
+      "building": {},
+      "frame": {
+        "list": {
+          "type": "hotspots",
+          "default": [],
+          "about": "точки кадра [{key, layer, u, v}]: key — ключ в facts (текст hy, ru, en), layer — building (слой здания) или bg (земля), u, v — доли кадра"
+        }
+      }
+    },
+    "inscriptions": {
+      "cost": 0,
+      "about": "купленные надписи (docs/SALES-MACHINE.md): сама надпись уже в рисунке (stanok insert --inscription); эффект ставит её точку «Надпись: ТЕКСТ · год» и открывает её по личной ссылке ?n=<id> (сразу кадр надписи, точка пульсирует, карточка открыта). Список — inscriptions верхнего уровня",
+      "files": {},
+      "building": {},
+      "frame": {}
+    },
+    "postcard": {
+      "cost": 0,
+      "about": "открытка «в сторис» 1080×1920: снимок сцены + табличка, штемпель, старая бумага (postcard.js e1.62 — копия байт в байт в e2/lib/); лицо и оборот одним share на телефоне, скачивание на компьютере. Данные — postcard верхнего уровня",
+      "files": {},
+      "building": {},
+      "frame": {}
     }
   }
 }

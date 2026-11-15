@@ -1,6 +1,6 @@
 // core/ui.js — полигон: только самое нужное, чтобы страницу можно было открыть и проверить: кнопки времени суток («День», «Закат»,
-// «Ночь»), погоды («Снег», «Дождь»), стрелки кадров и доступ для проверок window.__e2. Панель, плашка, точки, язык, открытка, надписи переезжают в П5–П6
-// (docs/STANOK.md §7). ?break=tod — кнопки времени суток ничего не делают; ?break=bar-cover — кнопки поверх героя (красные случаи гейта G7).
+// «Ночь»), погоды («Снег», «Дождь»), стрелки кадров и доступ для проверок window.__e2. Точки, надписи и открытка — эффекты fx/hotspots.js,
+// fx/inscriptions.js, fx/postcard.js (П5); панель, плашка, язык — П6 (docs/STANOK.md §7). ?break=tod — кнопки времени суток ничего не делают; ?break=bar-cover — кнопки поверх героя (красные случаи гейта G7).
 E2.UI = {
   init: function (cfg, fx) {
     var tod = fx.filter(function (e) { return e.name === 'tod'; })[0];
@@ -48,6 +48,9 @@ E2.UI = {
         if (!show.run && !show.start(i)) return false;
         return show.freeze(sec === undefined ? null : sec);
       },
+      spots: function () { return E2.Spots ? E2.Spots.state() : null; },   // точки текущего кадра и открытая карточка (П5)
+      insc: function () { return E2.Insc ? E2.Insc.state() : null; },       // личная ссылка ?n=: какая надпись, открыта ли
+      openSpot: function (key) { return E2.Spots ? E2.Spots.open(key) : false; },
       skyT: function (s) { var e = E2.fxGet('sky'); if (e) e.state.pin = (s === null || s === undefined) ? null : +s; return !!e; }   // время неба, с (null — снова по часам): паритет с e1.62
     };
   }

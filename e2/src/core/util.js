@@ -30,3 +30,14 @@ E2.hash = function (a, b) {   // одно и то же «случайное» ч
   h = Math.imul(h ^ h >>> 13, 1274126177); h ^= h >>> 16;
   return (h >>> 0) / 4294967296;
 };
+// язык страницы: ?lang=hy|ru|en, иначе выбор зрителя на сайте (тот же ключ localStorage, что у e1.62), иначе язык браузера, иначе армянский
+E2.lang = (function () {
+  var l = null;
+  return function () {
+    if (l) return l;
+    var q = E2.query('lang'), v = q;
+    if (!v) { try { v = localStorage.getItem('chka-lang') || ((navigator.languages && navigator.languages[0]) || navigator.language || '').slice(0, 2).toLowerCase(); } catch (e) { v = 'hy'; } }
+    l = ['hy', 'ru', 'en'].indexOf(v) >= 0 ? v : 'hy';
+    return l;
+  };
+})();

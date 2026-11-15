@@ -103,6 +103,7 @@ E2.Stage = (function () {
     fx.forEach(function (ef) { if (ef.step) E2.safe(ef.name + '.step', function () { ef.step(S); }); });
     camera();
     draw();
+    fx.forEach(function (ef) { if (ef.after) E2.safe(ef.name + '.after', function () { ef.after(S, view); }); });   // интерфейс поверх сцены (точки) — после кадра и камеры
   }
   // Камера шоу (fx/show.js, формулы e1.43): эффект говорит «точка кадра at приезжает в точку экрана to, крупнее в zoom раз, доля k» —
   // меняется только «cover» (какой кусок кадра на экране); наклон на время наезда слабее во столько же раз (параллакс на экране тот же).
@@ -170,6 +171,20 @@ E2.Stage = (function () {
     project: function (u, v, d) { var q = project(u, v, d); return [q[0] * lastW, q[1] * lastH]; },   // точка кадра → пиксели экрана (CSS)
     view: function () { return view; },
     still: function (on) { S.still = !!on; return S.still; },   // стоп-кадр по ходу работы (проверки): без «дыхания» камеры и мерцания
+    // снимок сцены для открытки (e1.62 captureView): та же сцена ещё раз крупнее (≥ PW по ширине) и сразу в 2D-холст PW×PH «cover» —
+    // буфер WebGL читается только сразу после отрисовки. null — рисовать нечем (кадр ещё не готов или контекст потерян)
+    snap: function (PW, PH) {
+      if (!S.fa || lost) return null;
+      var W0 = canvas.width, H0 = canvas.height, kq = E2.clamp(PW / W0, 1, 2.5);
+      if (kq > 1) { canvas.width = Math.round(W0 * kq); canvas.height = Math.round(H0 * kq); }
+      draw();
+      var W = canvas.width, H = canvas.height, s = Math.max(PW / W, PH / H), sw = PW / s, sh = PH / s, out = document.createElement('canvas');
+      out.width = PW; out.height = PH;
+      var x = out.getContext('2d'); x.imageSmoothingQuality = 'high';
+      x.drawImage(canvas, (W - sw) / 2, (H - sh) / 2, sw, sh, 0, 0, PW, PH);
+      if (kq > 1) { canvas.width = W0; canvas.height = H0; draw(); }   // экран — снова в своём размере
+      return out;
+    },
     pixels: function () {   // пиксели холста сразу после кадра (для гейтов и паритета): RGBA, строки снизу вверх
       var w = canvas.width, h = canvas.height, px = new Uint8Array(w * h * 4);
       gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
