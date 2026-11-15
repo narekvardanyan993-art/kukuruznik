@@ -39,6 +39,9 @@ MATRIX = (('day', '{n}.webp'), ('bg', '{n}_bg.webp'), ('building', '{n}_building
 VERSION_RU = {'day': 'день', 'bg': 'подложка', 'building': 'слой здания', 'sunset': 'закат', 'night': 'ночь', 'snow': 'снег',
               'depth': 'глубина', 'bg_depth': 'глубина подложки', 'env': 'маска окружения', 'win': 'маска окон'}
 KINDS = ('object', 'flat', 'inscription')      # предмет (стоит, со снегом и глубиной) · перекраска поверхности · надпись (бороздки: отношение яркостей)
+WX = ('rain', 'snow', 'after')                 # --wx: предмет только в непогоду (будка, зонт) или после дождя (радуга) — картинка варианта, рисунок не меняется
+WX_RU = {'rain': 'дождь', 'snow': 'снег', 'after': 'после дождя'}
+CFG = 'building.e2.json'
 LAYERS = ('ground', 'building')
 ALIGNED_MIN = 0.9                             # совпадение штриха версии с днём: у Погоса B закат 0,6–0,8 (рисунок сдвинут на 1–2 px) — добавка даёт двойной штрих
 TONE_SIGMA = 9.0                               # «вокруг»: тон версии относительно дня берётся размытым на 9 px (как рецепт ночи, lessons §6)
@@ -260,6 +263,8 @@ def apply_entry(imgs, e, ed):
     edit (uint8, совмещённая правка в размере вырезки), alpha (float 0..1), night (uint8 или None — правка ночной вырезки от Gemini).
     Возвращает {версия: (действие, причина)}; правило каждой строки — docs/STANOK.md §3."""
     kind, layer, only = e['kind'], e['layer'], e.get('only')
+    if kind == 'wx':
+        return _apply_wx(imgs, e, ed)
     H, W = imgs['day'].shape[:2]
     x0, y0, x1, y1 = box_px(e['box'], W, H)
     size = (x1 - x0, y1 - y0)
@@ -377,6 +382,118 @@ def apply_entry(imgs, e, ed):
     return act
 
 
+def _apply_wx(imgs, e, ed):
+    """Строка матрицы «погодный вариант» (docs/STANOK.md §3, §4.2): предмет виден только в свою погоду. День, подложка, слой здания,
+    закат, ночь, глубина и маски НЕ меняются — предмет живёт картинкой варианта (show_wx_*.png, её пишет render_frame) и встаёт в кадр
+    движком по кнопке погоды. Только у `--wx snow` правится маска снега: под предметом плоский снег движка убирается — объёмный снег на
+    предмете нарисовал Gemini (урок pp-16, kennel20)."""
+    H, W = imgs['day'].shape[:2]
+    x0, y0, x1, y1 = box_px(e['box'], W, H)
+    only = e.get('only')
+    why = 'предмет только в погоду «%s»: картинка варианта %s, рисунок не меняется' % (WX_RU[e['wx']], e.get('image', '?'))
+    act = {v: ('не трогает', why) for v in imgs}
+    if e['wx'] == 'snow' and 'snow' in imgs:
+        if only and 'snow' not in only:
+            act['snow'] = ('НЕ ЗАПИСАНО', 'тестовый ключ --only %s' % ','.join(only))
+        else:
+            a = cv2.resize(ed['alpha'], (x1 - x0, y1 - y0), interpolation=cv2.INTER_AREA).astype(F32)
+            body = np.clip(_blur(cv2.dilate((a > 0.3).astype(np.uint8), np.ones((3, 3), np.uint8)).astype(F32), 1.2), 0, 1)[..., None]
+            s = imgs['snow'][y0:y1, x0:x1]
+            s[..., :3] = s[..., :3] * (1 - body)
+            act['snow'] = ('маска пересчитана', 'под предметом плоский снег движка убран — снег на предмете рисует Gemini')
+    return act
+
+
+def wx_image(e, ed, W, H):
+    """Картинка погодного варианта (RGBA, пиксель в пиксель кадра): пиксели правки Gemini, альфа — силуэт предмета. Байты зависят только от входа."""
+    import io
+    x0, y0, x1, y1 = box_px(e['box'], W, H)
+    g = cv2.resize(ed['edit'], (x1 - x0, y1 - y0), interpolation=cv2.INTER_AREA)
+    a = np.clip(np.rint(cv2.resize(ed['alpha'], (x1 - x0, y1 - y0), interpolation=cv2.INTER_AREA) * 255), 0, 255).astype(np.uint8)
+    buf = io.BytesIO()
+    Image.fromarray(np.dstack([g, a]), 'RGBA').save(buf, 'PNG', optimize=True)
+    return buf.getvalue()
+
+
+def _frame_cfg(cfg, name):
+    return next((f for f in cfg.get('frames', []) if f.get('name') == name), None)
+
+
+def wx_link(cfg, e):
+    """Подключает картинку погодного варианта в настройках (в памяти): у героя --actor картинка встаёт ПОД его ролик этой погоды
+    (собака в будке); героя нет или у него нет ролика этой погоды — вариант из одной картинки; `after` — радуга кадра
+    (effects.weather.rainbow). Возвращает строку «что сделано»."""
+    fr = _frame_cfg(cfg, e['frame'])
+    if fr is None:
+        raise InsertError('в настройках нет кадра %s' % e['frame'])
+    fx = fr.setdefault('effects', {})
+    img, rect, wx = e['image'], [round(x, 5) for x in e['box']], e['wx']
+    if wx == 'after':
+        fx.setdefault('weather', {})['rainbow'] = {'file': img, 'rect': rect}
+        return 'effects.weather.rainbow кадра %s' % e['frame']
+    lst = fx.setdefault('actors', {}).setdefault('list', [])
+    aid = e.get('actor') or ('wx-' + e['id'])
+    a = next((q for q in lst if q.get('id') == aid), None)
+    if a is None:
+        if e.get('actor'):
+            raise InsertError('--actor: героя «%s» на кадре %s нет (есть: %s)' % (aid, e['frame'], ', '.join(q.get('id', '?') for q in lst) or 'никого'))
+        a = {'id': aid, 'emotion': False, 'rect': rect, 'media': {}}
+        lst.append(a)
+    cur = a.setdefault('media', {}).get(wx)
+    clips = [v for v in cur if v.get('video')] if isinstance(cur, list) else []
+    if clips:
+        for v in clips:
+            v['image'] = img
+            if [round(x, 5) for x in v.get('rect', a['rect'])] != rect:
+                v['imageRect'] = rect
+            else:
+                v.pop('imageRect', None)
+        return 'герой «%s», %s: картинка под роликом (%d)' % (aid, wx, len(clips))
+    keep = [v for v in cur if v.get('image') != img] if isinstance(cur, list) else []
+    a['media'][wx] = keep + [{'name': img.rsplit('.', 1)[0], 'rect': rect, 'image': img}]
+    return 'герой «%s», %s: вариант из одной картинки' % (aid, wx)
+
+
+def wx_unlink(cfg, e):
+    """Убирает картинку погодного варианта из настроек (в памяти): для remove и для страницы «без вставки» (G3 по рендеру)."""
+    fr = _frame_cfg(cfg, e['frame'])
+    if fr is None:
+        return
+    fx, img = fr.get('effects') or {}, e.get('image')
+    rb = (fx.get('weather') or {}).get('rainbow')
+    if isinstance(rb, dict) and rb.get('file') == img:
+        fx['weather']['rainbow'] = False
+    lst = (fx.get('actors') or {}).get('list', [])
+    for a in list(lst):
+        m = a.get('media') or {}
+        for sl in list(m):
+            if not isinstance(m[sl], list):
+                continue
+            for v in m[sl]:
+                if v.get('image') == img and v.get('video'):
+                    v.pop('image', None)
+                    v.pop('imageRect', None)
+            m[sl] = [v for v in m[sl] if v.get('image') != img]
+            if not m[sl]:
+                del m[sl]
+        if not m:
+            lst.remove(a)
+
+
+def wx_linked(cfg, e):
+    """Картинка погодного варианта подключена в настройках к своей погоде?"""
+    fr = _frame_cfg(cfg, e['frame']) or {}
+    fx, img = fr.get('effects') or {}, e.get('image')
+    if e['wx'] == 'after':
+        rb = (fx.get('weather') or {}).get('rainbow')
+        return isinstance(rb, dict) and rb.get('file') == img
+    for a in (fx.get('actors') or {}).get('list', []):
+        m = (a.get('media') or {}).get(e['wx'])
+        if isinstance(m, list) and any(v.get('image') == img for v in m):
+            return True
+    return False
+
+
 # ---------------------------------------------------------------- сборка файлов кадра: чистые файлы + журнал
 def frame_files(name):
     return [(v, pat.replace('{n}', name)) for v, pat in MATRIX]
@@ -445,6 +562,10 @@ def render_frame(bdir, work, name, j, write=True, refresh=False):
             raise InsertError('кадр %s, %s: изменились пиксели ВНЕ прямоугольников вставок — стоп, ничего не записано' % (name, VERSION_RU[v]))
         same = np.array_equal(imgs[v], src[v])
         out[fn] = raw[v] if same else encode_like(imgs[v], raw[v])
+    for e in entries:                                             # картинки погодных вариантов (--wx): тоже собираются из журнала
+        if e['kind'] == 'wx':
+            out[e['image']] = wx_image(e, load_edit(work, e), W, H)
+            e['imageSha'] = sha(out[e['image']])
     if write:
         for fn, data in out.items():
             p = fdir / fn
@@ -459,7 +580,7 @@ def _inter(a, b):
     return max(0.0, min(a[2], b[2]) - max(a[0], b[0])) * max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
 
 
-def frame_guards(bdir, name, box, kind):
+def frame_guards(bdir, name, box, kind, skip_actor=None):
     """Актёр в прямоугольнике — стоп (его ролик снят с прежнего рисунка: актёра нужно переснять). Шоу — предупреждение.
     Запретные зоны (tests/<slug>/zones.json, «не на святое») — стоп для надписей и предметов."""
     b, warns = bpath(bdir), []
@@ -472,6 +593,8 @@ def frame_guards(bdir, name, box, kind):
         if fr:
             fx = fr.get('effects') or {}
             for a in (fx.get('actors') or {}).get('list', []):
+                if skip_actor and a.get('id') == skip_actor:      # предмет непогоды ставится вокруг своего героя (будка вокруг собаки)
+                    continue
                 rects = [a.get('rect')] + [q.get('rect') for m in (a.get('media') or {}).values() for q in (m if isinstance(m, list) else [m] if isinstance(m, dict) else [])]
                 if any(r and _inter(box, r) > 0 for r in rects):
                     raise InsertError('прямоугольник задевает героя «%s» (кадр %s): его ролики сняты с прежнего рисунка — героя нужно переснять '
@@ -518,10 +641,20 @@ def _slug(text):
 
 
 def insert(bdir, name, edit_path, box, layer=None, kind='object', iid=None, night_edit=None, work=None, only=None, text=None,
-           note=None, dry=False, quiet=False):
+           note=None, dry=False, quiet=False, wx=None, actor=None):
     """Вставка правки Gemini в кадр по матрице версий (docs/STANOK.md §3). Одна команда → все версии кадра + запись журнала.
     Тот же id повторно — запись заменяется, файлы собираются заново из чистых: дубля нет. Возвращает запись журнала."""
-    if kind not in KINDS:
+    if wx is not None:                                            # предмет только в непогоду: строка «погодный вариант» матрицы §3
+        if wx not in WX:
+            raise InsertError('--wx: %s (есть: %s)' % (wx, ', '.join(WX)))
+        if text or night_edit:
+            raise InsertError('--wx: предмет непогоды — не надпись и без ночной правки (ночью герои и их предметы — в тоне ночного рисунка)')
+        if not (bpath(bdir) / CFG).is_file():
+            raise InsertError('--wx: нужен %s (предмет подключается в настройках героя) — сначала stanok init / migrate' % CFG)
+        kind, layer = 'wx', 'building'
+    elif actor:
+        raise InsertError('--actor — только вместе с --wx (к какому герою относится предмет непогоды)')
+    elif kind not in KINDS:
         raise InsertError('--kind: %s (есть: %s)' % (kind, ', '.join(KINDS)))
     if layer not in LAYERS + (None,):
         raise InsertError('--layer: %s (есть: ground, building)' % layer)
@@ -556,7 +689,7 @@ def insert(bdir, name, edit_path, box, layer=None, kind='object', iid=None, nigh
     Ws[:, :2] /= scale
     g = warp_to(G, Ws, cw, ch)
     ref_s = cv2.resize(ref, (cw, ch), interpolation=cv2.INTER_CUBIC) if scale != 1 else ref
-    al = make_alpha(ref_s, g, kind)
+    al = make_alpha(ref_s, g, 'object' if kind == 'wx' else kind)
     area = float((al > 0.5).mean())
     if (al > 0.5).sum() < 12:
         raise InsertError('правка не отличается от вырезки — вставлять нечего (совпадение %.2f)' % tm)
@@ -566,7 +699,7 @@ def insert(bdir, name, edit_path, box, layer=None, kind='object', iid=None, nigh
     ys, xs = np.where(al > 0.02)                                  # сама вставка (маска) в долях кадра: по ней — актёры и запретные зоны
     bw, bh = box[2] - box[0], box[3] - box[1]
     mbox = [round(box[0] + bw * xs.min() / cw, 5), round(box[1] + bh * ys.min() / ch, 5), round(box[0] + bw * (xs.max() + 1) / cw, 5), round(box[1] + bh * (ys.max() + 1) / ch, 5)]
-    warns = frame_guards(bdir, name, mbox, kind)
+    warns = frame_guards(bdir, name, mbox, 'object' if kind == 'wx' else kind, skip_actor=actor if kind == 'wx' else None)
     if layer is None:                                             # слой — по тому, на чём лежит вставка
         bl = fdir / (name + '_building.webp')
         if bl.is_file():
@@ -578,9 +711,18 @@ def insert(bdir, name, edit_path, box, layer=None, kind='object', iid=None, nigh
     e = {'id': iid, 'frame': name, 'box': [round(x, 5) for x in box], 'maskBox': mbox, 'layer': layer, 'kind': kind,
          'edit': {'source': Path(edit_path).name, 'sha256': sha(Path(edit_path).read_bytes()), 'match': round(tm, 3), 'ecc': round(cc, 3), 'size': [cw, ch]},
          'maskShare': round(area, 4), 'when': datetime.date.today().isoformat(), 'warnings': warns}
-    for k, v in (('text', text), ('note', note), ('only', list(only) if only else None)):
+    for k, v in (('text', text), ('note', note), ('only', list(only) if only else None), ('wx', wx), ('actor', actor if wx else None)):
         if v:
             e[k] = v
+    cfg = None
+    if kind == 'wx':
+        e['image'] = 'show_wx_%s_%s%s.png' % (name.rsplit('_', 1)[-1], iid.replace('-', '_'), '' if iid.replace('-', '_').endswith(wx) or wx == 'rain' else '_' + wx)
+        import stanok_actor                                       # позже, не в начале файла: stanok_actor сам подключает этот модуль
+        cfg = json.loads((bpath(bdir) / CFG).read_text(encoding='utf-8'))
+        if old and old.get('image'):
+            wx_unlink(cfg, old)
+        e['link'] = wx_link(cfg, e)
+        stanok_actor.check_cfg(bdir, cfg)                         # настройки обязаны пройти схему ДО записи файлов
     if dry:
         if not quiet:
             print('[dry-run] вставка «%s» в кадр %s: слой %s, вид %s, совпадение %.2f, маска %.1f %% вырезки — файлы не тронуты' % (iid, name, layer, kind, tm, area * 100))
@@ -603,10 +745,14 @@ def insert(bdir, name, edit_path, box, layer=None, kind='object', iid=None, nigh
     else:
         j['inserts'].append(e)
     render_frame(bdir, work, name, j)
+    if cfg is not None:
+        stanok_actor.save_cfg(bdir, cfg, fdir)
     save_journal(work, j)
     sheet(bdir, work, e)
     if not quiet:
         vs = e['versions']
+        if kind == 'wx':
+            print('предмет непогоды «%s» (%s) → %s; %s' % (iid, WX_RU[wx], e['image'], e['link']))
         print('вставка «%s» → кадр %s (слой %s, вид %s, совпадение %.2f):' % (iid, name, layer, kind, tm))
         for v, _ in MATRIX:
             if v in vs:
@@ -626,6 +772,11 @@ def remove(bdir, iid, work=None):
     j['inserts'].remove(e)
     j.setdefault('removed', []).append(dict(e, removed=datetime.date.today().isoformat()))
     render_frame(bdir, work, e['frame'], j)
+    if e['kind'] == 'wx' and (bpath(bdir) / CFG).is_file():       # картинка остаётся в frames/ (ничего не удаляется), из настроек уходит
+        import stanok_actor
+        cfg = json.loads((bpath(bdir) / CFG).read_text(encoding='utf-8'))
+        wx_unlink(cfg, e)
+        stanok_actor.save_cfg(bdir, cfg)
     save_journal(work, j)
     return e
 
@@ -690,6 +841,8 @@ G3_RATIO = 2.5         # и она обязана быть в 2,5 раза бо�
 
 def must_change(e, have):
     """Версии, в которых вставка ОБЯЗАНА быть видна (цветные версии матрицы). Маски и глубина — по правилам вида, не обязательны."""
+    if e['kind'] == 'wx':                                         # погодный предмет рисунок не меняет; своё проверяет gate_g3_files
+        return []
     need = ['day'] + [v for v in ('sunset', 'night') if v in have]
     vs = e.get('versions', {})
     if e['layer'] == 'ground' and 'bg' in have and vs.get('bg', {}).get('action') != 'не трогает':
@@ -736,6 +889,21 @@ def gate_g3_files(bdir, work=None):
                 continue
             a = cv2.resize(np.array(Image.open(ap).convert('L')), (x1 - x0, y1 - y0), interpolation=cv2.INTER_AREA).astype(F32) / 255.0
             vs = e.get('versions', {})
+            if e['kind'] == 'wx':                                 # строка «погодный вариант»: картинка на месте, подключена, снег под предметом убран
+                ip = fdir / e['image']
+                if not ip.is_file() or sha(ip.read_bytes()) != e.get('imageSha'):
+                    probs.append('предмет непогоды «%s», кадр %s: картинки %s нет или она изменена мимо станка — запусти stanok replay' % (e['id'], name, e['image']))
+                cp = bpath(bdir) / CFG
+                if not cp.is_file() or not wx_linked(json.loads(cp.read_text(encoding='utf-8')), e):
+                    probs.append('предмет непогоды «%s», кадр %s: картинка %s НЕ подключена в настройках к погоде «%s» — в эту погоду предмета не будет'
+                                 % (e['id'], name, e['image'], WX_RU[e['wx']]))
+                if e['wx'] == 'snow' and 'snow' in cur:
+                    hard = a > 0.6
+                    left = float(cur['snow'][y0:y1, x0:x1, :3].max(-1)[hard].mean()) if hard.any() else 0.0
+                    was = float(base['snow'][y0:y1, x0:x1, :3].max(-1)[hard].mean()) if hard.any() else 0.0
+                    if was > 12 and left > 0.35 * was:
+                        probs.append('предмет непогоды «%s», кадр %s: в версии «снег» под предметом остался плоский снег движка (маска %.0f из %.0f) — '
+                                     'он ляжет поверх нарисованного снега' % (e['id'], name, left, was))
             for v, _ in MATRIX:                                   # журнал обязан назвать каждую версию, которая есть у кадра
                 if v in have and v not in vs:
                     probs.append('вставка «%s»: в журнале нет строки версии «%s»' % (e['id'], VERSION_RU[v]))
@@ -791,6 +959,9 @@ def clean_copy(bdir, work=None, dest=None):
             c = json.loads((b / cfg).read_text(encoding='utf-8'))
             if cfg == 'building.e2.json':
                 c['framesDir'] = 'frames/'
+                for e in load_journal(work)['inserts']:
+                    if e['kind'] == 'wx':
+                        wx_unlink(c, e)
             (dest / cfg).write_text(json.dumps(c, ensure_ascii=False), encoding='utf-8')
     return dest
 
@@ -817,7 +988,10 @@ def g3_render_compare(dir_with, dir_clean, frames_idx, entries, frame_size, delt
             A = np.frombuffer(pa.read_bytes(), np.uint8).reshape(SH, SW, 4)[..., :3].astype(np.int16)
             B = np.frombuffer(pb.read_bytes(), np.uint8).reshape(SH, SW, 4)[..., :3].astype(np.int16)
             ch = int((np.abs(A - B).max(-1) > delta).sum())
-            exp = sum(e['maskShare'] * (e['box'][2] - e['box'][0]) * FW * (e['box'][3] - e['box'][1]) * FH * k * k for e in entries if e['frame'] == name)
+            exp = sum(e['maskShare'] * (e['box'][2] - e['box'][0]) * FW * (e['box'][3] - e['box'][1]) * FH * k * k for e in entries
+                      if e['frame'] == name and (e['kind'] != 'wx' or e.get('wx') == st))
+            if not exp:                                           # на этой кнопке вставок нет (кадр только с погодными предметами)
+                continue
             ok = ch >= G3_RENDER_SHARE * exp
             rows.append({'frame': name, 'button': st, 'changedPx': ch, 'expectedPx': round(exp), 'ok': ok})
             if not ok:

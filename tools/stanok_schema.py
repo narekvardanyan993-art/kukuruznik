@@ -24,6 +24,29 @@ def fail(msg):
     raise SystemExit('ОШИБКА building.json: ' + msg)
 
 
+_DRAFT = None           # список замечаний черновика (resolve_draft) или None — обычная строгая проверка
+
+
+def soft(msg):
+    """Правило ПОЛНОТЫ здания (переводы подписи, солнце кадра, две изюминки, варианты героя в непогоду): у готового здания — ошибка,
+    у здания в работе (resolve_draft: рисунки и герои ещё делаются) — замечание «до сборки осталось». Типы и ключи строги всегда."""
+    if _DRAFT is None:
+        fail(msg)
+    _DRAFT.append(msg)
+
+
+def resolve_draft(b, frames_dir=None, schema=None):
+    """Проверка настроек здания В РАБОТЕ (шаги actor, show, config до первой полной сборки): неизвестные ключи, типы и диапазоны —
+    ошибка, как всегда; правила полноты — список замечаний. Возвращает (cfg, files, замечания). Сборка (stanok build) — всегда строгая."""
+    global _DRAFT
+    _DRAFT = []
+    try:
+        out, files = resolve(b, frames_dir, schema)
+        return out, files, list(_DRAFT)
+    finally:
+        _DRAFT = None
+
+
 def _is_num(x):
     return isinstance(x, (int, float)) and not isinstance(x, bool)
 
@@ -96,8 +119,10 @@ def _value(v, s, where, kind=None):
             fail('%s = %r — кадры только вертикальные 9:16 (например [768, 1365])' % (where, v))
         return v
     if t == 'i18n':
-        if not isinstance(v, dict) or any(not isinstance(v.get(l), str) or not v.get(l) for l in LANGS):
+        if not isinstance(v, dict) or any(k in v and (not isinstance(v[k], str) or not v[k]) for k in LANGS):
             fail('%s — нужны строки на трёх языках: hy, ru, en' % where)
+        if any(l not in v for l in LANGS):
+            soft('%s — нужны строки на трёх языках: hy, ru, en' % where)
         _check_keys(v, dict.fromkeys(LANGS), where)
         return v
     if t == 'sun':
@@ -234,7 +259,8 @@ def _object(obj, spec, where, kind=None):
         else:
             ok, d = _default(s, kind)
             if not ok:
-                fail('%s — обязательного ключа нет' % w)
+                soft('%s — обязательного ключа нет' % w)     # у здания в работе значение появится на своём шаге (слои, вычитка)
+                continue
             out[k] = _value(d, s, w, kind) if s['type'] == 'object' else d
     return out
 
@@ -369,7 +395,7 @@ def resolve(b, frames_dir=None, schema=None):
     if 'actors' in FX:     # «≥ 2 изюминки на здание» (docs/STANOK.md §4.6, G8)
         emo = [a['id'] for f in frames for a in (f['effects'].get('actors') or {}).get('list', []) if a['emotion']]
         if len(emo) < 2:
-            fail('effects.actors — героев с эмоцией (emotion: true) на здание %d (%s), нужно не меньше двух: собака, старик с голубями, пара, кошка… (docs/STANOK.md §4.6)' % (len(emo), ', '.join(emo) or 'нет'))
+            soft('effects.actors — героев с эмоцией (emotion: true) на здание %d (%s), нужно не меньше двух: собака, старик с голубями, пара, кошка… (docs/STANOK.md §4.6)' % (len(emo), ', '.join(emo) or 'нет'))
     out['derived'] = derived     # сборка считает эти файлы и убирает ключ из настроек страницы
     if S.get('budget'):
         out['budget'] = {k: v for k, v in S['budget'].items() if k != 'about'}     # движок и гейт G7 сверяют с ним собранный шейдер и число частиц
@@ -396,18 +422,20 @@ def _frame_rules(g, tag):
     """Правила кадра поверх типов (docs/STANOK.md §2.3)."""
     tod = g['effects'].get('tod')
     if tod is not None:
-        end, sun = tod['sky']['end'], tod.get('sun')
-        if end >= SKY_MIN:
+        end, sun = (tod.get('sky') or {}).get('end'), tod.get('sun')
+        if end is None:                                              # черновик: небо кадра ещё не посчитано (stanok layers)
+            pass
+        elif end >= SKY_MIN:
             if sun is None:
-                fail('%s, effects.tod.sun — у кадра с небом солнце обязательно: {"day": [u, v], "sunset": [u, v], "moon": [u, v]}' % tag)
-            for k in ('day', 'sunset', 'moon'):
+                soft('%s, effects.tod.sun — у кадра с небом солнце обязательно: {"day": [u, v], "sunset": [u, v], "moon": [u, v]}' % tag)
+            for k in ('day', 'sunset', 'moon') if sun is not None else ():
                 if sun[k][1] >= end:
                     fail('%s, effects.tod.sun.%s = %r — не в небе: небо кончается на %.2f высоты (sky.end), а точка на %.2f' % (tag, k, sun[k], end, sun[k][1]))
         elif sun is not None:
             fail('%s, effects.tod.sun — у кадра без неба (sky.end = %.2f < %.2f) солнца нет: поставь null' % (tag, end, SKY_MIN))
     wd = g['effects'].get('wind')
     if wd is not None and wd['on'] and not wd.get('box'):
-        fail('%s, effects.wind.box — ветер включён, а где искать кроны не сказано: box [x0, y0, x1, y1] только вокруг деревьев (без травы, карнизов, минаретов)' % tag)
+        soft('%s, effects.wind.box — ветер включён, а где искать кроны не сказано: box [x0, y0, x1, y1] только вокруг деревьев (без травы, карнизов, минаретов)' % tag)
     wx = g['effects'].get('weather')
     if wx is not None and g['kind'] == 'interior' and (wx['rain'] or wx['snow'] or wx['snowMask'] or wx['rainbow']):
         fail('%s, effects.weather — интерьер: ни дождя, ни снега, ни радуги (rain, snow, snowMask — false; kind: interior ставит это сам)' % tag)
@@ -418,11 +446,11 @@ def _frame_rules(g, tag):
         for a in ac['list']:
             w = '%s, effects.actors (%s)' % (tag, a['id'])
             if a['emotion'] and 'day' not in a['media']:
-                fail('%s — у изюминки нет дневной петли (media.day)' % w)
+                soft('%s — у изюминки нет дневной петли (media.day)' % w)
             if a['emotion'] and wx is not None and (wx['rain'] or wx['snow']):
                 for k in ('rain', 'snow'):
                     if wx[k] and k not in a['media']:
-                        fail('%s — у изюминки нет своего варианта в %s (media.%s): в непогоду герой не замирает и не пропадает (docs/STANOK.md §4.6)' % (w, 'дождь' if k == 'rain' else 'снег', k))
+                        soft('%s — у изюминки нет своего варианта в %s (media.%s): в непогоду герой не замирает и не пропадает (docs/STANOK.md §4.6)' % (w, 'дождь' if k == 'rain' else 'снег', k))
     sh = g['effects'].get('show')
     if sh is not None and sh['type'] == 'video':
         if not sh['video']:

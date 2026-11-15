@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Станок chka.am — конвейер и гейты движка e2 (docs/STANOK.md). Путь здания: пакет → init → intake → layers → insert → build → check → бета.
-Гейты G1, G2, G3, G5, G6, G7, G8, G9, G10, G13 + гейт пакета, паритет, сверка шоу.
+Гейты G1, G2, G3, G5, G6, G7, G8, G9, G10, G13, G14 + гейт пакета, паритет, сверка шоу.
 
   python3 tools/stanok.py check   --story surb-nikolay [--selftest]   # гейт пакета buildings-next/<slug>/ (tools/stanok_pack.py)
   python3 tools/stanok.py init    surb-nikolay [--spare] [--force]    # пакет → tests/<slug>/building.e2.json (заготовка), zones.json, work/<slug>/
@@ -11,7 +11,24 @@
   python3 tools/stanok.py insert  tests/<slug> <кадр> <правка.png> --box u0,v0,u1,v1 [--kind object|flat|inscription] [--layer ground|building]
         [--id имя] [--night-edit ночная_правка.png] [--inscription "ТЕКСТ" [--spot B1]] [--dry-run]     # вставка во ВСЕ версии кадра (tools/stanok_insert.py)
   python3 tools/stanok.py insert  tests/<slug> --list | --remove <id>   # журнал вставок; убрать вставку (кадр собирается заново без неё)
+  python3 tools/stanok.py insert  tests/<slug> <кадр> <правка.png> --box … --wx rain|snow|after [--actor герой] [--id имя]
+        предмет только в непогоду (будка, зонт; after — радуга): картинка варианта героя, рисунок не меняется; snow — снег движка под предметом убран
   python3 tools/stanok.py replay  tests/<slug> [--frames a,b]           # пересобрать кадры из чистых файлов и журнала
+  python3 tools/stanok.py clip    <ролик.mp4> --out файл.mp4 [--seg с0,с1] [--crop x,y,w,h]   # удачный отрезок и зона героя из сырого ролика Veo
+  python3 tools/stanok.py actor   tests/<slug> <кадр> <ролик.mp4> --window x,y,w,h --id <герой> [--slot day|sunset|night|rain|snow|tap]
+        [--back возврат.mp4] [--seg с0,с1] [--out-end с] [--away с] [--hours ч0,ч1] [--image show_wx_….png] [--hit u0,v0,u1,v1]
+        [--emotion true] [--night-drawing] [--name vid_…] [--dry-run]     # ролик героя Veo → vid_*.mp4/.webm + маска + запись в настройках
+        герой остаётся в кадре — петля (первый кадр = последний = рисунок); уходит — нужен --back: ролик Flow «первый кадр = пусто,
+        последний = рисунок», он играется ВПЕРЁД (задом наперёд станок героя не возвращает). Окно — пиксели кадра, прижато к краю, если уходит
+  python3 tools/stanok.py show    tests/<slug> <кадр> <ролик-снос.mp4> [--raw] [--rect u0,v0,u1,v1] [--hero-out уход.mp4 --hero-back возврат.mp4
+        --window x,y,w,h] [--pre с] [--hold с] [--back-at с] [--out-end с] [--old-hero с0,с1 [--old-zone u0,v0,u1,v1]] [--after стало.png]
+        [--compare живой.mp4] [--parts ПАПКА] [--dry-run]     # шоу кадра: снос (+ герой) → mp4 + webm частями, маска, show.dur / video.t / tod сами
+        ролик-снос с готовой отмоткой и ровно в рамку — как есть; сырой Veo «было → стало» — с --raw (станок совместит и испечёт вперёд–пауза–назад)
+  python3 tools/stanok.py vcmp    <ролик А> <ролик Б>                 # покадровая сверка двух роликов (числа + порог «тот же ролик»)
+  python3 tools/stanok.py config  tests/<slug> get|set|unset <путь> [значение] | check   # настройки одной командой, только через схему и G14
+        путь: pogos_b.effects.show.dur · pogos_b.effects.actors.list.b-dog.emotion · effects.weather.snow.accumS · look.sunSide
+  python3 tools/stanok.py channel tests/<slug> [--out ПАПКА] [--frames a,b] [--dry-run] | --verify ПАПКА
+        пакет контента здания для монтажа роликов: рисунки, ролики героев, шоу + index.json → content/raw/<slug>/
   python3 tools/stanok.py sheet   tests/<slug> [--frames 0,1] [--out DIR]   # листы 5 кнопок по кадрам (Chrome)
 
   python3 tools/stanok.py migrate tests/pogos-petros            # building.json (v1) → building.e2.json (format 2; только эффекты, которые уже есть в e2)
@@ -44,6 +61,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build_engine      # noqa: E402
+import stanok_actor      # noqa: E402
 import stanok_insert     # noqa: E402
 import stanok_layers     # noqa: E402
 import stanok_pack       # noqa: E402
@@ -938,6 +956,8 @@ def selftest(bdir, gates, chrome, e1site=None):
         res += stanok_layers.selftest_g2(bdir)
     if 'G9' in gates:
         res += stanok_layers.selftest_g9(bdir)
+    if 'G14' in gates:
+        res += stanok_actor.selftest_timing(bdir)
     return res
 
 
@@ -1076,6 +1096,9 @@ def check(bdir, gates, chrome, do_selftest, frames=None, out=None, e1site=None):
         show('G8', probs, ' (%d испорченных настроек + целые)' % n)
     if 'G13' in gates:
         show('G13', gate_g13(site, page))
+    if 'G14' in gates:
+        probs, n = stanok_actor.gate_timing(bdir, [f['name'] for i, f in enumerate(read_building(bdir)[0]['frames']) if str(i) in frames.split(',')] if frames else None)
+        show('G14', probs, ' (роликов шоу и героев сверено с таймингами и масками: %d)' % n)
     if do_selftest:
         print('--- самопроверка: гейт обязан покраснеть на известной поломке ---')
         for g, case, ok in selftest(bdir, gates, chrome, e1site):
@@ -1186,7 +1209,7 @@ def publish_beta_e2(bdir, dry=False):
         print('%sвременный worktree удалён' % tag)
 
 
-COMMANDS = 'init, status, intake, layers, crop, insert, replay, migrate, build, sheet, check, beta, parity, showcmp, ref'
+COMMANDS = 'init, status, intake, layers, crop, insert, replay, clip, actor, show, vcmp, config, channel, migrate, build, sheet, check, beta, parity, showcmp, ref'
 SHOW_SECS = {0: [2, 5, 8, 10.5], 1: [3, 8, 14, 20, 26], 2: [2.5, 5, 8, 10.5]}     # секунды сверки шоу A, B, C Погоса: наезд, середина, развязка, угасание
 
 
@@ -1244,7 +1267,8 @@ def _of(opt):
 
 def cmd_insert(bdir, pos, opt):
     """stanok.py insert <здание> <кадр> <правка.png> --box … [--layer ground|building] [--kind object|flat|inscription] [--id имя]
-    [--night-edit ночная_правка.png] [--inscription "ТЕКСТ" [--spot B1]] [--note …] [--dry-run] · insert <здание> --list · insert <здание> --remove <id>"""
+    [--night-edit ночная_правка.png] [--inscription "ТЕКСТ" [--spot B1]] [--note …] [--dry-run] · insert <здание> --list · insert <здание> --remove <id>
+    · insert <здание> <кадр> <правка.png> --box … --wx rain|snow|after [--actor герой] [--id имя]"""
     si = stanok_insert
     work = opt.get('work')
     if opt.get('list'):
@@ -1261,15 +1285,68 @@ def cmd_insert(bdir, pos, opt):
         raise SystemExit(cmd_insert.__doc__)
     text = opt.get('inscription')
     kind = 'inscription' if text else opt.get('kind', 'object')
+    if opt.get('wx') and ('kind' in opt or 'layer' in opt):
+        raise SystemExit('insert --wx: предмет непогоды — без --kind и --layer (он не ложится в рисунок, а встаёт картинкой варианта героя)')
     if 'only' in opt and not os.environ.get('STANOK_TEST'):
         raise SystemExit('--only — тестовый ключ самопроверки G3 (STANOK_TEST=1); в работе вставка всегда идёт во все версии')
     e = si.insert(bdir, pos[1], pos[2], si.parse_box(opt['box'], _of(opt)), layer=opt.get('layer'), kind=kind, iid=opt.get('id'), night_edit=opt.get('night-edit'),
-                  work=work, only=tuple(opt['only'].split(',')) if opt.get('only') else None, text=text, note=opt.get('note'), dry=bool(opt.get('dry-run')))
+                  work=work, only=tuple(opt['only'].split(',')) if opt.get('only') else None, text=text, note=opt.get('note'), dry=bool(opt.get('dry-run')),
+                  wx=opt.get('wx'), actor=opt.get('actor'))
     if text:
         d = si.deliver(bdir, e, text, opt.get('spot'), dry=bool(opt.get('dry-run')))
         if d:
             print('%sнадпись в building.json: %s' % ('[dry-run] ' if opt.get('dry-run') else '', json.dumps(d, ensure_ascii=False)))
     return 0
+
+
+def _nums(text, n=None, who=''):
+    v = [float(x) for x in re.split(r'[,; ]+', str(text).strip()) if x != '']
+    if n and len(v) != n:
+        raise SystemExit('%s: нужно %d чисел через запятую, получено «%s»' % (who, n, text))
+    return v
+
+
+def _flag(opt, key):
+    return str(opt.get(key, '')).lower() in ('true', '1', 'yes', 'да')
+
+
+def cmd_actor(bdir, pos, opt):
+    if len(pos) < 3 or 'window' not in opt or 'id' not in opt:
+        raise SystemExit('actor: stanok.py actor <здание> <кадр> <ролик.mp4> --window x,y,w,h --id <герой> [--slot day|sunset|night|rain|snow|tap] '
+                         '[--back возврат.mp4] [--seg с0,с1] [--out-end с] [--away с] [--hours ч0,ч1] [--image файл.png] [--hit u0,v0,u1,v1] [--emotion true] [--dry-run]')
+    stanok_actor.actor(bdir, pos[1], pos[2], opt['window'], opt['id'], slot=opt.get('slot', 'day'), vname=opt.get('name'), back_path=opt.get('back'),
+                       seg=tuple(_nums(opt['seg'], 2, '--seg')) if opt.get('seg') else None, out_end=float(opt['out-end']) if opt.get('out-end') else None,
+                       away=float(opt.get('away', 1.0)), mode=opt.get('mode', 'auto'), scale=float(opt.get('scale', 2.0)),
+                       hours=_nums(opt['hours'], 2, '--hours') if opt.get('hours') else None, image=opt.get('image'),
+                       image_rect=_nums(opt['image-rect'], 4, '--image-rect') if opt.get('image-rect') else None, emotion=_flag(opt, 'emotion') if 'emotion' in opt else None,
+                       hit=_nums(opt['hit'], 4, '--hit') if opt.get('hit') else None, night_drawing=bool(opt.get('night-drawing')), pingpong=bool(opt.get('pingpong')),
+                       kind=opt.get('kind', 'hero'), crf=int(opt.get('crf', 20)), max_kb=int(opt.get('max-kb', 900)), work=opt.get('work'), dry=bool(opt.get('dry-run')))
+    return 0
+
+
+def cmd_show(bdir, pos, opt):
+    if len(pos) < 3:
+        raise SystemExit('show: stanok.py show <здание> <кадр> <ролик-снос.mp4> [--raw] [--rect u0,v0,u1,v1] [--hero-out уход.mp4 --hero-back возврат.mp4 --window x,y,w,h] '
+                         '[--pre с] [--hold с] [--back-at с] [--out-end с] [--old-hero с0,с1 [--old-zone u0,v0,u1,v1]] [--after стало.png] [--compare живой.mp4] [--dry-run]')
+    f = lambda k, d=None: float(opt[k]) if opt.get(k) is not None else d
+    rep_ = stanok_actor.show(bdir, pos[1], pos[2], out_name=opt.get('name'), mask_mode=opt.get('mask', 'make'), crf=int(opt.get('crf', 23)), webm_crf=int(opt.get('webm-crf', 38)),
+                             parts_dir=opt.get('parts'), work=opt.get('work'), dry=bool(opt.get('dry-run')),
+                             rect=_nums(opt['rect'], 4, '--rect') if opt.get('rect') else None, baked=not opt.get('raw'), pause=f('pause', 2.0), rev_speed=f('rev-speed', 2.5),
+                             after=opt.get('after'), hero_out=opt.get('hero-out'), hero_back=opt.get('hero-back'), window=opt.get('window'), pre=f('pre'), hold=f('hold', 1.2),
+                             back_at=f('back-at'), out_end=f('out-end'), old_hero=tuple(_nums(opt['old-hero'], 2, '--old-hero')) if opt.get('old-hero') else None,
+                             old_zone=_nums(opt['old-zone'], 4, '--old-zone') if opt.get('old-zone') else None)
+    if opt.get('compare') and not opt.get('dry-run'):
+        return cmd_vcmp(str(stanok_insert.frames_dir(bdir) / (rep_['name'] + '.mp4')), opt['compare'])
+    return 0
+
+
+def cmd_vcmp(a, b):
+    r = stanok_actor.compare_videos(a, b)
+    probs = stanok_actor.same_video(r)
+    print('сверка роликов: кадров %d и %d; средняя разница %.3f уровня (худший кадр %d: %.3f); PSNR средний %.2f dB, худший %.2f dB; пикселей с разницей > 16: в среднем %.3f %%, худший кадр %.3f %%'
+          % (r['frames_a'], r['frames_b'], r['mean_diff'], r['worst_frame'], r['max_frame_diff'], r['psnr_mean'], r['psnr_min'], r['share_over16_mean'] * 100, r['share_over16_max'] * 100))
+    print('ИТОГ: %s' % ('тот же ролик (в пределах порога)' if not probs else 'РАЗНЫЕ ролики:\n   - ' + '\n   - '.join(probs)))
+    return 1 if probs else 0
 
 
 def main(argv):
@@ -1282,7 +1359,7 @@ def main(argv):
     i = 0
     while i < len(rest):
         if rest[i].startswith('--'):
-            if rest[i] in ('--selftest', '--beta', '--dry-run', '--list', '--spare', '--force'):
+            if rest[i] in ('--selftest', '--beta', '--dry-run', '--list', '--spare', '--force', '--raw', '--night-drawing', '--pingpong'):
                 opt[rest[i][2:]] = True
             else:
                 opt[rest[i][2:]] = rest[i + 1]
@@ -1292,8 +1369,22 @@ def main(argv):
         i += 1
     if cmd == 'check' and opt.get('story'):                      # гейт пакета здания (S1): stanok.py check --story <slug> [--selftest]
         return check_story(opt['story'], bool(opt.get('selftest')))
+    if cmd == 'channel' and opt.get('verify'):                  # гейт готового пакета контента: stanok.py channel --verify content/raw/<slug>
+        probs = stanok_actor.channel_check(opt['verify'])
+        print('пакет контента %s %s%s' % (opt['verify'], 'КРАСНЫЙ' if probs else 'зелёный', ''.join('\n   - ' + q for q in probs[:20])))
+        return 1 if probs else 0
     if not pos:
         raise SystemExit('нужна папка здания, например tests/pogos-petros')
+    if cmd == 'clip':                                            # здесь аргумент — сырой ролик
+        if 'out' not in opt:
+            raise SystemExit('clip: stanok.py clip <ролик.mp4> --out файл.mp4 [--seg с0,с1] [--crop x,y,w,h]')
+        print(json.dumps(stanok_actor.cut_clip(pos[0], opt['out'], _nums(opt['crop'], 4, '--crop') if opt.get('crop') else None,
+                                               tuple(_nums(opt['seg'], 2, '--seg')) if opt.get('seg') else None), ensure_ascii=False))
+        return 0
+    if cmd == 'vcmp':
+        if len(pos) < 2:
+            raise SystemExit('vcmp: stanok.py vcmp <ролик А> <ролик Б>')
+        return cmd_vcmp(pos[0], pos[1])
     if cmd in ('init', 'status'):                                # здесь аргумент — slug пакета buildings-next/<slug>
         slug = pos[0].strip('/').split('/')[-1]
         if cmd == 'init':
@@ -1301,7 +1392,7 @@ def main(argv):
         else:
             stanok_pack.status(slug)
         return 0
-    bdir = pos[0].strip('/')
+    bdir = pos[0].rstrip('/') or '/'          # абсолютный путь (временная копия здания) остаётся абсолютным
     chrome = chrome_path(opt.get('chrome'))
     if cmd == 'migrate':
         migrate(bdir)
@@ -1315,7 +1406,7 @@ def main(argv):
     elif cmd == 'beta':
         return publish_beta_e2(bdir, dry=bool(opt.get('dry-run')))
     elif cmd == 'check':
-        gates = opt.get('gate', 'G1,G2,G3,G5,G6,G7,G8,G9,G10,G13').split(',')
+        gates = opt.get('gate', 'G1,G2,G3,G5,G6,G7,G8,G9,G10,G13,G14').split(',')
         return check(bdir, gates, chrome, bool(opt.get('selftest')), opt.get('frames'), opt.get('out'), opt.get('e1site'))
     elif cmd == 'parity':
         return parity(bdir, opt.get('out', tempfile.mkdtemp(prefix='stanok-parity-')), chrome, opt.get('frames'), opt.get('states', 'day,sunset,night,rain,snow'),
@@ -1344,6 +1435,16 @@ def main(argv):
         print(json.dumps(stanok_insert.crop(bdir, pos[1], stanok_insert.parse_box(opt['box'], _of(opt)), opt['out'], opt.get('version', 'day'), opt.get('work')), ensure_ascii=False))
     elif cmd == 'insert':
         return cmd_insert(bdir, pos, opt)
+    elif cmd == 'actor':
+        return cmd_actor(bdir, pos, opt)
+    elif cmd == 'show':
+        return cmd_show(bdir, pos, opt)
+    elif cmd == 'config':
+        if len(pos) < 2:
+            raise SystemExit('config: stanok.py config <здание> get|set|unset <путь> [значение] | check')
+        stanok_actor.config(bdir, pos[1], pos[2] if len(pos) > 2 else None, pos[3] if len(pos) > 3 else None, dry=bool(opt.get('dry-run')))
+    elif cmd == 'channel':
+        stanok_actor.channel(bdir, opt.get('out'), opt['frames'].split(',') if opt.get('frames') else None, dry=bool(opt.get('dry-run')))
     elif cmd == 'replay':
         stanok_insert.replay(bdir, opt['frames'].split(',') if opt.get('frames') else None, opt.get('work'))
     elif cmd == 'ref':
