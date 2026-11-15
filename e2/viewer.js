@@ -1,7 +1,7 @@
-/* chka.am — движок e2 e2.0.7. СОБРАННЫЙ ФАЙЛ: не править. Исходники — e2/src/, сборка — tools/build_engine.py. */
+/* chka.am — движок e2 e2.0.8. СОБРАННЫЙ ФАЙЛ: не править. Исходники — e2/src/, сборка — tools/build_engine.py. */
 (function () {
 'use strict';
-var E2 = { version: 'e2.0.7', fx: [], effect: function (e) { E2.fx.push(e); return e; } };
+var E2 = { version: 'e2.0.8', fx: [], effect: function (e) { E2.fx.push(e); return e; } };
 window.E2 = E2;
 
 // ===== core/util.js =====
@@ -2060,11 +2060,46 @@ E2.Insc = (function () {
     state: function () { return { want: want ? want.id : null, frame: want ? want.fi : null, opened: done, count: list.length }; }
   };
 })();
+// Кнопка «Оставить надпись» → витрина (sale.url, /buy/). У e1.62 она лежала в нижней панели, как простой пункт меню, и её не замечали.
+// Правила (docs/SALES-MACHINE.md): не на первом кадре и не больше одного продающего элемента на экран. Поэтому: появляется после первого
+// действия зрителя (касание или смена кадра), прячется, пока открыта карточка точки, открытка, идёт шоу, и на личной ссылке ?n= (там зритель
+// уже купил). Настоящая кнопка: цвет «красная охра» акварели, карандашная рамка и сдвинутая тень, перо, глагол, счётчик мест, зона ≥ 48 px.
+E2.Sale = (function () {
+  var S = null, a = null, armed = false, f0 = null;
+  var T = {
+    go: { hy: 'Թողնել մակագրություն', ru: 'Оставить надпись', en: 'Leave an inscription' },
+    left: { hy: 'մնացել է {n}-ը {t}-ից', ru: 'осталось {n} из {t}', en: '{n} of {t} left' }
+  };
+  var PEN = '<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M5.4 25.6 Q9.6 21.2 13.8 16.9"/><path d="M12.2 15.3 L19.6 7.8 Q21.4 6.2 23.4 7.4 Q25.2 9.1 23.8 11 L16.4 18.6 Z"/><path d="M6.2 28.2 Q15.8 27.6 26.6 28.3"/></svg>';
+  function busy() {
+    var pop = document.getElementById('hsPopup'), sh = E2.fxGet('show');
+    return !!((pop && pop.classList.contains('show')) || document.body.classList.contains('card-open') || (sh && sh.run));
+  }
+  return {
+    init: function (cfg, personal) {
+      S = cfg.sale || null;
+      if (!S || !(S.left > 0) || personal) return;
+      var l = E2.lang();
+      a = document.createElement('a'); a.id = 'saleBtn'; a.href = S.url || '/buy/'; a.target = '_blank'; a.rel = 'noopener';
+      a.innerHTML = PEN + '<span class="sale-t"><b>' + (T.go[l] || T.go.en) + '</b><small>' + (T.left[l] || T.left.en).replace('{n}', S.left).replace('{t}', S.total) + '</small></span>';
+      document.body.appendChild(a);
+      document.addEventListener('pointerdown', function () { armed = true; }, true);
+    },
+    after: function () {
+      if (!a) return;
+      var fr = E2.Stage.frame();
+      if (f0 === null) { if (document.documentElement.getAttribute('data-e2') !== 'first' && document.documentElement.getAttribute('data-e2') !== 'all') return; f0 = fr; }
+      if (fr !== f0) armed = true;
+      var on = armed && !busy() && !E2.Stage.fading();
+      if (a.classList.contains('on') !== on) a.classList.toggle('on', on);
+    }
+  };
+})();
 E2.effect({
   name: 'inscriptions',
   low: 'on',
-  init: function (cfg) { E2.Insc.init(cfg); },
-  after: function (S) { E2.Insc.after(S); }
+  init: function (cfg) { E2.Insc.init(cfg); E2.Sale.init(cfg, E2.Insc.first() !== null); },
+  after: function (S) { E2.Insc.after(S); E2.Sale.after(); }
 });
 
 // ===== fx/postcard.js =====

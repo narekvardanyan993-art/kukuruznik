@@ -54,6 +54,20 @@
   #cardBtn { position: fixed; top: calc(env(safe-area-inset-top, 0px) + 10px); right: 10px; z-index: 8; min-height: 44px; padding: 0 12px;
     font: 15px/1 var(--font); color: var(--ink); background: rgba(248, 241, 224, .93); border: 1px solid var(--ink); border-radius: 3px; }
   #cardBtn[hidden] { display: none; }
+  /* «Оставить надпись» (fx/inscriptions.js, E2.Sale) — настоящая кнопка на витрину: охра акварели + карандашная рамка и тень, видна после первого действия */
+  #saleBtn { position: fixed; top: calc(env(safe-area-inset-top, 0px) + 10px); left: 10px; z-index: 8; box-sizing: border-box; min-height: 52px; max-width: calc(100vw - 130px);
+    display: flex; align-items: center; gap: 9px; padding: 6px 14px 6px 11px; text-decoration: none; color: #fff7e4; background: #b3402a;
+    border: 2px solid var(--ink); border-radius: 4px; box-shadow: 3px 3px 0 var(--ink); -webkit-tap-highlight-color: transparent;
+    opacity: 0; visibility: hidden; transform: translateY(-8px); transition: opacity 450ms var(--ease), transform 450ms var(--ease), visibility 0s 450ms, box-shadow 120ms; }
+  #saleBtn.on { opacity: 1; visibility: visible; transform: none; transition-delay: 0s; animation: salePulse 1.8s var(--ease) 600ms 2; }
+  #saleBtn:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--ink); }
+  #saleBtn svg { width: 28px; height: 28px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+  #saleBtn .sale-t { display: flex; flex-direction: column; line-height: 1.15; text-align: left; font-family: var(--font); }
+  #saleBtn b { font-size: 16px; font-weight: 700; }
+  #saleBtn small { font-size: 12px; opacity: .9; }
+  @keyframes salePulse { 0% { box-shadow: 3px 3px 0 var(--ink), 0 0 0 0 rgba(179, 64, 42, .55); } 100% { box-shadow: 3px 3px 0 var(--ink), 0 0 0 16px rgba(179, 64, 42, 0); } }
+  html[data-ui="0"] #saleBtn { display: none; }
+  @media (prefers-reduced-motion: reduce) { #saleBtn.on { animation: none; } }
   html[data-ui="0"] #cardBtn, html[data-ui="0"] #hotspots, html[data-ui="0"] #hsPopup { display: none; }   /* ?ui=0 — только сцена (снимки гейтов) */
   #cardCfg { position: fixed; left: 0; right: 0; bottom: 0; z-index: 9; display: none; gap: 8px; padding: 12px 12px calc(env(safe-area-inset-bottom, 0px) + 12px);
     background: var(--paper); border-top: 2px solid var(--ink); font: 16px/1.2 var(--font); color: var(--ink); grid-template-columns: 1fr 1fr; }
