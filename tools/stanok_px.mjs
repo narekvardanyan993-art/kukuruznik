@@ -8,6 +8,7 @@
 //   e2 — страница e2: адрес ?vt=1&ui=0 (+ still=1, если нет --move 1); снаружи НИЧЕГО не подменяется — время идёт только через __e2.advance.
 // compare: пиксель «другой», если любой канал отличается больше delta; набор красный, если у какого-то снимка доля таких пикселей > share.
 import puppeteer from 'puppeteer-core';
+import { guard } from './stanok_guard.mjs';
 import http from 'http';
 import fs from 'fs';
 import path from 'path';
@@ -91,6 +92,7 @@ const E1_INIT = () => {   // виртуальное время для e1.62 — 
 const b64 = `(px) => { let s = ''; const C = 0x8000; for (let i = 0; i < px.length; i += C) s += String.fromCharCode.apply(null, px.subarray(i, i + C)); return btoa(s); }`;
 
 const browser = await puppeteer.launch({ executablePath: opt.chrome, headless: 'new', protocolTimeout: 900000, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--no-sandbox', '--hide-scrollbars', '--disable-features=CanvasNoise'] });
+guard(browser, 'px');
 const page = await browser.newPage();
 const problems = [];
 page.on('pageerror', (e) => problems.push('pageerror: ' + String(e.message).slice(0, 200)));
@@ -171,7 +173,16 @@ try {
     const n = await page.evaluate(() => window.E2_BUILDING.frames.length);
     const frames = (opt.frames ? opt.frames.split(',').map(Number) : [...Array(n).keys()]).filter((f) => f < n);
     await adv(3000);
-    const settle = async () => { for (let k = 0; k < 400; k++) { const pd = await page.evaluate(() => { window.__e2.redraw(); return window.__e2.pending ? window.__e2.pending() : 0; }); if (!pd) return; await sleep(25); } problems.push('ролик не встал на свой кадр за 10 с'); };
+    // ролики героев встают на свой кадр; не встали — в проблеме КАКОЙ снимок и состояние роликов (а не просто «не встал»)
+    let where = '';
+    // Ждём по настоящим часам (не «400 опросов»): перерисовка в swiftshader дорогая, и опрос каждые 25 мс занимал главный поток —
+    // перемотка ролика снега/дождя (seeking) не успевала закончиться (G6 красный «не встал», 16.11). Опрос раз в 200 мс, потолок 30 с.
+    const settle = async () => {
+      const t0 = Date.now();
+      for (;;) { const pd = await page.evaluate(() => { window.__e2.redraw(); return window.__e2.pending ? window.__e2.pending() : 0; }); if (!pd) return; if (Date.now() - t0 > 30000) break; await sleep(200); }
+      const vids = await page.evaluate(() => [...document.querySelectorAll('video')].map((v) => `${v.currentSrc.split('/').pop().split('?')[0]} rs=${v.readyState} seeking=${v.seeking} t=${v.currentTime.toFixed(2)}`).join(', ')).catch(() => '?');
+      problems.push(`ролик не встал на свой кадр за 30 с (${where}; ${vids})`);
+    };
     if (SHOW) {
       for (const [f, secs] of SHOW) {
         if ((await page.evaluate(() => window.__e2.state().frame)) !== f) {
@@ -181,8 +192,8 @@ try {
         await adv(600);
         for (const sec of secs) {
           if (!(await page.evaluate((i, s) => window.__e2.show(i, s), f, sec))) problems.push(`e2: шоу кадра ${f} не запустилось`);
+          const nm = `f${f}-show${sec}-tC`; where = nm;
           await adv(64); await settle(); await adv(128); await settle();
-          const nm = `f${f}-show${sec}-tC`;
           if (skyTimes && skyTimes[nm] !== undefined) await page.evaluate((v) => window.__e2.skyT(v), skyTimes[nm] + skyShift);
           await adv(32); await settle();
           const r = await page.evaluate(`(() => { window.__e2.redraw(); const p = window.__e2.pixels(); return { w: p.w, h: p.h, data: (${b64})(p.data) }; })()`);
@@ -210,6 +221,7 @@ try {
             else await page.evaluate((v) => window.__e2.skyT(v), ts + skyShift);
           }
           await adv(32);
+          where = `f${f}-${st}-t${t}`;
           await settle();   // ролики героев встали на свой кадр (время движка стоит)
           const r = await page.evaluate(`(() => { window.__e2.redraw(); const p = window.__e2.pixels(); return { w: p.w, h: p.h, data: (${b64})(p.data) }; })()`);
           if (skyTimes) await page.evaluate(() => window.__e2.skyT(null));

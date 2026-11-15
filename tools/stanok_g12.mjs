@@ -10,6 +10,7 @@
 // Красные случаи: ?break=panel-slow (панель открывается 1,2 с), ?break=plate-cover (плашка на герое).
 // Итог: OUT/g12.json. Код выхода 0 — проблем нет, 1 — есть.
 import puppeteer from 'puppeteer-core';
+import { guard } from './stanok_guard.mjs';
 import http from 'http';
 import fs from 'fs';
 import path from 'path';
@@ -33,6 +34,7 @@ const origin = 'http://127.0.0.1:' + srv.address().port;
 const result = { page: page_, cpu: CPU, query: opt.query || '', problems: [], m: {} };
 const bad = (t) => result.problems.push(t);
 const browser = await puppeteer.launch({ executablePath: opt.chrome, headless: 'new', protocolTimeout: 120000, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--no-sandbox', '--hide-scrollbars'] });
+guard(browser, 'G12');
 try {
   const page = await browser.newPage();
   await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 1, isMobile: true, hasTouch: true });

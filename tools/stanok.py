@@ -36,6 +36,9 @@
   G15 (check, по файлам) — переезд: inscriptions и sale e2 = v1 (доставка надписи пишет в v1; stanok insert --inscription переносит сам),
         точки, их тексты, кадр надписи (?n=), открытка и продажа на странице e2 = CONFIG e1.62 из того же building.json v1
   --chrome none — гейты только по файлам (в службе B-runner Chrome виснет): G1, G6б, G7, G10, G12 и рендер G3 — ПРОПУЩЕНО
+  Сторож Chrome: каждый запуск node + Chrome ≤ --run-timeout / STANOK_RUN_TIMEOUT (900 с), весь гейт ≤ --gate-timeout / STANOK_GATE_TIMEOUT (2400 с; самопроверка гейта —
+        свой бюджет); по таймауту Chrome закрывается (tools/stanok_guard.mjs), гейт КРАСНЫЙ «ТАЙМАУТ …», а не висит
+  python3 tools/stanok.py reap   # погасить сирот прошлых прогонов (headless Chrome puppeteer и tools/stanok_*.mjs без родителя); check о них предупреждает
   python3 tools/stanok.py build   tests/pogos-petros --site DIR # страница e2: DIR/beta/e2/<id>/ + движок DIR/e/<версия>/ + manifest + штамп
   python3 tools/stanok.py build   tests/pogos-petros --site DIR --beta   # страница беты: DIR/beta/tests/<slug>-e2/ + движок DIR/beta/e/<версия>/
   python3 tools/stanok.py beta    tests/pogos-petros [--dry-run]  # ТОЛЬКО советник: бета e2 в main (worktree от origin/main, коммит только этих папок, пуш)
@@ -787,8 +790,86 @@ def gate_g6a(e2=E2):
     return probs
 
 
+# ---------------------------------------------------------------- сторож Chrome-гейтов (16.11: check --selftest висел 40+ мин без вывода)
+# Каждый node-скрипт с Chrome идёт через run_node: своя группа процессов, таймаут на запуск и общий бюджет на гейт.
+# По таймауту — SIGTERM группе (tools/stanok_guard.mjs закрывает Chrome), через 10 с — SIGKILL; гейт краснеет «ТАЙМАУТ», а не висит.
+RUN_TIMEOUT_S = int(os.environ.get('STANOK_RUN_TIMEOUT', '900'))     # один запуск node + Chrome
+GATE_TIMEOUT_S = int(os.environ.get('STANOK_GATE_TIMEOUT', '2400'))  # весь гейт (все его запуски, включая самопроверку)
+_gate = {'name': None, 'deadline': None}
+
+
+def gate_clock(name, budget=None):
+    """Начать отсчёт бюджета гейта name (check и самопроверка зовут перед каждым гейтом)."""
+    import time
+    _gate['name'] = name
+    _gate['deadline'] = time.monotonic() + (budget or GATE_TIMEOUT_S)
+
+
+def run_node(args, label=None):
+    """subprocess.run для node-скриптов с Chrome — с таймаутом. Возвращает CompletedProcess; при таймауте returncode 124 и «ТАЙМАУТ …» в stdout."""
+    import signal
+    import time
+    left = RUN_TIMEOUT_S
+    if _gate['deadline'] is not None:
+        left = min(left, _gate['deadline'] - time.monotonic())
+    tag = label or Path(str(args[1])).stem
+    if left <= 0:
+        return subprocess.CompletedProcess(args, 124, 'ТАЙМАУТ: бюджет гейта %s (%d с) исчерпан до запуска %s' % (_gate['name'], GATE_TIMEOUT_S, tag), '')
+    env = dict(os.environ, STANOK_DEADLINE_S=str(max(5, int(left) - 5)))     # node сам закроет Chrome за 5 с до нашего таймаута
+    t0 = time.monotonic()
+    print('   · %s %s … (≤ %d с)' % (_gate['name'] or '', tag, left), flush=True)
+    p = subprocess.Popen([str(a) for a in args], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env, start_new_session=True)
+    try:
+        out, err = p.communicate(timeout=left)
+        print('     готово за %d с (код %d)' % (time.monotonic() - t0, p.returncode), flush=True)
+        return subprocess.CompletedProcess(args, p.returncode, out, err)
+    except subprocess.TimeoutExpired:
+        for sig, wait in ((signal.SIGTERM, 10), (signal.SIGKILL, 5)):
+            try:
+                os.killpg(p.pid, sig)
+            except (ProcessLookupError, PermissionError):
+                break
+            try:
+                out, err = p.communicate(timeout=wait)
+                break
+            except subprocess.TimeoutExpired:
+                out, err = '', ''
+        msg = 'ТАЙМАУТ: %s не закончил за %d с — остановлен вместе с Chrome' % (tag, left)
+        print('     ' + msg, flush=True)
+        return subprocess.CompletedProcess(args, 124, msg + '\n' + (out or ''), err or '')
+
+
+def stale_chrome():
+    """Сироты прошлых прогонов: headless Chrome puppeteer и node-скрипты станка без живого родителя (ppid 1). Они грузят машину —
+    замеры времени (G12, G4) врут, серии идут вдвое дольше. Список (pid, команда)."""
+    try:
+        out = subprocess.run(['ps', '-axo', 'pid=,ppid=,command='], capture_output=True, text=True, timeout=10).stdout
+    except Exception:
+        return []
+    res = []
+    for line in out.splitlines():
+        parts = line.strip().split(None, 2)
+        if len(parts) == 3 and parts[1] == '1' and ('puppeteer_dev_chrome_profile' in parts[2] or re.search(r'tools/stanok_\w+\.mjs', parts[2])):
+            res.append((int(parts[0]), parts[2][:120]))
+    return res
+
+
+def reap():
+    """stanok.py reap — погасить сирот прошлых прогонов (только ppid 1: headless Chrome puppeteer и tools/stanok_*.mjs)."""
+    import signal
+    st = stale_chrome()
+    for pid, cmd in st:
+        try:
+            os.kill(pid, signal.SIGKILL)
+            print('погашен %d  %s' % (pid, cmd))
+        except (ProcessLookupError, PermissionError) as e:
+            print('не погашен %d: %s' % (pid, e))
+    print('сирот: %d' % len(st))
+    return 0
+
+
 def px(args, chrome):
-    return subprocess.run(['node', str(ROOT / 'tools' / 'stanok_px.mjs')] + [str(a) for a in args] + ['--chrome', chrome], capture_output=True, text=True)
+    return run_node(['node', str(ROOT / 'tools' / 'stanok_px.mjs')] + [str(a) for a in args] + ['--chrome', chrome], 'px ' + str(args[0]))
 
 
 G6_STATES = 'day,sunset,night,snow,rain'     # все 5 состояний (docs/STANOK.md §6, G6): осадки e2 — строго от часов движка
@@ -820,7 +901,9 @@ def g7_run(site, page, chrome, out, frames=None, buttons=None, query=None):
     for k, v in (('frames', frames), ('buttons', buttons), ('query', query)):
         if v:
             args += ['--' + k, str(v)]
-    r = subprocess.run(args, capture_output=True, text=True)
+    r = run_node(args, 'G7' + (' ?' + query if query else ''))
+    if r.returncode == 124:
+        return [r.stdout.strip().split('\n')[0]]
     jp = out / 'g7.json'
     if not jp.is_file():
         return ['прогон G7 не дал отчёта: ' + (r.stdout + r.stderr).strip()[-300:]]
@@ -852,7 +935,9 @@ def g1_run(site, page, chrome, out, frames=None, query=None, n=None):
     for k, v in (('frames', frames), ('query', query), ('n', n)):
         if v:
             args += ['--' + k, str(v)]
-    r = subprocess.run(args, capture_output=True, text=True)
+    r = run_node(args, 'G1' + (' ?' + query if query else ''))
+    if r.returncode == 124:
+        return [r.stdout.strip().split('\n')[0]]
     jp = out / 'g1.json'
     if not jp.is_file():
         return ['прогон G1 не дал отчёта: ' + (r.stdout + r.stderr).strip()[-300:]]
@@ -871,7 +956,9 @@ def g10_run(site, page, chrome, out, frames=None, query=None, states=None):
     for k, v in (('frames', frames), ('query', query), ('states', states)):
         if v:
             args += ['--' + k, str(v)]
-    r = subprocess.run(args, capture_output=True, text=True)
+    r = run_node(args, 'G10' + (' ?' + query if query else ''))
+    if r.returncode == 124:
+        return [r.stdout.strip().split('\n')[0]]
     jp = out / 'g10.json'
     if not jp.is_file():
         return ['прогон G10 не дал отчёта: ' + (r.stdout + r.stderr).strip()[-300:]]
@@ -915,7 +1002,9 @@ def g12_run(site, page, chrome, out, query=None, cpu=4):
     args = ['node', str(ROOT / 'tools' / 'stanok_g12.mjs'), '--site', str(site), '--page', page, '--out', str(out), '--chrome', chrome, '--cpu', str(cpu)]
     if query:
         args += ['--query', query]
-    r = subprocess.run(args, capture_output=True, text=True)
+    r = run_node(args, 'G12' + (' ?' + query if query else ''))
+    if r.returncode == 124:
+        return [r.stdout.strip().split('\n')[0]]
     jp = out / 'g12.json'
     if not jp.is_file():
         return ['прогон G12 не дал отчёта: ' + (r.stdout + r.stderr).strip()[-300:]]
@@ -1133,6 +1222,7 @@ def selftest(bdir, gates, chrome, e1site=None):
     page = build(bdir, site, quiet=True)
     red = lambda probs: len(probs) > 0
     if 'G5' in gates:
+        gate_clock('G5 самопроверка')
         e2 = copy_e2()
         (e2 / 'src' / 'fx' / 'tod.js').write_text((e2 / 'src' / 'fx' / 'tod.js').read_text(encoding='utf-8') + '\n// правка без смены версии\n', encoding='utf-8')
         res.append(('G5', 'правка e2/src без смены VERSION', red(build_engine.check(e2))))
@@ -1146,6 +1236,7 @@ def selftest(bdir, gates, chrome, e1site=None):
         raw = read_building(bdir)[1] + b'\n '
         res.append(('G5', 'настройки изменились после сборки (штамп)', red(gate_g5(site, page, bdir, building_raw=raw))))
     if 'G13' in gates:
+        gate_clock('G13 самопроверка')
         s3 = Path(tempfile.mkdtemp(prefix='stanok-self-'))
         p3 = build(bdir, s3, quiet=True)
         mp = s3 / p3 / 'frames' / 'manifest.json'
@@ -1159,12 +1250,14 @@ def selftest(bdir, gates, chrome, e1site=None):
         os.remove(sorted((s4 / p4 / 'frames').glob('*.webp'))[0])
         res.append(('G13', 'файл из manifest не доехал', red(gate_g13(s4, p4))))
     if 'G8' in gates:
+        gate_clock('G8 самопроверка')
         os.environ['STANOK_BREAK'] = 'schema-unknown'
         try:
             res.append(('G8', 'схема пропускает неизвестные ключи', red(gate_g8(bdir)[0])))
         finally:
             del os.environ['STANOK_BREAK']
     if 'G6' in gates:
+        gate_clock('G6 самопроверка')
         e2 = copy_e2()
         (e2 / 'src' / 'fx' / 'tod_break.js').write_text(BREAK_FX, encoding='utf-8')
         res.append(('G6', '(а) эффект с настоящими часами и Math.random в исходниках', red(gate_g6a(e2))))
@@ -1181,22 +1274,31 @@ def selftest(bdir, gates, chrome, e1site=None):
         else:
             res.append(('G6', '(б) ПРОПУЩЕНО: нет Chrome', None))
     if 'G7' in gates:
+        gate_clock('G7 самопроверка')
         res += selftest_g7(bdir, site, page, chrome)
     if 'G1' in gates:
+        gate_clock('G1 самопроверка')
         res += selftest_g1(bdir, site, page, chrome)
     if 'G10' in gates:
+        gate_clock('G10 самопроверка')
         res += selftest_g10(bdir, site, page, chrome)
     if 'G12' in gates:
+        gate_clock('G12 самопроверка')
         res += selftest_g12(bdir, site, page, chrome)
     if 'G3' in gates:
+        gate_clock('G3 самопроверка')
         res += selftest_g3(bdir, chrome)
     if 'G2' in gates:
+        gate_clock('G2 самопроверка')
         res += stanok_layers.selftest_g2(bdir)
     if 'G9' in gates:
+        gate_clock('G9 самопроверка')
         res += stanok_layers.selftest_g9(bdir)
     if 'G14' in gates:
+        gate_clock('G14 самопроверка')
         res += stanok_actor.selftest_timing(bdir)
     if 'G15' in gates:
+        gate_clock('G15 самопроверка')
         res += selftest_g15(bdir)
     return res
 
@@ -1214,8 +1316,8 @@ def selftest_e1_rain(e1site, chrome, page='kukuruznik', runs=3):
     seen = []
     for n in range(runs):
         out = Path(tempfile.mkdtemp(prefix='stanok-e1rain-'))
-        r = subprocess.run(['node', str(ROOT / 'tools' / 'stanok_look.mjs'), '--site', str(e1site), '--page', page, '--out', str(out), '--chrome', chrome,
-                            '--frames', '0,1', '--states', 'day,snow,rain', '--tilts', 'C'], capture_output=True, text=True)
+        r = run_node(['node', str(ROOT / 'tools' / 'stanok_look.mjs'), '--site', str(e1site), '--page', page, '--out', str(out), '--chrome', chrome,
+                            '--frames', '0,1', '--states', 'day,snow,rain', '--tilts', 'C'], 'look e1.62 дождь')
         shots = sorted((out / page).glob('f*-rain-tC.png'))
         if len(shots) < 2:
             return ('G6', title + ' — прогон не дал снимков: ' + (r.stdout + r.stderr).strip()[-200:], False)
@@ -1283,7 +1385,16 @@ G7_SKY_CASES = [('break=sky-still', 'day', 'стоят', '?break=sky-still — �
 
 
 def check(bdir, gates, chrome, do_selftest, frames=None, out=None, e1site=None):
+    try:
+        sys.stdout.reconfigure(line_buffering=True)     # вывод по строке и в трубе (b-runner, | tee): видно, какой гейт идёт
+    except AttributeError:
+        pass
     bad = 0
+    if chrome:
+        st = stale_chrome()
+        if st:
+            print('ВНИМАНИЕ: висят %d сирот прошлых прогонов (pid %s) — машина нагружена, замеры времени G12 неверны. '
+                  'Погасить: python3 tools/stanok.py reap' % (len(st), ', '.join(str(p) for p, _ in st[:6])), flush=True)
     site = Path(tempfile.mkdtemp(prefix='stanok-check-'))
     page = build(bdir, site, quiet=True)
     def show(g, probs, extra=''):
@@ -1296,23 +1407,29 @@ def check(bdir, gates, chrome, do_selftest, frames=None, out=None, e1site=None):
         else:
             print('%s зелёный%s' % (g, extra))
     if 'G1' in gates:
+        gate_clock('G1')
         if chrome:
             g1out = (Path(out) / 'g1') if out else Path(tempfile.mkdtemp(prefix='stanok-g1-'))
             show('G1', gate_g1(site, page, chrome, g1out, frames), ' (кадры: %s; лист и числа: %s)' % (frames or 'все с ветром', g1out))
         else:
             print('G1 ПРОПУЩЕНО: нет Chrome (ветер проверяется только в браузере)')
     if 'G2' in gates:
+        gate_clock('G2')
         probs, rows = stanok_layers.gate_g2(bdir, frames)
         show('G2', probs, ' (кайма по файлам слоя здания: %d кадров; часть (б) — контур на рендере при наклоне — ещё не в станке)' % len(rows))
     if 'G3' in gates:
+        gate_clock('G3')
         probs, note = gate_g3(bdir, chrome, (Path(out) / 'g3') if out else None)
         show('G3', probs, note)
     if 'G9' in gates:
+        gate_clock('G9')
         probs, rows = stanok_layers.gate_g9(bdir, frames)
         show('G9', probs, ' (версий против дня: %d; наибольший сдвиг %d px)' % (len(rows), max([max(abs(q.get('dx', 0)), abs(q.get('dy', 0))) for q in rows] or [0])))
     if 'G5' in gates:
+        gate_clock('G5')
         show('G5', gate_g5(site, page, bdir))
     if 'G6' in gates:
+        gate_clock('G6')
         probs = gate_g6a()
         if chrome:
             probs += gate_g6b(site, page, chrome)
@@ -1320,32 +1437,39 @@ def check(bdir, gates, chrome, do_selftest, frames=None, out=None, e1site=None):
         else:
             show('G6', probs, ' — только (а) поиск по исходникам; (б) два прогона ПРОПУЩЕНО: нет Chrome')
     if 'G7' in gates:
+        gate_clock('G7')
         if chrome:
             g7out = Path(out) if out else Path(tempfile.mkdtemp(prefix='stanok-g7-'))
             show('G7', gate_g7(site, page, chrome, g7out, frames), ' (кадры: %s; листы и числа: %s)' % (frames or 'все', g7out))
         else:
             print('G7 ПРОПУЩЕНО: нет Chrome (кнопки проверяются только в браузере)')
     if 'G10' in gates:
+        gate_clock('G10')
         if chrome:
             g10out = (Path(out) / 'g10') if out else Path(tempfile.mkdtemp(prefix='stanok-g10-'))
             show('G10', gate_g10(site, page, chrome, g10out, bdir, frames), ' (кадры: %s; листы и числа: %s)' % (frames or 'с изюминками', g10out))
         else:
             print('G10 ПРОПУЩЕНО: нет Chrome (живость проверяется только в браузере)')
     if 'G12' in gates:
+        gate_clock('G12')
         if chrome:
             g12out = (Path(out) / 'g12') if out else Path(tempfile.mkdtemp(prefix='stanok-g12-'))
             show('G12', g12_run(site, page, chrome, g12out), ' (панель ≤ 300 мс при ×4, плашка 3 с; числа: %s)' % g12out)
         else:
             print('G12 ПРОПУЩЕНО: нет Chrome (панель и плашка проверяются только в браузере)')
     if 'G8' in gates:
+        gate_clock('G8')
         probs, n = gate_g8(bdir)
         show('G8', probs, ' (%d испорченных настроек + целые)' % n)
     if 'G13' in gates:
+        gate_clock('G13')
         show('G13', gate_g13(site, page))
     if 'G14' in gates:
+        gate_clock('G14')
         probs, n = stanok_actor.gate_timing(bdir, [f['name'] for i, f in enumerate(read_building(bdir)[0]['frames']) if str(i) in frames.split(',')] if frames else None)
         show('G14', probs, ' (роликов шоу и героев сверено с таймингами и масками: %d)' % n)
     if 'G15' in gates:
+        gate_clock('G15')
         probs, note = gate_g15(bdir, site, page)
         show('G15', probs, note)
     if do_selftest:
@@ -1618,6 +1742,8 @@ def main(argv):
         else:
             pos.append(rest[i])
         i += 1
+    if cmd == 'reap':                                            # погасить сирот прошлых прогонов (headless Chrome, stanok_*.mjs с ppid 1)
+        return reap()
     if cmd == 'check' and opt.get('story'):                      # гейт пакета здания (S1): stanok.py check --story <slug> [--selftest]
         return check_story(opt['story'], bool(opt.get('selftest')))
     if cmd == 'channel' and opt.get('verify'):                  # гейт готового пакета контента: stanok.py channel --verify content/raw/<slug>
@@ -1644,6 +1770,9 @@ def main(argv):
             stanok_pack.status(slug)
         return 0
     bdir = pos[0].rstrip('/') or '/'          # абсолютный путь (временная копия здания) остаётся абсолютным
+    global RUN_TIMEOUT_S, GATE_TIMEOUT_S
+    RUN_TIMEOUT_S = int(opt.get('run-timeout', RUN_TIMEOUT_S))        # --run-timeout С — один запуск node + Chrome
+    GATE_TIMEOUT_S = int(opt.get('gate-timeout', GATE_TIMEOUT_S))     # --gate-timeout С — весь гейт
     chrome = None if opt.get('chrome') == 'none' else chrome_path(opt.get('chrome'))     # --chrome none — только гейты по файлам (Chrome под службой виснет)
     if cmd == 'migrate':
         migrate(bdir)

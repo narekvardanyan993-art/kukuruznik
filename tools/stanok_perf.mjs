@@ -8,6 +8,7 @@
 // 3) То же на ступенях ?tier=lite и ?tier=min (G4: полная ≥ 50 fps на ×4, лёгкая ≥ 30 fps на ×6).
 // Итог — markdown-таблица OUT; код выхода 1, если нарушен порог G4 (кадр A в снег: ×4 full ≥ 50 или ×6 lite ≥ 30). Время настоящее: виртуальных часов нет.
 import puppeteer from 'puppeteer-core';
+import { guard } from './stanok_guard.mjs';
 import http from 'http';
 import fs from 'fs';
 import path from 'path';
@@ -31,6 +32,7 @@ const srv = http.createServer((q, r) => {
 await new Promise((res) => srv.listen(0, '127.0.0.1', res));
 const origin = 'http://127.0.0.1:' + srv.address().port;
 const browser = await puppeteer.launch({ executablePath: opt.chrome, headless: 'new', protocolTimeout: 600000, args: ['--use-angle=metal', '--ignore-gpu-blocklist', '--enable-gpu', '--hide-scrollbars'] });
+guard(browser, 'perf');
 const rows = [], load = [], problems = [];
 async function open(query, cpu) {
   const page = await browser.newPage();

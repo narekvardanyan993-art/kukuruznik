@@ -15,6 +15,7 @@
 // Итог: OUT/g1.json (числа и проблемы) и OUT/wind_<кадр>.png — лист: без ветра | в самый сильный момент с ветром | где изменилось (красным — вне кроны).
 // Код выхода 0 — проблем нет, 1 — есть.
 import puppeteer from 'puppeteer-core';
+import { guard } from './stanok_guard.mjs';
 import http from 'http';
 import fs from 'fs';
 import path from 'path';
@@ -57,6 +58,7 @@ function dilate(m, w, h, r) {
 }
 
 const browser = await puppeteer.launch({ executablePath: opt.chrome, headless: 'new', protocolTimeout: 900000, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--no-sandbox', '--hide-scrollbars', '--disable-features=CanvasNoise'] });
+guard(browser, 'G1');
 const page = await browser.newPage();
 const problems = [], report = { page: page_, query: opt.query || '', delta: DELTA, frames: [] };
 page.on('pageerror', (e) => problems.push('ошибка JS: ' + String(e.message).slice(0, 200)));

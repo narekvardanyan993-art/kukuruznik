@@ -7,6 +7,7 @@
 // Итог: <out>/<страница>/f<N>-<состояние>-t<L|C|R>.png и <out>/<страница>/shots.json (sha256 каждого PNG).
 // Использование: node stanok_look.mjs --site DIR --page kukuruznik --out DIR --chrome PATH [--frames 0,1] [--states day,snow] [--tilts C]
 import puppeteer from 'puppeteer-core';
+import { guard } from './stanok_guard.mjs';
 import http from 'http';
 import fs from 'fs';
 import path from 'path';
@@ -93,6 +94,7 @@ async function main() {
   const srv = await serve(opt.site);
   const origin = 'http://127.0.0.1:' + srv.port;
   const browser = await puppeteer.launch({ executablePath: opt.chrome, headless: 'new', protocolTimeout: 900000, args: [...gl, ...common] });
+  guard(browser, 'look');
   const outDir = path.join(opt.out, opt.page.replace(/\//g, '_'));
   fs.mkdirSync(outDir, { recursive: true });
   const ctx = await browser.createBrowserContext();

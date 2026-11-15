@@ -17,6 +17,7 @@
 // Итог: OUT/g7.json (числа и проблемы) и OUT/sheet_<кадр>.png — лист: столбец на кнопку, снимок страницы с интерфейсом.
 // Код выхода 0 — проблем нет, 1 — есть.
 import puppeteer from 'puppeteer-core';
+import { guard } from './stanok_guard.mjs';
 import http from 'http';
 import fs from 'fs';
 import path from 'path';
@@ -43,6 +44,7 @@ const origin = 'http://127.0.0.1:' + srv.address().port;
 const W = 390, H = 844;
 
 const browser = await puppeteer.launch({ executablePath: opt.chrome, headless: 'new', protocolTimeout: 900000, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--no-sandbox', '--hide-scrollbars', '--disable-features=CanvasNoise'] });
+guard(browser, 'G7');
 const page = await browser.newPage();
 const jsErrors = [];
 page.on('pageerror', (e) => jsErrors.push('ошибка JS: ' + String(e.message).slice(0, 200)));
@@ -149,7 +151,8 @@ try {
         else if (st.sd < 0.03) bad(label + ': на месте изюминки «' + A.id + '» пусто');
       }
     };
-    const settle = async () => { for (let k = 0; k < 400; k++) { const p = await page.evaluate(() => { window.__e2.redraw(); return window.__e2.pending(); }); if (!p) return; await sleep(25); } };
+    // по настоящим часам, опрос раз в 200 мс (частый redraw в swiftshader не даёт перемотке ролика закончиться — см. stanok_px.mjs settle)
+    const settle = async () => { const t0 = Date.now(); for (;;) { const p = await page.evaluate(() => { window.__e2.redraw(); return window.__e2.pending(); }); if (!p || Date.now() - t0 > 30000) return; await sleep(200); } };
     const sheet = async (label) => {   // лист — с героями (их ролики встали на свой кадр); после снимка герои снова выключены
       await page.evaluate(() => { window.__e2.off('actors', false); window.__e2.off('wind', false); window.__e2.redraw(); }); await settle();
       sheets.push({ label, png: PNG.sync.read(await page.screenshot({ type: 'png' })) }); await heroes(label);

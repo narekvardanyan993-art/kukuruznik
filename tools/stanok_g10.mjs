@@ -11,6 +11,7 @@
 //   тап       — у героя с hit: настоящий тап пальцем по месту → идёт ролик тапа.
 // Итог: OUT/g10.json и OUT/g10_<кадр>.png (лист: столбец на состояние, кусок экрана с героями). Код выхода 0 — проблем нет, 1 — есть.
 import puppeteer from 'puppeteer-core';
+import { guard } from './stanok_guard.mjs';
 import http from 'http';
 import fs from 'fs';
 import path from 'path';
@@ -40,6 +41,7 @@ await new Promise((res) => srv.listen(0, '127.0.0.1', res));
 const origin = 'http://127.0.0.1:' + srv.address().port;
 const W = 390, H = 844;
 const browser = await puppeteer.launch({ executablePath: opt.chrome, headless: 'new', protocolTimeout: 900000, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--no-sandbox', '--hide-scrollbars', '--disable-features=CanvasNoise'] });
+guard(browser, 'G10');
 const page = await browser.newPage();
 const jsErrors = [];
 page.on('pageerror', (e) => jsErrors.push('ошибка JS: ' + String(e.message).slice(0, 200)));
@@ -50,12 +52,14 @@ fs.mkdirSync(out, { recursive: true });
 const b64 = `(px) => { let s = ''; const C = 0x8000; for (let i = 0; i < px.length; i += C) s += String.fromCharCode.apply(null, px.subarray(i, i + C)); return btoa(s); }`;
 const adv = (ms) => page.evaluate((m) => window.__e2.advance(m), ms);
 async function settle() {   // ролики героев встали на свой кадр (реальное ожидание, время движка стоит)
-  for (let i = 0; i < 400; i++) {
+  // по настоящим часам, опрос раз в 200 мс: частый redraw в swiftshader не даёт перемотке ролика закончиться (см. stanok_px.mjs settle)
+  const t0 = Date.now();
+  for (;;) {
     const p = await page.evaluate(() => { window.__e2.redraw(); return window.__e2.pending(); });
     if (!p) return true;
-    await sleep(25);
+    if (Date.now() - t0 > 30000) return false;
+    await sleep(200);
   }
-  return false;
 }
 function decode(r) { const buf = Buffer.from(r.data, 'base64'), flip = Buffer.alloc(buf.length), row = r.w * 4; for (let y = 0; y < r.h; y++) buf.copy(flip, y * row, (r.h - 1 - y) * row, (r.h - y) * row); return { w: r.w, h: r.h, d: flip }; }
 async function shot() { await settle(); return decode(await page.evaluate(`(() => { window.__e2.redraw(); const p = window.__e2.pixels(); return { w: p.w, h: p.h, data: (${b64})(p.data) }; })()`)); }
