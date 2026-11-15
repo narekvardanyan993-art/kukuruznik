@@ -8,15 +8,51 @@
 <meta name="build-stamp" content="{{STAMP}}">
 <title>{{TITLE}} · e2</title>
 <style>
-  /* Страница e2: сцена, кнопки состояний, точки, надписи (?n=), открытка (П5). Панель, плашка, язык — П6 (docs/STANOK.md §7). */
+  /* Страница e2: сцена, кнопки состояний, точки, надписи (?n=), открытка (П5). Панель и плашка — П6 (core/ui.js). */
   html, body { margin: 0; height: 100%; background: #f5ecda; overflow: hidden; }
   #stage { position: fixed; inset: 0; touch-action: none; }
   #stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-  #bar { position: fixed; left: 0; right: 0; bottom: calc(env(safe-area-inset-bottom, 0px) + 10px); display: flex; gap: 5px; justify-content: center; z-index: 5; }
-  #bar button { font: 13px/1 Georgia, serif; padding: 9px 7px; border: 1px solid #2f2a25; border-radius: 3px; background: rgba(248, 241, 224, .93); color: #2f2a25; }
-  #bar button.on { background: #2f2a25; color: #f8f1e0; }
-  #bar button:disabled { opacity: .35; }
-  html[data-ui="0"] #bar { display: none; }
+  /* Нижний ряд: ‹ меню › — всё остальное (время суток, погода, «до и после», открытка) в панели, которая открывается по тапу (core/ui.js, docs/STANOK.md §5.4) */
+  #bar { position: fixed; left: 0; right: 0; bottom: calc(env(safe-area-inset-bottom, 0px) + 10px); display: flex; gap: 14px; justify-content: center; align-items: center; z-index: 5; pointer-events: none; }
+  #bar button { pointer-events: auto; touch-action: manipulation; -webkit-tap-highlight-color: transparent; font: 24px/1 Georgia, serif; box-sizing: border-box; min-width: 48px; height: 48px; padding: 0; border: 1.5px solid #2f2a25; border-radius: 50%;
+    background: rgba(248, 241, 224, .93); color: #2f2a25; box-shadow: 2px 2px 0 rgba(47, 42, 37, .85); transition: transform 120ms var(--ease), box-shadow 120ms; }
+  #bar button:active { transform: translate(1px, 1px); box-shadow: 1px 1px 0 rgba(47, 42, 37, .85); }
+  #bar #menuBtn { width: 58px; height: 58px; border-radius: 6px; display: flex; align-items: center; justify-content: center; }
+  #menuBtn svg { width: 34px; height: 34px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+  #menuBtn .m-x { display: none; }
+  body.panel-open #menuBtn .m-l, body.show-on #menuBtn .m-l { display: none; }
+  body.panel-open #menuBtn .m-x { display: block; }
+  body.show-on:not(.panel-open) #menuBtn .m-x { display: none; }
+  #menuBtn .m-s { display: none; fill: currentColor; stroke: none; }
+  body.show-on:not(.panel-open) #menuBtn .m-s { display: block; }
+  html[data-ui="0"] #bar, html[data-ui="0"] #panel, html[data-ui="0"] #panelScrim, html[data-ui="0"] #plate, html[data-ui="0"] #plateTag { display: none; }
+  /* Панель: бумага с карандашной рамкой над нижним рядом. Содержимое видно и нажимается сразу (opacity/transform за ≤ 220 мс, строки без задержек); закрытие — быстрее открытия */
+  #panelScrim { position: fixed; inset: 0; z-index: 10; display: none; }
+  body.panel-open #panelScrim { display: block; }
+  #panel { position: fixed; z-index: 11; left: 50%; bottom: calc(env(safe-area-inset-bottom, 0px) + 80px); width: min(calc(100vw - 20px), 420px); box-sizing: border-box; display: grid; gap: 8px; padding: 10px;
+    background: var(--paper); border: 2px solid var(--ink); border-radius: 6px; box-shadow: 3px 3px 0 var(--ink); font: 16px/1.15 var(--font);
+    opacity: 0; visibility: hidden; pointer-events: none; transform: translate(-50%, 14px); transition: opacity 110ms linear, transform 120ms ease-in, visibility 0s 120ms; }
+  body.panel-open #panel { opacity: 1; visibility: visible; pointer-events: auto; transform: translate(-50%, 0); transition: opacity 160ms linear, transform 220ms var(--ease), visibility 0s; }
+  html.no-anim #panel, html.no-anim #plate, html.no-anim #plateTag { transition: none !important; }
+  #panel .pn-row { display: grid; gap: 6px; grid-auto-flow: column; grid-auto-columns: 1fr; }
+  #panel button { font: inherit; min-height: 48px; padding: 6px 4px; color: var(--ink); background: transparent; border: 1px solid var(--ink); border-radius: 3px; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+  #panel button.on { background: var(--ink); color: var(--paper); }
+  #panel button:disabled { opacity: .35; }
+  #panel #cardBtn { position: static; display: block; width: 100%; }
+  #panel .pn-row:empty { display: none; }
+  #pnCard:not(:has(#cardBtn:not([hidden]))) { display: none; }   /* пока открытка не готова (или её нет у здания) — строки нет */
+  /* Плашка (название + подпись кадра): 3 с при входе на кадр, потом бирка. Место выбирает core/ui.js по карте изюминок кадра */
+  #plate { position: fixed; z-index: 4; left: 50%; box-sizing: border-box; max-width: min(86vw, 380px); padding: 8px 14px; text-align: center; color: var(--ink); background: rgba(245, 236, 218, .92);
+    border: 1.5px solid var(--ink); border-radius: 4px; display: grid; gap: 2px; pointer-events: none; opacity: 0; visibility: hidden; transform: translate(-50%, -4px); transition: opacity 300ms var(--ease), transform 300ms var(--ease), visibility 0s 300ms; }
+  #plate.on { opacity: 1; visibility: visible; transform: translate(-50%, 0); transition-delay: 0s; }
+  #plate b { font: 700 16px/1.2 var(--font); } #plate span { font: 400 13px/1.25 var(--font); }
+  #plate.pos-top, #plateTag.pos-top { top: calc(env(safe-area-inset-top, 0px) + 72px); }
+  #plate.pos-bottom { bottom: calc(env(safe-area-inset-bottom, 0px) + 80px); }
+  #plateTag.pos-bottom { bottom: calc(env(safe-area-inset-bottom, 0px) + 80px); }
+  #plateTag { position: fixed; z-index: 4; left: 10px; max-width: 46vw; min-height: 32px; box-sizing: border-box; padding: 4px 10px; font: 400 13px/1.2 var(--font); color: var(--ink); background: rgba(245, 236, 218, .85);
+    border: 1px solid rgba(47, 42, 37, .7); border-radius: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; touch-action: manipulation; opacity: 0; visibility: hidden; transition: opacity 300ms var(--ease), visibility 0s 300ms; }
+  #plateTag.on { opacity: 1; visibility: visible; transition-delay: 0s; }
+  @media (prefers-reduced-motion: reduce) { #panel, #plate { transition-duration: 1ms; } }
   /* Шрифт открытки и карточек — Noto Serif (OFL, fonts/LICENSE.txt), как у e1.62; файлы рядом с движком e/<версия>/fonts/ */
   @font-face { font-family: "Chka Serif"; font-style: normal; font-weight: 400 700; font-display: swap;
     src: url({{ENGINE}}fonts/NotoSerif-latin.woff2?v={{VERSION}}) format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
@@ -50,9 +86,7 @@
   #gl { transition: filter 650ms var(--ease); }
   #stage.reading #gl { filter: brightness(0.6) saturate(0.4) blur(6px); }
   @media (prefers-reduced-motion: reduce) { .hs-dot::after { display: none; } }
-  /* Открытка (fx/postcard.js): кнопка сверху справа, окно снизу — превью лица и оборота, «Добавить оборот», «Сохранить» */
-  #cardBtn { position: fixed; top: calc(env(safe-area-inset-top, 0px) + 10px); right: 10px; z-index: 8; min-height: 44px; padding: 0 12px;
-    font: 15px/1 var(--font); color: var(--ink); background: rgba(248, 241, 224, .93); border: 1px solid var(--ink); border-radius: 3px; }
+  /* Открытка (fx/postcard.js): кнопка живёт в панели (#pnCard), окно снизу — превью лица и оборота, «Добавить оборот», «Сохранить» */
   #cardBtn[hidden] { display: none; }
   /* «Оставить надпись» (fx/inscriptions.js, E2.Sale) — настоящая кнопка на витрину: охра акварели + карандашная рамка и тень, видна после первого действия */
   #saleBtn { position: fixed; top: calc(env(safe-area-inset-top, 0px) + 10px); left: 10px; z-index: 8; box-sizing: border-box; min-height: 52px; max-width: calc(100vw - 130px);
@@ -86,16 +120,45 @@
 <div id="stage"></div>
 <div id="bar">
   <button type="button" data-go="-1" aria-label="prev">‹</button>
-  <button type="button" data-tod="day" class="on">День</button>
-  <button type="button" data-tod="sunset">Закат</button>
-  <button type="button" data-tod="night">Ночь</button>
-  <button type="button" data-wx="snow">Снег</button>
-  <button type="button" data-wx="rain">Дождь</button>
-  <button type="button" data-show aria-label="show">▶</button>
+  <button type="button" id="menuBtn" aria-label="menu" aria-expanded="false" aria-controls="panel">
+    <svg viewBox="0 0 32 32" aria-hidden="true"><g class="m-l"><path d="M5.5 9.5 Q16 7.6 26.5 9.6"/><path d="M5.5 16.2 Q16 18 26.5 15.8"/><path d="M5.5 22.6 Q16 21 26.5 22.8"/></g><g class="m-x"><path d="M8 8.5 Q16 16 24 23.5"/><path d="M24 8.2 Q16 16 8 23.8"/></g><rect class="m-s" x="9" y="9" width="14" height="14" rx="1.5"/></svg>
+  </button>
   <button type="button" data-go="1" aria-label="next">›</button>
 </div>
+<div id="panelScrim"></div>
+<div id="panel" role="dialog" aria-label="menu">
+  <div class="pn-row" id="pnTod">
+    <button type="button" data-tod="day" class="on">День</button>
+    <button type="button" data-tod="sunset">Закат</button>
+    <button type="button" data-tod="night">Ночь</button>
+  </div>
+  <div class="pn-row" id="pnWx">
+    <button type="button" data-wx="snow">Снег</button>
+    <button type="button" data-wx="rain">Дождь</button>
+    <button type="button" data-show>До и после</button>
+  </div>
+  <div class="pn-row" id="pnCard"></div>
+</div>
+<div id="plate" aria-live="polite"><b id="plateT"></b><span id="plateC"></span></div>
+<button type="button" id="plateTag"></button>
 <script>if (/[?&]ui=0/.test(location.search)) document.documentElement.setAttribute('data-ui', '0');
 window.E2_BUILDING = {{CONFIG}};</script>
+<script>
+/* Скорость (П6): файлы первого кадра начинают качаться сразу, параллельно с движком, а не после его запуска и старта воркера. Те же адреса и тот же режим запроса (fetch,
+   cors, cookie своего сайта), что у воркера подготовки (core/prep.js), — браузер берёт файл из своей предзагрузки, второй раз не качает. Личная ссылка ?n= — другой первый кадр: не угадываем. */
+(function () {
+  try {
+    var c = window.E2_BUILDING, q = /[?&]f=(\d+)/.exec(location.search), n = /[?&]n=/.test(location.search), i = q ? +q[1] : 0, f = c && c.frames && c.frames[i];
+    if (n || !f || !f.files || /[?&]noworker=1/.test(location.search)) return;
+    var keys = ['color', 'depth', 'bg', 'building', 'env', 'win', 'lights'];
+    if (f.effects && f.effects.wind && f.effects.wind.on) keys.push('crown', 'windfield');
+    keys.forEach(function (k) {
+      if (typeof f.files[k] !== 'string') return;
+      var l = document.createElement('link'); l.rel = 'preload'; l.as = 'fetch'; l.crossOrigin = 'anonymous'; l.href = new URL(f.files[k], location.href).href; document.head.appendChild(l);
+    });
+  } catch (e) { /* без предзагрузки страница работает как раньше */ }
+})();
+</script>
 <script src="{{ENGINE}}viewer.js?v={{VERSION}}"></script>
 </body>
 </html>

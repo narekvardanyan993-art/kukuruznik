@@ -1,0 +1,152 @@
+#!/usr/bin/env python3
+"""Тесты П6 «Скорость и интерфейс» (без браузера): панель и плашка в e2/src/core/ui.js сходятся с разметкой e2/page.html, предзагрузка первого кадра
+берёт те же файлы, что движок, G12 и замер скорости подключены в станок, миниатюра дня не считается, часы — только в core/clock.js (G6а).
+Зелёный путь и красные случаи (поломанная копия обязана покраснеть). Браузерные проверки — G12 и `stanok.py perf` на Маке.
+
+  python3 tools/test_stanok_p6.py            # код выхода 0 — зелёные
+"""
+import json
+import re
+import sys
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import stanok                          # noqa: E402
+import build_engine                    # noqa: E402
+
+ROOT = Path(__file__).resolve().parent.parent
+E2 = ROOT / 'e2'
+UI = (E2 / 'src/core/ui.js').read_text(encoding='utf-8')
+PAGE = (E2 / 'page.html').read_text(encoding='utf-8')
+OK, BAD = [], []
+
+
+def t(name, fn):
+    try:
+        fn()
+        OK.append(name)
+    except AssertionError as e:
+        BAD.append('%s: %s' % (name, e))
+
+
+def ids_in_ui(src):
+    return set(re.findall(r"\$\('(\w+)'\)", src))
+
+
+def ids_in_page(html):
+    return set(re.findall(r'id="(\w+)"', html))
+
+
+def test_ids_match():
+    missing = ids_in_ui(UI) - ids_in_page(PAGE) - {'cardBtn', 'hsPopup'}   # cardBtn и hsPopup создают эффекты (postcard, hotspots)
+    assert not missing, 'ui.js ждёт элементы, которых нет в page.html: %s' % sorted(missing)
+
+
+def test_ids_red():
+    broken = PAGE.replace('id="panelScrim"', 'id="panelScrimX"')
+    assert ids_in_ui(UI) - ids_in_page(broken) - {'cardBtn', 'hsPopup'}, 'потеря #panelScrim не замечена'
+
+
+def test_buttons_for_old_gates():
+    for sel in ('data-tod="day"', 'data-tod="sunset"', 'data-tod="night"', 'data-wx="snow"', 'data-wx="rain"', 'data-show', 'data-go="-1"', 'data-go="1"'):
+        assert sel in PAGE, 'нет кнопки %s (G7 нажимает её по этому селектору)' % sel
+    assert re.search(r'id="panel"[^>]*>(?:(?!id="bar").)*data-tod="day"', PAGE, re.S), 'кнопки времени суток должны лежать внутри #panel'
+
+
+def test_translations():
+    for k in ('day', 'sunset', 'night', 'snow', 'rain', 'show', 'menu', 'stop', 'prev', 'next'):
+        m = re.search(r"\b%s: \{ hy: '([^']+)', ru: '([^']+)', en: '([^']+)' \}" % k, UI)
+        assert m and all(m.groups()), 'нет перевода «%s» на hy/ru/en' % k
+
+
+def test_plate_rules():
+    assert 'plateUntil = E2.Clock.now() + 3000' in UI, 'плашка не 3 с'
+    assert re.search(r'#plate \{[^}]*transition: opacity 300ms', PAGE), 'плашка гаснет не за 300 мс'
+    assert 'place(tag' in UI and 'place(plate' in UI, 'плашка и бирка должны выбирать место по изюминкам'
+    assert 'busy()' in UI and 'show0.run' in UI, 'плашка должна прятаться во время шоу'
+
+
+def test_panel_timings():
+    m = re.search(r'body\.panel-open #panel \{[^}]*transition: opacity (\d+)ms linear, transform (\d+)ms', PAGE)
+    assert m, 'не нашли переход открытия панели'
+    assert int(m.group(1)) <= 250 and int(m.group(2)) <= 450, 'панель открывается дольше бюджета (§5.4: содержимое ≤ 250 мс, вся анимация ≤ 450 мс)'
+    c = re.search(r'\n  #panel \{[^}]*transition: opacity (\d+)ms linear, transform (\d+)ms', PAGE)
+    assert c and int(c.group(2)) <= 0.6 * int(m.group(2)) + 1, 'закрытие должно быть ≤ 60 % открытия'
+
+
+def test_timing_red():
+    slow = PAGE.replace('transform 220ms var(--ease), visibility 0s; }', 'transform 900ms var(--ease), visibility 0s; }', 1)
+    assert slow != PAGE, 'в тесте не нашли, что замедлять'
+    m = re.search(r'body\.panel-open #panel \{[^}]*transition: opacity (\d+)ms linear, transform (\d+)ms', slow)
+    assert m and int(m.group(2)) > 450, 'медленная панель не распознана'
+
+
+def test_preload_matches_engine():
+    m = re.search(r"var keys = \[([^\]]*)\]", PAGE)
+    page_keys = set(re.findall(r"'(\w+)'", m.group(1)))
+    # что грузит первый кадр: parallax.frameFiles (color, depth, bg, building, env, win) + lights; ветер (crown, windfield) — условно
+    px = (E2 / 'src/fx/parallax.js').read_text(encoding='utf-8')
+    for k in re.findall(r'f\.files\.(\w+)', re.search(r'frameFiles: function \(f\) \{ return \{[^\n]*', px).group(0)):
+        assert k in page_keys, 'предзагрузка не знает файла «%s», который первый кадр грузит' % k
+    assert 'lights' in page_keys and "'crown', 'windfield'" in PAGE
+    assert re.search(r"/\[\?&\]n=/", PAGE), 'личная ссылка ?n= — другой первый кадр, предзагрузку надо пропускать'
+    assert "l.crossOrigin = 'anonymous'" in PAGE and "l.as = 'fetch'" in PAGE, 'режим предзагрузки должен совпадать с fetch воркера'
+
+
+def test_thumb_off():
+    prep = (E2 / 'src/core/prep.js').read_text(encoding='utf-8')
+    assert 'var thumb = makeThumbBlob' not in prep, 'миниатюра дня снова считается (в e2 её никто не читает)'
+    for p in (E2 / 'src').rglob('*.js'):
+        if p.name != 'prep.js':
+            assert '.thumb' not in p.read_text(encoding='utf-8'), '%s читает thumb' % p.name
+
+
+def test_clock_only():
+    probs = stanok.gate_g6a(E2)
+    assert not probs, 'часы и случайность вне core/clock.js: %s' % probs[:3]
+
+
+def test_gate_registered():
+    s = (ROOT / 'tools/stanok.py').read_text(encoding='utf-8')
+    assert "'G1,G2,G3,G5,G6,G7,G8,G9,G10,G12,G13,G14,G15'" in s, 'G12 не в списке гейтов по умолчанию'
+    assert 'G12_CASES' in s and 'def selftest_g12' in s and "if 'G12' in gates:" in s
+    assert "E2.brk('panel-slow')" in UI and "E2.brk('plate-cover')" in UI, 'красные случаи G12 должны жить в ui.js'
+    assert ' perf,' in s.split('COMMANDS = ')[1].split('\n')[0], 'perf нет в списке команд'
+    for f in ('stanok_g12.mjs', 'stanok_perf.mjs'):
+        assert (ROOT / 'tools' / f).is_file()
+
+
+def test_g7_taps_through_panel():
+    g7 = (ROOT / 'tools/stanok_g7.mjs').read_text(encoding='utf-8')
+    assert "closest('#panel')" in g7 and "tapAt('#menuBtn')" in g7, 'G7 должен открывать панель настоящим тапом по меню'
+    assert '#plate.on' in g7 and '#plateTag.on' in g7, 'G7 должен проверять плашку и бирку на пересечение с изюминками'
+
+
+def test_engine_built():
+    probs = build_engine.check()
+    assert not probs, 'движок не собран: %s' % probs
+
+
+def test_page_builds():
+    tmp = Path(tempfile.mkdtemp(prefix='p6-'))
+    page = stanok.build('tests/pogos-petros', tmp, quiet=True)
+    h = (tmp / page / 'index.html').read_text(encoding='utf-8')
+    assert 'id="menuBtn"' in h and 'id="plate"' in h and 'E2_BUILDING' in h
+    c = json.loads(re.search(r'window.E2_BUILDING = (\{.*?\});\n?</script>', h, re.S).group(1))
+    f = c['frames'][0]['files']
+    for k in ('color', 'depth', 'bg', 'building', 'env', 'win'):
+        assert f.get(k) and '?v=' in f[k], 'в собранной странице у первого кадра нет «%s» с ?v=' % k
+    assert c['frames'][0].get('caption', {}).get('hy'), 'у первого кадра нет подписи hy (плашка)'
+    assert c['meta']['title']['hy'], 'нет названия здания для плашки'
+
+
+for n, fn in list(globals().items()):
+    if n.startswith('test_') and callable(fn):
+        t(n, fn)
+for n in OK:
+    print('  ок   ' + n)
+for b in BAD:
+    print('  КРАСНЫЙ ' + b)
+print('П6: %d зелёных, %d красных' % (len(OK), len(BAD)))
+sys.exit(1 if BAD else 0)

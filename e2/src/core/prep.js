@@ -462,8 +462,8 @@
       // список окон главного здания (центр и размер, доли кадра) — для «живых» деталей ночью
       var winList = (env.winsT || []).map(function (q) { return { u: q.cx / env.ew, v: q.cy / env.eh, w: q.bw / env.ew, h: q.bh / env.eh }; });
       STATE[i] = { w: bld.w, h: bld.h, alpha: bld.alpha, dayPx: bld.dayPx, plate: bld.plate, ew: env.ew, eh: env.eh, winList: winList };
-      var thumb = makeThumbBlob(imgs[0], env, i);
-      return Promise.resolve(thumb).then(function (tb) {
+      // миниатюра дня (makeThumbBlob) нужна была e1.62 для ленты кадров; в e2 её никто не читает — не считаем (экономия на каждом кадре, П6)
+      return Promise.resolve(null).then(function (tb) {
         var out = {
           w: bld.w, h: bld.h, depth: depth, kB: bld.meanD * 2 - 1, dB: bld.meanD,
           ground: bld.ground, bldPm: bld.bldPm, gpuDepth: env.gpuDepth, swayRows: !!env.swayRows, windRows: !!env.windRows, ew: env.ew, eh: env.eh, emis: env.emis,

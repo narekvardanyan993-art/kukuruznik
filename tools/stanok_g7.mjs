@@ -58,13 +58,22 @@ async function shot() {   // пиксели сцены (холст WebGL), ст�
   for (let y = 0; y < r.h; y++) buf.copy(flip, y * row, (r.h - 1 - y) * row, (r.h - y) * row);
   return { w: r.w, h: r.h, d: flip };
 }
-async function tap(sel) {   // настоящий тап пальцем по кнопке интерфейса
+async function tapAt(sel) {
   const el = await page.$(sel);
   if (!el) return false;
   const bb = await el.boundingBox();
   if (!bb) return false;
   await page.touchscreen.tap(bb.x + bb.width / 2, bb.y + bb.height / 2);
   return true;
+}
+async function tap(sel) {   // настоящий тап пальцем по кнопке интерфейса; кнопка в панели (e2.0.9) — настоящим тапом по меню открыть панель, нажать, настоящим тапом закрыть
+  const inPanel = await page.evaluate((s) => { const e = document.querySelector(s); return !!e && !!e.closest('#panel'); }, sel);
+  if (!inPanel) return tapAt(sel);
+  if (!(await tapAt('#menuBtn'))) return false;
+  await sleep(450);                                  // переходы панели идут по настоящим часам браузера, не по виртуальным
+  const ok = await tapAt(sel);
+  await tapAt('#menuBtn'); await sleep(300);          // закрыть: панель не должна попасть на снимки листа
+  return ok;
 }
 const lumAt = (s, i) => (0.299 * s.d[i] + 0.587 * s.d[i + 1] + 0.114 * s.d[i + 2]) / 255;
 function stats(s, box) {   // box [x0, y0, x1, y1] в пикселях; среднее: яркость, «тепло» (R − B), разброс яркости, доля «белого»
@@ -123,7 +132,7 @@ try {
     const heroes = async (label) => {
       const d = await page.evaluate(() => window.__e2.fx('actors'));
       if (!d || !d.actors.length) return;
-      const ui = await page.evaluate(() => Array.prototype.filter.call(document.querySelectorAll('#bar button'), (b) => b.offsetParent !== null).map((b) => { const r = b.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom, b.textContent.trim() || b.getAttribute('aria-label')]; }));
+      const ui = await page.evaluate(() => Array.prototype.filter.call(document.querySelectorAll('#bar button, #plate.on, #plateTag.on'), (b) => b.offsetParent !== null || getComputedStyle(b).position === 'fixed').map((b) => { const r = b.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom, (b.id === 'plate' ? 'плашка' : b.id === 'plateTag' ? 'бирка' : b.textContent.trim()) || b.getAttribute('aria-label')]; }));
       const s = await shot();
       F.m.heroes = F.m.heroes || {};
       for (const A of d.actors.filter((q) => q.emotion)) {
