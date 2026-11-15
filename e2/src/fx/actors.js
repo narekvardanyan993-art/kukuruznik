@@ -309,7 +309,7 @@ E2.effect({
         }
         return { id: c.id, emotion: c.emotion, rect: c.rect, hit: c.hit || null, figure: fig, pts: pts, slot: A.slot,
           cur: A.cur ? A.cur.cfg.name : null, kind: A.cur ? (A.cur.cfg.video ? 'clip' : 'image') : (A.slot === 'night' && c.media.day && (c.media.night === undefined || c.media.night === 'drawing') ? 'drawing' : 'none'),
-          w: +A.cw.toFixed(3), vT: A.cur ? A.cur.vT : null, tap: !!A.tapOn, pool: A.pool.map(function (V) { return V.cfg.name; }) };
+          w: +(A.cw || 0).toFixed(3), vT: A.cur ? A.cur.vT : null, tap: !!A.tapOn, pool: A.pool.map(function (V) { return V.cfg.name; }) };
       })
     };
   }

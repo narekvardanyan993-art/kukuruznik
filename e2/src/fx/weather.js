@@ -238,12 +238,14 @@ E2.effect({
     return true;
   },
   // для проверок (гейт G7): состояние и видимые частицы текущего кадра в текущий момент: [номер, u, v, z, альфа, посадка v, состояние, x, y экрана,
-  // линия неба в столбце частицы — v первой поверхности сверху] — посадка на ней же → частица погасла на линии крыши (силуэта), а не на земле
+  // линия неба в столбце частицы — v первой поверхности сверху] — посадка на ней же → частица погасла на линии крыши (силуэта), а не на земле.
+  // u, v, z — БЕЗ округления (e2.0.11): z = 0,2814 округлялось до 0,281 и попадало в соседний слой карты посадки — G7 видел «сквозь крышу», которой у частицы нет
+  // (кадр b, частица 145, 16.11)
   debug: function (f) {
     var st = this.state, t = E2.Clock.now(), self = this, parts = { snow: [], rain: [] }, view = E2.Stage.view();
     if (f && this.cfg && this.atlas) ['snow', 'rain'].forEach(function (k) {
       if (!f.wxOn || !f.wxOn[k] || st.spans[k].on === null) return;
-      for (var i = 0, n = self.count(k, view), p; i < n; i++) if ((p = self.part(k, i, t, f)) && (p[3] > 0 || p[6] === 2)) { var q = E2.Stage.project(p[0], p[1], p[2]); parts[k].push([i, +p[0].toFixed(4), +p[1].toFixed(4), +p[2].toFixed(3), +p[3].toFixed(3), +p[5].toFixed(4), p[6], Math.round(q[0]), Math.round(q[1]), +self.landV(f, p[0], 0).toFixed(4)]); }
+      for (var i = 0, n = self.count(k, view), p; i < n; i++) if ((p = self.part(k, i, t, f)) && (p[3] > 0 || p[6] === 2)) { var q = E2.Stage.project(p[0], p[1], p[2]); parts[k].push([i, p[0], p[1], p[2], +p[3].toFixed(3), +p[5].toFixed(4), p[6], Math.round(q[0]), Math.round(q[1]), +self.landV(f, p[0], 0).toFixed(4)]); }
     });
     return { kind: st.kind, rainK: st.rainK || 0, snowK: st.snowK || 0, cover: st.cover || 0, spans: st.spans, rainbowA: st.rainbowA, hasRainbow: !!(f && f.rainbow && f.rainbow.tex),
       on: f ? f.wxOn : null, mask: !!(f && f.wxMask), t: t, M: this.M, parts: parts };

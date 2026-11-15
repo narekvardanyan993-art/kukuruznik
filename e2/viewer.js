@@ -1,7 +1,7 @@
-/* chka.am — движок e2 e2.0.10. СОБРАННЫЙ ФАЙЛ: не править. Исходники — e2/src/, сборка — tools/build_engine.py. */
+/* chka.am — движок e2 e2.0.11. СОБРАННЫЙ ФАЙЛ: не править. Исходники — e2/src/, сборка — tools/build_engine.py. */
 (function () {
 'use strict';
-var E2 = { version: 'e2.0.10', fx: [], effect: function (e) { E2.fx.push(e); return e; } };
+var E2 = { version: 'e2.0.11', fx: [], effect: function (e) { E2.fx.push(e); return e; } };
 window.E2 = E2;
 
 // ===== core/util.js =====
@@ -1413,12 +1413,14 @@ E2.effect({
     return true;
   },
   // для проверок (гейт G7): состояние и видимые частицы текущего кадра в текущий момент: [номер, u, v, z, альфа, посадка v, состояние, x, y экрана,
-  // линия неба в столбце частицы — v первой поверхности сверху] — посадка на ней же → частица погасла на линии крыши (силуэта), а не на земле
+  // линия неба в столбце частицы — v первой поверхности сверху] — посадка на ней же → частица погасла на линии крыши (силуэта), а не на земле.
+  // u, v, z — БЕЗ округления (e2.0.11): z = 0,2814 округлялось до 0,281 и попадало в соседний слой карты посадки — G7 видел «сквозь крышу», которой у частицы нет
+  // (кадр b, частица 145, 16.11)
   debug: function (f) {
     var st = this.state, t = E2.Clock.now(), self = this, parts = { snow: [], rain: [] }, view = E2.Stage.view();
     if (f && this.cfg && this.atlas) ['snow', 'rain'].forEach(function (k) {
       if (!f.wxOn || !f.wxOn[k] || st.spans[k].on === null) return;
-      for (var i = 0, n = self.count(k, view), p; i < n; i++) if ((p = self.part(k, i, t, f)) && (p[3] > 0 || p[6] === 2)) { var q = E2.Stage.project(p[0], p[1], p[2]); parts[k].push([i, +p[0].toFixed(4), +p[1].toFixed(4), +p[2].toFixed(3), +p[3].toFixed(3), +p[5].toFixed(4), p[6], Math.round(q[0]), Math.round(q[1]), +self.landV(f, p[0], 0).toFixed(4)]); }
+      for (var i = 0, n = self.count(k, view), p; i < n; i++) if ((p = self.part(k, i, t, f)) && (p[3] > 0 || p[6] === 2)) { var q = E2.Stage.project(p[0], p[1], p[2]); parts[k].push([i, p[0], p[1], p[2], +p[3].toFixed(3), +p[5].toFixed(4), p[6], Math.round(q[0]), Math.round(q[1]), +self.landV(f, p[0], 0).toFixed(4)]); }
     });
     return { kind: st.kind, rainK: st.rainK || 0, snowK: st.snowK || 0, cover: st.cover || 0, spans: st.spans, rainbowA: st.rainbowA, hasRainbow: !!(f && f.rainbow && f.rainbow.tex),
       on: f ? f.wxOn : null, mask: !!(f && f.wxMask), t: t, M: this.M, parts: parts };
@@ -1837,7 +1839,7 @@ E2.effect({
         }
         return { id: c.id, emotion: c.emotion, rect: c.rect, hit: c.hit || null, figure: fig, pts: pts, slot: A.slot,
           cur: A.cur ? A.cur.cfg.name : null, kind: A.cur ? (A.cur.cfg.video ? 'clip' : 'image') : (A.slot === 'night' && c.media.day && (c.media.night === undefined || c.media.night === 'drawing') ? 'drawing' : 'none'),
-          w: +A.cw.toFixed(3), vT: A.cur ? A.cur.vT : null, tap: !!A.tapOn, pool: A.pool.map(function (V) { return V.cfg.name; }) };
+          w: +(A.cw || 0).toFixed(3), vT: A.cur ? A.cur.vT : null, tap: !!A.tapOn, pool: A.pool.map(function (V) { return V.cfg.name; }) };
       })
     };
   }
@@ -2279,7 +2281,7 @@ E2.Card = (function () {
     while (u.length * 0.75 > 1024 * 1024 && q > 0.6) { q -= 0.1; u = cv.toDataURL('image/jpeg', q); }
     var bin = atob(u.split(',')[1]), b = new Uint8Array(bin.length);
     for (var i = 0; i < bin.length; i++) b[i] = bin.charCodeAt(i);
-    var nm = String(cfg.postcardFile || cfg.id + '.png').replace(/\.png$/i, '') + (back ? '-back' : '') + '.jpg';
+    var nm = String(cfg.postcardFile || cfg.id + '.png').replace(/\.png$/i, '') + (back ? '-back' : '-front') + '.jpg';   // как e1.62 cardName: у каждой стороны своё имя (e1.36)
     return new File([b], nm, { type: 'image/jpeg' });
   }
   function make() {   // снимок → лицо и оборот (холсты + файлы) — всё сразу
@@ -2306,11 +2308,12 @@ E2.Card = (function () {
   }
   function closeCard() { document.body.classList.remove('card-open'); $('cardToast').classList.remove('on'); }
   function withBack() { return $('cardBack').getAttribute('aria-pressed') === 'true'; }
-  function dl(f) { var a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; document.body.appendChild(a); a.click(); a.remove(); }
+  // компьютер — card-front.jpg / card-back.jpg, как e1.62
+  function dl(f, name) { var a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = name || f.name; document.body.appendChild(a); a.click(); a.remove(); }
   function go() {
     if (!cur) return;
     var share = !!(navigator.share && navigator.canShare) && TOUCH, gb = $('cardGo');
-    if (!share) { dl(cur.f); if (withBack()) { var b = cur.b; E2.Clock.after(400, function () { dl(b); }); } return; }
+    if (!share) { dl(cur.f, 'card-front.jpg'); if (withBack()) { var b = cur.b; E2.Clock.after(400, function () { dl(b, 'card-back.jpg'); }); } return; }
     if (step2) { step2 = false; gb.classList.remove('cc-go2'); gb.textContent = tr('save'); navigator.share({ files: [cur.b] }).catch(function () {}); return; }
     if (withBack()) {
       var f = cur.f;

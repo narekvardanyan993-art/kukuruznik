@@ -233,10 +233,13 @@ try {
       await adv(64);
     }
     // ---------- «Закат» ----------
+    // «день» для сравнения — снимок прямо перед тапом: раздел неба выше двигал тени облаков, и старый снимок дня отличался от любого
+    // следующего на ≥ 20 % пикселей — ?break=tod (кнопки ничего не делают) проходил как «кнопка работает» (самопроверка 16.11)
+    const dayRef = (BUTTONS.includes('sunset') || BUTTONS.includes('night')) ? await shot() : day;
     if (BUTTONS.includes('sunset')) {
       if (!(await tap('[data-tod=sunset]'))) bad('нет кнопки «Закат»');
       await adv(3400);
-      const sun = await shot(), s = stats(sun), d = diff(day, sun);
+      const sun = await shot(), s = stats(sun), d = diff(dayRef, sun);
       F.m.sunset = { lum: r3(s.lum), warm: r3(s.warm), changed: r3(d.share) };
       if (d.share < 0.2) bad('«Закат»: кадр не изменился (отличается ' + (d.share * 100).toFixed(1) + ' % пикселей) — кнопка не работает');
       else if (s.warm < sDay.warm + 0.01) bad('«Закат»: не теплее дня (R−B ' + s.warm.toFixed(3) + ' против ' + sDay.warm.toFixed(3) + ')');
@@ -259,7 +262,7 @@ try {
       const STEP = 400, series = [await shot()];
       for (let k = 0; k < Math.ceil((turnOn + 1.2) * 1000 / STEP); k++) { await adv(STEP - 32); series.push(await shot()); }
       await adv(1500);
-      const fin = await shot(), sN = stats(fin), dN = diff(day, fin);
+      const fin = await shot(), sN = stats(fin), dN = diff(dayRef, fin);
       F.m.night = { lum: r3(sN.lum), changed: r3(dN.share), lights: allL.length, windows: wins.length };
       if (dN.share < 0.2) bad('«Ночь»: кадр не изменился (отличается ' + (dN.share * 100).toFixed(1) + ' % пикселей) — кнопка не работает');
       else if (sN.lum > sDay.lum * 0.8) bad('«Ночь»: не темнее дня (яркость ' + sN.lum.toFixed(3) + ' против ' + sDay.lum.toFixed(3) + ')');

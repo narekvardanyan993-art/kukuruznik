@@ -80,7 +80,7 @@ E2.Card = (function () {
     while (u.length * 0.75 > 1024 * 1024 && q > 0.6) { q -= 0.1; u = cv.toDataURL('image/jpeg', q); }
     var bin = atob(u.split(',')[1]), b = new Uint8Array(bin.length);
     for (var i = 0; i < bin.length; i++) b[i] = bin.charCodeAt(i);
-    var nm = String(cfg.postcardFile || cfg.id + '.png').replace(/\.png$/i, '') + (back ? '-back' : '') + '.jpg';
+    var nm = String(cfg.postcardFile || cfg.id + '.png').replace(/\.png$/i, '') + (back ? '-back' : '-front') + '.jpg';   // как e1.62 cardName: у каждой стороны своё имя (e1.36)
     return new File([b], nm, { type: 'image/jpeg' });
   }
   function make() {   // снимок → лицо и оборот (холсты + файлы) — всё сразу
@@ -107,11 +107,12 @@ E2.Card = (function () {
   }
   function closeCard() { document.body.classList.remove('card-open'); $('cardToast').classList.remove('on'); }
   function withBack() { return $('cardBack').getAttribute('aria-pressed') === 'true'; }
-  function dl(f) { var a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; document.body.appendChild(a); a.click(); a.remove(); }
+  // компьютер — card-front.jpg / card-back.jpg, как e1.62
+  function dl(f, name) { var a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = name || f.name; document.body.appendChild(a); a.click(); a.remove(); }
   function go() {
     if (!cur) return;
     var share = !!(navigator.share && navigator.canShare) && TOUCH, gb = $('cardGo');
-    if (!share) { dl(cur.f); if (withBack()) { var b = cur.b; E2.Clock.after(400, function () { dl(b); }); } return; }
+    if (!share) { dl(cur.f, 'card-front.jpg'); if (withBack()) { var b = cur.b; E2.Clock.after(400, function () { dl(b, 'card-back.jpg'); }); } return; }
     if (step2) { step2 = false; gb.classList.remove('cc-go2'); gb.textContent = tr('save'); navigator.share({ files: [cur.b] }).catch(function () {}); return; }
     if (withBack()) {
       var f = cur.f;

@@ -72,6 +72,10 @@ async function openPage({ desktop = false, fontsStuck = false } = {}) {
   const click = async (sel) => { for (let k = 0; k < 40; k++) { const y = await page.evaluate((s) => { const e = document.querySelector(s); e.scrollIntoView({ block: 'center' }); return e.getBoundingClientRect().top; }, sel); await sleep(250); const y2 = await page.evaluate((s) => document.querySelector(s).getBoundingClientRect().top, sel); if (Math.abs(y - y2) < 0.5 && y2 > 0 && y2 < (desktop ? 880 : 800)) break; } await page.click(sel); };
   return { page, click };
 }
+// панель: e1 — #panelBtn (лист .sheet-open), e2 — #menuBtn (body.panel-open, кнопка открытки в панели; П6)
+const openPanel = async (page) => { if (await page.$('#panelBtn')) { if (!(await page.evaluate(() => document.body.classList.contains('sheet-open')))) await page.click('#panelBtn'); } else if (!(await page.evaluate(() => document.body.classList.contains('panel-open')))) { await page.click('#menuBtn'); await sleep(400); } };
+// только e2: «Открытка» закрывает панель — перед следующим заходом её открыть снова (у e1 кнопка вне панели, ничего не делаем)
+const reopenE2 = async (page) => { if (!(await page.$('#panelBtn')) && (await page.$('#menuBtn'))) await openPanel(page); };
 try {
   const { page, click } = await openPage();
   log('страница загружена');
@@ -81,7 +85,7 @@ try {
     const fk = await cardFrameKeepStep(page, { click, sleep, frame: 1 });
     problems.push(...fk.problems);
     if (!fk.skipped) log('кадр после «Показать»: ' + JSON.stringify(fk.runs));
-    if (!(await page.evaluate(() => document.body.classList.contains('sheet-open')))) await page.click('#panelBtn');
+    await openPanel(page);
     const t = Date.now();
     const cs = await phoneCardStep(page, { click, sleep });
     problems.push(...cs.problems);
@@ -89,6 +93,7 @@ try {
     // e1.29: второй заход — с «Оборотом»: 2 файла (лицо + оборот), оба JPEG 1080×1920; e1.35 — по одному на share, два нажатия
     if (await page.evaluate(() => !!document.getElementById('cardBack'))) {
       await cardSheetClose(page, sleep);
+      await reopenE2(page);
       const t2 = Date.now();
       const cb = await phoneCardStep(page, { click, sleep, back: true });
       problems.push(...cb.problems.map((q) => ({ type: q.type, msg: 'с оборотом: ' + q.msg })));
@@ -99,7 +104,7 @@ try {
     // e1.36: телефон, где document.fonts.check «застрял» в false (iPhone) — всё равно лицо и оборот, разные картинки (e1.51: одним нажатием, один share с двумя файлами)
     {
       const { page: pg, click: ck } = await openPage({ fontsStuck: true });
-      await pg.click('#panelBtn');
+      await openPanel(pg);
       const cf = await phoneCardStep(pg, { click: ck, sleep, back: true });
       problems.push(...cf.problems.map((q) => ({ type: q.type, msg: 'телефон, шрифты «не готовы»: ' + q.msg })));
       if (cf.backPng) log('телефон, шрифты «не готовы»: одно нажатие → лицо + оборот');
@@ -108,6 +113,7 @@ try {
     // e1.36: компьютер 1440×900 — один клик «Сохранить открытку» = card-front.jpg + card-back.jpg (без share и без второго шага)
     {
       const { page: pd, click: cd } = await openPage({ desktop: true });
+      await reopenE2(pd);
       const dk = await desktopCardStep(pd, { click: cd, sleep, back: true });
       problems.push(...dk.problems);
       if (dk.backPng) { log('компьютер: один клик → ' + JSON.stringify(dk.names)); if (opt.save) { fs.writeFileSync(opt.save.replace(/\.png$/i, '') + '-desktop-front.png', dk.png); fs.writeFileSync(opt.save.replace(/\.png$/i, '') + '-desktop-back.png', dk.backPng); } }
