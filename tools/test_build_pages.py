@@ -371,6 +371,11 @@ LENIN_NIGHT_FIXED = {
     'lenin_2_night.webp': 'ff10c597c4138d783839fdf829c2815d1d7d3697cb093e9e34cea1ec874b1a29',
 }
 LENIN_REF_FIXED = dict(LENIN_BUILDING_FIXED, **LENIN_NIGHT_FIXED)
+# 16.11.2026, вариант (а) (Нарек одобрил): e1.36 рисует новую ночь иначе (окна nightWins), поэтому снимки НОЧИ КАДРОВ 1–2 сверяются
+# не с e1.36, а со снимком e1.62 одобренной ночи: движок e1.62 из git (LENIN_E162_REF, engine/VERSION = e1.62) + утверждённые байты
+# ночи (sha выше). Остальные снимки — по-прежнему против e1.36. Порог lenin_look.mjs не меняется.
+LENIN_E162_REF = '7d76d59'
+LENIN_E162_SHOTS = ['night-f0', 'night-f1']
 
 
 def check_lenin_look():
@@ -420,10 +425,30 @@ def check_lenin_look():
         shutil.copytree(ref, cand)
         bp.place_live_files(cand, 'lenin', root=ROOT)
         bp.build_live(cand, ['lenin'], engine_from=ROOT / 'engine', root=ROOT)
-        rec('кандидат: Ленин собран на рабочем движке ' + bp.engine_version(), 'content="%s"' % bp.engine_version() in (cand / 'lenin' / 'index.html').read_text(encoding='utf-8'))
-        try:
-            r = subprocess.run(['node', str(T / 'lenin_look.mjs'), '--a', str(ref), '--b', str(cand), '--out', str(tmp / 'shots'), '--selftest'],
-                               capture_output=True, text=True, timeout=LENIN_LOOK_TIMEOUT)
+        lk = bp.engine_version(ROOT / bp.engine_name('lenin'))   # Ленин заморожен на engine-k/ (FROZEN), а не на рабочем engine/
+        rec('кандидат: Ленин собран на своём движке %s/ %s' % (bp.engine_name('lenin'), lk), 'content="%s"' % lk in (cand / 'lenin' / 'index.html').read_text(encoding='utf-8'))
+        # эталон ночи 1–2 (вариант а): та же сборка, что у кандидата, но движок — e1.62 из git (LENIN_E162_REF), ночь — утверждённые байты
+        ref62, eng62 = tmp / 'ref62', tmp / 'engine62'
+        eng62.mkdir()
+        ae = subprocess.run(['git', '-C', str(ROOT), 'archive', LENIN_E162_REF, 'engine'], capture_output=True)
+        if ae.returncode != 0:
+            rec('эталон ночи 1–2: движок e1.62 из git %s' % LENIN_E162_REF, False, ae.stderr.decode('utf-8', 'replace')[-200:])
+            return ok, out
+        subprocess.run(['tar', '-x', '-C', str(eng62)], input=ae.stdout, check=True)
+        rec('эталон ночи 1–2: движок из %s = e1.62' % LENIN_E162_REF, (eng62 / 'engine' / 'VERSION').read_text(encoding='utf-8').strip() == 'e1.62')
+        shutil.copytree(ref, ref62)
+        bp.place_live_files(ref62, 'lenin', root=ROOT)
+        bp.build_live(ref62, ['lenin'], root=ROOT)          # Ленин заморожен (FROZEN → engine-k/): engine/ ему не нужен
+        fk = bp.engine_name('lenin')
+        rec('эталон ночи 1–2: Ленин на замороженном %s/' % fk, fk != 'engine' and (ref62 / fk / 'VERSION').is_file())
+        shutil.rmtree(ref62 / fk)                            # временная копия: движок Ленина — снимок e1.62 из git, а не рабочий engine-k/
+        shutil.copytree(eng62 / 'engine', ref62 / fk)
+        bad62 = [n for n, h in sorted(LENIN_NIGHT_FIXED.items())
+                 if hashlib.sha256((ref62 / 'lenin' / 'frames' / n).read_bytes()).hexdigest() != h]
+        rec('эталон ночи 1–2: в сборке e1.62 лежит утверждённая ночь 09.11 (sha256)', not bad62, ', '.join(bad62))
+        try:   # один путь листания на всех трёх копиях: снег и ночь зависят от пути (снимки по частям давали ложный красный снег)
+            r = subprocess.run(['node', str(T / 'lenin_look.mjs'), '--a', str(ref), '--a2', str(ref62), '--a2-shots', ','.join(LENIN_E162_SHOTS),
+                                '--b', str(cand), '--out', str(tmp / 'shots'), '--selftest'], capture_output=True, text=True, timeout=LENIN_LOOK_TIMEOUT)
         except subprocess.TimeoutExpired:
             rec('снимки уложились в %d с' % LENIN_LOOK_TIMEOUT, False)
             return ok, out
@@ -431,8 +456,8 @@ def check_lenin_look():
             out.append('ПРОПУЩЕНО  Ленин ≈ e1.36: нет Chrome для puppeteer — снимки не сняты (%s)' % r.stdout.strip()[-100:])
         else:
             lines = [l for l in r.stdout.splitlines() if l.startswith(('OK', 'ОШИБКА', 'итого'))]
-            rec('день 1–5, ночь 1–5, снег — как эталон; подменённая ночь ловится (tools/lenin_look.mjs)', r.returncode == 0,
-                '' if r.returncode == 0 else ' | '.join(l for l in lines if not l.startswith('OK'))[-500:] or (r.stdout + r.stderr).strip()[-300:])
+            rec('день 1–5, ночь 3–5, снег — как e1.36, ночь 1–2 — как снимок e1.62 одобренной ночи 09.11; подменённая ночь ловится (tools/lenin_look.mjs)',
+                r.returncode == 0, '' if r.returncode == 0 else ' | '.join(l for l in lines if not l.startswith('OK'))[-500:] or (r.stdout + r.stderr).strip()[-300:])
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     return ok, out

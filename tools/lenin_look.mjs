@@ -6,7 +6,9 @@
 // Интерфейс телефона (нижняя панель, заголовок, подпись, бирка/табличка e1.55) скрыт в обоих снимках — сравниваем только сцену (zv2: UI на телефоне поменяли намеренно).
 // --selftest: дополнительно кандидат с подменённой ночью (в шейдере ночная картинка × 0.8 — так выглядела бы регрессия «матовой ночи»)
 // обязан дать КРАСНЫЙ на ночном снимке; если не дал — проверка сломана (КРАСНЫЙ).
-// Использование: node tools/lenin_look.mjs --a DIR --b DIR [--out DIR] [--shots day-f0,night-f0] [--selftest] [--chrome PATH]
+// --a2 DIR --a2-shots night-f0,night-f1: эти снимки сверяются не с A, а со вторым эталоном A2 (16.11: ночь кадров 1–2 Ленина — снимок e1.62
+// одобренной ночи 09.11). A2 снимается ТЕМ ЖЕ путём (все --shots по порядку), что A и B: снег и ночь зависят от пути листания.
+// Использование: node tools/lenin_look.mjs --a DIR --b DIR [--a2 DIR --a2-shots s,s] [--out DIR] [--shots day-f0,night-f0] [--selftest] [--chrome PATH]
 // Код выхода: 0 — как эталон, 1 — отличие/сломано, 2 — нет Chrome (проверка не прогнана).
 import puppeteer from 'puppeteer';
 import http from 'http';
@@ -24,6 +26,8 @@ for (let i = 0; i < argv.length; i++) {
   const a = argv[i], val = () => argv[++i];
   if (a === '--a') opt.a = path.resolve(val());
   else if (a === '--b') opt.b = path.resolve(val());
+  else if (a === '--a2') opt.a2 = path.resolve(val());
+  else if (a === '--a2-shots') opt.a2shots = val().split(',').filter(Boolean);
   else if (a === '--out') opt.out = path.resolve(val());
   else if (a === '--shots') opt.shots = val().split(',').filter(Boolean);
   else if (a === '--selftest') opt.selftest = true;
@@ -31,6 +35,9 @@ for (let i = 0; i < argv.length; i++) {
   else { console.error('неизвестный параметр', a); process.exit(1); }
 }
 if (!opt.a || !opt.b) { console.error('нужны --a и --b'); process.exit(1); }
+if (!opt.a2 !== !opt.a2shots) { console.error('--a2 и --a2-shots — только вместе'); process.exit(1); }
+const A2SET = new Set(opt.a2shots || []);
+if ([...A2SET].some((s) => !opt.shots.includes(s))) { console.error('--a2-shots должны входить в --shots'); process.exit(1); }
 fs.mkdirSync(opt.out, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const hashSeed = (s) => { let h = 2166136261; for (const c of s) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; };
@@ -63,7 +70,7 @@ function serve(root, tamper) {   // как GitHub Pages + Range (видео си
     }
     if (!fs.existsSync(f)) { r.writeHead(404); r.end('not found'); return; }
     const ct = MIME[path.extname(f).toLowerCase()] || 'application/octet-stream';
-    if (tamper && p === '/engine/viewer.js') {
+    if (tamper && /^\/engine(-k)?\/viewer\.js$/.test(p)) {   // Ленин с 10.11 заморожен на engine-k/ — подменять тот viewer.js, который грузит страница
       const t = fs.readFileSync(f, 'utf8');
       if (!t.includes(tamper[0])) { r.writeHead(500); r.end('tamper anchor missing'); srv.tamperMissing = true; return; }
       r.writeHead(200, { 'Content-Type': ct, 'Cache-Control': 'no-store' }); r.end(t.replace(tamper[0], tamper[1])); return;
@@ -160,19 +167,24 @@ try { browser = await puppeteer.launch(launch); } catch (e) { console.log('не�
 let red = 0;
 try {
   const A = await capture(browser, opt.a, 'A', opt.shots);
+  const A2 = opt.a2 ? await capture(browser, opt.a2, 'A2', opt.shots) : null;
   const B = await capture(browser, opt.b, 'B', opt.shots);
+  const refOf = (s) => (A2SET.has(s) ? A2.out[s] : A.out[s]);
   for (const s of opt.shots) {
-    if (!A.out[s] || !B.out[s]) { console.log(`ОШИБКА ${s}: снимок не снят`); red++; continue; }
-    const r = cmp(A.out[s], B.out[s]), bad = r.px > NOISE_PX;
+    if (!refOf(s) || !B.out[s]) { console.log(`ОШИБКА ${s}: снимок не снят`); red++; continue; }
+    const r = cmp(refOf(s), B.out[s]), bad = r.px > NOISE_PX;
     red += bad ? 1 : 0;
-    console.log(`${bad ? 'ОШИБКА' : 'OK    '} ${s}: пикселей с разницей > ${NOISE_DELTA}: ${r.px} (допуск ${NOISE_PX}), макс. разница ${r.max}`);
+    console.log(`${bad ? 'ОШИБКА' : 'OK    '} ${s}${A2SET.has(s) ? ' (эталон A2)' : ''}: пикселей с разницей > ${NOISE_DELTA}: ${r.px} (допуск ${NOISE_PX}), макс. разница ${r.max}`);
   }
   if (B.errs.length) { console.log('ОШИБКА ошибки на странице кандидата: ' + B.errs.slice(0, 3).join(' | ')); red++; }
   if (opt.selftest) {
     const ns = opt.shots.find((s) => s.startsWith('night-')) || 'night-f0';
-    if (!A.out[ns]) { const A2 = await capture(browser, opt.a, 'A', [ns]); A.out[ns] = A2.out[ns]; }
-    const R = await capture(browser, opt.b, 'R', [ns], TAMPER);
-    const r = cmp(A.out[ns], R.out[ns]), caught = r.px > NOISE_PX;
+    const RS = opt.shots.slice(0, opt.shots.indexOf(ns) + 1);   // подмена снимается тем же путём, что эталон, до своего снимка
+    if (!opt.shots.includes(ns)) RS.splice(0, RS.length, ns);
+    let ref = refOf(ns);
+    if (!ref) { const X = await capture(browser, opt.a, 'A', [ns]); ref = X.out[ns]; }
+    const R = await capture(browser, opt.b, 'R', RS, TAMPER);
+    const r = cmp(ref, R.out[ns]), caught = r.px > NOISE_PX;
     red += caught ? 0 : 1;
     console.log(`${caught ? 'OK    ' : 'ОШИБКА'} самопроверка: подменённая ночь (× 0.8) ловится на ${ns}: ${r.px} пикселей (нужно > ${NOISE_PX})`);
   }
