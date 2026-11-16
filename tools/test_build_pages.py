@@ -364,6 +364,13 @@ LENIN_BUILDING_FIXED = {
     'lenin_3_building.webp': '60aaf4c5752197860412dde6c2ce048d1bde1877d444047b4a2786e5d12bc3d4',
     'lenin_4_building.webp': '8d0d042166b300264a5d835118282b265fa4777759d1d1bc20dc37032760eb85',
 }
+# 16.11.2026: ночь кадров 1–2 переписана 09.11 (d731521: подсветка статуи, пятна фонарей, свет города; Нарек одобрил) — в эталон
+# идут эти утверждённые байты (sha256), а не ночь 092b51b. Порог снимков прежний; любая другая правка этих файлов — красный (sha).
+LENIN_NIGHT_FIXED = {
+    'lenin_1_night.webp': '2cb074b31d362d70f2c4ec1a8dec5567a882dbf1047c9f99f2a744b0dcd18a14',
+    'lenin_2_night.webp': 'ff10c597c4138d783839fdf829c2815d1d7d3697cb093e9e34cea1ec874b1a29',
+}
+LENIN_REF_FIXED = dict(LENIN_BUILDING_FIXED, **LENIN_NIGHT_FIXED)
 
 
 def check_lenin_look():
@@ -401,9 +408,13 @@ def check_lenin_look():
         wrong = [n for n, h in sorted(LENIN_BUILDING_FIXED.items())
                  if not (fdir / n).is_file() or hashlib.sha256((fdir / n).read_bytes()).hexdigest() != h]
         rec('слои здания кадров 1–4 = утверждённая чистка каймы 08.11 (sha256, pp-27)', not wrong, ', '.join(wrong))
-        old = [n for n in LENIN_BUILDING_FIXED if (ref / 'lenin' / 'frames' / n).is_file()]
-        rec('эталон: в 092b51b есть все 4 старых слоя здания (подменяются чищеными)', len(old) == len(LENIN_BUILDING_FIXED))
-        for n, h in LENIN_BUILDING_FIXED.items():   # в эталон — именно утверждённые байты (по sha), а не то, что сейчас лежит в рабочей папке
+        wrong_n = [n for n, h in sorted(LENIN_NIGHT_FIXED.items())
+                   if not (fdir / n).is_file() or hashlib.sha256((fdir / n).read_bytes()).hexdigest() != h]
+        rec('ночь кадров 1–2 = утверждённая ночь 09.11 (d731521, sha256)', not wrong_n, ', '.join(wrong_n))
+        wrong += wrong_n
+        old = [n for n in LENIN_REF_FIXED if (ref / 'lenin' / 'frames' / n).is_file()]
+        rec('эталон: в 092b51b есть все 4 старых слоя здания и 2 старые ночи (подменяются утверждёнными)', len(old) == len(LENIN_REF_FIXED))
+        for n, h in LENIN_REF_FIXED.items():   # в эталон — именно утверждённые байты (по sha), а не то, что сейчас лежит в рабочей папке
             if n not in wrong:
                 shutil.copyfile(fdir / n, ref / 'lenin' / 'frames' / n)
         shutil.copytree(ref, cand)
