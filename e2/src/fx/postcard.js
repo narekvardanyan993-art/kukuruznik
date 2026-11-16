@@ -155,6 +155,13 @@ E2.Card = (function () {
         },
         lib: function () { return lib; }, make: function () { return openCard(); }, mask: function () { return mask(); } };
     },
+    label: function () { return P ? tr('btn') : ''; },   // подпись кнопки в меню (core/ui.js ставит её внутрь значка)
+    relang: function () {   // зритель сменил язык в меню: подписи кнопки и окна открытки — на новом
+      if (!P) return;
+      var b = $('cardBtn'), sp = b && b.querySelector('span'); if (sp) sp.textContent = tr('btn'); else if (b) b.textContent = tr('btn');
+      $('cardBack').textContent = tr('back'); $('cardCfgClose').textContent = tr('close'); $('cardToast').firstChild.textContent = tr('ready');
+      $('cardGo').textContent = tr(step2 ? 'saveBack' : 'save');
+    },
     after: function () { if (P && lib === 'idle' && document.documentElement.getAttribute('data-e2') === 'all') loadAll(); }
   };
 })();

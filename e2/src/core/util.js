@@ -33,11 +33,17 @@ E2.hash = function (a, b) {   // одно и то же «случайное» ч
 // язык страницы: ?lang=hy|ru|en, иначе выбор зрителя на сайте (тот же ключ localStorage, что у e1.62), иначе язык браузера, иначе армянский
 E2.lang = (function () {
   var l = null;
-  return function () {
+  var f = function () {
     if (l) return l;
     var q = E2.query('lang'), v = q;
     if (!v) { try { v = localStorage.getItem('chka-lang') || ((navigator.languages && navigator.languages[0]) || navigator.language || '').slice(0, 2).toLowerCase(); } catch (e) { v = 'hy'; } }
     l = ['hy', 'ru', 'en'].indexOf(v) >= 0 ? v : 'hy';
     return l;
   };
+  f.set = function (v) {   // зритель выбрал язык в меню: запоминаем (тот же ключ, что у сайта и e1.62), все подписи читают E2.lang() заново
+    if (['hy', 'ru', 'en'].indexOf(v) < 0) return l || f();
+    l = v; try { localStorage.setItem('chka-lang', v); } catch (e) { /* без памяти язык живёт до закрытия страницы */ }
+    return l;
+  };
+  return f;
 })();

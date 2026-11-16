@@ -76,7 +76,7 @@ def test_panel_timings():
 
 
 def test_timing_red():
-    slow = PAGE.replace('transform 220ms var(--ease), visibility 0s; }', 'transform 900ms var(--ease), visibility 0s; }', 1)
+    slow = PAGE.replace('transform 300ms var(--ios), visibility 0s; }', 'transform 900ms var(--ios), visibility 0s; }', 1)   # e2.0.13: шторка меню — 300 мс по кривой --ios
     assert slow != PAGE, 'в тесте не нашли, что замедлять'
     m = re.search(r'body\.panel-open #panel \{[^}]*transition: opacity (\d+)ms linear, transform (\d+)ms', slow)
     assert m and int(m.group(2)) > 450, 'медленная панель не распознана'

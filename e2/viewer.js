@@ -1,7 +1,7 @@
-/* chka.am — движок e2 e2.0.12. СОБРАННЫЙ ФАЙЛ: не править. Исходники — e2/src/, сборка — tools/build_engine.py. */
+/* chka.am — движок e2 e2.0.14. СОБРАННЫЙ ФАЙЛ: не править. Исходники — e2/src/, сборка — tools/build_engine.py. */
 (function () {
 'use strict';
-var E2 = { version: 'e2.0.12', fx: [], effect: function (e) { E2.fx.push(e); return e; } };
+var E2 = { version: 'e2.0.14', fx: [], effect: function (e) { E2.fx.push(e); return e; } };
 window.E2 = E2;
 
 // ===== core/util.js =====
@@ -40,13 +40,19 @@ E2.hash = function (a, b) {   // одно и то же «случайное» ч
 // язык страницы: ?lang=hy|ru|en, иначе выбор зрителя на сайте (тот же ключ localStorage, что у e1.62), иначе язык браузера, иначе армянский
 E2.lang = (function () {
   var l = null;
-  return function () {
+  var f = function () {
     if (l) return l;
     var q = E2.query('lang'), v = q;
     if (!v) { try { v = localStorage.getItem('chka-lang') || ((navigator.languages && navigator.languages[0]) || navigator.language || '').slice(0, 2).toLowerCase(); } catch (e) { v = 'hy'; } }
     l = ['hy', 'ru', 'en'].indexOf(v) >= 0 ? v : 'hy';
     return l;
   };
+  f.set = function (v) {   // зритель выбрал язык в меню: запоминаем (тот же ключ, что у сайта и e1.62), все подписи читают E2.lang() заново
+    if (['hy', 'ru', 'en'].indexOf(v) < 0) return l || f();
+    l = v; try { localStorage.setItem('chka-lang', v); } catch (e) { /* без памяти язык живёт до закрытия страницы */ }
+    return l;
+  };
+  return f;
 })();
 
 // ===== core/clock.js =====
@@ -577,50 +583,207 @@ E2.Stage = (function () {
 })();
 
 // ===== core/ui.js =====
-// core/ui.js — интерфейс страницы: нижний ряд (‹ меню ›), ПАНЕЛЬ (время суток, погода, «до и после», открытка), ПЛАШКА с названием и подписью кадра,
+// core/ui.js — интерфейс страницы: нижний ряд (‹ меню ›), МЕНЮ (шторка снизу — вид и пункты e1.62), ПЛАШКА с названием и подписью кадра,
 // стрелки кадров и доступ для проверок window.__e2. Точки, надписи и открытка — эффекты fx/hotspots.js, fx/inscriptions.js, fx/postcard.js.
-// Панель (docs/STANOK.md §5.4): содержимое видно и нажимается сразу после тапа (CSS ≤ 220 мс), закрытие быстрее открытия; во время шоу кнопка меню = «стоп».
+// На экране только ‹ меню › (расположение e2.0.11); всё остальное — в меню: время суток, осадки, «до и после» (шоу), кадры, во весь экран, открытка,
+// «Оставить надпись», размер текста, язык, о здании, история, на главную. Шоу — пункт меню: нажал → шторка закрывается → начинается показ.
+// Меню (docs/STANOK.md §5.4): первая строка видна и нажимается ≤ 250 мс, вся анимация ≤ 450 мс, закрытие быстрее открытия; перо, лесенка пунктов,
+// ожившие значки — украшения поверх, ничего не задерживают. Во время шоу бирка меню = «Стоп».
 // Плашка (§5.5): при входе на кадр 3 с, гаснет за 300 мс, остаётся бирка (дата кадра); тап по бирке — снова на 3 с; место — верх или низ, где не лежит изюминка.
 // Красные случаи гейтов: ?break=tod — кнопки времени суток ничего не делают; ?break=bar-cover — кнопки поверх героя; ?break=plate-cover — плашка на героя;
 // ?break=panel-slow — панель открывается 1,2 с (G12).
 E2.UI = {
   init: function (cfg, fx) {
     // ---------- язык подписей ----------
-    var L = E2.lang(), TX = {
+    var TX = {
       day: { hy: 'Ցերեկ', ru: 'День', en: 'Day' }, sunset: { hy: 'Մայրամուտ', ru: 'Закат', en: 'Sunset' }, night: { hy: 'Գիշեր', ru: 'Ночь', en: 'Night' },
       snow: { hy: 'Ձյուն', ru: 'Снег', en: 'Snow' }, rain: { hy: 'Անձրև', ru: 'Дождь', en: 'Rain' }, show: { hy: 'Առաջ և հետո', ru: 'До и после', en: 'Before & after' },
       menu: { hy: 'Ընտրացանկ', ru: 'Меню', en: 'Menu' }, stop: { hy: 'Կանգնեցնել', ru: 'Остановить', en: 'Stop' },
-      prev: { hy: 'Նախորդ կադր', ru: 'Предыдущий кадр', en: 'Previous frame' }, next: { hy: 'Հաջորդ կադր', ru: 'Следующий кадр', en: 'Next frame' }
+      prev: { hy: 'Նախորդ կադր', ru: 'Предыдущий кадр', en: 'Previous frame' }, next: { hy: 'Հաջորդ կադր', ru: 'Следующий кадр', en: 'Next frame' },
+      wMenu: { hy: 'Մենյու', ru: 'Меню', en: 'Menu' }, wStop: { hy: 'Կանգ', ru: 'Стоп', en: 'Stop' }, wClose: { hy: 'Փակել', ru: 'Закрыть', en: 'Close' },
+      tod: { hy: 'Օրվա ժամը', ru: 'Время суток', en: 'Time of day' }, oneOf: { hy: 'մեկը', ru: 'одно из', en: 'pick one' },
+      precip: { hy: 'Տեղումներ', ru: 'Осадки', en: 'Precipitation' }, precipNone: { hy: 'Չոր', ru: 'Сухо', en: 'Dry' },
+      wxRain: { hy: 'Անձրև', ru: 'Дождь', en: 'Rain' }, wxSnow: { hy: 'Ձյուն', ru: 'Снег', en: 'Snow' },
+      frames: { hy: 'Կադրեր', ru: 'Кадры', en: 'Views' }, fullscreen: { hy: 'Ամբողջ էկրան', ru: 'Во весь экран', en: 'Full screen' },
+      textSize: { hy: 'Տառերի չափը', ru: 'Размер текста', en: 'Text size' }, sizeLarge: { hy: 'Մեծ', ru: 'Крупный', en: 'Large' }, sizeNormal: { hy: 'Սովորական', ru: 'Обычный', en: 'Normal' },
+      language: { hy: 'Լեզու', ru: 'Язык', en: 'Language' }, about: { hy: 'Շենքի մասին', ru: 'О здании', en: 'About the building' },
+      history: { hy: 'Շենքի պատմությունը ›', ru: 'История здания ›', en: 'Building history ›' }, home: { hy: 'Գլխավոր էջ', ru: 'На главную', en: 'Home' },
+      exit: { hy: 'Դուրս գալ', ru: 'Выйти', en: 'Exit' }
     };
-    function tx(k) { return TX[k][L] || TX[k].en; }
+    function lg() { return E2.lang(); }
+    function tx(k) { return TX[k][lg()] || TX[k].en; }
+    function loc(v) { return v && typeof v === 'object' ? (v[lg()] || v.en || '') : (v || ''); }
     function $(id) { return document.getElementById(id); }
     function each(sel, fn) { Array.prototype.forEach.call(document.querySelectorAll(sel), fn); }
-    each('[data-tod]', function (b) { b.textContent = tx(b.getAttribute('data-tod')); });
-    each('[data-wx]', function (b) { b.textContent = tx(b.getAttribute('data-wx')); });
-    each('[data-show]', function (b) { b.textContent = tx('show'); });
-    each('[data-go]', function (b) { b.setAttribute('aria-label', tx(+b.getAttribute('data-go') < 0 ? 'prev' : 'next')); });
+    function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+    function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* без памяти настройка живёт до закрытия страницы */ } }
+    function reduced() { return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); }
+    var html = document.documentElement, body = document.body;
     var menu = $('menuBtn'), panel = $('panel'), scrim = $('panelScrim'), show0 = fx.filter(function (e) { return e.name === 'show'; })[0];
+    each('[data-go]', function (b) { b.setAttribute('aria-label', tx(+b.getAttribute('data-go') < 0 ? 'prev' : 'next')); });
     menu.setAttribute('aria-label', tx('menu'));
-    // ---------- панель ----------
+    // ---------- меню: открытая карточка точки и открытка не должны оказаться под шторкой ----------
     var cardBtn = $('cardBtn');
-    if (cardBtn) $('pnCard').appendChild(cardBtn);        // кнопка открытки создана эффектом postcard — переезжает в панель
+    if (cardBtn) {      // кнопка открытки создана эффектом postcard — переезжает в меню, рядом с «Во весь экран», и получает значок e1.62
+      var lbl = cardBtn.textContent;
+      cardBtn.className = 'chip chip-act act-pair'; cardBtn.setAttribute('aria-haspopup', 'dialog');
+      cardBtn.innerHTML = $('tplCardIc').innerHTML + '<span></span>'; cardBtn.querySelector('span').textContent = lbl;
+      $('pnCard').appendChild(cardBtn);
+    }
     if (E2.brk('panel-slow')) panel.style.transitionDuration = '1200ms';
-    function panelOn() { return document.body.classList.contains('panel-open'); }
+    function panelOn() { return body.classList.contains('panel-open'); }
+    // перо: контур рамки шторки по её размеру (как у e1.62: два штриха, внутренний — тонкий карандаш)
+    function penPath(w, h, i) {
+      var H = [22, 22, 12, 12], V = [18, 18, 12, 12];
+      var r = H.map(function (x, k) { return [Math.max(0.5, x - i), Math.max(0.5, V[k] - i)]; }), x0 = i, y0 = i, x1 = w - i, y1 = h - i;
+      return ['M', x0 + r[0][0], y0, 'L', x1 - r[1][0], y0, 'A', r[1][0], r[1][1], 0, 0, 1, x1, y0 + r[1][1], 'L', x1, y1 - r[2][1],
+        'A', r[2][0], r[2][1], 0, 0, 1, x1 - r[2][0], y1, 'L', x0 + r[3][0], y1, 'A', r[3][0], r[3][1], 0, 0, 1, x0, y1 - r[3][1],
+        'L', x0, y0 + r[0][1], 'A', r[0][0], r[0][1], 0, 0, 1, x0 + r[0][0], y0].join(' ');
+    }
+    function penFit() {
+      var pen = $('penM'), w = panel.offsetWidth, h = panel.offsetHeight;
+      if (!pen || !w || !h) return;
+      pen.setAttribute('viewBox', '0 0 ' + w + ' ' + h);
+      pen.querySelector('.pm1').setAttribute('d', penPath(w, h, 1)); pen.querySelector('.pm2').setAttribute('d', penPath(w, h, 6.5));
+    }
+    each('.panel-scroll > *', function (el, i) { el.style.setProperty('--n', Math.min(i, 10)); });          // лесенка пунктов: шаг 12 мс, всего ≤ 120 мс
+    each('.chips', function (g) { Array.prototype.forEach.call(g.querySelectorAll('.chip'), function (c, j) { c.style.setProperty('--c', j); }); });
+    // миниатюры кадров: картинки подставляются, когда кадры загружены (или при первом открытии меню) — не во время первого кадра
+    var thumbsEl = $('thumbs'), thumbsSet = false;
+    cfg.frames.forEach(function (f, i) {
+      var b = document.createElement('button'), cv = document.createElement('canvas'), nm = document.createElement('span');
+      b.type = 'button'; b.setAttribute('aria-label', (i + 1) + ' / ' + cfg.frames.length); b.style.setProperty('--c', i);
+      cv.width = 4; cv.height = 5; b.appendChild(cv);
+      nm.className = 'th-num'; nm.textContent = String(i + 1); b.appendChild(nm);
+      b.addEventListener('click', function () { E2.Stage.go(i); });
+      thumbsEl.appendChild(b);
+    });
+    // Миниатюра — маленькая копия кадра (180 px): картинка в полный размер в меню разбирала бы кадры в главном потоке и тормозила шторку. Берётся тот же файл (он уже в кэше
+    // браузера), уменьшается на разборе (createImageBitmap) и рисуется на крошечный холст; нет createImageBitmap — обычная картинка.
+    function thumbOne(i, u) {
+      var cv = thumbsEl.children[i].firstChild;
+      var fallback = function () { var im = new Image(); im.alt = ''; im.decoding = 'async'; im.onload = function () { cv.width = 180; cv.height = 225; cv.getContext('2d').drawImage(im, 0, 0, 180, 225); }; im.src = u; };
+      if (!window.createImageBitmap || !window.fetch) return fallback();
+      fetch(u).then(function (r) { return r.blob(); }).then(function (bl) { return createImageBitmap(bl, { resizeWidth: 180, resizeQuality: 'medium' }); })
+        .then(function (bm) { cv.width = bm.width; cv.height = bm.height; cv.getContext('2d').drawImage(bm, 0, 0); if (bm.close) bm.close(); }).catch(fallback);
+    }
+    function fillThumbs() {
+      if (thumbsSet) return; thumbsSet = true;
+      cfg.frames.forEach(function (f, i) { var u = f.files && f.files.color; if (u) E2.Clock.after(80 * i, function () { thumbOne(i, new URL(u, location.href).href); }); });
+    }
+    var settleT = 0;
     function setPanel(on, instant) {
-      if (instant) document.documentElement.classList.add('no-anim');   // только проверки (__e2.panel(on, true)): без CSS-переходов
+      if (instant) html.classList.add('no-anim');   // только проверки (__e2.panel(on, true)): без CSS-переходов
       on = !!on; if (on === panelOn()) return on;
-      document.body.classList.toggle('panel-open', on);
+      if (on) penFit();
+      var k = ++settleT;
+      body.classList.toggle('panel-open', on);
+      if (!on) body.classList.remove('panel-settled');
       menu.setAttribute('aria-expanded', on ? 'true' : 'false');
+      if (on) {   // «живые» значки (бесконечные) включаются, когда шторка встала: на первом открытии они не должны отнимать кадры у самой шторки
+        if (!thumbsSet) E2.Clock.after(450, fillThumbs);
+        E2.Clock.after(700, function () { if (k === settleT && panelOn()) body.classList.add('panel-settled'); });
+      }
       return on;
     }
     menu.addEventListener('click', function () { if (show0 && show0.run) { show0.stop(); return; } setPanel(!panelOn()); });
     scrim.addEventListener('click', function () { setPanel(false); });
+    $('sheetClose').addEventListener('click', function () { setPanel(false); });
     if (cardBtn) cardBtn.addEventListener('click', function () { setPanel(false); });
     document.addEventListener('keydown', function (e) { if (e.key === 'Escape') setPanel(false); });
+    // ---------- «Во весь экран»: iPhone — «только картинка» (Safari не даёт полный экран страницам), остальные — настоящий полный экран ----------
+    var fsBtn = $('fsBtn'), immT = 0, isIPhone = /iPhone|iPod/.test(navigator.userAgent);
+    var fsApi = !!(html.requestFullscreen || html.webkitRequestFullscreen) && !!(document.fullscreenEnabled || document.webkitFullscreenEnabled);
+    function immersive(on) {
+      body.classList.toggle('immersive', on); body.classList.remove('imm-idle'); immT++;
+      if (on) { var k = immT; E2.Clock.after(2500, function () { if (k === immT) body.classList.add('imm-idle'); }); }
+    }
+    $('immExit').addEventListener('click', function () { immersive(false); });
+    $('stage').addEventListener('pointerdown', function () { if (body.classList.contains('immersive')) immersive(true); });
+    var fsHidden = !isIPhone && !fsApi;
+    fsBtn.addEventListener('click', function () {
+      if (isIPhone) { setPanel(false); E2.Clock.after(400, function () { immersive(true); }); return; }
+      if (document.fullscreenElement || document.webkitFullscreenElement) (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+      else (html.requestFullscreen || html.webkitRequestFullscreen).call(html);
+    });
+    // ---------- размер текста и язык: текст гаснет 120 мс → меняется → проявляется снизу (textSwap); язык — «табло» (буквы перебираются и встают волной) ----------
+    var txT = 0, txApply = null;
+    function textSwap(kind, apply) {
+      var k = ++txT;
+      if (txApply) { var f0 = txApply; txApply = null; f0(); }
+      html.classList.remove('tx-pre', 'tx-lang', 'tx-size'); html.classList.add('tx-run', 'tx-' + kind, 'tx-out');
+      txApply = apply;
+      E2.Clock.after(130, function () {
+        if (k !== txT) return;
+        var f = txApply; txApply = null; if (f) f();
+        html.classList.add('tx-pre'); html.classList.remove('tx-out'); void html.offsetWidth; html.classList.remove('tx-pre');
+        E2.Clock.after(700, function () { if (k === txT) html.classList.remove('tx-run', 'tx-lang', 'tx-size'); });
+      });
+    }
+    var TB_UP = 'ԱԲԳԴԵԶԷԹԺԻԼԽԾԿՀՁՂՃՄՅՆՇՈՉՊՋՌՍՎՏՐՑՓՔՕՖАБВГДЕЖЗИКЛМНОПРСТУФХЦЧШЭЮЯABCDEFGHJKLMNPRSTUVWXYZ';
+    var TB_LO = 'աբգդեզէըթժիլխծկհձղճմյնշոչպջռսվտրցւփքօֆабвгдежзиклмнопрстуфхцчшэюяabcdefghkmnprstuvwxyz';
+    var tablo = { items: [], t0: 0, on: false };
+    function tbTargets() {
+      var vw = window.innerWidth || 1, vh = window.innerHeight, out = [], total = 0;
+      each('[data-i18n], #aboutText p, .pb-txt', function (el) {
+        if (el.childElementCount || total > 1600) return;
+        var t = el.textContent; if (!t || !t.trim()) return;
+        var r = el.getBoundingClientRect(); if (!r.width || r.bottom < 0 || r.top > vh || r.right < 0 || r.left > vw) return;
+        var cs = getComputedStyle(el); if (cs.visibility === 'hidden' || +cs.opacity === 0) return;
+        var ch = Array.from(t), n = ch.length, j = Math.floor(E2.hash(out.length, n) * 40);
+        total += n;
+        out.push({ el: el, ch: ch, fin: t, last: t, at: ch.map(function (c, i) { return 90 + j + 380 * E2.clamp((r.left + r.width * (i + 0.5) / n) / vw, 0, 1); }) });
+      });
+      return out;
+    }
+    function tbRender() {
+      var t = E2.Clock.now() - tablo.t0, live = false, tick = Math.floor(t / 45);
+      tablo.items.forEach(function (it, k) {
+        var s = '';
+        for (var i = 0; i < it.ch.length; i++) {
+          var c = it.ch[i];
+          if (t >= it.at[i] || /[\s.,:;!?()«»\-–—№\d›]/.test(c)) { s += c; continue; }
+          live = true;
+          var pool = c !== c.toLowerCase() ? TB_UP : TB_LO;
+          s += pool[Math.floor(E2.hash(k * 977 + i, tick) * pool.length)];
+        }
+        if (s !== it.last) { it.el.textContent = s; it.last = s; }
+      });
+      return live;
+    }
+    function tbStop(final) {
+      if (final) tablo.items.forEach(function (it) { if (it.last !== it.fin) it.el.textContent = it.fin; });
+      tablo.items = []; tablo.on = false;
+    }
+    function tbLoop() { if (!tablo.on) return; if (tbRender()) E2.Clock.after(16, tbLoop); else tbStop(true); }
+    function tabloSwap(apply) {
+      if (tablo.items.length) tbStop(true);
+      apply();   // новые тексты — сразу (подписи, aria, заголовок вкладки); табло только «докручивает» видимое
+      if (reduced() || E2.Clock.virtual) return;
+      tablo.items = tbTargets(); tablo.t0 = E2.Clock.now();
+      if (!tablo.items.length) return;
+      tablo.on = true; tbRender(); E2.Clock.after(16, tbLoop);
+    }
+    function mark(segId, attr, value) {
+      Array.prototype.forEach.call($(segId).querySelectorAll('button'), function (b) { var on = b.getAttribute(attr) === value; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); });
+    }
+    function setTextSize(v) {
+      v = v === 'normal' ? 'normal' : 'large';
+      html.setAttribute('data-textsize', v); mark('sizeSeg', 'data-size', v); lsSet('chka-textsize', v);
+    }
+    each('#sizeSeg button', function (b) {
+      b.addEventListener('click', function () {
+        var v = b.getAttribute('data-size');
+        if (html.getAttribute('data-textsize') === v) return;
+        mark('sizeSeg', 'data-size', v);
+        textSwap('size', function () { setTextSize(v); });
+      });
+    });
+    setTextSize(lsGet('chka-textsize'));
     // ---------- плашка ----------
     var plate = $('plate'), tag = $('plateTag'), plateFr = -1, plateUntil = 0, plateOn = false;
-    function meta() { var t = cfg.meta && cfg.meta.title; var s = t ? (t[L] || t.en || '') : ''; return s.split('|')[0].trim(); }
-    function cap(i) { var c = cfg.frames[i] && cfg.frames[i].caption; return c ? (c[L] || c.en || '') : ''; }
+    function meta() { var t = cfg.meta && cfg.meta.title; var s = loc(t); return s.split('|')[0].trim(); }
+    function cap(i) { var c = cfg.frames[i] && cfg.frames[i].caption; return loc(c); }
     function tagText(i) { var d = cap(i).split(' · ')[0].trim(); return d || ((i + 1) + ' / ' + cfg.frames.length); }
     function heroBoxes() {     // где на экране изюминки кадра (CSS px): по фигуре, иначе по прямоугольнику ролика
       var a = E2.fxGet('actors'), f = E2.Frames.get(E2.Stage.frame()), out = [];
@@ -647,7 +810,7 @@ E2.UI = {
     }
     function busy() {
       var pop = $('hsPopup');
-      return !!((pop && pop.classList.contains('show')) || document.body.classList.contains('card-open') || (show0 && show0.run) || panelOn());
+      return !!((pop && pop.classList.contains('show')) || body.classList.contains('card-open') || (show0 && show0.run) || panelOn());
     }
     function showPlate(fr) {
       $('plateT').textContent = meta(); $('plateC').textContent = cap(fr);
@@ -655,8 +818,82 @@ E2.UI = {
       place(plate, '');
       plateOn = true; plateUntil = E2.Clock.now() + 3000;
     }
+    // ---------- время суток, погода, шоу ----------
+    var tod = fx.filter(function (e) { return e.name === 'tod'; })[0];
+    function markTod(name) { each('[data-tod]', function (b) { var on = b.getAttribute('data-tod') === name; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); }); }
+    function setTod(name) {
+      if (!tod || E2.brk('tod') || !tod.set(name, { cfg: cfg })) return false;
+      markTod(name);
+      return true;
+    }
+    each('[data-tod]', function (b) { b.addEventListener('click', function () { setTod(b.getAttribute('data-tod')); }); });
+    var wx = fx.filter(function (e) { return e.name === 'weather'; })[0];
+    function markWx(name) {
+      each('[data-wx]', function (b) { var on = b.getAttribute('data-wx') === name; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); });
+      each('[data-wxoff]', function (b) { var on = name === 'none' || !name; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); });
+    }
+    function setWx(name) {      // 'snow' | 'rain' | 'none'; повторное нажатие той же кнопки — выключить
+      if (!wx || !wx.set(name)) return false;
+      markWx(name);
+      return true;
+    }
+    each('[data-wx]', function (b) {
+      if (!wx) { b.style.display = 'none'; return; }
+      b.addEventListener('click', function () { var n = b.getAttribute('data-wx'); setWx(wx.state.kind === n ? 'none' : n); });
+    });
+    each('[data-wxoff]', function (b) { if (!wx) { b.style.display = 'none'; return; } b.addEventListener('click', function () { setWx('none'); }); });
+    if (E2.brk('bar-cover')) { var bar = $('bar'); if (bar) bar.style.bottom = '17%'; }   // красный случай G7: кнопки поверх героя (как плашка поверх старика 09.11)
+    var show = fx.filter(function (e) { return e.name === 'show'; })[0], showWait = false;
+    if (!show) $('pnShow').hidden = true;
+    each('[data-show]', function (b) {     // «Шоу» — пункт меню: нажал → шторка закрывается → начинается показ; повторное нажатие (или «Стоп» на бирке) — остановить
+      if (!show) { b.style.display = 'none'; return; }
+      b.addEventListener('click', function () {
+        if (show.run) { show.stop(); return; }
+        if (showWait) return;
+        showWait = true; setPanel(false);
+        E2.Clock.after(260, function () { showWait = false; show.start(E2.Stage.frame()); });   // дать шторке красиво уйти (закрытие 180 мс), потом — показ
+      });
+    });
+    each('[data-go]', function (b) { b.addEventListener('click', function () { E2.Stage.go(E2.Stage.frame() + (+b.getAttribute('data-go'))); }); });
+    document.addEventListener('keydown', function (e) { if (e.key === 'ArrowRight') E2.Stage.go(E2.Stage.frame() + 1); if (e.key === 'ArrowLeft') E2.Stage.go(E2.Stage.frame() - 1); });
+    // ---------- подписи на языке страницы (и при смене языка в меню) ----------
+    function applyLang() {
+      var l = lg(), t = cfg.text || {};
+      html.lang = l;
+      each('[data-i18n]', function (el) { var k = el.getAttribute('data-i18n'); if (TX[k]) el.textContent = tx(k); });
+      $('pnTitle').textContent = loc(t.panelTitle) || meta();
+      var about = $('aboutText'); about.innerHTML = '';
+      (cfg.aboutFacts || []).forEach(function (k) { var f = loc((cfg.facts || {})[k]); if (!f) return; var p = document.createElement('p'); p.textContent = f; about.appendChild(p); });
+      $('sheetClose').setAttribute('aria-label', tx('wClose'));
+      $('immExit').setAttribute('aria-label', tx('exit'));
+      each('[data-size]', function (b) { b.setAttribute('aria-label', tx(b.getAttribute('data-size') === 'normal' ? 'sizeNormal' : 'sizeLarge')); });
+      each('[data-go]', function (b) { b.setAttribute('aria-label', tx(+b.getAttribute('data-go') < 0 ? 'prev' : 'next')); });
+      each('[data-lang]', function (b) { var on = b.getAttribute('data-lang') === l; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); });
+      if (loc(t.pageTitle)) document.title = loc(t.pageTitle) + ' · e2';
+      if (E2.Sale && E2.Sale.relang) E2.Sale.relang();
+      if (E2.Card && E2.Card.relang) E2.Card.relang();
+      if (plateFr >= 0) { tag.textContent = tagText(plateFr); $('plateT').textContent = meta(); $('plateC').textContent = cap(plateFr); plate.querySelector('span').style.display = cap(plateFr) ? '' : 'none'; }
+      wordNow = '';
+    }
+    each('[data-lang]', function (b) {
+      b.addEventListener('click', function () {
+        var l = b.getAttribute('data-lang');
+        if (l === lg()) return;
+        each('[data-lang]', function (x) { x.classList.toggle('on', x === b); });
+        tabloSwap(function () { E2.lang.set(l); applyLang(); });
+      });
+    });
+    // ---------- история и «на главную» ----------
+    var histHref = (function () {     // beta/tests/<здание>-e2/ → страница истории лежит рядом в бете e1.62 (beta/tests/<здание>/); живая страница — рядом с ней самой
+      var h = cfg.links && cfg.links.history; if (!h) return '';
+      var m = /\/beta\/tests\/([^\/]+)-e2\/$/.exec(location.pathname);
+      return m ? '../' + m[1] + '/' + h : h;
+    })();
+    if (histHref) { $('historyLink').href = histHref; $('pHist').hidden = false; }
+    // ---------- 10 раз в секунду: плашка, бирка меню, отметки кнопок, ночь ----------
+    var wordNow = '', lastNight = null, lastFr = -1, lastWx = null, lastTod = null, warm = 0, warmAt = 0;
     function tick() {
-      var st = document.documentElement.getAttribute('data-e2'), ready = st === 'first' || st === 'all', fr = E2.Stage.frame(), fading = E2.Stage.fading();
+      var st = html.getAttribute('data-e2'), ready = st === 'first' || st === 'all', fr = E2.Stage.frame(), fading = E2.Stage.fading();
       if (ready && !fading) {
         if (fr !== plateFr) { plateFr = fr; tag.textContent = tagText(fr); showPlate(fr); }
         if (plateOn && E2.Clock.now() >= plateUntil) plateOn = false;
@@ -664,44 +901,36 @@ E2.UI = {
       var hide = !ready || fading || busy(), pOn = plateOn && !hide, tOn = ready && !plateOn && !hide;
       if (pOn !== plate.classList.contains('on')) plate.classList.toggle('on', pOn);
       if (tOn !== tag.classList.contains('on')) { if (tOn) { place(tag, ''); tag.classList.add('on'); } else tag.classList.remove('on'); }
+      if (ready && warm < 9 && !E2.Clock.virtual && !E2.brk('no-warm')) {   // прогрев шторки: через 1,2 с после первого кадра на 0,8 с она «открывается» почти прозрачной (см. body.panel-warm
+        if (!warmAt) warmAt = E2.Clock.now() + 1200;                          // в page.html); в проверках по виртуальным часам (?vt=1) прогрева нет — снимки не должны ловить её
+        if (E2.Clock.now() >= warmAt && !panelOn()) { warm++; body.classList.toggle('panel-warm', warm < 9); }
+      }
       var sh = !!(show0 && show0.run);
-      document.body.classList.toggle('show-on', sh);
+      if (sh !== body.classList.contains('show-on')) body.classList.toggle('show-on', sh);
       if (sh && panelOn()) setPanel(false);
-      menu.setAttribute('aria-label', tx(sh ? 'stop' : 'menu'));
+      var w = sh ? 'wStop' : (panelOn() ? 'wClose' : 'wMenu');
+      if (w + lg() !== wordNow) { wordNow = w + lg(); menu.querySelector('.pb-txt').textContent = tx(w); menu.setAttribute('aria-label', tx(sh ? 'stop' : (panelOn() ? 'wClose' : 'menu'))); }
+      var nt = !!(tod && tod.state && tod.state.p > 1.4);
+      if (nt !== lastNight) { lastNight = nt; html.setAttribute('data-night', nt ? '1' : '0'); }
+      if (fr !== lastFr) { lastFr = fr; each('#thumbs button', function (b, i) { b.classList.toggle('on', i === fr); }); }
+      if (wx && wx.state && wx.state.kind !== lastWx) { lastWx = wx.state.kind; markWx(lastWx); }
+      if (tod && tod.state && tod.state.name !== lastTod) { lastTod = tod.state.name; markTod(lastTod); }
+      if (show) each('[data-show]', function (b) { var d = !show.has(fr) && !show.run; if (b.disabled !== d) b.disabled = d; });
+      if (st === 'all' && !thumbsSet) fillThumbs();
+      var cardHidden = !cardBtn || cardBtn.hidden, acts = $('pnActs');
+      if (fsHidden !== $('pnActs').querySelector('.act-fs').hidden) $('pnActs').querySelector('.act-fs').hidden = fsHidden;
+      acts.classList.toggle('solo', fsHidden || cardHidden);
+      acts.hidden = fsHidden && cardHidden;
       E2.Clock.after(100, tick);
     }
     tag.addEventListener('click', function () { if (plateFr < 0) return; tag.classList.remove('on'); showPlate(E2.Stage.frame()); });
+    applyLang();
     E2.Clock.after(100, tick);
-    var tod = fx.filter(function (e) { return e.name === 'tod'; })[0];
-    function setTod(name) {
-      if (!tod || E2.brk('tod') || !tod.set(name, { cfg: cfg })) return false;
-      Array.prototype.forEach.call(document.querySelectorAll('[data-tod]'), function (b) { b.classList.toggle('on', b.getAttribute('data-tod') === name); });
-      return true;
-    }
-    Array.prototype.forEach.call(document.querySelectorAll('[data-tod]'), function (b) { b.addEventListener('click', function () { setTod(b.getAttribute('data-tod')); }); });
-    var wx = fx.filter(function (e) { return e.name === 'weather'; })[0];
-    function setWx(name) {      // 'snow' | 'rain' | 'none'; повторное нажатие той же кнопки — выключить
-      if (!wx || !wx.set(name)) return false;
-      Array.prototype.forEach.call(document.querySelectorAll('[data-wx]'), function (b) { b.classList.toggle('on', b.getAttribute('data-wx') === name); });
-      return true;
-    }
-    Array.prototype.forEach.call(document.querySelectorAll('[data-wx]'), function (b) {
-      if (!wx) { b.style.display = 'none'; return; }
-      b.addEventListener('click', function () { var n = b.getAttribute('data-wx'); setWx(wx.state.kind === n ? 'none' : n); });
-    });
-    if (E2.brk('bar-cover')) { var bar = document.getElementById('bar'); if (bar) bar.style.bottom = '17%'; }   // красный случай G7: кнопки поверх героя (как плашка поверх старика 09.11)
-    var show = fx.filter(function (e) { return e.name === 'show'; })[0];
-    Array.prototype.forEach.call(document.querySelectorAll('[data-show]'), function (b) {     // «Шоу»: запуск; повторное нажатие — остановить
-      if (!show) { b.style.display = 'none'; return; }
-      b.addEventListener('click', function () { if (show.run) show.stop(); else if (show.start(E2.Stage.frame())) setPanel(false); });
-    });
-    Array.prototype.forEach.call(document.querySelectorAll('[data-go]'), function (b) { b.addEventListener('click', function () { E2.Stage.go(E2.Stage.frame() + (+b.getAttribute('data-go'))); }); });
-    document.addEventListener('keydown', function (e) { if (e.key === 'ArrowRight') E2.Stage.go(E2.Stage.frame() + 1); if (e.key === 'ArrowLeft') E2.Stage.go(E2.Stage.frame() - 1); });
     window.__e2 = {
       version: cfg.engine.version,
       advance: function (ms, step) { return E2.Clock.advance(ms, step); },   // только ?vt=1
       now: function () { return E2.Clock.now(); }, redraw: function () { return E2.Clock.redraw(); },
-      setWx: setWx, setTod: setTod, panel: function (on, instant) { return setPanel(on, instant); },   // проверки: открыть/закрыть панель (instant — без CSS-переходов)
+      setWx: setWx, setTod: setTod, panel: function (on, instant) { return setPanel(on, instant); },   // проверки: открыть/закрыть меню (instant — без CSS-переходов)
       ui: function () { var r = function (e) { var b = e.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom]; };   // что видно: панель, плашка, бирка (G7, G12)
         return { panel: panelOn(), plate: plate.classList.contains('on'), tag: tag.classList.contains('on'), frame: plateFr, plateRect: r(plate), tagRect: r(tag), plateText: plate.textContent,
           pos: (plate.className.match(/pos-(\w+)/) || [])[1] || null, tagPos: (tag.className.match(/pos-(\w+)/) || [])[1] || null }; },
@@ -2158,39 +2387,31 @@ E2.Insc = (function () {
     state: function () { return { want: want ? want.id : null, frame: want ? want.fi : null, opened: done, count: list.length }; }
   };
 })();
-// Кнопка «Оставить надпись» → витрина (sale.url, /buy/). У e1.62 она лежала в нижней панели, как простой пункт меню, и её не замечали.
-// Правила (docs/SALES-MACHINE.md): не на первом кадре и не больше одного продающего элемента на экран. Поэтому: появляется после первого
-// действия зрителя (касание или смена кадра), прячется, пока открыта карточка точки, открытка, идёт шоу, и на личной ссылке ?n= (там зритель
-// уже купил). Настоящая кнопка: цвет «красная охра» акварели, карандашная рамка и сдвинутая тень, перо, глагол, счётчик мест, зона ≥ 48 px.
+// «Оставить надпись» → витрина (sale.url, /buy/). С e2.0.13 — пункт меню (как у e1.62, секция #pSale в page.html), в углу экрана её больше нет (отзыв Нарека на e2.0.11):
+// на экране только ‹ меню ›. Пункт заметный — красная охра акварели, карандашная рамка, перо, глагол, счётчик мест, зона ≥ 52 px. Нет мест, личная ссылка ?n= (зритель
+// уже купил) или нет настроек продажи — секция остаётся скрытой.
 E2.Sale = (function () {
-  var S = null, a = null, armed = false, f0 = null;
   var T = {
     go: { hy: 'Թողնել մակագրություն', ru: 'Оставить надпись', en: 'Leave an inscription' },
     left: { hy: 'մնացել է {n}-ը {t}-ից', ru: 'осталось {n} из {t}', en: '{n} of {t} left' }
   };
   var PEN = '<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M5.4 25.6 Q9.6 21.2 13.8 16.9"/><path d="M12.2 15.3 L19.6 7.8 Q21.4 6.2 23.4 7.4 Q25.2 9.1 23.8 11 L16.4 18.6 Z"/><path d="M6.2 28.2 Q15.8 27.6 26.6 28.3"/></svg>';
-  function busy() {
-    var pop = document.getElementById('hsPopup'), sh = E2.fxGet('show');
-    return !!((pop && pop.classList.contains('show')) || document.body.classList.contains('card-open') || (sh && sh.run));
+  var S = null, sec = null, a = null;
+  function fill() {   // подписи — на языке страницы (зритель мог сменить язык в меню)
+    if (!a || !S) return;
+    var l = E2.lang();
+    a.innerHTML = PEN + '<span class="sale-t"><b>' + (T.go[l] || T.go.en) + '</b><small>' + (T.left[l] || T.left.en).replace('{n}', S.left).replace('{t}', S.total) + '</small></span>';
   }
   return {
     init: function (cfg, personal) {
       S = cfg.sale || null;
-      if (!S || !(S.left > 0) || personal) return;
-      var l = E2.lang();
-      a = document.createElement('a'); a.id = 'saleBtn'; a.href = S.url || '/buy/'; a.target = '_blank'; a.rel = 'noopener';
-      a.innerHTML = PEN + '<span class="sale-t"><b>' + (T.go[l] || T.go.en) + '</b><small>' + (T.left[l] || T.left.en).replace('{n}', S.left).replace('{t}', S.total) + '</small></span>';
-      document.body.appendChild(a);
-      document.addEventListener('pointerdown', function () { armed = true; }, true);
+      sec = document.getElementById('pSale'); a = document.getElementById('saleBtn');
+      if (!S || !(S.left > 0) || personal || !sec || !a) return;
+      a.href = S.url || '/buy/';
+      fill(); sec.hidden = false;
     },
-    after: function () {
-      if (!a) return;
-      var fr = E2.Stage.frame();
-      if (f0 === null) { if (document.documentElement.getAttribute('data-e2') !== 'first' && document.documentElement.getAttribute('data-e2') !== 'all') return; f0 = fr; }
-      if (fr !== f0) armed = true;
-      var on = armed && !busy() && !E2.Stage.fading();
-      if (a.classList.contains('on') !== on) a.classList.toggle('on', on);
-    }
+    relang: fill,
+    after: function () {}
   };
 })();
 E2.effect({
@@ -2357,6 +2578,13 @@ E2.Card = (function () {
           return new Promise(function (res) { (function w(n) { if (n > 100 || E2.Clock.virtual || !Object.keys(bld).some(function (k) { return bld[k] === 'loading'; })) res(); else E2.Clock.after(100, function () { w(n + 1); }); })(0); });
         },
         lib: function () { return lib; }, make: function () { return openCard(); }, mask: function () { return mask(); } };
+    },
+    label: function () { return P ? tr('btn') : ''; },   // подпись кнопки в меню (core/ui.js ставит её внутрь значка)
+    relang: function () {   // зритель сменил язык в меню: подписи кнопки и окна открытки — на новом
+      if (!P) return;
+      var b = $('cardBtn'), sp = b && b.querySelector('span'); if (sp) sp.textContent = tr('btn'); else if (b) b.textContent = tr('btn');
+      $('cardBack').textContent = tr('back'); $('cardCfgClose').textContent = tr('close'); $('cardToast').firstChild.textContent = tr('ready');
+      $('cardGo').textContent = tr(step2 ? 'saveBack' : 'save');
     },
     after: function () { if (P && lib === 'idle' && document.documentElement.getAttribute('data-e2') === 'all') loadAll(); }
   };
