@@ -406,6 +406,20 @@
   .sale-t { display: flex; flex-direction: column; line-height: 1.2; text-align: left; }
   .sale-t small { opacity: .7; font-size: .82em; }
   .sale-btn.off { pointer-events: none; opacity: .55; }
+  /* e1.63: «Оставить надпись» — настоящая кнопка на витрину (как e2.0.8): красная охра, карандашная рамка, перо, глагол, зона ≥ 52 px; видна после первого действия */
+  #saleFab { position: fixed; top: calc(var(--safe-t, env(safe-area-inset-top, 0px)) + 10px); left: 10px; z-index: 58; box-sizing: border-box; min-height: 52px; max-width: calc(100vw - 20px);
+    display: flex; align-items: center; gap: 9px; padding: 6px 14px 6px 11px; text-decoration: none; color: #fff7e4; background: #b3402a;
+    border: 2px solid var(--ink); border-radius: 4px; box-shadow: 3px 3px 0 var(--ink); -webkit-tap-highlight-color: transparent; font-family: var(--font);
+    opacity: 0; visibility: hidden; transform: translateY(-8px); transition: opacity 450ms var(--ease), transform 450ms var(--ease), visibility 0s 450ms, box-shadow 120ms; }
+  #saleFab.on { opacity: 1; visibility: visible; transform: none; transition-delay: 0s; animation: saleFabPulse 1.8s var(--ease) 600ms 2; }
+  #saleFab:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--ink); }
+  #saleFab svg { width: 28px; height: 28px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+  #saleFab .sale-t { display: flex; flex-direction: column; line-height: 1.15; text-align: left; }
+  #saleFab b { font-size: 16px; font-weight: 700; }
+  #saleFab small { font-size: 12px; opacity: .9; }
+  @keyframes saleFabPulse { 0% { box-shadow: 3px 3px 0 var(--ink), 0 0 0 0 rgba(179, 64, 42, .55); } 100% { box-shadow: 3px 3px 0 var(--ink), 0 0 0 16px rgba(179, 64, 42, 0); } }
+  body.immersive #saleFab, body.card-open #saleFab, body.sheet-open #saleFab { opacity: 0 !important; visibility: hidden !important; pointer-events: none; }
+  @media (prefers-reduced-motion: reduce) { #saleFab.on { animation: none; } }
   .p-acts .act[hidden] { display: none; }
   .p-acts .chip-act { width: 100%; min-height: 64px; white-space: normal; }
   .p-acts .chip-act span { white-space: normal; text-align: center; line-height: 1.15; }

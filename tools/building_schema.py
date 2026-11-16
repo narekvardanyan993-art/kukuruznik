@@ -601,7 +601,10 @@ def validate(bdir, b, site):
                 else:
                     for j, a in enumerate(acts):
                         wa = '%s: poses.actors[%d]' % (w, j + 1)
-                        ao = c.obj(a, wa, required=('rect',), optional=('srcs', 'every', 'fade', 'night', 'order', 'note', 'video', 'mask', 'wx', 'hours', 'set', 'tap'))   # e1.53: set — набор роликов, tap — ролик тапа   # e1.49: video/mask — живое место Veo, wx — погодная версия; e1.52: hours
+                        ao = c.obj(a, wa, required=('rect',), optional=('srcs', 'every', 'fade', 'night', 'order', 'note', 'video', 'mask', 'wx', 'hours', 'set', 'tap', 'tone'))   # e1.53: set — набор роликов, tap — ролик тапа   # e1.49: video/mask — живое место Veo, wx — погодная версия; e1.52: hours
+                        if ao and 'tone' in ao:   # e1.64: false — погодная поза НЕ пишется тоном в закат и ночь (ночью — ночной рисунок)
+                            c.boolean(ao['tone'], wa + '.tone')
+                            if not ao.get('wx') or ao.get('wx') == 'after': c.err(wa + '.tone', 'tone — только у погодной позы (wx rain / snow / true)')
                         if ao and ('set' in ao or 'tap' in ao):   # e1.53
                             if not (isinstance(ao.get('set'), str) and ao['set'] and 'video' in ao): c.err(wa + '.set', 'set — имя набора, только у видео-актёра')
                             if 'tap' in ao: c.boolean(ao['tap'], wa + '.tap')

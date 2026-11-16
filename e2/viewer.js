@@ -1,7 +1,7 @@
-/* chka.am — движок e2 e2.0.11. СОБРАННЫЙ ФАЙЛ: не править. Исходники — e2/src/, сборка — tools/build_engine.py. */
+/* chka.am — движок e2 e2.0.12. СОБРАННЫЙ ФАЙЛ: не править. Исходники — e2/src/, сборка — tools/build_engine.py. */
 (function () {
 'use strict';
-var E2 = { version: 'e2.0.11', fx: [], effect: function (e) { E2.fx.push(e); return e; } };
+var E2 = { version: 'e2.0.12', fx: [], effect: function (e) { E2.fx.push(e); return e; } };
 window.E2 = E2;
 
 // ===== core/util.js =====
@@ -1538,7 +1538,8 @@ E2.effect({
 // Время ролика — от часов движка: в проверках (?vt=1) ролик не играет сам, а ставится на свой момент (G6, G10); __e2.fx('actors').pending
 // говорит, сколько роликов ещё не встали на нужный кадр.
 // ?off=actors — героев нет (рисунок как есть); ?break=actors-sunset — герои гаснут на закате (старая ошибка e1: «актёр пропал на «Закате»»,
-// красный случай G10); ?break=actors-wxfreeze — в дождь и снег ролики стоят (красный случай G10 «замер»).
+// красный случай G10); ?break=actors-wxfreeze — в дождь и снег ролики стоят (красный случай G10 «замер»); ?break=actors-version — герой
+// не пишется в закатный и ночной рисунок (баг e1.62 «пропала будка», красный случай G16).
 E2.effect({
   name: 'actors',
   low: 'on',            // изюминки отключаются последними (§5.1)
@@ -1777,6 +1778,7 @@ E2.effect({
     });
     var vers = [];
     if (tod) { if (st.versions.sunset && tod.state.sun > 0.002 && f.sb) vers.push(st.versions.sunset); if (st.versions.night && tod.state.night > 0.002 && f.nb) vers.push(st.versions.night); }
+    if (E2.brk('actors-version')) vers = [];     // красный случай G16 (баг e1.62, будка Погоса 16.11): герой не пишется в закатный и ночной рисунок
     vers.forEach(function (Q) { Q.out.set(Q.base); });
     var D = st.dfull;
     function lay(src, bx, bw, alpha, k) {   // один слой героя: src — RGBA своего прямоугольника, alpha(p) — непрозрачность точки 0..1

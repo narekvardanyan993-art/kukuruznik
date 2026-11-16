@@ -109,7 +109,8 @@ def test_clock_only():
 
 def test_gate_registered():
     s = (ROOT / 'tools/stanok.py').read_text(encoding='utf-8')
-    assert "'G1,G2,G3,G5,G6,G7,G8,G9,G10,G12,G13,G14,G15'" in s, 'G12 не в списке гейтов по умолчанию'
+    dflt = s.split("gates = opt.get('gate', '")[1].split("'")[0].split(',')   # список гейтов check по умолчанию (новый гейт не ломает тест)
+    assert 'G12' in dflt, 'G12 не в списке гейтов по умолчанию'
     assert 'G12_CASES' in s and 'def selftest_g12' in s and "if 'G12' in gates:" in s
     assert "E2.brk('panel-slow')" in UI and "E2.brk('plate-cover')" in UI, 'красные случаи G12 должны жить в ui.js'
     assert ' perf,' in s.split('COMMANDS = ')[1].split('\n')[0], 'perf нет в списке команд'
