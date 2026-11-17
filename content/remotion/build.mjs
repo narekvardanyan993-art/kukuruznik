@@ -264,6 +264,8 @@ for (const it of S.items ?? []) {
 // подписи шагов сюжета (story.steps): одна на шаг, стоит весь шаг, вписана в прямоугольник story.caption.box
 const Z = zoneOf(S);
 const STEPS = S.story?.steps ?? [];
+// шаг с "vo_cont": true — продолжение фразы предыдущего шага (длинная фраза на два коротких шага): своей записи у него нет, фраза идёт через оба шага
+const VSTEPS = STEPS.reduce((a, s) => { if (s.vo_cont && a.length) { const q = a[a.length - 1]; q.dur += s.dur; q.vo = `${q.vo} ${s.vo}`; q.vo_say = `${q.vo_say ?? q.vo_orig} ${s.vo_say ?? s.vo}`; } else a.push({ ...s, vo_orig: s.vo }); return a; }, []);
 const CAP = { box: [120, 285, 960, 545], size: 96, lead: 0.08, tail: 0.1, ...(S.story?.caption ?? {}) };
 STEPS.forEach((s, i) => flat.push({ kind: 'caption', id: `caption${i + 1}`, at: +(s.at + CAP.lead).toFixed(3), dur: +(s.dur - CAP.lead - CAP.tail).toFixed(3), text: s.caption, box: s.box ?? CAP.box, size: s.size ?? CAP.size, ...(s.underline ? { underline: true } : {}) }));
 const SIZE = { dot: 44, chip: 54, tap: 140, ruler: 34, loupe: 300 };
@@ -422,13 +424,13 @@ if (S.story) {
     ...STEPS.map((s, i) => `| ${i + 1} | ${f2(s.at)}–${f2(s.at + s.dur)} | ${s.thought} | ${String(s.caption).replace(/\*/g, '')} | ${s.caption_ru ?? ''} | ${s.vo} | ${s.vo_ru ?? ''} |`),
     '', 'Что понял незнакомец:', ...['1', '3', '10'].map((k) => `- ${k}-я с: ${S.story.stranger?.[k] ?? ''}`), ''].join('\n');
   fs.writeFileSync(path.join(OUT, `${name}-story.md`), md);
-  const SAY = STEPS.map((s) => String(s.vo_say ?? s.vo).trim()).map((v) => (/[։.!?…]$/.test(v) ? v : `${v}։`));
+  const SAY = VSTEPS.map((s) => String(s.vo_say ?? s.vo).trim()).map((v) => (/[։.!?…]$/.test(v) ? v : `${v}։`));
   const txt = [`# ${name} — текст закадрового голоса (восточноармянский, разговорно). Файл пишет сборщик из сценария:`,
     `# править content/scenes/${name}.json (story.steps[].vo), не здесь.`,
     `# Запись: одна фраза на шаг, между фразами пауза ≥ 0,5 с — тогда один файл content/vo/${name}.mp3 сборщик сам разрежет по шагам.`,
     `# Надёжнее — по файлу на шаг: content/vo/${name}/01.mp3, 02.mp3 … Потом: node content/remotion/build.mjs content/scenes/${name}.json --audio-only`,
     '# В скобках: когда фраза звучит в ролике и сколько секунд на неё есть.', '',
-    ...STEPS.map((s, i) => `${i + 1}. [${f2(s.at + VO_LEAD)}–${f2(s.at + s.dur)} с · не длиннее ${f2(s.dur - VO_LEAD - 0.1)} с] ${s.vo}`), '',
+    ...VSTEPS.map((s, i) => `${i + 1}. [${f2(s.at + VO_LEAD)}–${f2(s.at + s.dur)} с · не длиннее ${f2(s.dur - VO_LEAD - 0.1)} с] ${s.vo}`), '',
     '# Чистый текст для генератора голоса (строка = фраза). Где фраза для генератора пишется иначе, чем в подписи',
     '# (адрес chka.am — «չկա ամ», как «լիստ ամ»), она берётся из vo_say шага.',
     ...SAY, '', '# То же одним куском для ElevenLabs v3 / v4: тег [pause] даёт паузу между фразами, по ней сборщик режет файл на шаги:', SAY.join(' [pause] '), ''].join('\n');
@@ -515,7 +517,7 @@ if (STEPS.length) {
   const cfg = S.vo ?? {};
   const VOD = path.join(REPO, 'content/vo');
   // s.vo_lead — свой отступ голоса в шаге (длинная фраза в 4-секундном шаге: 0 — начать с границы шага)
-  const slots = STEPS.map((s, i) => { const ld = s.vo_lead ?? VO_LEAD; return { step: i + 1, at: +(s.at + ld).toFixed(3), room: +(s.dur - ld - 0.1).toFixed(3), text: s.vo }; });
+  const slots = VSTEPS.map((s, i) => { const ld = s.vo_lead ?? VO_LEAD; return { step: i + 1, at: +(s.at + ld).toFixed(3), room: +(s.dur - ld - 0.1).toFixed(3), text: s.vo }; });
   const dirV = path.join(VOD, name);
   const inDir = fs.existsSync(dirV) ? fs.readdirSync(dirV).filter((f) => /\.(mp3|wav|m4a)$/i.test(f)).sort().map((f) => path.join(dirV, f)) : [];
   const many = inDir.filter((f) => /^\d/.test(path.basename(f)));
