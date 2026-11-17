@@ -192,7 +192,21 @@ def analytics_snippet():
         return ''
     if not re.fullmatch(r'[0-9a-f]{32}', tok):
         return ''
-    return "<script defer src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{\"token\": \"%s\"}'></script>" % tok
+    # «Метка хозяина»: ?me=1 ставит localStorage chka_owner=1 (+ подпись на 3 с), ?me=0 снимает; при метке beacon не грузится.
+    # Всё в try/catch (приватный режим Safari). Без знака % — сниппет подставляется через %-форматирование.
+    js = ("(function(){var m=(location.search.match(/[?&]me=([01])/)||[])[1],o=0;"
+          "try{if(m==='1')localStorage.setItem('chka_owner','1');else if(m==='0')localStorage.removeItem('chka_owner');"
+          "o=localStorage.getItem('chka_owner')==='1'}catch(e){o=m==='1'}"
+          "if(m){var t=m==='1'?'вы — хозяин, ваши заходы не считаются':'метка хозяина снята';"
+          "var n=function(){var d=document.createElement('div');d.textContent=t;"
+          "d.style.cssText='position:fixed;left:50%;bottom:12px;transform:translateX(-50%);z-index:2147483647;background:rgba(40,30,20,.88);"
+          "color:#fff;font:12px/1.3 sans-serif;padding:6px 12px;border-radius:14px;pointer-events:none';"
+          "document.body.appendChild(d);setTimeout(function(){d.remove()},3000)};"
+          "if(document.body)n();else document.addEventListener('DOMContentLoaded',n)}"
+          "if(o)return;var s=document.createElement('script');s.defer=true;"
+          "s.src='https://static.cloudflareinsights.com/beacon.min.js';"
+          "s.setAttribute('data-cf-beacon','{\"token\": \"" + tok + "\"}');document.head.appendChild(s)})();")
+    return '<script>' + js + '</script>'
 
 
 def make_config(b, frames_url, stamp=None, engine=None):
