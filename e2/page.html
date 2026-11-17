@@ -243,6 +243,13 @@
   #hsPopup::after { content: ''; position: absolute; left: calc(50% - var(--shift)); top: 100%; width: 14px; height: 14px; margin-left: -7px; margin-top: -8px;
     background: var(--paper); border-right: 2px solid var(--ink); border-bottom: 2px solid var(--ink); transform: rotate(45deg); }
   #hsPopup.below::after { top: 0; margin-top: -6px; border: none; border-left: 2px solid var(--ink); border-top: 2px solid var(--ink); }
+  /* не влезает (e2.0.15): окно не выше места между вырезом экрана и рядом ‹ меню › (max-height текста ставит fx/hotspots.js), лишний текст
+     прокручивается внутри окна, длинное слово переносится; нет места ни над точкой, ни под ней — окно по центру, без хвостика */
+  #hsText { min-height: 0; overflow-y: auto; overflow-wrap: anywhere; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; touch-action: pan-y; }
+  #hsPopup.center { transform-origin: 50% 50%; transform: translate(calc(-50% + var(--shift)), -50%) scale(0.9); }
+  #hsPopup.center.show { transform: translate(calc(-50% + var(--shift)), -50%) scale(1); }
+  #hsPopup.center::after { display: none; }
+  #hsSafe { position: fixed; left: 0; width: 0; top: env(safe-area-inset-top, 0px); bottom: env(safe-area-inset-bottom, 0px); visibility: hidden; pointer-events: none; }
   #hsBack { min-height: 48px; font: 17px/1 var(--font); color: var(--ink); background: transparent; border: 1px solid var(--ink); border-radius: 3px; }
   #gl { transition: filter 650ms var(--ease); }
   #stage.reading #gl { filter: brightness(0.6) saturate(0.4) blur(6px); }

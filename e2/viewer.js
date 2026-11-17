@@ -1,7 +1,7 @@
-/* chka.am — движок e2 e2.0.14. СОБРАННЫЙ ФАЙЛ: не править. Исходники — e2/src/, сборка — tools/build_engine.py. */
+/* chka.am — движок e2 e2.0.15. СОБРАННЫЙ ФАЙЛ: не править. Исходники — e2/src/, сборка — tools/build_engine.py. */
 (function () {
 'use strict';
-var E2 = { version: 'e2.0.14', fx: [], effect: function (e) { E2.fx.push(e); return e; } };
+var E2 = { version: 'e2.0.15', fx: [], effect: function (e) { E2.fx.push(e); return e; } };
 window.E2 = E2;
 
 // ===== core/util.js =====
@@ -2270,7 +2270,7 @@ E2.effect({
 // поэтому точка не отстаёт от камеры шоу. Текст — facts здания на языке страницы (E2.lang). Без шейдера, cost 0.
 // Другие эффекты добавляют свои точки через E2.Spots.provide(fn(i) → [{key, layer, u, v, text, cls}]) — так надписи (fx/inscriptions.js).
 E2.Spots = (function () {
-  var providers = [], box = null, pop = null, txt = null, btn = null, active = [], built = -1, forDot = null, cfgRef = null;
+  var providers = [], box = null, pop = null, txt = null, btn = null, safe = null, fit = '', active = [], built = -1, forDot = null, cfgRef = null;
   function el(tag, id, cls, parent) { var e = document.createElement(tag); if (id) e.id = id; if (cls) e.className = cls; (parent || document.body).appendChild(e); return e; }
   function text(h) {
     if (h.text) return h.text[E2.lang()] || h.text.en || '';
@@ -2288,15 +2288,33 @@ E2.Spots = (function () {
     return dm.d[E2.clamp(Math.round(h.v * (dm.h - 1)), 0, dm.h - 1) * dm.w + E2.clamp(Math.round(h.u * (dm.w - 1)), 0, dm.w - 1)] / 255;
   }
   function close() { if (!pop) return; pop.classList.remove('show'); document.getElementById('stage').classList.remove('reading'); forDot = null; }
-  function place(a) {   // карточка над точкой (или под ней, если сверху мало места) и не вылезает за края; хвостик — над точкой
-    var w = pop.offsetWidth, h = pop.offsetHeight, cssW = window.innerWidth;
-    var left = a.x - w / 2, cl = E2.clamp(left, 8, Math.max(8, cssW - 8 - w)), below = a.y - 11 - 16 - h < 56;
-    pop.classList.toggle('below', below);
-    pop.style.left = a.x + 'px'; pop.style.top = (below ? a.y + 11 : a.y - 11) + 'px';
+  // Место для карточки по высоте: от выреза сверху (Dynamic Island / статус, env(safe-area-inset-top) через пробник #hsSafe; не выше прежних 56 px)
+  // до верха нижнего ряда ‹ меню › (под ним — полоска iPhone). Карточка не выше этого места; лишний текст прокручивается внутри #hsText.
+  function room() {
+    var H = window.innerHeight, s = safe ? safe.getBoundingClientRect() : null, bar = document.getElementById('bar');
+    var top = Math.max(56, (s ? s.top : 0) + 8), bot = H - (s ? H - s.bottom : 0) - 8;
+    var br = bar && bar.getBoundingClientRect();
+    if (br && br.height && br.top > top + 160) bot = Math.min(bot, br.top - 8);
+    return [top, Math.max(top + 120, bot)];
+  }
+  function place(a) {   // карточка над точкой; мало места сверху — под точкой; не влезает ни туда, ни туда — по центру свободного места (без хвостика)
+    var r = room(), cssW = window.innerWidth, gap = 11 + 16;
+    var key = r[0] + ':' + r[1] + ':' + cssW + ':' + txt.textContent;
+    if (key !== fit) {   // высоту текста пересчитывать только при новом тексте или размере экрана (place идёт каждый кадр)
+      fit = key; txt.style.maxHeight = '';   // без ограничения: сколько окна занимает всё, кроме текста (поля, рамка, промежуток, кнопка)
+      var rest = pop.offsetHeight - txt.offsetHeight;
+      txt.style.maxHeight = Math.max(48, r[1] - r[0] - rest) + 'px';
+    }
+    var w = pop.offsetWidth, h = pop.offsetHeight;
+    var by = Math.max(a.y + 11, r[0] - 16);   // под точкой, но не в вырезе (точка сама может стоять под Dynamic Island)
+    var above = a.y - gap - h >= r[0], below = !above && by + 16 + h <= r[1], center = !above && !below;
+    var x = center ? cssW / 2 : a.x, left = x - w / 2, cl = E2.clamp(left, 8, Math.max(8, cssW - 8 - w));
+    pop.classList.toggle('below', below); pop.classList.toggle('center', center);
+    pop.style.left = x + 'px'; pop.style.top = (center ? (r[0] + r[1]) / 2 : below ? by : a.y - 11) + 'px';
     pop.style.setProperty('--shift', (cl - left) + 'px');
   }
   function open(a) {
-    txt.textContent = text(a.hs);
+    txt.textContent = text(a.hs); txt.scrollTop = 0;
     forDot = a; place(a); pop.classList.add('show');
     if (!a.hs.insc) document.getElementById('stage').classList.add('reading');   // у надписи фон не размывается — её же и смотрят
   }
@@ -2318,6 +2336,7 @@ E2.Spots = (function () {
     init: function (cfg) {
       cfgRef = cfg;
       box = el('div', 'hotspots', '', document.getElementById('stage'));
+      safe = el('div', 'hsSafe');   // пробник вырезов экрана: top/bottom = env(safe-area-inset-*)
       pop = el('div', 'hsPopup'); txt = el('div', 'hsText', '', pop); btn = el('button', 'hsBack', '', pop); btn.type = 'button';
       btn.textContent = { hy: '× փակել', ru: '× закрыть', en: '× close' }[E2.lang()];
       btn.addEventListener('click', close);
