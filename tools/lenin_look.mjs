@@ -40,7 +40,9 @@ const A2SET = new Set(opt.a2shots || []);
 if ([...A2SET].some((s) => !opt.shots.includes(s))) { console.error('--a2-shots должны входить в --shots'); process.exit(1); }
 fs.mkdirSync(opt.out, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const hashSeed = (s) => { let h = 2166136261; for (const c of s) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; };
+const MV_WAIT_MS = 60000;   // ожидание видео кадра в текстуре перед снимком (реальное время)
+const mvLate = [], mvWait = {};
+const hashSeed =(s) => { let h = 2166136261; for (const c of s) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; };
 
 // Виртуальное время и случайность — как в check_site.mjs (INIT_SCRIPT), без открытки и искр.
 const INIT = () => {
@@ -117,7 +119,14 @@ async function capture(browser, root, tag, shots, tamper) {
       await adv(900);
     };
     const snap = async (name) => {
-      for (let k = 0; k < 50 && (await page.evaluate(() => !!(window.__viewer.mvBusy && window.__viewer.mvBusy()))); k++) { await sleep(100); await adv(16); }
+      // 17.11: видео кадра 1 (motionVideo) декодируется в реальном времени. Раньше ждали ≤ 5 с и снимали МОЛЧА даже без видео в текстуре —
+      // под нагрузкой (помощник launchd, publish_hub) одна копия снималась без ролика: ложный красный day-f0 (84 px, макс. 65).
+      // Теперь ждём до MV_WAIT_MS реального времени; не дождались — снимка нет, честная ОШИБКА с причиной (не «как повезёт»).
+      const t0 = Date.now();
+      let busy = true;
+      while ((busy = await page.evaluate(() => !!(window.__viewer.mvBusy && window.__viewer.mvBusy()))) && Date.now() - t0 < MV_WAIT_MS) { await sleep(100); await adv(16); }
+      if (busy) { mvLate.push(`${tag}-${name}`); return; }
+      mvWait[`${tag}-${name}`] = Date.now() - t0;
       await gpuDone(); await sleep(60);
       const file = path.join(opt.out, `${tag}-${name}.png`);
       await page.screenshot({ path: file });
@@ -176,6 +185,9 @@ try {
     red += bad ? 1 : 0;
     console.log(`${bad ? 'ОШИБКА' : 'OK    '} ${s}${A2SET.has(s) ? ' (эталон A2)' : ''}: пикселей с разницей > ${NOISE_DELTA}: ${r.px} (допуск ${NOISE_PX}), макс. разница ${r.max}`);
   }
+  if (mvLate.length) console.log(`ОШИБКА видео кадра не легло в текстуру за ${MV_WAIT_MS / 1000} с (снимок не снят): ${mvLate.join(', ')}`);
+  const mw = Object.entries(mvWait).sort((x, y) => y[1] - x[1])[0];
+  if (mw) console.log(`OK     ожидание видео перед снимком: макс. ${mw[1]} мс (${mw[0]})`);
   if (B.errs.length) { console.log('ОШИБКА ошибки на странице кандидата: ' + B.errs.slice(0, 3).join(' | ')); red++; }
   if (opt.selftest) {
     const ns = opt.shots.find((s) => s.startsWith('night-')) || 'night-f0';
@@ -184,6 +196,7 @@ try {
     let ref = refOf(ns);
     if (!ref) { const X = await capture(browser, opt.a, 'A', [ns]); ref = X.out[ns]; }
     const R = await capture(browser, opt.b, 'R', RS, TAMPER);
+    if (!ref || !R.out[ns]) throw new Error('самопроверка: снимок ' + ns + ' не снят');
     const r = cmp(ref, R.out[ns]), caught = r.px > NOISE_PX;
     red += caught ? 0 : 1;
     console.log(`${caught ? 'OK    ' : 'ОШИБКА'} самопроверка: подменённая ночь (× 0.8) ловится на ${ns}: ${r.px} пикселей (нужно > ${NOISE_PX})`);
