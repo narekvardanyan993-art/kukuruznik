@@ -17,7 +17,7 @@
     240
   ],
   "seed": 5,
-  "dur": 28.3,
+  "dur": 29.3,
   "source": "Голоса нет (текст — content/vo/lenin-story-01.txt). Фото: tests/lenin/gallery-source/ — авторы в content/vo/lenin-story-01.txt. Финальный кадр — рисунок tests/lenin/frames/lenin_1.webp (скрытая бета Ленина на engine-k; права на сгенерированное не установлены).",
   "bg": {
     "paper": "repo:engine/paper/old-paper-1.webp",
@@ -40,6 +40,7 @@
   "tempo": false,
   "vo": {
     "lead": 0.25,
+    "max_tempo": 1.15,
     "duck_threshold": 0.05,
     "duck_ratio": 4
   },
@@ -83,7 +84,7 @@
       },
       {
         "id": "opened",
-        "dur": 3.4,
+        "dur": 4.0,
         "thought": "24 ноября 1940: памятник открыли; скульптор Меркуров.",
         "caption": "*1940*-ին արձանը բացվեց",
         "caption_ru": "В 1940 памятник открыли",
@@ -99,17 +100,18 @@
         "caption_ru": "Под статуей — трибуна",
         "vo": "Շքերթներին ամբիոնի վրա կանգնում էին ղեկավարները",
         "vo_ru": "На парадах на трибуне стояли руководители",
-        "at": 10.0
+        "at": 10.6
       },
       {
         "id": "crane",
-        "dur": 3.6,
+        "dur": 4.0,
         "thought": "13 апреля 1991: статую подняли краном с постамента.",
         "caption": "*1991*-ին արձանը հանեցին",
         "caption_ru": "В 1991 статую сняли",
         "vo": "1991-ին արձանը կռունկով բարձրացրին պատվանդանից",
         "vo_ru": "В 1991 статую подняли краном с постамента",
-        "at": 13.9
+        "at": 14.5,
+        "vo_lead": 0
       },
       {
         "id": "truck",
@@ -119,7 +121,7 @@
         "caption_ru": "Голова — отдельно, на складе",
         "vo": "Արձանը տարան, գլուխն էլ առանձին պահեստ ուղարկեցին",
         "vo_ru": "Статую увезли, а голову отправили на склад отдельно",
-        "at": 17.5
+        "at": 18.5
       },
       {
         "id": "empty",
@@ -129,7 +131,7 @@
         "caption_ru": "Постамент — ещё пять лет",
         "vo": "Դատարկ պատվանդանը կանգնած մնաց ևս հինգ տարի",
         "vo_ru": "Пустой постамент простоял ещё пять лет",
-        "at": 21.2
+        "at": 22.2
       },
       {
         "id": "here",
@@ -140,7 +142,7 @@
         "vo": "Չկա, բայց կա՝ chka.am",
         "vo_say": "Չկա, բայց կա՝ չկա ամ",
         "vo_ru": "Нет, но есть: chka.am",
-        "at": 24.7,
+        "at": 25.7,
         "underline": true
       }
     ]
@@ -217,7 +219,7 @@
     {
       "id": "opened",
       "at": 6.35,
-      "dur": 3.95,
+      "dur": 4.55,
       "src": {
         "image": "repo:tests/lenin/gallery-source/lenin-1940s.jpg"
       },
@@ -250,7 +252,7 @@
     },
     {
       "id": "tribune",
-      "at": 9.75,
+      "at": 10.35,
       "dur": 4.45,
       "src": {
         "image": "repo:tests/lenin/gallery-source/stamp-1978.jpg"
@@ -284,8 +286,8 @@
     },
     {
       "id": "crane",
-      "at": 13.65,
-      "dur": 4.15,
+      "at": 14.25,
+      "dur": 4.55,
       "src": {
         "image": "repo:tests/lenin/gallery-source/removal-1991-crane.jpg"
       },
@@ -318,7 +320,7 @@
     },
     {
       "id": "truck",
-      "at": 17.25,
+      "at": 18.25,
       "dur": 4.25,
       "src": {
         "image": "repo:tests/lenin/gallery-source/removal-1991-truck.jpg"
@@ -352,7 +354,7 @@
     },
     {
       "id": "empty",
-      "at": 20.95,
+      "at": 21.95,
       "dur": 4.05,
       "src": {
         "image": "repo:tests/lenin/gallery-source/removal-1991-square.jpg"
@@ -386,7 +388,7 @@
     },
     {
       "id": "here",
-      "at": 24.45,
+      "at": 25.45,
       "dur": 3.85,
       "src": {
         "image": "repo:tests/lenin/frames/lenin_1.webp"
@@ -436,49 +438,49 @@
     },
     {
       "kind": "sfx",
-      "at": 10.0,
+      "at": 10.6,
       "type": "pop_drop-2",
       "what": "новая картинка (шаг 4)",
       "gain": -25
     },
     {
       "kind": "sfx",
-      "at": 13.9,
+      "at": 14.5,
       "type": "pop_drop-1",
       "what": "новая картинка (шаг 5)",
       "gain": -25
     },
     {
       "kind": "sfx",
-      "at": 17.5,
+      "at": 18.5,
       "type": "pop_drop-2",
       "what": "новая картинка (шаг 6)",
       "gain": -25
     },
     {
       "kind": "sfx",
-      "at": 21.2,
+      "at": 22.2,
       "type": "pop_drop-1",
       "what": "новая картинка (шаг 7)",
       "gain": -25
     },
     {
       "kind": "sfx",
-      "at": 24.7,
+      "at": 25.7,
       "type": "pop_drop-2",
       "what": "новая картинка (шаг 8)",
       "gain": -25
     },
     {
       "kind": "sfx",
-      "at": 15.2,
+      "at": 15.8,
       "type": "stamp_1",
       "what": "один глухой акцент ролика",
       "gain": -23
     },
     {
       "kind": "sfx",
-      "at": 26.9,
+      "at": 27.9,
       "type": "key_soft",
       "what": "линия под адресом",
       "gain": -30

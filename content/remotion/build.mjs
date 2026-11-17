@@ -24,6 +24,32 @@ const SFX = path.join(REPO, 'content/sfx');
 const argv = process.argv.slice(2);
 const flag = (n) => argv.includes(n);
 const opt = (n, d) => { const i = argv.indexOf(n); return i >= 0 ? argv[i + 1] : d; };
+// замер громкости (ebur128): integrated LUFS + true peak; цифры берутся только из блока Summary
+const measureLoud = (f, extra = []) => {
+  const err = spawnSync('ffmpeg', ['-hide_banner', '-nostats', '-i', f, ...extra, '-af', 'ebur128=peak=true', '-f', 'null', '-'], { encoding: 'utf8', maxBuffer: 1 << 28 }).stderr ?? '';   // framelog=quiet этот ffmpeg (Lavf58) не знает — замер падал и давал 0 LUFS
+  const sum = err.slice(err.lastIndexOf('Summary:'));
+  if (argv.includes('--debug-loud')) console.log(err.slice(-500));
+  const I = /\bI:\s+(-?[\d.]+) LUFS/.exec(sum), P = /Peak:\s+(-?[\d.]+) dBFS/.exec(sum);
+  return { I: I ? parseFloat(I[1]) : -Infinity, TP: P ? parseFloat(P[1]) : -Infinity };
+};
+// --silences файл [шум_dB] [мин_пауза_с] — паузы в записи голоса (для vo.cuts)
+if (flag('--silences')) {
+  const i0 = argv.indexOf('--silences'), f = argv[i0 + 1], nz = argv[i0 + 2] ?? -35, dd = argv[i0 + 3] ?? 0.1;
+  const err = spawnSync('ffmpeg', ['-hide_banner', '-nostats', '-i', f, '-af', `silencedetect=noise=${nz}dB:d=${dd}`, '-f', 'null', '-'], { encoding: 'utf8', maxBuffer: 1 << 28 }).stderr ?? '';
+  const st = [...err.matchAll(/silence_start: (-?[\d.]+)/g)].map((m) => +m[1]), en = [...err.matchAll(/silence_end: ([\d.]+) \| silence_duration: ([\d.]+)/g)];
+  st.forEach((a, k) => console.log(`пауза ${a.toFixed(3)} – ${en[k] ? (+en[k][1]).toFixed(3) : 'конец'} (${en[k]?.[2] ?? '?'} с)`));
+  process.exit(0);
+}
+// node content/remotion/build.mjs --measure файл.mp4[@от-до] [файл2 …] — замер готовых роликов (в конце каждой сборки замер делается сам);
+// @от-до (секунды) — замер только окна, например голос шага: lenin-story-01.mp4@7-10
+if (flag('--measure')) {
+  for (const a of argv.filter((x) => !x.startsWith('--'))) {
+    const [f, win] = a.split('@'), [s0, s1] = win ? win.split('-').map(Number) : [];
+    const m = measureLoud(f, win ? ['-ss', String(s0), '-t', String(s1 - s0)] : []);
+    console.log(`${path.basename(f)}${win ? `@${win}` : ''} | ${m.I} LUFS | true peak ${m.TP} dBFS`);
+  }
+  process.exit(0);
+}
 const scenePath = argv.find((a) => a.endsWith('.json'));
 if (!scenePath && !flag('--stdin')) { console.error('нужен сценарий: node content/remotion/build.mjs content/scenes/<имя>.json'); process.exit(2); }
 const S = JSON.parse(flag('--stdin') ? fs.readFileSync(0, 'utf8') : fs.readFileSync(path.resolve(scenePath), 'utf8'));
@@ -488,7 +514,8 @@ let mixWav = null;
 if (STEPS.length) {
   const cfg = S.vo ?? {};
   const VOD = path.join(REPO, 'content/vo');
-  const slots = STEPS.map((s, i) => ({ step: i + 1, at: +(s.at + VO_LEAD).toFixed(3), room: +(s.dur - VO_LEAD - 0.1).toFixed(3), text: s.vo }));
+  // s.vo_lead — свой отступ голоса в шаге (длинная фраза в 4-секундном шаге: 0 — начать с границы шага)
+  const slots = STEPS.map((s, i) => { const ld = s.vo_lead ?? VO_LEAD; return { step: i + 1, at: +(s.at + ld).toFixed(3), room: +(s.dur - ld - 0.1).toFixed(3), text: s.vo }; });
   const dirV = path.join(VOD, name);
   const inDir = fs.existsSync(dirV) ? fs.readdirSync(dirV).filter((f) => /\.(mp3|wav|m4a)$/i.test(f)).sort().map((f) => path.join(dirV, f)) : [];
   const many = inDir.filter((f) => /^\d/.test(path.basename(f)));
@@ -538,7 +565,7 @@ if (STEPS.length) {
       }
       a.push('-i', p.file);
       const ms = Math.round(sl.at * 1000), g = (cfg.db ?? 0) - 3 - peak[p.file];
-      fl.push(`[${k + 1}:a]atrim=${p.from.toFixed(3)}:${p.to.toFixed(3)},asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo,${tempo > 1 ? `atempo=${tempo.toFixed(4)},` : ''}afade=t=in:st=0:d=0.02,volume=${g.toFixed(2)}dB,adelay=${ms}|${ms}[v${k}]`);
+      fl.push(`[${k + 1}:a]atrim=${p.from.toFixed(3)}:${p.to.toFixed(3)},asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo,${tempo > 1 ? `atempo=${tempo.toFixed(4)},` : ''}afade=t=in:st=0:d=0.02,volume=${g.toFixed(2)}dB,acompressor=threshold=0.12:ratio=3:attack=5:release=120:makeup=2,adelay=${ms}|${ms}[v${k}]`);
       rep.push({ step: sl.step, at: sl.at, file_from: +p.from.toFixed(3), file_to: +p.to.toFixed(3), len: +len.toFixed(3), room: sl.room, tempo: +tempo.toFixed(3), text: sl.text });
     });
     fl.push(`${phrases.map((_, k) => `[v${k}]`).join('')}${phrases.length > 1 ? `amix=inputs=${phrases.length}:normalize=0:duration=longest,` : ''}apad=whole_dur=${dur},atrim=0:${dur},asplit=2[vo][key]`);
@@ -554,16 +581,31 @@ if (STEPS.length) {
 }
 // громкость ролика ("loudness": -15): весь звук приводится к этой громкости (LUFS) одним усилением + ограничитель пиков −1,5 dB.
 // TikTok и Reels играют ролики около −14…−16 LUFS: тише — ролик звучит «мёртво» рядом с соседними.
+// Цель: с голосом "loudness_vo" (по умолчанию −14), без голоса "loudness_novo" (по умолчанию −20). Ключ "loudness" в сценарии —
+// старый ключ "loudness" больше не читается (−15 с одним усилением и жёстким ограничителем давал тихий ролик).
+// Подгонка итеративная: усиление → ограничитель пиков (−1,5 dB) → замер → поправка (до 5 раз), потому что ограничитель съедает часть усиления.
 let finalWav = mixWav ?? (withFile.length ? wav : null);
-if (S.loudness && finalWav) {
-  const m = /I:\s+(-?[\d.]+) LUFS/.exec(spawnSync('ffmpeg', ['-hide_banner', '-nostats', '-i', finalWav, '-af', 'ebur128=framelog=quiet', '-f', 'null', '-'], { encoding: 'utf8' }).stderr ?? '');
-  if (m) {
-    const g = S.loudness - parseFloat(m[1]);
-    const nw = path.join(HERE, '.props', `${name}-final.wav`);
-    run('ffmpeg', ['-y', '-v', 'error', '-i', finalWav, '-af', `volume=${g.toFixed(2)}dB,alimiter=limit=0.84:level=false,apad=whole_dur=${dur}`, '-t', String(dur), '-c:a', 'pcm_s16le', nw]);
-    log(`громкость: было ${m[1]} LUFS → ${S.loudness} LUFS (усиление ${g >= 0 ? '+' : ''}${g.toFixed(1)} dB, пики не выше −1,5 dB)`);
+let loudRep = null;
+if (finalWav) {
+  const hasVoice = !!mixWav;
+  const target = hasVoice ? (S.loudness_vo ?? -14) : (S.loudness_novo ?? -20);
+  const nw = path.join(HERE, '.props', `${name}-final.wav`);
+  const m0 = measureLoud(finalWav);
+  if (Number.isFinite(m0.I)) {
+    let g = target - m0.I, got = m0;
+    for (let it = 0; it < 5; it++) {
+      // без голоса звуки редкие и пиковые: сначала лёгкое сжатие, иначе ограничитель не даст дотянуть до цели
+      const comp = hasVoice ? '' : 'acompressor=threshold=0.04:ratio=4:attack=3:release=200:makeup=4,';
+      run('ffmpeg', ['-y', '-v', 'error', '-i', finalWav, '-af', `${comp}volume=${g.toFixed(2)}dB,alimiter=limit=0.80:attack=2:release=40:level=false,apad=whole_dur=${dur}`, '-t', String(dur), '-c:a', 'pcm_s16le', nw]);
+      got = measureLoud(nw);
+      if (Math.abs(got.I - target) <= 0.4) break;
+      g += target - got.I;
+    }
+    loudRep = { target, from: m0.I, to: got.I, gain: +g.toFixed(1) };
+    log(`громкость: было ${m0.I} LUFS → ${got.I} LUFS (цель ${target}, ${hasVoice ? 'с голосом' : 'без голоса'}, усиление ${g >= 0 ? '+' : ''}${g.toFixed(1)} dB, true peak ${got.TP} dBFS)`);
+    if (Math.abs(got.I - target) > 1) warn(`громкость: цель ${target} LUFS, получилось ${got.I} — звуки слишком тихие или редкие для такого усиления`);
     finalWav = nw;
-  }
+  } else warn('громкость: замер не удался (звук тихий или пустой) — ролик без нормализации');
 }
 const mux = ['-y', '-v', 'error', '-i', silent];
 if (finalWav) mux.push('-i', finalWav, '-map', '0:v', '-map', '1:a', '-c:a', 'aac', '-b:a', '192k');
@@ -572,6 +614,11 @@ else mux.push('-f', 'lavfi', '-t', String(dur), '-i', 'anullsrc=r=48000:cl=stere
 run('ffmpeg', [...mux, '-c:v', 'copy', '-bsf:v', 'h264_metadata=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1',
   '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709', '-shortest', '-movflags', '+faststart', mp4]);
 
+{ // итог: замер готового mp4 (после AAC) — это и есть цифры для отчёта
+  const m = measureLoud(mp4);
+  log(`ИТОГ ${path.basename(mp4)}: ${m.I} LUFS · true peak ${m.TP} dBFS · ${mixWav ? 'с голосом' : 'без голоса'}`);
+  if (m.TP > -0.9) warn(`пик ${m.TP} dBFS выше −1 dB`);
+}
 // ---------- лист: кадр на каждую секунду ----------
 const sheet = path.join(OUT, `${name}-sheet.jpg`);
 const cols = 7, rows = Math.ceil(dur / cols);
