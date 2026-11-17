@@ -21,7 +21,7 @@
 
 Уточнено 17.11 по `history.md` (S2): эпоха «около 1906» (на фото 1899 собор ещё достраивается, на открытке 1906 готов; «1910» у ru.wiki спорно); цвет — красный и чёрный туф (en.wiki), фото чёрно-белые, поэтому цвет назван словами; на открытке напечатано «Тифлисъ» — подпись в рисунок не переносить; запретные зоны надписей (`story.md` §6) — ограда, стены и портал собора — не отдаём местам надписей; колокольни нет (в 1925 и 1919 её не видно). Кадр e остаётся «около 1910»: ворота сада сняты в 1912–14.
 
-### a — Собор с площади · вложения: Ф2, Ф1 · → `masters/a/day.png`
+### a — Собор с площади · вложения: Ф2, Ф1 · → `masters/nikolay_a/day.png`
 ```
 Generate an image.
 The Russian Orthodox cathedral of St. Nicholas on Cathedral Square, Erivan (Yerevan), around 1906. Built of local red and black tuff stone (the attached photos are black-and-white: paint the stone in muted dark-red and charcoal tones, not white plaster), five onion domes with crosses.
@@ -33,7 +33,7 @@ Living details: 1) at lower right, a horse-drawn phaeton with a folding hood, th
 Not in the picture: street lamps, cars, a bank, arcaded trading rows, any text (ignore the printed caption on the postcard — do not copy any lettering). Paint to the very edges.
 ```
 
-### b — Крепостная улица · вложения: Ф3, О6, О7 · → `masters/b/day.png`
+### b — Крепостная улица · вложения: Ф3, О6, О7 · → `masters/nikolay_b/day.png`
 ```
 Generate an image.
 Fortress Street in Erivan (Yerevan), around 1906, with the five-domed Russian cathedral of St. Nicholas at its far end.
@@ -45,7 +45,7 @@ Living details: 1) left, by the shops, two resting camels with striped bundles a
 Not in the picture: water in the ditch, cars, readable signs, the arcaded trading rows and the bank (built later), a bell tower. Paint to the very edges.
 ```
 
-### c — Портал · вложения: Ф1, Ф4, Ф6 · → `masters/c/day.png`
+### c — Портал · вложения: Ф1, Ф4, Ф6 · → `masters/nikolay_c/day.png`
 ```
 Generate an image.
 Close-up of the main portal of the Russian cathedral of St. Nicholas, Erivan (Yerevan), around 1906. Red and black tuff stone in two-colour masonry (muted dark red and charcoal; the photos are black-and-white).
@@ -57,7 +57,7 @@ Living details: 1) a cat washing itself on a sunlit step; 2) warm candlelight in
 No people. No text. Paint to the very edges.
 ```
 
-### d — Главы над улицей · вложения: Ф5, О1, О8 · → `masters/d/day.png`
+### d — Главы над улицей · вложения: Ф5, О1, О8 · → `masters/nikolay_d/day.png`
 ```
 Generate an image.
 The five onion domes of the Russian cathedral of St. Nicholas rising above a cobbled street, Erivan (Yerevan), around 1906. Red and black tuff stone, muted dark red and charcoal tones.
@@ -69,7 +69,7 @@ Living details: 1) lower left, an old man in a felt cloak and sheepskin hat sitt
 Not in the picture: the soldiers and prisoners from the photo, cars, a bell tower, any text. Paint to the very edges.
 ```
 
-### e — Дума и ворота сада · вложения: О4, О3 · → `masters/e/day.png`
+### e — Дума и ворота сада · вложения: О4, О3 · → `masters/nikolay_e/day.png`
 ```
 Generate an image.
 The entrance to the English Garden beside the City Duma building, Erivan (Yerevan), around 1910 (the Duma is from 1906–07, the gate from 1912–14 — the edge of the era).
@@ -108,7 +108,7 @@ Generate an image. Edit the attached drawing: the same picture in winter.
 Fresh snow only where it would really settle: roofs, domes, cornices, branches, the tops of the fence posts, the ground, the tops of objects. No falling snow. Everything else stays identical; people keep their places and wear warm clothes of 1910.
 ```
 
-## 5. «Стало» для шоу · вложения: П3, П2 и `masters/a/day.png` (только как точка съёмки)
+## 5. «Стало» для шоу · вложения: П3, П2 и `masters/nikolay_a/day.png` (только как точка съёмки)
 ```
 Generate an image.
 Shahumyan Square, Yerevan, 1939: the monument that replaced the cathedral. A grey stone wall of seven pylons with openings between them, a standing figure of reddish granite in front of it, steps, a flower bed in the foreground.
@@ -135,7 +135,7 @@ The first and the last frame are exactly this drawing. Nothing else moves or cha
 - Фотограф, день: `The photographer peeks out from under the cloth, adjusts a tripod leg and ducks back under.`
 Дождь и снег — тот же текст с действием из раздела 6 (например: `The coachman pulls the cloak tighter; rain drips from the raised hood.`).
 
-## 8. Veo — шоу кадра a (первый кадр `masters/a/day.png`, последний `masters/a/bg.png`)
+## 8. Veo — шоу кадра a (первый кадр `masters/nikolay_a/day.png`, последний `masters/nikolay_a/bg.png`)
 ```
 Animate this drawing. One continuous shot, no cuts, the camera does not move.
 The light slowly dims. The five domes fade away one after another, then the walls of the cathedral dissolve from top to bottom until only the empty square remains.
