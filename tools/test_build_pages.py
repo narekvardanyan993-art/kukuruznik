@@ -489,6 +489,37 @@ def posixpath_name(u):
     return u.split('?')[0].rsplit('/', 1)[-1]
 
 
+def _viewer_fingerprints(site, slugs):
+    """Отпечатки просмотрщиков (tools/check_site_fps.mjs viewerFingerprint) живых зданий в копии сайта: {slug: hex|None}."""
+    import json as _json
+    import subprocess
+    js = ("import { viewerFingerprint } from %s; const [root, ...ids] = process.argv.slice(1);"
+          "console.log(JSON.stringify(Object.fromEntries(ids.map((id) => [id, viewerFingerprint(root, { id, kind: 'viewer', url: '/' + id + '/' })]))));"
+          % _json.dumps((ROOT / 'tools' / 'check_site_fps.mjs').as_uri()))
+    r = subprocess.run(['node', '--input-type=module', '-e', js, str(site)] + list(slugs), capture_output=True, text=True)
+    if r.returncode:
+        raise RuntimeError('check_site_fps.mjs: ' + r.stderr.strip()[-300:])
+    return _json.loads(r.stdout)
+
+
+def check_fps_rules():
+    """18.11: правила fps защитной проверки — tools/test_check_site_fps.mjs (без Chrome). Возвращает (ok, строки отчёта)."""
+    import subprocess
+    T = ROOT / 'tools'
+    out, ok = [], True
+    for f in ('check_site_fps.mjs', 'test_check_site_fps.mjs'):
+        r = subprocess.run(['node', '--check', str(T / f)], capture_output=True, text=True)
+        ok &= r.returncode == 0
+        out.append('%s  fps-правила: node --check tools/%s%s' % ('OK   ' if r.returncode == 0 else 'ОШИБКА', f, '' if r.returncode == 0 else ' — ' + r.stderr.strip()[-150:]))
+    r = subprocess.run(['node', str(T / 'test_check_site_fps.mjs')], capture_output=True, text=True, timeout=120)
+    last = (r.stdout.strip().splitlines() or ['нет вывода'])[-1]
+    ok &= r.returncode == 0
+    out.append('%s  fps-правила: tools/test_check_site_fps.mjs — %s' % ('OK   ' if r.returncode == 0 else 'ОШИБКА', last))
+    if r.returncode:
+        out += ['       ' + l for l in r.stdout.splitlines() if l.startswith('FAIL')]
+    return ok, out
+
+
 def check_publish_hub():
     """s39: publish_hub выкладывает главную ВМЕСТЕ со всем, что меняет редизайн (общие стили/скрипты, about/history зданий с общим подвалом).
     Копия живого сайта — git archive origin/main. Красные случаи: старый список из трёх файлов (главная без hub.css), чужой подвал на странице,
@@ -536,9 +567,33 @@ def check_publish_hub():
         live = [d.decode('utf-8') for p, d in files.items() if p.endswith('.html') and not p.startswith('beta/') and p not in ph.SALE_PAGES]   # С1: страницы продажи — noindex намеренно (как был /buy)
         rec('publish_hub: живые страницы без noindex и без tests/', all('noindex' not in t and '"tests/' not in t and '/tests/' not in t for t in live))
         changed = [f for f, d in files.items() if not (site / f).is_file() or (site / f).read_bytes() != d]
+        live_ids = bp.live_buildings(site=site)
+        fp0 = _viewer_fingerprints(site, live_ids)
         for f, d in files.items():
             (site / f).parent.mkdir(parents=True, exist_ok=True)
             (site / f).write_bytes(d)
+        # 18.11: fps check_site мерит только здания, чьи файлы меняются; выкладка главной (с синтетической правкой каждого её файла,
+        # чтобы случай не пустел, когда main догнал ветку) не меняет отпечаток ни одного живого здания
+        synth = tmp / 'site-fp'
+        shutil.copytree(site, synth)
+        for f in files:
+            p = synth / f
+            p.write_bytes(p.read_bytes() + (b'\n<!--fp-->' if f.endswith('.html') else b'\n/*fp*/' if f.endswith(('.css', '.js')) else b'\0'))
+        fp1, fp2 = _viewer_fingerprints(site, live_ids), _viewer_fingerprints(synth, live_ids)
+        rec('check_site fps: выкладка главной не меняет отпечаток живых зданий (%s) — fps у них не мерится' % ', '.join(live_ids),
+            fp0 and fp0 == fp1 == fp2 and all(fp0.values()), 'было %s, стало %s / %s' % (fp0, fp1, fp2) if not (fp0 == fp1 == fp2) else 'отпечатков нет' if not fp0 or not all(fp0.values()) else '')
+        for e in ('engine-k', 'engine'):
+            eng = synth / e / 'viewer.js'
+            if not eng.is_file():
+                continue
+            users = [k for k in live_ids if ('../%s/viewer.js' % e) in (synth / k / 'index.html').read_text(encoding='utf-8', errors='ignore')]
+            before = _viewer_fingerprints(synth, live_ids)
+            eng.write_bytes(eng.read_bytes() + b'\n// fp-red\n')
+            after = _viewer_fingerprints(synth, live_ids)
+            moved = [k for k in live_ids if after[k] != before[k]]
+            rec('check_site fps (красный случай): правка %s/viewer.js меняет отпечаток ровно его зданий (%s) — у них fps мерится' % (e, ', '.join(users) or 'нет'),
+                users and moved == users, '' if users and moved == users else 'изменились: %s' % moved)
+        shutil.rmtree(synth, ignore_errors=True)
         aff = ph.affected_pages(site, changed)
         own = {p for p in files if p.endswith('.html')}
         sale_only = bool(changed) and all(f in ph.SALE_PAGES or f in ph.SALE_ASSETS for f in changed)   # витрина v2 (14.11): меняется только витрина
@@ -989,6 +1044,10 @@ def main():
     for l in lines_cc:
         print(l)
     ok_all &= ok_cc
+    ok_fr, lines_fr = guarded(check_fps_rules)   # 18.11: fps — только у меняющихся зданий, ниже 50 — предупреждение, стоп — 2 прогона подряд
+    for l in lines_fr:
+        print(l)
+    ok_all &= ok_fr
     ok_ll, lines_ll = guarded(check_lenin_look)   # pp-26: вид Ленина = e1.36
     for l in lines_ll:
         print(l)
