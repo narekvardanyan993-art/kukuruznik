@@ -24,8 +24,8 @@
 cd ~/chka.am
 python3 tools/stanok.py reap
 python3 tools/stanok.py check tests/pogos-petros --selftest --e1site report/stanok-p0/site-before
-python3 tools/stanok.py parity --run-timeout 3000
-python3 tools/stanok.py showcmp
+python3 tools/stanok.py parity tests/pogos-petros --run-timeout 3000
+python3 tools/stanok.py showcmp tests/pogos-petros
 python3 tools/test_build_pages.py
 ```
 Всё зелёное — дальше. Красное — стоп, чинить причину (порог не трогать).

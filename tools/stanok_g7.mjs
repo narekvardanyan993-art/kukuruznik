@@ -68,13 +68,31 @@ async function tapAt(sel) {
   await page.touchscreen.tap(bb.x + bb.width / 2, bb.y + bb.height / 2);
   return true;
 }
+async function settled(sel, ms = 20000) {   // 20 с: снимок-толчок ниже в swiftshader идёт секунды   // кнопка встала на место: два одинаковых замера рамки подряд и в её середине — она сама (не край экрана, не другая кнопка)
+  let prev = null; const t0 = Date.now();
+  while (Date.now() - t0 < ms) {
+    const r = await page.evaluate((s) => { const e = document.querySelector(s); if (!e) return null; const b = e.getBoundingClientRect(), c = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2);
+      return { x: b.x, y: b.y, hit: !!c && (c === e || e.contains(c)), top: c ? (c.id || c.tagName.toLowerCase() + (c.getAttribute('class') ? '.' + c.getAttribute('class') : '')) : 'край экрана' }; }, sel);
+    if (r && r.hit && prev && Math.abs(r.x - prev.x) < 0.5 && Math.abs(r.y - prev.y) < 0.5) return true;
+    prev = r; await sleep(60);
+    // headless Chrome с ?vt=1 (движок не крутит rAF) иногда не выпускает кадры: переход шторки «running», а currentTime стоит на 0 секундами (17.11).
+    // На телефоне кадры идут от экрана; здесь кадр выпускает снимок — крошечный, только чтобы часы документа пошли
+    if (!r || !r.hit) await page.screenshot({ type: 'jpeg', quality: 10, clip: { x: 0, y: 0, width: 4, height: 4 } }).catch(() => null);
+  }
+  const why = await page.evaluate(() => { const p = document.getElementById('panel'), cs = getComputedStyle(p); return { body: document.body.className, html: document.documentElement.className, tr: cs.transform, vis: cs.visibility, op: cs.opacity, anims: p.getAnimations().map((a) => a.playState + ':' + a.currentTime) }; }).catch(() => null);
+  console.error('G7: кнопка ' + sel + ' не встала за ' + ms + ' мс: ' + JSON.stringify(prev) + ' шторка: ' + JSON.stringify(why));
+  return false;
+}
 async function tap(sel) {   // настоящий тап пальцем по кнопке интерфейса; кнопка в панели (e2.0.9) — настоящим тапом по меню открыть панель, нажать, настоящим тапом закрыть
   const inPanel = await page.evaluate((s) => { const e = document.querySelector(s); return !!e && !!e.closest('#panel'); }, sel);
   if (!inPanel) return tapAt(sel);
-  if (!(await tapAt('#menuBtn'))) return false;
-  await sleep(450);                                  // переходы панели идут по настоящим часам браузера, не по виртуальным
-  const ok = await tapAt(sel);
-  await tapAt('#menuBtn'); await sleep(300);          // закрыть: панель не должна попасть на снимки листа
+  const open = () => page.evaluate(() => document.body.classList.contains('panel-open'));
+  if (!(await settled('#menuBtn')) || !(await tapAt('#menuBtn'))) return false;
+  // переходы шторки идут по настоящим часам браузера (не по виртуальным) и в swiftshader иногда не успевают за фиксированную паузу:
+  // шторка e2.0.14 через 450 мс ещё стояла за краем экрана, тап уходил мимо и «выключить» молча не срабатывало (17.11) — ждём, пока кнопка встанет
+  await sleep(300);
+  const ok = (await open()) && (await settled(sel)) && (await tapAt(sel));
+  if (await open()) { await tapAt('#menuBtn'); await sleep(300); }   // закрыть (только если открыта — иначе тап открыл бы её): панель не должна попасть на снимки листа
   return ok;
 }
 const lumAt = (s, i) => (0.299 * s.d[i] + 0.587 * s.d[i + 1] + 0.114 * s.d[i + 2]) / 255;
@@ -398,6 +416,7 @@ try {
           if (w.parts[kind].length > 0 || d.share > 0.002) bad(nm + ': осадки там, где их быть не должно (кадр без погоды — интерьер): частиц ' + w.parts[kind].length + ', изменилось ' + (d.share * 100).toFixed(2) + ' % пикселей');
           await sheet(kind === 'rain' ? 'Дождь' : 'Снег');
           await tap(`[data-wx=${kind}]`); await adv(4500);
+          if ((await wxInfo()).kind !== 'none') bad(nm + ': повторное нажатие не выключило погоду');
           continue;
         }
         // 1) начало: частицы входят сверху или из-за наветренного края — середина кадра не «заселяется» из ниоткуда
@@ -461,6 +480,7 @@ try {
         else if (kind === 'snow' && F.kind === 'wide' && !roof) bad(nm + ': ни одна снежинка не погасла на линии крыши (все долетели до земли) за серию наблюдений');
         // выключить; после дождя — радуга (если у кадра есть её рисунок)
         await tap(`[data-wx=${kind}]`);
+        if ((await wxInfo()).kind !== 'none') bad(nm + ': повторное нажатие не выключило погоду');   // иначе осадки молча едут в следующий кадр и портят его замеры
         if (kind === 'rain') {
           await adv(9000);
           const wr = await wxInfo();
