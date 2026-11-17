@@ -48,6 +48,7 @@ import crypto from 'crypto';
 import { spawnSync } from 'child_process';
 import { fileURLToPath } from 'url';
 import { SHARE_HOOK, CARD_DETERMINISM, phoneCardStep, cardTapSave, cardSheetClose } from './card_check.mjs';
+import { settleCaption } from './check_site_settle.mjs';
 import { FPS_WARN, FPS_DROP, FPS_ROUNDS, viewerFingerprint, fpsToMeasure, judgeFps } from './check_site_fps.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -311,7 +312,7 @@ async function captureViewer(browser, origin, target, vpName, outDir) {
   const gpuDone = () => page.evaluate(() => { const c = document.getElementById('gl'); const g = c && (c.getContext('webgl') || c.getContext('experimental-webgl')); if (g) { g.finish(); const px = new Uint8Array(4); g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, px); } });
   const snap = async (name) => {
     for (let k = 0; k < 50 && (await page.evaluate(() => !!(window.__viewer && window.__viewer.mvBusy && window.__viewer.mvBusy()))); k++) { await sleep(100); await adv(16); }   // e1.14: видео синемаграфа текущего кадра уже в текстуре
-    await settleDom(page); await gpuDone(); await sleep(60);
+    await settleDom(page); await settleCaption(page); await gpuDone(); await sleep(60);
     const regions = await noiseRegions(page, vpName);
     const buf = await page.screenshot({ type: 'png' });
     fs.writeFileSync(path.join(outDir, name + '.png'), buf);
@@ -402,7 +403,7 @@ async function captureWalk(browser, origin, target, vpName, outDir) {
   const seed = (s) => page.evaluate((v) => window.__seed(v), hashSeed(`${target.id}|walk|${vpName}|${s}`));
   const gpuDone = () => page.evaluate(() => { const c = document.getElementById('gl'); const g = c && (c.getContext('webgl') || c.getContext('experimental-webgl')); if (g) { g.finish(); const px = new Uint8Array(4); g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, px); } });
   const snap = async (name) => {
-    await seed('snap-' + name); await adv(700); for (let k = 0; k < 50 && (await page.evaluate(() => !!(window.__viewer && window.__viewer.mvBusy && window.__viewer.mvBusy()))); k++) { await sleep(100); await adv(16); } await settleDom(page); await gpuDone(); await sleep(60);
+    await seed('snap-' + name); await adv(700); for (let k = 0; k < 50 && (await page.evaluate(() => !!(window.__viewer && window.__viewer.mvBusy && window.__viewer.mvBusy()))); k++) { await sleep(100); await adv(16); } await settleDom(page); await settleCaption(page); await gpuDone(); await sleep(60);
     const regions = await noiseRegions(page, vpName);
     const buf = await page.screenshot({ type: 'png' });
     fs.writeFileSync(path.join(outDir, name + '.png'), buf);
