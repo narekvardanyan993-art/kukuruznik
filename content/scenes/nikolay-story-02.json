@@ -1,0 +1,491 @@
+{
+  "name": "nikolay-story-02",
+  "engine": "remotion",
+  "build": "node content/remotion/build.mjs content/scenes/nikolay-story-02.json",
+  "title": "Ролик: Никольский собор — «Военный собор» (гарнизон, пять глав, красный и чёрный туф, стройка 1894–1901, памятник Шаумяну 1931). Другой угол, чем nikolay-story-01 (открытка). Голоса нет. КАРТИНОК В РЕПОЗИТОРИИ НЕТ — не соберётся, пока не лягут work/surb-nikolay/ref/*.jpg и рисунок.",
+  "format": "02 история (метод сюжета v2)",
+  "hook": "тип B: вопрос — «Այս տաճարը ինչո՞ւ էին Զինվորական կոչում»",
+  "fps": 60,
+  "size": [
+    1080,
+    1920
+  ],
+  "zone": "tiktok-2026",
+  "safe": [
+    270,
+    480,
+    240
+  ],
+  "seed": 5,
+  "dur": 28.6,
+  "source": "Фото (файлов в репо нет; Commons/pastvu, PD): nik-1899 — «Достраивающийся Никольский собор в Эривани», 1899, автор неизвестен (pastvu 1358009); nik-1900 — Г. Тарвердян, PD; nik-postcard — Г. Тарвердян, ок. 1906, PD; nik-now-shaumyan — снимок Нарека (нужен). Подпись поста: «Фото: Г. Тарвердян, ок. 1906, общественное достояние (Wikimedia Commons)». Факты — buildings-next/surb-nikolay/history.md §2 (даты сноса спорны, в ролике не называются; «Военный» — слабый второй источник).",
+  "bg": {
+    "paper": "repo:engine/paper/old-paper-1.webp",
+    "grid": 60
+  },
+  "fonts": [
+    {
+      "file": "repo:engine/fonts/NotoSerif-latin.woff2",
+      "range": "U+0000-00FF, U+0131, U+0152-0153, U+2000-206F, U+2190-21FF"
+    },
+    {
+      "file": "repo:engine/fonts/NotoSerifArmenian-armenian.woff2",
+      "range": "U+0530-058F, U+FB13-FB17"
+    }
+  ],
+  "room": {
+    "db": -31,
+    "lowpass": 380
+  },
+  "tempo": false,
+  "vo": {
+    "lead": 0.25,
+    "duck_threshold": 0.05,
+    "duck_ratio": 4
+  },
+  "story": {
+    "message": "Никольский собор в Ереване звали Военным; он стоял на месте нынешнего памятника Шаумяну, и на chka.am он снова есть.",
+    "path": "прозвище собора → гарнизон → пять глав и туф → годы стройки → памятник на его месте → «Չկա, բայց կա՝ chka.am»",
+    "stranger": {
+      "1": "Видит открытку с собором и вопрос «Почему его звали Военным?». Понял: ролик про прозвище собора.",
+      "3": "К собору был приписан гарнизон. Понял: объяснение прозвища.",
+      "10": "Знает: пять глав, красный и чёрный туф, проект 1894. Про 1931 и сайт — позже."
+    },
+    "caption": {
+      "box": [
+        120,
+        285,
+        960,
+        545
+      ],
+      "size": 96
+    },
+    "steps": [
+      {
+        "id": "name",
+        "at": 0.0,
+        "dur": 3.9,
+        "thought": "Вопрос: почему собор звали Военным.",
+        "caption": "«*Զինվորական*» տաճար",
+        "caption_ru": "«Военный» собор",
+        "vo": "Այս տաճարը ինչո՞ւ էին Զինվորական կոչում",
+        "vo_ru": "Почему этот собор называли Военным?"
+      },
+      {
+        "id": "garrison",
+        "at": 3.9,
+        "dur": 3.0,
+        "thought": "К нему был приписан гарнизон.",
+        "caption": "Նրան կցված էր *կայազորը*",
+        "caption_ru": "К нему был приписан гарнизон",
+        "vo": "Նրան կցված էր քաղաքի կայազորը",
+        "vo_ru": "К нему был приписан городской гарнизон"
+      },
+      {
+        "id": "domes",
+        "at": 6.9,
+        "dur": 3.1,
+        "thought": "Пять глав из красного и чёрного туфа.",
+        "caption": "Հինգ գմբեթ՝ *տուֆից*",
+        "caption_ru": "Пять глав — из туфа",
+        "vo": "Հինգ գմբեթ՝ կարմիր և սև տուֆից",
+        "vo_ru": "Пять глав из красного и чёрного туфа"
+      },
+      {
+        "id": "project",
+        "at": 10.0,
+        "dur": 2.85,
+        "thought": "Проект утвердили в 1894-м.",
+        "caption": "*1894*՝ նախագիծը հաստատվեց",
+        "caption_ru": "1894: проект утвердили",
+        "vo": "1894-ին նախագիծը հաստատեցին",
+        "vo_ru": "В 1894 проект утвердили"
+      },
+      {
+        "id": "built",
+        "at": 12.85,
+        "dur": 4.0,
+        "thought": "В 1899-м главы стоят, но отделка продолжается.",
+        "caption": "*1899*՝ դեռ ավարտում էին",
+        "caption_ru": "1899: ещё достраивают",
+        "vo": "1899-ին գմբեթներն արդեն կանգնած էին, բայց աշխատանքը շարունակվում էր",
+        "vo_ru": "В 1899 главы уже стояли, но работа продолжалась"
+      },
+      {
+        "id": "donations",
+        "at": 16.85,
+        "dur": 4.0,
+        "thought": "В 1901-м ещё собирали пожертвования.",
+        "caption": "*1901*՝ նվիրատվություններ",
+        "caption_ru": "1901: пожертвования",
+        "vo": "1901-ին դեռ նվիրատվություններ էին հավաքում",
+        "vo_ru": "В 1901 ещё собирали пожертвования"
+      },
+      {
+        "id": "monument",
+        "at": 20.85,
+        "dur": 4.0,
+        "thought": "1931: на этом месте открыли памятник Шаумяну.",
+        "caption": "*1931*՝ Շահումյանի հուշարձանը",
+        "caption_ru": "1931: памятник Шаумяну",
+        "vo": "1931-ին նրա տեղում Շահումյանի հուշարձանը բացվեց",
+        "vo_ru": "В 1931 на его месте открыли памятник Шаумяну"
+      },
+      {
+        "id": "here",
+        "at": 24.85,
+        "dur": 3.75,
+        "thought": "Нет, но есть: рисунок собора на chka.am.",
+        "caption": "Չկա, բայց կա՝ *chka.am*",
+        "caption_ru": "Нет, но есть: chka.am",
+        "vo": "Չկա, բայց կա՝ chka.am",
+        "vo_ru": "Нет, но есть: chka.am",
+        "vo_say": "Չկա, բայց կա՝ չկա ամ",
+        "underline": true
+      }
+    ]
+  },
+  "cards": [
+    {
+      "id": "name",
+      "at": -0.7,
+      "dur": 4.6,
+      "src": {
+        "image": "repo:work/surb-nikolay/ref/nik-postcard.jpg"
+      },
+      "x": 540,
+      "y": 1060,
+      "w": 700,
+      "h": 525,
+      "mat": 16,
+      "radius": 22,
+      "rot": 0,
+      "enter": "soft",
+      "exit": "soft",
+      "enterDur": 0.7,
+      "exitDur": 0.5,
+      "sfx_in": "none",
+      "sfx_out": "none",
+      "cam": {
+        "from": [
+          0.5,
+          0.4,
+          1.0
+        ],
+        "to": [
+          0.5,
+          0.3,
+          1.12
+        ]
+      },
+      "calm": true
+    },
+    {
+      "id": "garrison",
+      "at": 3.65,
+      "dur": 3.5,
+      "src": {
+        "image": "repo:work/surb-nikolay/ref/nik-1900.jpg"
+      },
+      "x": 540,
+      "y": 1060,
+      "w": 700,
+      "h": 525,
+      "mat": 16,
+      "radius": 22,
+      "rot": 0,
+      "enter": "soft",
+      "exit": "soft",
+      "enterDur": 0.7,
+      "exitDur": 0.5,
+      "sfx_in": "none",
+      "sfx_out": "none",
+      "cam": {
+        "from": [
+          0.4,
+          0.5,
+          1.0
+        ],
+        "to": [
+          0.45,
+          0.5,
+          1.14
+        ]
+      },
+      "calm": true
+    },
+    {
+      "id": "domes",
+      "at": 6.65,
+      "dur": 3.6,
+      "src": {
+        "image": "repo:work/surb-nikolay/ref/nik-postcard.jpg"
+      },
+      "x": 540,
+      "y": 1060,
+      "w": 700,
+      "h": 525,
+      "mat": 16,
+      "radius": 22,
+      "rot": 0,
+      "enter": "soft",
+      "exit": "soft",
+      "enterDur": 0.7,
+      "exitDur": 0.5,
+      "sfx_in": "none",
+      "sfx_out": "none",
+      "cam": {
+        "from": [
+          0.5,
+          0.6,
+          1.1
+        ],
+        "to": [
+          0.5,
+          0.5,
+          1.0
+        ]
+      },
+      "calm": true
+    },
+    {
+      "id": "project",
+      "at": 9.75,
+      "dur": 3.35,
+      "src": {
+        "image": "repo:work/surb-nikolay/ref/nik-1899.jpg"
+      },
+      "x": 540,
+      "y": 1060,
+      "w": 700,
+      "h": 525,
+      "mat": 16,
+      "radius": 22,
+      "rot": 0,
+      "enter": "soft",
+      "exit": "soft",
+      "enterDur": 0.7,
+      "exitDur": 0.5,
+      "sfx_in": "none",
+      "sfx_out": "none",
+      "cam": {
+        "from": [
+          0.4,
+          0.4,
+          1.0
+        ],
+        "to": [
+          0.6,
+          0.4,
+          1.12
+        ]
+      },
+      "calm": true
+    },
+    {
+      "id": "built",
+      "at": 12.6,
+      "dur": 4.5,
+      "src": {
+        "image": "repo:work/surb-nikolay/ref/nik-1899.jpg"
+      },
+      "x": 540,
+      "y": 1060,
+      "w": 700,
+      "h": 525,
+      "mat": 16,
+      "radius": 22,
+      "rot": 0,
+      "enter": "soft",
+      "exit": "soft",
+      "enterDur": 0.7,
+      "exitDur": 0.5,
+      "sfx_in": "none",
+      "sfx_out": "none",
+      "cam": {
+        "from": [
+          0.5,
+          0.5,
+          1.0
+        ],
+        "to": [
+          0.5,
+          0.5,
+          1.1
+        ]
+      },
+      "calm": true
+    },
+    {
+      "id": "donations",
+      "at": 16.6,
+      "dur": 4.5,
+      "src": {
+        "image": "repo:work/surb-nikolay/ref/nik-1900.jpg"
+      },
+      "x": 540,
+      "y": 1060,
+      "w": 700,
+      "h": 525,
+      "mat": 16,
+      "radius": 22,
+      "rot": 0,
+      "enter": "soft",
+      "exit": "soft",
+      "enterDur": 0.7,
+      "exitDur": 0.5,
+      "sfx_in": "none",
+      "sfx_out": "none",
+      "cam": {
+        "from": [
+          0.5,
+          0.4,
+          1.0
+        ],
+        "to": [
+          0.5,
+          0.3,
+          1.12
+        ]
+      },
+      "calm": true
+    },
+    {
+      "id": "monument",
+      "at": 20.6,
+      "dur": 4.5,
+      "src": {
+        "image": "repo:work/surb-nikolay/ref/nik-now-shaumyan.jpg"
+      },
+      "x": 540,
+      "y": 1060,
+      "w": 700,
+      "h": 525,
+      "mat": 16,
+      "radius": 22,
+      "rot": 0,
+      "enter": "soft",
+      "exit": "soft",
+      "enterDur": 0.7,
+      "exitDur": 0.5,
+      "sfx_in": "none",
+      "sfx_out": "none",
+      "cam": {
+        "from": [
+          0.4,
+          0.5,
+          1.0
+        ],
+        "to": [
+          0.45,
+          0.5,
+          1.14
+        ]
+      },
+      "calm": true
+    },
+    {
+      "id": "here",
+      "at": 24.6,
+      "dur": 4.0,
+      "src": {
+        "image": "repo:work/surb-nikolay/masters/nikolay_a/nikolay_a.png"
+      },
+      "x": 540,
+      "y": 1060,
+      "w": 640,
+      "h": 480,
+      "mat": 16,
+      "radius": 22,
+      "rot": 0,
+      "enter": "soft",
+      "exit": "soft",
+      "enterDur": 0.7,
+      "exitDur": 0.5,
+      "sfx_in": "none",
+      "sfx_out": "none",
+      "cam": {
+        "from": [
+          0.5,
+          0.6,
+          1.1
+        ],
+        "to": [
+          0.5,
+          0.5,
+          1.0
+        ]
+      },
+      "calm": true
+    }
+  ],
+  "items": [
+    {
+      "kind": "sfx",
+      "at": 3.9,
+      "type": "pop_drop-2",
+      "what": "новая картинка (шаг 2)",
+      "gain": -25
+    },
+    {
+      "kind": "sfx",
+      "at": 6.9,
+      "type": "pop_drop-1",
+      "what": "новая картинка (шаг 3)",
+      "gain": -25
+    },
+    {
+      "kind": "sfx",
+      "at": 10.0,
+      "type": "pop_drop-2",
+      "what": "новая картинка (шаг 4)",
+      "gain": -25
+    },
+    {
+      "kind": "sfx",
+      "at": 12.85,
+      "type": "pop_drop-1",
+      "what": "новая картинка (шаг 5)",
+      "gain": -25
+    },
+    {
+      "kind": "sfx",
+      "at": 16.85,
+      "type": "pop_drop-2",
+      "what": "новая картинка (шаг 6)",
+      "gain": -25
+    },
+    {
+      "kind": "sfx",
+      "at": 20.85,
+      "type": "pop_drop-1",
+      "what": "новая картинка (шаг 7)",
+      "gain": -25
+    },
+    {
+      "kind": "sfx",
+      "at": 21.5,
+      "type": "stamp_1",
+      "what": "акцент ролика",
+      "gain": -23
+    },
+    {
+      "kind": "sfx",
+      "at": 24.85,
+      "type": "pop_drop-2",
+      "what": "новая картинка (шаг 8)",
+      "gain": -25
+    },
+    {
+      "kind": "sfx",
+      "at": 27.2,
+      "type": "key_soft",
+      "what": "линия под адресом",
+      "gain": -30
+    }
+  ],
+  "soft": {
+    "lowpass": 4500
+  },
+  "loudness": -15
+}

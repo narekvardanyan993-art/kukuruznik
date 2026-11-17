@@ -1,0 +1,514 @@
+{
+  "name": "kuk-story-02",
+  "engine": "remotion",
+  "build": "node content/remotion/build.mjs content/scenes/kuk-story-02.json",
+  "title": "Ролик: Кукурузник — один вечер во Дворце молодёжи (свидание, очередь, «Седьмое небо», свадьба этажом ниже) → снос 2005–06 → «Չկա, բայց կա՝ chka.am». Другой угол, чем kuk-story-01. Голоса нет.",
+  "format": "02 история (метод сюжета v2)",
+  "hook": "тип B: вопрос зрителю — «Առաջին ժամադրությունդ որտե՞ղ էր»",
+  "fps": 60,
+  "size": [
+    1080,
+    1920
+  ],
+  "zone": "tiktok-2026",
+  "safe": [
+    270,
+    480,
+    240
+  ],
+  "seed": 5,
+  "dur": 28.2,
+  "source": "Фото: Karen Demirchyan Museum / Wikimedia Commons, CC BY-SA 4.0 (hero-photo, facade, bar, sculpture); Raffi Kojian, CC BY 4.0 (entrance-1999); compare-kuk-photo/drawing — архивное фото и наш рисунок (e1.33). Факты — kukuruznik/history.html гл. 3–6.",
+  "bg": {
+    "paper": "repo:engine/paper/old-paper-1.webp",
+    "grid": 60
+  },
+  "fonts": [
+    {
+      "file": "repo:engine/fonts/NotoSerif-latin.woff2",
+      "range": "U+0000-00FF, U+0131, U+0152-0153, U+2000-206F, U+2190-21FF"
+    },
+    {
+      "file": "repo:engine/fonts/NotoSerifArmenian-armenian.woff2",
+      "range": "U+0530-058F, U+FB13-FB17"
+    }
+  ],
+  "room": {
+    "db": -31,
+    "lowpass": 380
+  },
+  "tempo": false,
+  "vo": {
+    "lead": 0.25,
+    "duck_threshold": 0.05,
+    "duck_ratio": 4
+  },
+  "story": {
+    "message": "Кукурузник был местом первых свиданий и свадеб: очередь у входа, кафе «Седьмое небо» наверху, зал регистрации браков этажом ниже; в 2006-м снесли, но он снова есть на chka.am.",
+    "path": "вопрос о первом свидании → вечер в здании (очередь, башня, кафе, свадьба) → разрешение на снос и снос → «Չկա, բայց կա՝ chka.am» (адрес намёком)",
+    "stranger": {
+      "1": "Слышит вопрос «Где было твоё первое свидание?» и видит холм со зданием. Понял: ролик про место, где встречались.",
+      "3": "Очередь у входа, башня около 58 м. Понял: это было модное место.",
+      "10": "Знает: очередь, башня, кафе «Седьмое небо» наверху, свадьбы этажом ниже. Про снос и сайт узнает позже."
+    },
+    "caption": {
+      "box": [
+        120,
+        285,
+        960,
+        545
+      ],
+      "size": 96
+    },
+    "steps": [
+      {
+        "id": "date",
+        "at": 0.0,
+        "dur": 3.2,
+        "thought": "Вопрос зрителю: где было первое свидание? Холм со зданием.",
+        "caption": "Առաջին *ժամադրությունդ* որտե՞ղ էր",
+        "caption_ru": "Где было первое свидание?",
+        "vo": "Առաջին ժամադրությունդ որտե՞ղ էր",
+        "vo_ru": "Где было твоё первое свидание?"
+      },
+      {
+        "id": "queue",
+        "at": 3.2,
+        "dur": 3.0,
+        "thought": "У входа почти всегда стояла очередь.",
+        "caption": "Մուտքի մոտ՝ *հերթ*",
+        "caption_ru": "У входа — очередь",
+        "vo": "Մուտքի մոտ գրեթե միշտ հերթ էր",
+        "vo_ru": "У входа почти всегда была очередь"
+      },
+      {
+        "id": "tower",
+        "at": 6.2,
+        "dur": 3.0,
+        "thought": "Башня высотой около 58 м.",
+        "caption": "Աշտարակ՝ մոտ *58* մետր",
+        "caption_ru": "Башня — около 58 м",
+        "vo": "Աշտարակը մոտ 58 մետր բարձր էր",
+        "vo_ru": "Башня была около 58 метров"
+      },
+      {
+        "id": "cafe",
+        "at": 9.2,
+        "dur": 3.55,
+        "thought": "Наверху — кафе «Седьмое небо» с видом на весь Ереван.",
+        "caption": "Վերևում՝ «Յոթերորդ *երկինք*»",
+        "caption_ru": "Наверху — «Седьмое небо»",
+        "vo": "Վերևում Յոթերորդ երկինք սրճարանն էր",
+        "vo_ru": "Наверху было кафе «Седьмое небо»"
+      },
+      {
+        "id": "wedding",
+        "at": 12.75,
+        "dur": 3.7,
+        "thought": "Этажом ниже в тот же вечер люди расписывались (зал с витражами).",
+        "caption": "Ներքևում՝ *ամուսնություն*",
+        "caption_ru": "Этажом ниже — свадьбы",
+        "vo": "Մեկ հարկ ներքև մարդիկ ամուսնանում էին",
+        "vo_ru": "Этажом ниже люди женились"
+      },
+      {
+        "id": "permit",
+        "at": 16.45,
+        "dur": 4.0,
+        "thought": "Октябрь 2005: мэрия разрешила снос (постановление №40, сейсмостойкость).",
+        "caption": "*2005*՝ թույլ տվեցին քանդել",
+        "caption_ru": "2005: разрешили снести",
+        "vo": "2005-ին քաղաքապետարանը թույլ տվեց քանդել",
+        "vo_ru": "В 2005 мэрия разрешила снос"
+      },
+      {
+        "id": "razed",
+        "at": 20.45,
+        "dur": 4.0,
+        "thought": "2006: снесли; обещанная гостиница не построена.",
+        "caption": "*2006*-ին քանդեցին",
+        "caption_ru": "В 2006 снесли",
+        "vo": "2006-ին քանդեցին, հյուրանոցն այդպես էլ չկառուցվեց",
+        "vo_ru": "В 2006 снесли, гостиница так и не построена"
+      },
+      {
+        "id": "here",
+        "at": 24.45,
+        "dur": 3.75,
+        "thought": "Нет, но есть: адрес chka.am подписью.",
+        "caption": "Չկա, բայց կա՝ *chka.am*",
+        "caption_ru": "Нет, но есть: chka.am",
+        "vo": "Չկա, բայց կա՝ chka.am",
+        "vo_ru": "Нет, но есть: chka.am",
+        "vo_say": "Չկա, բայց կա՝ չկա ամ",
+        "underline": true
+      }
+    ]
+  },
+  "cards": [
+    {
+      "id": "date",
+      "at": -0.7,
+      "dur": 3.9,
+      "src": {
+        "image": "repo:assets/hero-photo-1080.jpg"
+      },
+      "x": 540,
+      "y": 1060,
+      "w": 700,
+      "h": 700,
+      "mat": 16,
+      "radius": 22,
+      "rot": 0,
+      "enter": "soft",
+      "exit": "soft",
+      "enterDur": 0.7,
+      "exitDur": 0.5,
+      "sfx_in": "none",
+      "sfx_out": "none",
+      "cam": {
+        "from": [
+          0.5,
+          0.4,
+          1.0
+        ],
+        "to": [
+          0.5,
+          0.3,
+          1.12
+        ]
+      },
+      "calm": true
+    },
+    {
+      "id": "queue",
+      "at": 2.95,
+      "dur": 3.5,
+      "src": {
+        "image": "repo:kukuruznik/gallery-source/entrance-1999.jpg"
+      },
+      "x": 540,
+      "y": 1060,
+      "w": 533,
+      "h": 806,
+      "mat": 16,
+      "radius": 22,
+      "rot": 0,
+      "enter": "soft",
+      "exit": "soft",
+      "enterDur": 0.7,
+      "exitDur": 0.5,
+      "sfx_in": "none",
+      "sfx_out": "none",
+      "cam": {
+        "from": [
+          0.4,
+          0.5,
+          1.0
+        ],
+        "to": [
+          0.45,
+          0.5,
+          1.14
+        ]
+      },
+      "calm": true
+    },
+    {
+      "id": "tower",
+      "at": 5.95,
+      "dur": 3.5,
+      "src": {
+        "image": "repo:kukuruznik/gallery-source/facade.jpg"
+      },
+      "x": 540,
+      "y": 1060,
+      "w": 691,
+      "h": 619,
+      "mat": 16,
+      "radius": 22,
+      "rot": 0,
+      "enter": "soft",
+      "exit": "soft",
+      "enterDur": 0.7,
+      "exitDur": 0.5,
+      "sfx_in": "none",
+      "sfx_out": "none",
+      "cam": {
+        "from": [
+          0.5,
+          0.6,
+          1.1
+        ],
+        "to": [
+          0.5,
+          0.5,
+          1.0
+        ]
+      },
+      "calm": true
+    },
+    {
+      "id": "cafe",
+      "at": 8.95,
+      "dur": 4.05,
+      "src": {
+        "image": "repo:kukuruznik/gallery-source/bar.jpg"
+      },
+      "x": 540,
+      "y": 1060,
+      "w": 700,
+      "h": 467,
+      "mat": 16,
+      "radius": 22,
+      "rot": 0,
+      "enter": "soft",
+      "exit": "soft",
+      "enterDur": 0.7,
+      "exitDur": 0.5,
+      "sfx_in": "none",
+      "sfx_out": "none",
+      "cam": {
+        "from": [
+          0.4,
+          0.4,
+          1.0
+        ],
+        "to": [
+          0.6,
+          0.4,
+          1.12
+        ]
+      },
+      "calm": true
+    },
+    {
+      "id": "wedding",
+      "at": 12.5,
+      "dur": 4.2,
+      "src": {
+        "image": "repo:kukuruznik/gallery-source/sculpture.jpg"
+      },
+      "x": 540,
+      "y": 1060,
+      "w": 603,
+      "h": 900,
+      "mat": 16,
+      "radius": 22,
+      "rot": 0,
+      "enter": "soft",
+      "exit": "soft",
+      "enterDur": 0.7,
+      "exitDur": 0.5,
+      "sfx_in": "none",
+      "sfx_out": "none",
+      "cam": {
+        "from": [
+          0.5,
+          0.5,
+          1.0
+        ],
+        "to": [
+          0.5,
+          0.5,
+          1.1
+        ]
+      },
+      "calm": true
+    },
+    {
+      "id": "permit",
+      "at": 16.2,
+      "dur": 4.5,
+      "src": {
+        "image": "repo:kukuruznik/gallery-source/facade.jpg"
+      },
+      "x": 540,
+      "y": 1060,
+      "w": 691,
+      "h": 619,
+      "mat": 16,
+      "radius": 22,
+      "rot": 0,
+      "enter": "soft",
+      "exit": "soft",
+      "enterDur": 0.7,
+      "exitDur": 0.5,
+      "sfx_in": "none",
+      "sfx_out": "none",
+      "cam": {
+        "from": [
+          0.5,
+          0.4,
+          1.0
+        ],
+        "to": [
+          0.5,
+          0.3,
+          1.12
+        ]
+      },
+      "calm": true
+    },
+    {
+      "id": "razed",
+      "at": 20.2,
+      "dur": 4.5,
+      "src": {
+        "image": "repo:assets/compare-kuk-photo-1080.jpg"
+      },
+      "x": 540,
+      "y": 1060,
+      "w": 700,
+      "h": 875,
+      "mat": 16,
+      "radius": 22,
+      "rot": 0,
+      "enter": "soft",
+      "exit": "soft",
+      "enterDur": 0.7,
+      "exitDur": 0.5,
+      "sfx_in": "none",
+      "sfx_out": "none",
+      "cam": {
+        "from": [
+          0.4,
+          0.5,
+          1.0
+        ],
+        "to": [
+          0.45,
+          0.5,
+          1.14
+        ]
+      },
+      "calm": true,
+      "compare": {
+        "image": "repo:assets/compare-kuk-drawing-1080.jpg",
+        "cam": [
+          0.5,
+          0.5,
+          1.04
+        ],
+        "keys": [
+          [
+            0.9,
+            0.05
+          ],
+          [
+            2.2,
+            0.93
+          ],
+          [
+            4.0,
+            0.93
+          ]
+        ],
+        "show": 0.9
+      }
+    },
+    {
+      "id": "here",
+      "at": 24.2,
+      "dur": 4.0,
+      "src": {
+        "image": "repo:assets/compare-kuk-drawing-1080.jpg"
+      },
+      "x": 540,
+      "y": 1060,
+      "w": 640,
+      "h": 800,
+      "mat": 16,
+      "radius": 22,
+      "rot": 0,
+      "enter": "soft",
+      "exit": "soft",
+      "enterDur": 0.7,
+      "exitDur": 0.5,
+      "sfx_in": "none",
+      "sfx_out": "none",
+      "cam": {
+        "from": [
+          0.5,
+          0.6,
+          1.1
+        ],
+        "to": [
+          0.5,
+          0.5,
+          1.0
+        ]
+      },
+      "calm": true
+    }
+  ],
+  "items": [
+    {
+      "kind": "sfx",
+      "at": 3.2,
+      "type": "pop_drop-2",
+      "what": "новая картинка (шаг 2)",
+      "gain": -25
+    },
+    {
+      "kind": "sfx",
+      "at": 6.2,
+      "type": "pop_drop-1",
+      "what": "новая картинка (шаг 3)",
+      "gain": -25
+    },
+    {
+      "kind": "sfx",
+      "at": 9.2,
+      "type": "pop_drop-2",
+      "what": "новая картинка (шаг 4)",
+      "gain": -25
+    },
+    {
+      "kind": "sfx",
+      "at": 12.75,
+      "type": "pop_drop-1",
+      "what": "новая картинка (шаг 5)",
+      "gain": -25
+    },
+    {
+      "kind": "sfx",
+      "at": 16.45,
+      "type": "pop_drop-2",
+      "what": "новая картинка (шаг 6)",
+      "gain": -25
+    },
+    {
+      "kind": "sfx",
+      "at": 20.45,
+      "type": "pop_drop-1",
+      "what": "новая картинка (шаг 7)",
+      "gain": -25
+    },
+    {
+      "kind": "sfx",
+      "at": 21.1,
+      "type": "stamp_1",
+      "what": "акцент ролика",
+      "gain": -23
+    },
+    {
+      "kind": "sfx",
+      "at": 24.45,
+      "type": "pop_drop-2",
+      "what": "новая картинка (шаг 8)",
+      "gain": -25
+    },
+    {
+      "kind": "sfx",
+      "at": 26.8,
+      "type": "key_soft",
+      "what": "линия под адресом",
+      "gain": -30
+    }
+  ],
+  "soft": {
+    "lowpass": 4500
+  },
+  "loudness": -15
+}

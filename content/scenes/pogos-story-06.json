@@ -1,0 +1,491 @@
+{
+  "name": "pogos-story-06",
+  "engine": "remotion",
+  "build": "node content/remotion/build.mjs content/scenes/pogos-story-06.json",
+  "title": "Ролик: Погос-Петрос — дверь из Баязета (железная двустворчатая дверь, 1835; землетрясение 1679, хачкары 1691–92; дверь теперь в музее). Другой угол, чем pogos-story-04/05. Голоса нет.",
+  "format": "02 история (метод сюжета v2)",
+  "hook": "тип A: загадка — «Այս դուռը մեկ ուրիշ ամրոցից է»",
+  "fps": 60,
+  "size": [
+    1080,
+    1920
+  ],
+  "zone": "tiktok-2026",
+  "safe": [
+    270,
+    480,
+    240
+  ],
+  "seed": 5,
+  "dur": 28.35,
+  "source": "Фото: pogos-petros/sources/pastvu/ — pv1873790 (1930, Музей архитектуры им. Щусева, аноним), pv1389608 / 1389607 / 1389611 (1915, аноним, вероятно PD), pv417372 (1930, аноним), commons/c_kalantar_facade.jpg (А. Калантар, PD). Финал — рисунок tests/pogos-petros/frames/pogos_a.webp. Факты — pogos-petros/sources/sources.md п. 3, 4, 7, 10 (YHM, HY-wiki); дата сноса в ролике не называется (источники расходятся).",
+  "bg": {
+    "paper": "repo:engine/paper/old-paper-1.webp",
+    "grid": 60
+  },
+  "fonts": [
+    {
+      "file": "repo:engine/fonts/NotoSerif-latin.woff2",
+      "range": "U+0000-00FF, U+0131, U+0152-0153, U+2000-206F, U+2190-21FF"
+    },
+    {
+      "file": "repo:engine/fonts/NotoSerifArmenian-armenian.woff2",
+      "range": "U+0530-058F, U+FB13-FB17"
+    }
+  ],
+  "room": {
+    "db": -31,
+    "lowpass": 380
+  },
+  "tempo": false,
+  "vo": {
+    "lead": 0.25,
+    "duck_threshold": 0.05,
+    "duck_ratio": 4
+  },
+  "story": {
+    "message": "У церкви Погос-Петрос была железная дверь из крепости Старый Баязет; церковь снесли, дверь сохранилась в музее, а церковь снова есть на chka.am.",
+    "path": "странная дверь → откуда она и как попала в церковь → церковь после землетрясения 1679 → снос и музей → «Չկա, բայց կա՝ chka.am»",
+    "stranger": {
+      "1": "Видит старую железную дверь и фразу «эта дверь из другой крепости». Понял: ролик про дверь с историей.",
+      "3": "Знает: дверь из Старого Баязета; в 1835-м её купили и подарили церкви.",
+      "10": "Знает: дверь встала без переделок, церковь пережила землетрясение 1679; сайт и снос — позже."
+    },
+    "caption": {
+      "box": [
+        120,
+        285,
+        960,
+        545
+      ],
+      "size": 96
+    },
+    "steps": [
+      {
+        "id": "door",
+        "at": 0.0,
+        "dur": 3.0,
+        "thought": "Загадка: эта дверь пришла из другой крепости.",
+        "caption": "Դուռը՝ *մեկ այլ* ամրոցից",
+        "caption_ru": "Дверь — из другой крепости",
+        "vo": "Այս դուռը մեկ ուրիշ ամրոցից է",
+        "vo_ru": "Эта дверь — из другой крепости"
+      },
+      {
+        "id": "bayazet",
+        "at": 3.0,
+        "dur": 3.0,
+        "thought": "Железная двустворчатая дверь — из крепости Старый Баязет.",
+        "caption": "Հին *Բայազետից*",
+        "caption_ru": "Из Старого Баязета",
+        "vo": "Երկաթե դուռը Հին Բայազետից էր",
+        "vo_ru": "Железная двустворчатая дверь была из Старого Баязета"
+      },
+      {
+        "id": "gift",
+        "at": 6.0,
+        "dur": 4.0,
+        "thought": "В 1835-м тер Вардан купил дверь и подарил церкви.",
+        "caption": "*1835*՝ նվեր եկեղեցուն",
+        "caption_ru": "1835: подарок церкви",
+        "vo": "1835-ին տեր Վարդանը այն գնեց և նվիրեց եկեղեցուն",
+        "vo_ru": "В 1835 тер Вардан купил её и подарил церкви"
+      },
+      {
+        "id": "fit",
+        "at": 10.0,
+        "dur": 3.35,
+        "thought": "Дверь встала в проём без переделок.",
+        "caption": "Առանց *փոփոխության*",
+        "caption_ru": "Без переделок",
+        "vo": "Դուռը տեղավորվեց առանց վերափոխման",
+        "vo_ru": "Дверь встала в проём без переделок"
+      },
+      {
+        "id": "quake",
+        "at": 13.35,
+        "dur": 3.35,
+        "thought": "Церковь пережила землетрясение 1679 года — её отстроили заново.",
+        "caption": "*1679*՝ երկրաշարժ",
+        "caption_ru": "1679: землетрясение",
+        "vo": "1679-ի երկրաշարժը ավերեց եկեղեցին",
+        "vo_ru": "Землетрясение 1679 разрушило церковь"
+      },
+      {
+        "id": "khachkar",
+        "at": 16.7,
+        "dur": 3.9,
+        "thought": "На хачкарах в стенах — даты 1691 и 1692.",
+        "caption": "Խաչքարերին՝ *1691*, 1692",
+        "caption_ru": "На хачкарах — 1691, 1692",
+        "vo": "Խաչքարերի վրա 1691 և 1692 թվականներն են",
+        "vo_ru": "На хачкарах — 1691 и 1692 годы"
+      },
+      {
+        "id": "museum",
+        "at": 20.6,
+        "dur": 4.0,
+        "thought": "Церковь снесли, дверь теперь в Музее истории Еревана.",
+        "caption": "Դուռը՝ *թանգարանում*",
+        "caption_ru": "Дверь — в музее",
+        "vo": "Եկեղեցին քանդեցին, դուռը հիմա թանգարանում է",
+        "vo_ru": "Церковь снесли, дверь сейчас в музее"
+      },
+      {
+        "id": "here",
+        "at": 24.6,
+        "dur": 3.75,
+        "thought": "Нет, но есть: рисунок церкви на chka.am.",
+        "caption": "Չկա, բայց կա՝ *chka.am*",
+        "caption_ru": "Нет, но есть: chka.am",
+        "vo": "Չկա, բայց կա՝ chka.am",
+        "vo_ru": "Нет, но есть: chka.am",
+        "vo_say": "Չկա, բայց կա՝ չկա ամ",
+        "underline": true
+      }
+    ]
+  },
+  "cards": [
+    {
+      "id": "door",
+      "at": -0.7,
+      "dur": 3.7,
+      "src": {
+        "image": "repo:pogos-petros/sources/pastvu/pv1873790_1930.jpg"
+      },
+      "x": 540,
+      "y": 1060,
+      "w": 540,
+      "h": 737,
+      "mat": 16,
+      "radius": 22,
+      "rot": 0,
+      "enter": "soft",
+      "exit": "soft",
+      "enterDur": 0.7,
+      "exitDur": 0.5,
+      "sfx_in": "none",
+      "sfx_out": "none",
+      "cam": {
+        "from": [
+          0.5,
+          0.4,
+          1.0
+        ],
+        "to": [
+          0.5,
+          0.3,
+          1.12
+        ]
+      },
+      "calm": true
+    },
+    {
+      "id": "bayazet",
+      "at": 2.75,
+      "dur": 3.5,
+      "src": {
+        "image": "repo:pogos-petros/sources/pastvu/pv1389608_1915.jpg"
+      },
+      "x": 540,
+      "y": 1060,
+      "w": 648,
+      "h": 884,
+      "mat": 16,
+      "radius": 22,
+      "rot": 0,
+      "enter": "soft",
+      "exit": "soft",
+      "enterDur": 0.7,
+      "exitDur": 0.5,
+      "sfx_in": "none",
+      "sfx_out": "none",
+      "cam": {
+        "from": [
+          0.4,
+          0.5,
+          1.0
+        ],
+        "to": [
+          0.45,
+          0.5,
+          1.14
+        ]
+      },
+      "calm": true
+    },
+    {
+      "id": "gift",
+      "at": 5.75,
+      "dur": 4.5,
+      "src": {
+        "image": "repo:pogos-petros/sources/pastvu/pv1389607_1915.jpg"
+      },
+      "x": 540,
+      "y": 1060,
+      "w": 648,
+      "h": 884,
+      "mat": 16,
+      "radius": 22,
+      "rot": 0,
+      "enter": "soft",
+      "exit": "soft",
+      "enterDur": 0.7,
+      "exitDur": 0.5,
+      "sfx_in": "none",
+      "sfx_out": "none",
+      "cam": {
+        "from": [
+          0.5,
+          0.6,
+          1.1
+        ],
+        "to": [
+          0.5,
+          0.5,
+          1.0
+        ]
+      },
+      "calm": true
+    },
+    {
+      "id": "fit",
+      "at": 9.75,
+      "dur": 3.85,
+      "src": {
+        "image": "repo:pogos-petros/sources/pastvu/pv1873790_1930.jpg"
+      },
+      "x": 540,
+      "y": 1060,
+      "w": 540,
+      "h": 737,
+      "mat": 16,
+      "radius": 22,
+      "rot": 0,
+      "enter": "soft",
+      "exit": "soft",
+      "enterDur": 0.7,
+      "exitDur": 0.5,
+      "sfx_in": "none",
+      "sfx_out": "none",
+      "cam": {
+        "from": [
+          0.4,
+          0.4,
+          1.0
+        ],
+        "to": [
+          0.6,
+          0.4,
+          1.12
+        ]
+      },
+      "calm": true
+    },
+    {
+      "id": "quake",
+      "at": 13.1,
+      "dur": 3.85,
+      "src": {
+        "image": "repo:pogos-petros/sources/pastvu/pv417372_1930.jpg"
+      },
+      "x": 540,
+      "y": 1060,
+      "w": 700,
+      "h": 469,
+      "mat": 16,
+      "radius": 22,
+      "rot": 0,
+      "enter": "soft",
+      "exit": "soft",
+      "enterDur": 0.7,
+      "exitDur": 0.5,
+      "sfx_in": "none",
+      "sfx_out": "none",
+      "cam": {
+        "from": [
+          0.5,
+          0.5,
+          1.0
+        ],
+        "to": [
+          0.5,
+          0.5,
+          1.1
+        ]
+      },
+      "calm": true
+    },
+    {
+      "id": "khachkar",
+      "at": 16.45,
+      "dur": 4.4,
+      "src": {
+        "image": "repo:pogos-petros/sources/pastvu/pv1389611_1915.jpg"
+      },
+      "x": 540,
+      "y": 1060,
+      "w": 648,
+      "h": 884,
+      "mat": 16,
+      "radius": 22,
+      "rot": 0,
+      "enter": "soft",
+      "exit": "soft",
+      "enterDur": 0.7,
+      "exitDur": 0.5,
+      "sfx_in": "none",
+      "sfx_out": "none",
+      "cam": {
+        "from": [
+          0.5,
+          0.4,
+          1.0
+        ],
+        "to": [
+          0.5,
+          0.3,
+          1.12
+        ]
+      },
+      "calm": true
+    },
+    {
+      "id": "museum",
+      "at": 20.35,
+      "dur": 4.5,
+      "src": {
+        "image": "repo:pogos-petros/sources/commons/c_kalantar_facade.jpg"
+      },
+      "x": 540,
+      "y": 1060,
+      "w": 700,
+      "h": 461,
+      "mat": 16,
+      "radius": 22,
+      "rot": 0,
+      "enter": "soft",
+      "exit": "soft",
+      "enterDur": 0.7,
+      "exitDur": 0.5,
+      "sfx_in": "none",
+      "sfx_out": "none",
+      "cam": {
+        "from": [
+          0.4,
+          0.5,
+          1.0
+        ],
+        "to": [
+          0.45,
+          0.5,
+          1.14
+        ]
+      },
+      "calm": true
+    },
+    {
+      "id": "here",
+      "at": 24.35,
+      "dur": 4.0,
+      "src": {
+        "image": "repo:tests/pogos-petros/frames/pogos_a.webp"
+      },
+      "x": 540,
+      "y": 1060,
+      "w": 450,
+      "h": 800,
+      "mat": 16,
+      "radius": 22,
+      "rot": 0,
+      "enter": "soft",
+      "exit": "soft",
+      "enterDur": 0.7,
+      "exitDur": 0.5,
+      "sfx_in": "none",
+      "sfx_out": "none",
+      "cam": {
+        "from": [
+          0.5,
+          0.6,
+          1.1
+        ],
+        "to": [
+          0.5,
+          0.5,
+          1.0
+        ]
+      },
+      "calm": true
+    }
+  ],
+  "items": [
+    {
+      "kind": "sfx",
+      "at": 3.0,
+      "type": "pop_drop-2",
+      "what": "новая картинка (шаг 2)",
+      "gain": -25
+    },
+    {
+      "kind": "sfx",
+      "at": 6.0,
+      "type": "pop_drop-1",
+      "what": "новая картинка (шаг 3)",
+      "gain": -25
+    },
+    {
+      "kind": "sfx",
+      "at": 10.0,
+      "type": "pop_drop-2",
+      "what": "новая картинка (шаг 4)",
+      "gain": -25
+    },
+    {
+      "kind": "sfx",
+      "at": 13.35,
+      "type": "pop_drop-1",
+      "what": "новая картинка (шаг 5)",
+      "gain": -25
+    },
+    {
+      "kind": "sfx",
+      "at": 16.7,
+      "type": "pop_drop-2",
+      "what": "новая картинка (шаг 6)",
+      "gain": -25
+    },
+    {
+      "kind": "sfx",
+      "at": 20.6,
+      "type": "pop_drop-1",
+      "what": "новая картинка (шаг 7)",
+      "gain": -25
+    },
+    {
+      "kind": "sfx",
+      "at": 21.25,
+      "type": "stamp_1",
+      "what": "акцент ролика",
+      "gain": -23
+    },
+    {
+      "kind": "sfx",
+      "at": 24.6,
+      "type": "pop_drop-2",
+      "what": "новая картинка (шаг 8)",
+      "gain": -25
+    },
+    {
+      "kind": "sfx",
+      "at": 26.95,
+      "type": "key_soft",
+      "what": "линия под адресом",
+      "gain": -30
+    }
+  ],
+  "soft": {
+    "lowpass": 4500
+  },
+  "loudness": -15
+}
