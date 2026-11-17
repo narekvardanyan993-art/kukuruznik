@@ -47,8 +47,8 @@
   body.panel-open #panelScrim { opacity: 1; pointer-events: auto; transition: opacity 300ms var(--ease); }
   #panel { position: fixed; z-index: 11; left: 50%; bottom: calc(env(safe-area-inset-bottom, 0px) + 78px); width: min(calc(100vw - 16px), 460px); box-sizing: border-box; color: var(--ink); font: 16px/1.4 var(--font);
     height: min(68vh, calc(100vh - 78px - env(safe-area-inset-bottom, 0px) - env(safe-area-inset-top, 0px) - 16px)); height: min(68dvh, calc(100dvh - 78px - env(safe-area-inset-bottom, 0px) - env(safe-area-inset-top, 0px) - 16px));
-    opacity: 0; visibility: hidden; pointer-events: none; transform: translate(-50%, 108%); will-change: transform, opacity; transition: opacity 110ms linear, transform 180ms var(--ios), visibility 0s 180ms; }
-  body.panel-open #panel { opacity: 1; visibility: visible; pointer-events: auto; transform: translate(-50%, 0); transition: opacity 160ms linear, transform 300ms var(--ios), visibility 0s; }
+    opacity: 0; visibility: hidden; pointer-events: none; transform: translate(-50%, 14px); will-change: transform, opacity; transition: none; }   /* закрытие — сразу (шторка не ждёт кадров), открытие — короткий подъём ниже */
+  body.panel-open #panel { opacity: 1; visibility: visible; pointer-events: auto; transform: translate(-50%, 0); transition: transform 140ms var(--ios); }   /* появляется сразу, поднимается на 14 px за 140 мс (только transform — на GPU, без ожидания кадров) */
   /* Прогрев: один раз вскоре после первого кадра шторка на 0,4 с «рисуется» почти прозрачной на своём месте (core/ui.js) — первое настоящее открытие не ждёт растеризации (G12) */
   body.panel-warm #panelScrim { opacity: 0.01; transition: none; }
   body.panel-warm #panel { visibility: visible; opacity: 0.01; transform: translate(-50%, 0); pointer-events: none; transition: none; }
@@ -157,7 +157,7 @@
   :is(body.panel-open, body.panel-warm) #sheetClose path { animation: penDraw 260ms ease 200ms backwards; }
   @keyframes penDraw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
   @keyframes penFade { from { opacity: 1; } to { opacity: 0; } }
-  @keyframes sheetInQ { from { border-color: transparent; outline-color: transparent; box-shadow: none; } }
+  @keyframes sheetInQ{ from { border-color: transparent; outline-color: transparent; box-shadow: none; } }
   @keyframes itemIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
   @keyframes chipIn { 0% { opacity: 0; transform: translateY(8px) scale(0.86); } 70% { opacity: 1; transform: scale(1.04); } 100% { transform: none; } }
   /* живые значки — только у включённых и только без «уменьшения движения» */
