@@ -143,7 +143,8 @@ const tiltRect = (box, p, t, dur) => {
 export const picRects = (P, t) => {
   const q = P.p, box = P.box, R = [];
   switch (P.key) {
-    case 'slam': case 'gather': case 'type': case 'count': case 'inline': return R;
+    case 'count': if (P.src) R.push(box); else return R; break;   // v3d: карточка года — рисунок в рамке над годом
+    case 'slam': case 'gather': case 'type': case 'inline': return R;
     case 'tilt3d': R.push(tiltRect(box, q, t, P.dur)); break;
     case 'split': {
       const at = q.split_at ?? 0.15, gap = q.gap ?? 90, e = OUTc(cl01((t - at) / 0.3));
@@ -439,7 +440,7 @@ export const compilePlans = (S, ctx) => {
     const panW = win[2] - win[0];
     const panFact = { px: +panPx.toFixed(0), card: +cardPx.toFixed(0), on: panPx >= 0.05 * panW || cardPx >= 30 };
     facts.push({
-      v3: true, why: q.why ?? null, whyP: why, pan: panFact, edge, zmin: Number.isFinite(zmin) ? zmin : null, vis: vis.map((v) => ({ ...v, t: +(q.at + v.dt).toFixed(3) })),
+      v3: true, why: q.why ?? null, whyP: why, word: q.word ?? null, cutLayer: !!P.cut, pan: panFact, edge, zmin: Number.isFinite(zmin) ? zmin : null, vis: vis.map((v) => ({ ...v, t: +(q.at + v.dt).toFixed(3) })),
       i, key: q.key, at: q.at, dur: q.dur, end: q.at + q.dur, tin: P.tin, tout: P.tout, tod: !!q.tod, layers, static: staticCenter,
       pics, framed: pics === 0 || (!P.bleed && !picOnBg && P.frame.mat >= MAT), bleed: P.bleed && pics > 0, picOnBg, moves, inner,
       screenCam: q.key === 'screen' && pan + zoomRange > 0.02,

@@ -18,7 +18,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkStory, checkZone, words as storyWords, zoneOf } from './zone.mjs';
 import { compilePlans } from './plans.mjs';
-import { R, checkMotionRules, checkPlanRules, checkSoftSounds, checkSoundRules, checkSoundScheme, checkVoiceEcho, checkVoiceRules, legacyFacts, measureMotion, summary } from './rhythm.mjs';
+import { R, checkMusic, checkV3dRules, checkMotionRules, checkPlanRules, checkSoftSounds, checkSoundRules, checkSoundScheme, checkVoiceEcho, checkVoiceRules, legacyFacts, measureMotion, summary } from './rhythm.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, '../..');
@@ -63,6 +63,8 @@ const CHECK = flag('--check');   // только проверки кадра и 
 const RHYTHM = flag('--rhythm'); // только R1–R23: сценарий + готовый mp4
 const DRAFT = flag('--draft');   // v3: нарушения R — предупреждения
 const V3 = !!S.plans?.length;
+// v3d (18.11 22:33, отзыв Нарека на lenin-story-02): R24 предмет целиком, R25 музыка слышна, R26 план на слове голоса — "template": "v3d"
+const V3D = V3 && S.template === 'v3d';
 const LIGHT = CHECK || RHYTHM || flag('--audio-only');   // картинка не нужна: ролики не режутся на кадры, файлы в public/ не копируются
 const fps = S.fps ?? 30;
 const [W, H] = S.size ?? [1080, 1920];
@@ -625,6 +627,7 @@ const sfxProbe = (() => {
 })();
 const rErr = [
   ...checkPlanRules({ facts, dur, events: ev, voice: VOICE.has ? VOICE : null, steps: STEPS }),
+  ...(V3D ? checkV3dRules({ facts, voice: VOICE.has ? VOICE : null, steps: STEPS }) : []),
   ...(PL ? checkSoundScheme(facts, ev) : []),
   ...(PL ? checkSoftSounds(ev, sfxProbe) : []),
   ...checkVoiceRules(VOICE.json),
@@ -649,7 +652,10 @@ if (RHYTHM) {
   if (!m) console.log(`нет ${path.relative(REPO, mp4r)} — R8–R10 не проверены`);
   else log(`движение кадра (${path.basename(mp4r)}): средняя разница ${m.mean}, живых ${Math.round(m.live * 100)} %, мёртвых ${Math.round(m.dead * 100)} %, стоп-кадров ${Math.round(m.still * 100)} %, самый длинный ${m.still_run} с`);
   const echo = m && V3 ? voiceEcho(mp4r, makeStem(path.join(HERE, '.props', `${name}-vostem-check.wav`))) : [];
-  const all = [...rErr, ...(m ? checkMotionRules(m) : []), ...echo];
+  // R25 в проверке готового ролика — по замеру, записанному сборкой (content/out/<имя>-music.json)
+  const mj = path.join(OUT, `${name}-music.json`);
+  const mus = V3D ? checkMusic(fs.existsSync(mj) && !opt('--mp4') ? JSON.parse(fs.readFileSync(mj, 'utf8')) : null) : [];
+  const all = [...rErr, ...(m ? checkMotionRules(m) : []), ...echo, ...mus];
   process.exit(reportRhythm(all, m, true) ? 1 : 0);
 }
 if (reportRhythm(rErr, null, false)) process.exit(1);
@@ -707,6 +713,10 @@ if (!flag('--audio-only')) {
 
 // ---------- звук: отдельная дорожка + в ролик ----------
 const wav = path.join(OUT, `${name}-sfx.wav`);
+// v3d: при голосе музыка идёт отдельной дорожкой в сведение голоса (своё приглушение под голосом, своя дорожка для замера R25),
+// а не внутри звуков событий: там её сжимало вместе со звуками и её почти не было слышно (lenin-story-02, отзыв 18.11 22:33)
+const MUSIC_SEP = V3D && !!S.music && VOICE.has;
+const MUS = S.music ? (typeof S.music === 'string' ? { file: S.music } : S.music) : null;
 const withFile = ev.filter((e) => e.file);
 if (withFile.length) {
   const args = ['-y', '-v', 'error', '-f', 'lavfi', '-t', String(dur), '-i', 'anullsrc=r=48000:cl=stereo'];
@@ -731,7 +741,7 @@ if (withFile.length) {
   // музыка ("music": {"file": "repo:content/music/…mp3", "db": -8, "offset": 0, "fade_in": 1, "fade_out": 2}):
   // идёт под всем роликом, плавно входит и уходит; под голосом приглушается вместе со звуками событий
   let nIn = withFile.length + 1 + (S.room ? 1 : 0);
-  if (S.music) {
+  if (S.music && !MUSIC_SEP) {
     const M = typeof S.music === 'string' ? { file: S.music } : S.music;
     const O = M.offset ?? 0, FI = M.fade_in ?? 1, FO = M.fade_out ?? 2;
     args.push('-i', resolveSrc(M.file));
@@ -746,7 +756,7 @@ if (withFile.length) {
 }
 // ---------- закадровый голос: сведение (разбор файла, фразы, ускорение и тайминги — analyzeVoice() выше) ----------
 // Под голосом звуки событий тише. Нет файла — ролик собирается с подписями, без ошибки (у v3 — красный R11/R12).
-let mixWav = null, stemWav = null;
+let mixWav = null, stemWav = null, musWav = null, voMeasWav = null;
 if (STEPS.length || V3) {
   const cfg = S.vo ?? {};
   if (!VOICE.has) {
@@ -758,19 +768,29 @@ if (STEPS.length || V3) {
     const a = ['-y', '-v', 'error'];
     if (withFile.length) a.push('-i', wav); else a.push('-f', 'lavfi', '-t', String(dur), '-i', 'anullsrc=r=48000:cl=stereo');
     const fl = [];
+    let musIdx = -1;
     phrases.forEach((p, k) => {
       const r = rep[k], tempo = r.tempo;
       a.push('-i', p.file);
       const ms = Math.round(r.at * 1000), g = (cfg.db ?? 0) - 3 - peak[p.file];
       fl.push(`[${k + 1}:a]atrim=${p.from.toFixed(3)}:${p.to.toFixed(3)},asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo,${tempo > 1 ? `atempo=${tempo.toFixed(4)},` : ''}afade=t=in:st=0:d=0.02,volume=${g.toFixed(2)}dB,acompressor=threshold=0.12:ratio=3:attack=5:release=120:makeup=2,adelay=${ms}|${ms}[v${k}]`);
     });
-    fl.push(`${phrases.map((_, k) => `[v${k}]`).join('')}${phrases.length > 1 ? `amix=inputs=${phrases.length}:normalize=0:duration=longest,` : ''}apad=whole_dur=${dur},atrim=0:${dur},asplit=3[vo][key][stem]`);
+    if (MUSIC_SEP) {
+      musIdx = phrases.length + 1; a.push('-i', resolveSrc(MUS.file));
+      const O = MUS.offset ?? 0, FI = MUS.fade_in ?? 1, FO = MUS.fade_out ?? 2;
+      fl.push(`[${musIdx}:a]aresample=48000,aformat=channel_layouts=stereo,atrim=${O}:${O + dur},asetpts=PTS-STARTPTS,apad=whole_dur=${dur},atrim=0:${dur},afade=t=in:st=0:d=${FI},afade=t=out:st=${Math.max(0, dur - FO)}:d=${FO},volume=${MUS.db ?? -14}dB[mraw]`);
+    }
+    fl.push(`${phrases.map((_, k) => `[v${k}]`).join('')}${phrases.length > 1 ? `amix=inputs=${phrases.length}:normalize=0:duration=longest,` : ''}apad=whole_dur=${dur},atrim=0:${dur},asplit=${MUSIC_SEP ? 5 : 3}[vo][key][stem]${MUSIC_SEP ? '[mkey][vmeas]' : ''}`);
+    if (MUSIC_SEP) fl.push(`[mraw][mkey]sidechaincompress=threshold=${MUS.duck_threshold ?? 0.05}:ratio=${MUS.duck_ratio ?? 2.5}:attack=40:release=500,asplit=2[mus][mmeas]`);
     // звуки событий под голосом тише: сжатие по голосу (замер: −6…−7 dB при голосе с пиком −3 dB), отпускает за 0,35 с
     fl.push(`[0:a]aresample=48000,aformat=channel_layouts=stereo[bed];[bed][key]sidechaincompress=threshold=${cfg.duck_threshold ?? 0.1}:ratio=${cfg.duck_ratio ?? 3}:attack=25:release=350[duck]`);
-    fl.push(`[duck][vo]amix=inputs=2:normalize=0:duration=first,alimiter=limit=0.9,apad=whole_dur=${dur}[out]`);
+    fl.push(`[duck][vo]${MUSIC_SEP ? '[mus]' : ''}amix=inputs=${MUSIC_SEP ? 3 : 2}:normalize=0:duration=first,alimiter=limit=0.9,apad=whole_dur=${dur}[out]`);
     mixWav = path.join(HERE, '.props', `${name}-mix.wav`);
     stemWav = path.join(HERE, '.props', `${name}-vostem.wav`);   // голос на шкале ролика — для проверки R18 (voice_check.py)
-    run('ffmpeg', [...a, '-filter_complex', fl.join(';'), '-map', '[out]', '-t', String(dur), '-c:a', 'pcm_s16le', mixWav, '-map', '[stem]', '-t', String(dur), '-c:a', 'pcm_s16le', stemWav]);
+    musWav = MUSIC_SEP ? path.join(HERE, '.props', `${name}-musstem.wav`) : null;
+    voMeasWav = MUSIC_SEP ? path.join(HERE, '.props', `${name}-vomeas.wav`) : null;
+    run('ffmpeg', [...a, '-filter_complex', fl.join(';'), '-map', '[out]', '-t', String(dur), '-c:a', 'pcm_s16le', mixWav, '-map', '[stem]', '-t', String(dur), '-c:a', 'pcm_s16le', stemWav,
+      ...(MUSIC_SEP ? ['-map', '[mmeas]', '-t', String(dur), '-c:a', 'pcm_s16le', musWav, '-map', '[vmeas]', '-t', String(dur), '-c:a', 'pcm_s16le', voMeasWav] : [])]);
     log(`голос: ${phrases.length} ${VOICE.json.split === 'whole' ? 'кусок (v3, одним куском)' : 'фраз'} (${VOICE.json.voice.join(', ')}) → в звук ролика, события под голосом тише; тайминги — ${path.relative(REPO, voFile)}`);
   }
 }
@@ -801,6 +821,23 @@ if (finalWav) {
     if (Math.abs(got.I - target) > 1) warn(`громкость: цель ${target} LUFS, получилось ${got.I} — звуки слишком тихие или редкие для такого усиления`);
     finalWav = nw;
   } else warn('громкость: замер не удался (звук тихий или пустой) — ролик без нормализации');
+}
+// R25 (v3d): громкость дорожки музыки и голоса в готовом звуке — та же поправка громкости, ebur128 short-term (окно 3 с) раз в 0,1 с
+let musicRep = null;
+if (V3D) {
+  const shortTerm = (f, g) => {
+    const err = spawnSync('ffmpeg', ['-hide_banner', '-nostats', '-i', f, '-af', `volume=${g}dB,ebur128`, '-f', 'null', '-'], { encoding: 'utf8', maxBuffer: 1 << 28 }).stderr ?? '';
+    return [...err.matchAll(/t:\s*([\d.]+)\s+TARGET.*?S:\s*(-?[\d.]+|-inf)/g)].map((m) => [+m[1], m[2] === '-inf' ? -120 : +m[2]]);
+  };
+  const g = loudRep?.gain ?? 0;
+  musicRep = musWav && fs.existsSync(musWav)
+    ? { has: true, file: MUS.file, db: MUS.db ?? -14, gain: g, dur, fi: MUS.fade_in ?? 1, fo: MUS.fade_out ?? 2, S: shortTerm(musWav, g), V: shortTerm(voMeasWav, g + (S.vo?.db ?? 0)) }
+    : { has: false, dur };
+  if (musicRep.has) {
+    const a = Math.max(musicRep.fi + R.R25.edge, 3.0), b = dur - musicRep.fo - R.R25.edge, inS = musicRep.S.filter(([t]) => t >= a && t <= b).map((x) => x[1]);
+    log(`музыка (R25): ${path.relative(REPO, resolveSrc(MUS.file))}, в ролике ${Math.min(...inS).toFixed(1)}…${Math.max(...inS).toFixed(1)} LUFS (окно 3 с; порог ≥ ${R.R25.floor})`);
+  }
+  fs.writeFileSync(path.join(OUT, `${name}-music.json`), JSON.stringify(musicRep));
 }
 const mux = ['-y', '-v', 'error', '-i', silent];
 if (finalWav) mux.push('-i', finalWav, '-map', '0:v', '-map', '1:a', '-c:a', 'aac', '-b:a', '192k');
@@ -881,5 +918,5 @@ if (!opt('--frames')) {
   const m = measureMotion(mp4);
   if (m) log(`движение кадра: средняя разница ${m.mean} (R8 ≥ ${String(R.R8.mean).replace('.', ',')}), живых ${Math.round(m.live * 100)} % / мёртвых ${Math.round(m.dead * 100)} % (R9), стоп-кадров ${Math.round(m.still * 100)} %, самый длинный ${m.still_run} с (R10)`);
   const echo = V3 ? voiceEcho(mp4, stemWav) : [];
-  if (reportRhythm([...rErr, ...checkMotionRules(m), ...echo], m, true)) process.exit(1);
+  if (reportRhythm([...rErr, ...checkMotionRules(m), ...echo, ...(V3D ? checkMusic(musicRep) : [])], m, true)) process.exit(1);
 }

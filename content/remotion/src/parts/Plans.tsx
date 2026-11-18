@@ -417,14 +417,17 @@ const CountK: React.FC<KP> = ({ P, t }) => {
   const seq: string[] = (P.p.years ?? ['1938']).map(String);
   const per = P.p.per ?? 0.45, t0 = P.p.count_at ?? 0.05;
   const sz = P.p.size ?? TYPE.count.size;
-  const [x0, y0, x1, y1] = P.p.box ?? [123, 820, 827, 1180];
+  const [x0, y0, x1, y1] = P.p.box_year ?? P.p.box ?? [123, 820, 827, 1180];
   const k = Math.max(0, Math.min(seq.length - 1, Math.floor((t - t0) / per)));
   const u = clamp01((t - t0 - k * per) / 0.22);
   const prev = seq[Math.max(0, k - (k > 0 && u < 1 ? 1 : 0))], cur = seq[k];
   const len = Math.max(...seq.map((s) => s.length));
   const pin = OUT(clamp01(t / 0.2));
+  // v3d (18.11 22:33, отзыв Нарека: «экран с годом на красивом фоне — нравится»): карточка года — рисунок в паспарту над годом
+  // ("src" + "box"), год крупно под рисунком, на бумаге (текст не поверх картинки)
   return (
     <>
+      {P.src ? <FramedPic P={P} t={t} /> : null}
       <AccentBar x0={x0 + 20} x1={x1 - 20} y={(y0 + y1) / 2 + sz * 0.52} h={14} t={t} at={0.1} color={P.accent} />
       <div style={{ position: 'absolute', left: x0, top: y0, width: x1 - x0, height: y1 - y0, display: 'flex', alignItems: 'center', justifyContent: 'center',
         transform: `scale(${lerp(1.12, 1, pin) * (1 + 0.03 * clamp01(t / P.dur))})`, opacity: clamp01(t / 0.06) }}>

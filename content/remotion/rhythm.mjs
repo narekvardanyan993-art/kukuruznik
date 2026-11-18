@@ -42,6 +42,14 @@ export const R = {
   R22: { reasonWords: 3 },                               // why: «<смысл>: <причина ≥ 3 слов>»
   // R23 attack 0,15 с: замер sfx_check.py — капли/попы/щелчки 0–0,07 с, whoosh_thin 0,18, paper_card-2 (шуршит-свистит) 0,25
   R23: { gain: -22, gainVoice: -25, attack: 0.15, hiss: 0.5, hissLen: 0.3, ban: /whoosh|swoosh|swish|whistle|свист/i },
+  // v3d (18.11 22:33, отзыв Нарека на выложенный lenin-story-02: «хаотично, не по смыслу; голова Ленина отдельно; музыки не слышно»).
+  // Включаются полем сценария "template": "v3d" (все новые ролики); старые эталоны собраны до правила.
+  R24: { ban: ['split'] },                               // приём режет предмет на части (голова отдельно) — нельзя; вырезка (cut) не уезжает внутри рамки
+  // R25: музыка обязательна и слышна весь ролик: громкость дорожки музыки в готовом звуке (ebur128, окно 3 с) не ниже floor LUFS
+  // вне входа/ухода; под голосом голос громче музыки на ≥ under LU (музыка под голосом, а не вместо него)
+  R25: { floor: -33, under: 6, edge: 1.5 },
+  // R26: у плана "word" — слово голоса, на которое он появляется; слово есть во фразе шага и звучит внутри плана (по доле букв фразы)
+  R26: { early: 0.35 },
 };
 export const RULE_NAMES = {
   R1: 'длина плана', R2: 'планов на 10 с', R3: 'разных приёмов', R4: 'приём подряд', R5: 'одна статичная картинка по центру', R6: 'слои',
@@ -49,6 +57,48 @@ export const RULE_NAMES = {
   R12: 'паузы голоса', R13: 'звук', R14: 'текст', R15: 'стык на границе фразы', R16: 'рамка и тень у картинки', R17: 'одно движение в плане',
   R18: 'голос не звучит сам с собой', R19: 'звук на каждом появлении, исчезновении и движении', R20: 'проезд вбок',
   R21: 'край картинки в кадре', R22: 'смысл приёма (why)', R23: 'мягкий звук (без свиста)',
+  R24: 'предмет целиком (не режется маской)', R25: 'музыка слышна весь ролик', R26: 'план привязан к слову голоса',
+};
+const normW = (s) => String(s ?? '').toLowerCase().replace(/[*«»"“”՝,։.!?՞՛:;()\-–—]/g, ' ').replace(/\s+/g, ' ').trim();
+
+// ---------- v3d: R24 предмет целиком, R26 слово-якорь (по разметке) ----------
+export const checkV3dRules = ({ facts, voice = null, steps = [] }) => {
+  const e = [];
+  const add = (r, m) => e.push({ r, m: `${r} ${RULE_NAMES[r]}: ${m}` });
+  const P = facts.filter((p) => p.v3);
+  for (const p of P) {
+    if (R.R24.ban.includes(p.key)) add('R24', `план ${p.i + 1} (${p.key}): приём режет картинку поперёк предмета — части разъезжаются («голова отдельно», отзыв 18.11 22:33); взять loupe / push / count`);
+    if (p.cutLayer && p.key === 'cutout') add('R24', `план ${p.i + 1} (cutout): вырезка здания плывёт внутри рамки и режется её краем — предмет показывать целиком (iris / compare / match)`);
+  }
+  const PH = voice?.speech?.length ? phrasesOf(voice, steps) : null;
+  for (const p of P) {
+    const nm = `план ${p.i + 1} (${p.key}, ${f2(p.at)}–${f2(p.end)} с)`;
+    if (!p.word) { add('R26', `${nm}: нет "word" — на какое слово голоса появляется план`); continue; }
+    const k = steps.reduce((best, s, j) => (s.at <= p.at + 0.4 ? j : best), 0);
+    const s = steps[k];
+    const say = normW(s?.vo_say ?? s?.vo), w = normW(p.word);
+    const pos = say.indexOf(w);
+    if (!s || pos < 0) { add('R26', `${nm}: слова «${p.word}» нет во фразе шага ${k + 1} «${s?.vo ?? ''}» — план не по голосу`); continue; }
+    if (!PH || PH.phrases.length !== steps.length) continue;   // без голоса время слова не оценить (R11/R12 и так красные)
+    const q = PH.phrases[k], tw = q.from + ((pos + w.length / 2) / Math.max(1, say.length)) * (q.to - q.from);
+    if (tw < p.at - R.R26.early - 1e-6 || tw > p.end + 1e-6) add('R26', `${nm}: слово «${p.word}» звучит ≈ ${f2(tw)} с — вне плана`);
+  }
+  return e;
+};
+
+/** R25 по замеру дорожки музыки (build.mjs: music → ebur128 short-term, голос → тоже). m = {has, S: [[t, lufs]], V: [[t, lufs]], dur, fi, fo} */
+export const checkMusic = (m) => {
+  const e = [];
+  const add = (s) => e.push({ r: 'R25', m: `R25 ${RULE_NAMES.R25}: ${s}` });
+  if (!m || !m.has) { add('музыки нет — "music" в сценарии обязателен (100–120 BPM, без вокала; отзыв 18.11 22:33: «музыки почти не было слышно»)'); return e; }
+  // окно short-term ebur128 — 3 с: до 3-й секунды оно не наполнено и даёт −120 LUFS (замер, не тишина)
+  const a = Math.max((m.fi ?? 1) + R.R25.edge, 3.0), b = m.dur - (m.fo ?? 2) - R.R25.edge;
+  const low = m.S.filter(([t, l]) => t >= a && t <= b && !(l >= R.R25.floor));
+  if (low.length) add(`музыка тише ${R.R25.floor} LUFS (окно 3 с) ${f2(low.length / 10)} с, самая тихая ${Math.min(...low.map((x) => x[1] === null ? -99 : x[1])).toFixed(1)} LUFS на ${f2(low[0][0])} с — поднять "db"`);
+  const vi = new Map((m.V ?? []).map(([t, l]) => [t.toFixed(1), l]));
+  const over = m.S.filter(([t, l]) => t >= a && t <= b && vi.get(t.toFixed(1)) > -40 && vi.get(t.toFixed(1)) - l < R.R25.under);
+  if (over.length) add(`под голосом музыка ближе ${R.R25.under} LU к голосу ${f2(over.length / 10)} с (с ${f2(over[0][0])} с) — голос тонет`);
+  return e;
 };
 
 /** Фразы голоса по шагам сюжета: граница шага = пауза между кусками речи рядом с step.at. */

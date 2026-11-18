@@ -11,7 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { compilePlans } from './plans.mjs';
-import { checkMotionRules, checkPlanRules, checkSoftSounds, checkSoundRules, checkSoundScheme, checkVoiceEcho, checkVoiceRules, motionStats, phrasesOf, R } from './rhythm.mjs';
+import { checkMusic, checkMotionRules, checkPlanRules, checkSoftSounds, checkSoundRules, checkSoundScheme, checkVoiceEcho, checkVoiceRules, motionStats, phrasesOf, R } from './rhythm.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)), REPO = path.resolve(HERE, '../..');
 const env = { ...process.env, PATH: `${path.join(REPO, '_bin')}${path.delimiter}/opt/homebrew/bin:/usr/local/bin:${process.env.PATH}` };
@@ -23,6 +23,7 @@ const build = (S, ...flags) => {
 };
 const edit = (fn) => { const S = load('lenin-story-02'); fn(S); return S; };
 const editC = (fn) => { const S = load('v3c-test'); fn(S); return S; };   // эталон v3c
+const editD = (fn) => { const S = load('pogos-story-07'); fn(S); return S; };   // эталон v3d
 const plan = (S, k) => S.plans[k - 1];
 const move = (S, k, dt) => { plan(S, k).dur += dt; plan(S, k + 1).dur -= dt; };   // сдвинуть стык k → k+1
 
@@ -65,6 +66,12 @@ const cases = [
   ['полосы через 0,2 с (R17)', edit((S) => { plan(S, 5).step = 0.2; }), 'R17'],
   ['три быстрых наезда в одном плане (R17)', edit((S) => { plan(S, 8).cam = [[0, 0.5, 0.5, 1], [0.4, 0.4, 0.3, 1.6, 'out'], [0.9, 0.6, 0.6, 1.2, 'out'], [1.4, 0.5, 0.5, 1.8, 'out']]; }), 'R17'],
   ['нет такого приёма', edit((S) => { plan(S, 2).key = 'zoom'; }), 'нет такого приёма'],
+  // v3d (18.11 22:33, отзыв на выложенный lenin-story-02): эталон pogos-story-07 зелёный по разметке; R24 / R26 краснеют
+  ['эталон v3d pogos-story-07 как есть', load('pogos-story-07'), null],
+  ['v3d: разрез split — предмет на части, «голова отдельно» (R24)', editD((S) => { Object.assign(plan(S, 2), { key: 'split', why: 'части: стена и крыша — у каждой части своя подпись', cut_y: 0.4, labels: ['ա', 'բ'] }); }), 'R24'],
+  ['v3d: план без "word" (R26)', editD((S) => { delete plan(S, 3).word; }), 'R26'],
+  ['v3d: слова нет во фразе шага (R26)', editD((S) => { plan(S, 3).word = 'կինոթատրոնը'; }), 'R26'],
+  ['v3d: план начался через 0,9 с после своего слова (R26)', editD((S) => { plan(S, 2).word = 'Սա'; move(S, 1, 1.0); }), 'R26'],
   ['черновик (--draft): R7 предупреждением, сборка не красная', edit((S) => { plan(S, 4).in = { type: 'fade', dur: 0.7 }; }), 'draft', ['--draft']],
 ];
 for (const [what, S, want, flags = []] of cases) {
@@ -144,6 +151,14 @@ const rhythm = (scene, mp4) => {
   say(checkSoftSounds(ev, { 'content/sfx/x.mp3': { attack: 0.02, hiss: 0.8, loud: 0.5 } }).length === 1, 'краснеет R23 | шипит выше 4 кГц полсекунды', '');
   say(checkSoftSounds(ev, null).length === 1, 'краснеет R23 | замер звуков не запустился — не молчит', '');
   say(checkSoftSounds(ev, { 'content/sfx/x.mp3': { attack: 0.03, hiss: 0.1, loud: 0.1 } }).length === 0, 'зелёная R23 | капля: 0,03 с до пика, без шипения', '');
+}
+// R25 напрямую: музыка есть и слышна, под голосом голос громче
+{
+  const S = Array.from({ length: 200 }, (_, k) => [k / 10, -24]), V = Array.from({ length: 200 }, (_, k) => [k / 10, -16]);
+  say(checkMusic({ has: true, dur: 20, fi: 1, fo: 2, S, V }).length === 0, 'зелёная R25 | музыка −24 LUFS весь ролик, голос −16', '');
+  say(checkMusic(null).length === 1 && checkMusic({ has: false, dur: 20 }).length === 1, 'краснеет R25 | музыки нет', checkMusic(null)[0]?.m);
+  say(checkMusic({ has: true, dur: 20, fi: 1, fo: 2, S: S.map(([t, l]) => [t, t > 8 && t < 12 ? -40 : l]), V }).some((e) => e.m.includes('тише')), 'краснеет R25 | музыка почти не слышна 4 с (−40 LUFS)', '');
+  say(checkMusic({ has: true, dur: 20, fi: 1, fo: 2, S: S.map(([t]) => [t, -19]), V }).some((e) => e.m.includes('голос тонет')), 'краснеет R25 | музыка в 3 LU от голоса — голос тонет', '');
 }
 // R15: фразы по шагам и паузам голоса
 {

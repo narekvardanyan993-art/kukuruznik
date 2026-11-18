@@ -1,0 +1,60 @@
+#!/usr/bin/env python3
+"""Музыка для роликов v3d — Eleven Music (/v1/music) на текущем тарифе ElevenLabs (тот же ключ, что у голоса).
+
+  python3 content/remotion/music_eleven.py <имя>            — сделать content/music/<имя>.mp3 из списка TRACKS (есть — пропустить)
+  python3 content/remotion/music_eleven.py <имя> --dry-run  — что уйдёт в ElevenLabs, без запроса
+
+Ключ — только _private/elevenlabs.key, читает tools/vo_eleven.read_key (не печатается, не логируется). Нет ключа — выход 2.
+Правило v3d (отзыв Нарека 18.11 22:33): музыка обязательна, 100–120 BPM, без вокала; слышна весь ролик (R25 в build.mjs).
+Лицензия: Eleven Music на платном тарифе можно ставить в свои ролики и посты. content/music/ в git не идёт.
+"""
+import json
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(os.path.dirname(HERE))
+sys.path.insert(0, os.path.join(REPO, "tools"))
+import vo_eleven as V  # noqa: E402  (read_key, api)
+
+MUSIC = os.path.join(REPO, "content", "music")
+TRACKS = {
+    "pogos-walk-110": {
+        "prompt": "Instrumental only, no vocals, no choir, no humming. Warm nostalgic cinematic folk underscore for a short history video about an old stone church, 110 BPM, steady gentle pulse from the first second to the end: "
+                  "plucked acoustic guitar and soft piano ostinato, light brushed percussion and shaker on every beat, warm low strings, a quiet kanun-like plucked melody. "
+                  "Even energy throughout, no long intro, no silence, no big drops, ends with a soft final chord.",
+        "music_length_ms": 30000,
+    },
+}
+
+
+def main():
+    a = [x for x in sys.argv[1:] if not x.startswith("--")]
+    dry = "--dry-run" in sys.argv
+    if not a or a[0] not in TRACKS:
+        print(f"имя трека: {', '.join(TRACKS)}")
+        sys.exit(3)
+    name = a[0]
+    dst = os.path.join(MUSIC, f"{name}.mp3")
+    if os.path.exists(dst):
+        print(f"уже есть: {os.path.relpath(dst, REPO)}")
+        return
+    body = {**TRACKS[name], "model_id": "music_v1", "force_instrumental": True}
+    if dry:
+        print(f"POST /v1/music → {os.path.relpath(dst, REPO)}\n{json.dumps(body, ensure_ascii=False, indent=1)}")
+        return
+    key = V.read_key()
+    if not key:
+        V.no_key()
+    try:
+        data = V.api("POST", "/v1/music?output_format=mp3_44100_128", key, body)
+    except RuntimeError as e:
+        V.die(str(e).replace(key, "***"))
+    os.makedirs(MUSIC, exist_ok=True)
+    with open(dst, "wb") as f:
+        f.write(data)
+    print(f"{os.path.relpath(dst, REPO)}: {len(data)} байт")
+
+
+if __name__ == "__main__":
+    main()
