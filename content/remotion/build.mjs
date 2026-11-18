@@ -5,9 +5,9 @@
 //        --browser <путь к Chrome> · --concurrency N · --check (только проверки кадра и сюжета, без сборки)
 //        --dry (сценарий → свойства и события, без рендера) · --stdin (сценарий из stdin: проверки без файла)
 // Сюжет, подписи, голос, безопасный кадр TikTok — README.md, раздел «Ролик v2»; проверки — zone.mjs
-// Монтаж v3 (18.11): "plans" — планы-приёмы поверх шагов (plans.mjs, src/parts/Plans.tsx), проверки R1–R15 (rhythm.mjs):
+// Монтаж v3 (18.11): "plans" — планы-приёмы поверх шагов (plans.mjs, src/parts/Plans.tsx), проверки R1–R18 (rhythm.mjs):
 //        нарушение = сборка красная (код 1); --draft — те же нарушения предупреждениями (черновик, не к посту).
-//        --rhythm — только проверка R1–R15 по сценарию и готовому content/out/<имя>.mp4 (без рендера; красное — код 1).
+//        --rhythm — только проверка R1–R18 по сценарию и готовому content/out/<имя>.mp4 (без рендера; красное — код 1).
 //        У старых сценариев (без plans) нарушения R — предупреждения; план = карточка.
 // Результат: content/out/<имя>.mp4, <имя>-sfx.wav (если в content/sfx/ есть звуки), <имя>-sheet.jpg, <имя>-events.json,
 //            <имя>-zoom10.jpg (10 кадров подряд на наезде) + проверка плавности в конце
@@ -18,7 +18,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkStory, checkZone, words as storyWords, zoneOf } from './zone.mjs';
 import { compilePlans } from './plans.mjs';
-import { checkMotionRules, checkPlanRules, checkSoundRules, checkVoiceRules, legacyFacts, measureMotion, summary } from './rhythm.mjs';
+import { R, checkMotionRules, checkPlanRules, checkSoundRules, checkVoiceEcho, checkVoiceRules, legacyFacts, measureMotion, summary } from './rhythm.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, '../..');
@@ -60,7 +60,7 @@ const scenePath = argv.find((a) => a.endsWith('.json'));
 if (!scenePath && !flag('--stdin')) { console.error('нужен сценарий: node content/remotion/build.mjs content/scenes/<имя>.json'); process.exit(2); }
 const S = JSON.parse(flag('--stdin') ? fs.readFileSync(0, 'utf8') : fs.readFileSync(path.resolve(scenePath), 'utf8'));
 const CHECK = flag('--check');   // только проверки кадра и сюжета (у сценария v3 — и ритма по планам)
-const RHYTHM = flag('--rhythm'); // только R1–R15: сценарий + готовый mp4
+const RHYTHM = flag('--rhythm'); // только R1–R18: сценарий + готовый mp4
 const DRAFT = flag('--draft');   // v3: нарушения R — предупреждения
 const V3 = !!S.plans?.length;
 const LIGHT = CHECK || RHYTHM || flag('--audio-only');   // картинка не нужна: ролики не режутся на кадры, файлы в public/ не копируются
@@ -588,37 +588,59 @@ if (!flag('--audio-only') && !CHECK && !RHYTHM) fs.writeFileSync(propsFile, JSON
 const evFile = path.join(OUT, `${name}-events.json`);
 const evJson = { name, dur, fps, sfx_dir: 'content/sfx', density, moments, counts: Object.fromEntries(Object.keys(G).map((k) => [k, ev.filter((e) => String(e.type).startsWith(k)).length])), events: ev };
 const voFile = path.join(OUT, `${name}-vo.json`);
-if (!CHECK) {
+if (!CHECK && !(RHYTHM && opt('--mp4'))) {   // проверка чужого mp4 (--rhythm --mp4) файлы текущего ролика не трогает
   fs.writeFileSync(evFile, JSON.stringify(evJson, null, 1));
   if (VOICE.json) fs.writeFileSync(voFile, JSON.stringify(VOICE.json, null, 1));
 }
 
-// ---------- ритм R1–R15 (rhythm.mjs, MOTION-V3 §5) ----------
+// ---------- ритм R1–R18 (rhythm.mjs, MOTION-V3 §5) ----------
 // v3: нарушение = сборка красная (кроме --draft); старые сценарии — предупреждения (план = карточка); --rhythm — всегда красное при нарушении.
 const facts = PL ? PL.facts : legacyFacts(cards, items, dur);
+// R18 по звуку: голос на шкале ролика (stem) против звука готового ролика — каждый кусок голоса ровно в одном месте
+const makeStem = (dst) => {
+  if (!VOICE.has) return null;
+  const a = ['-y', '-v', 'error'], fl = [];
+  VOICE.phrases.forEach((p, k) => {
+    const r = VOICE.rep[k]; a.push('-i', p.file);
+    fl.push(`[${k}:a]atrim=${p.from.toFixed(3)}:${p.to.toFixed(3)},asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo,${r.tempo > 1 ? `atempo=${r.tempo.toFixed(4)},` : ''}adelay=${Math.round(r.at * 1000)}|${Math.round(r.at * 1000)}[v${k}]`);
+  });
+  fl.push(`${VOICE.phrases.map((_, k) => `[v${k}]`).join('')}${VOICE.phrases.length > 1 ? `amix=inputs=${VOICE.phrases.length}:normalize=0:duration=longest,` : ''}apad=whole_dur=${dur},atrim=0:${dur}[stem]`);
+  run('ffmpeg', [...a, '-filter_complex', fl.join(';'), '-map', '[stem]', '-c:a', 'pcm_s16le', dst]);
+  return dst;
+};
+const voiceEcho = (mp4f, stem) => {
+  if (!VOICE.has || !stem || !fs.existsSync(stem)) return [];
+  const r = spawnSync('python3', [path.join(HERE, 'voice_check.py'), mp4f, stem, String(R.R18.echo), String(R.R18.echoLag)], { encoding: 'utf8', maxBuffer: 1 << 24 });
+  let res = null;
+  try { res = JSON.parse(String(r.stdout).trim().split('\n').pop()); } catch { res = null; }
+  if (res && !res.error) log(`голос сам с собой (R18): кусков ${res.chunks}, второе место не выше r ${res.max_second} (порог ${R.R18.echo}), дублей ${res.echo.length}, сдвигов ${res.shifted.length}`);
+  return checkVoiceEcho(res);
+};
 const rErr = [
-  ...checkPlanRules({ facts, dur, events: ev, voice: VOICE.has ? VOICE : null }),
+  ...checkPlanRules({ facts, dur, events: ev, voice: VOICE.has ? VOICE : null, steps: STEPS }),
   ...checkVoiceRules(VOICE.json),
   ...checkSoundRules(evJson, VOICE.json, dur),
 ];
-const rhythmFile = path.join(OUT, `${name}-rhythm.json`);
+const rhythmFile = RHYTHM && opt('--mp4') ? path.resolve(opt('--mp4')).replace(/\.mp4$/i, '') + '-rhythm.json' : path.join(OUT, `${name}-rhythm.json`);
 const reportRhythm = (errs, motion, final) => {
   const sm = summary(errs);
   const red = sm.rules.length > 0;
   const hard = V3 && !DRAFT || RHYTHM;
   if (!CHECK) fs.writeFileSync(rhythmFile, JSON.stringify({ name, v3: V3, draft: DRAFT, verdict: red ? 'red' : 'green', rules: sm.rules, errors: sm.lines, plans: facts.map((p) => ({ n: p.i + 1, key: p.key, at: +p.at.toFixed(3), dur: +p.dur.toFixed(3), layers: p.layers, static: p.static })), motion: motion ?? null, final }, null, 1));
-  if (!red) { log(`ритм R1–R15: зелёная${final ? '' : ' (по разметке; R8–R10 — после рендера)'}`); return false; }
+  if (!red) { log(`ритм R1–R18: зелёная${final ? '' : ' (по разметке; R8–R10 — после рендера)'}`); return false; }
   if (hard) console.log(`ОШИБКА СБОРКИ (ритм v3, MOTION-V3 §5): ${sm.rules.join(', ')}\n- ` + sm.lines.join('\n- '));
   else for (const l of sm.lines) warn(`ритм: ${l}`);
   return hard;
 };
 if (RHYTHM) {
   // проверка готового ролика: R8–R10 по content/out/<имя>.mp4
-  const mp4r = path.join(OUT, `${name}.mp4`);
+  // --mp4 <файл> — проверить другой готовый ролик тем же сценарием (например, прошлую версию)
+  const mp4r = opt('--mp4') ? path.resolve(opt('--mp4')) : path.join(OUT, `${name}.mp4`);
   const m = fs.existsSync(mp4r) ? measureMotion(mp4r) : null;
   if (!m) console.log(`нет ${path.relative(REPO, mp4r)} — R8–R10 не проверены`);
   else log(`движение кадра (${path.basename(mp4r)}): средняя разница ${m.mean}, живых ${Math.round(m.live * 100)} %, мёртвых ${Math.round(m.dead * 100)} %, стоп-кадров ${Math.round(m.still * 100)} %, самый длинный ${m.still_run} с`);
-  const all = [...rErr, ...(m ? checkMotionRules(m) : [])];
+  const echo = m && V3 ? voiceEcho(mp4r, makeStem(path.join(HERE, '.props', `${name}-vostem-check.wav`))) : [];
+  const all = [...rErr, ...(m ? checkMotionRules(m) : []), ...echo];
   process.exit(reportRhythm(all, m, true) ? 1 : 0);
 }
 if (reportRhythm(rErr, null, false)) process.exit(1);
@@ -715,7 +737,7 @@ if (withFile.length) {
 }
 // ---------- закадровый голос: сведение (разбор файла, фразы, ускорение и тайминги — analyzeVoice() выше) ----------
 // Под голосом звуки событий тише. Нет файла — ролик собирается с подписями, без ошибки (у v3 — красный R11/R12).
-let mixWav = null;
+let mixWav = null, stemWav = null;
 if (STEPS.length || V3) {
   const cfg = S.vo ?? {};
   if (!VOICE.has) {
@@ -733,12 +755,13 @@ if (STEPS.length || V3) {
       const ms = Math.round(r.at * 1000), g = (cfg.db ?? 0) - 3 - peak[p.file];
       fl.push(`[${k + 1}:a]atrim=${p.from.toFixed(3)}:${p.to.toFixed(3)},asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo,${tempo > 1 ? `atempo=${tempo.toFixed(4)},` : ''}afade=t=in:st=0:d=0.02,volume=${g.toFixed(2)}dB,acompressor=threshold=0.12:ratio=3:attack=5:release=120:makeup=2,adelay=${ms}|${ms}[v${k}]`);
     });
-    fl.push(`${phrases.map((_, k) => `[v${k}]`).join('')}${phrases.length > 1 ? `amix=inputs=${phrases.length}:normalize=0:duration=longest,` : ''}apad=whole_dur=${dur},atrim=0:${dur},asplit=2[vo][key]`);
+    fl.push(`${phrases.map((_, k) => `[v${k}]`).join('')}${phrases.length > 1 ? `amix=inputs=${phrases.length}:normalize=0:duration=longest,` : ''}apad=whole_dur=${dur},atrim=0:${dur},asplit=3[vo][key][stem]`);
     // звуки событий под голосом тише: сжатие по голосу (замер: −6…−7 dB при голосе с пиком −3 dB), отпускает за 0,35 с
     fl.push(`[0:a]aresample=48000,aformat=channel_layouts=stereo[bed];[bed][key]sidechaincompress=threshold=${cfg.duck_threshold ?? 0.1}:ratio=${cfg.duck_ratio ?? 3}:attack=25:release=350[duck]`);
     fl.push(`[duck][vo]amix=inputs=2:normalize=0:duration=first,alimiter=limit=0.9,apad=whole_dur=${dur}[out]`);
     mixWav = path.join(HERE, '.props', `${name}-mix.wav`);
-    run('ffmpeg', [...a, '-filter_complex', fl.join(';'), '-map', '[out]', '-t', String(dur), '-c:a', 'pcm_s16le', mixWav]);
+    stemWav = path.join(HERE, '.props', `${name}-vostem.wav`);   // голос на шкале ролика — для проверки R18 (voice_check.py)
+    run('ffmpeg', [...a, '-filter_complex', fl.join(';'), '-map', '[out]', '-t', String(dur), '-c:a', 'pcm_s16le', mixWav, '-map', '[stem]', '-t', String(dur), '-c:a', 'pcm_s16le', stemWav]);
     log(`голос: ${phrases.length} ${VOICE.json.split === 'whole' ? 'кусок (v3, одним куском)' : 'фраз'} (${VOICE.json.voice.join(', ')}) → в звук ролика, события под голосом тише; тайминги — ${path.relative(REPO, voFile)}`);
   }
 }
@@ -844,9 +867,10 @@ if (Z) {
 }
 
 // ---------- ритм по готовому ролику: R8–R10 (движение кадра, логика work/motion-ref/_tools/ours.py) ----------
-// Сводка R1–R15 — content/out/<имя>-rhythm.json; у v3 красное = код 1 (ролик лежит, но к посту не готов), --draft — предупреждения.
+// Сводка R1–R18 — content/out/<имя>-rhythm.json; у v3 красное = код 1 (ролик лежит, но к посту не готов), --draft — предупреждения.
 if (!opt('--frames')) {
   const m = measureMotion(mp4);
-  if (m) log(`движение кадра: средняя разница ${m.mean} (R8 ≥ 2,5), живых ${Math.round(m.live * 100)} % / мёртвых ${Math.round(m.dead * 100)} % (R9), стоп-кадров ${Math.round(m.still * 100)} %, самый длинный ${m.still_run} с (R10)`);
-  if (reportRhythm([...rErr, ...checkMotionRules(m)], m, true)) process.exit(1);
+  if (m) log(`движение кадра: средняя разница ${m.mean} (R8 ≥ ${String(R.R8.mean).replace('.', ',')}), живых ${Math.round(m.live * 100)} % / мёртвых ${Math.round(m.dead * 100)} % (R9), стоп-кадров ${Math.round(m.still * 100)} %, самый длинный ${m.still_run} с (R10)`);
+  const echo = V3 ? voiceEcho(mp4, stemWav) : [];
+  if (reportRhythm([...rErr, ...checkMotionRules(m), ...echo], m, true)) process.exit(1);
 }

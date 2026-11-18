@@ -24,6 +24,7 @@ export type PlanP = {
   decor: { corners?: number[]; label?: string; label2?: string; particles?: boolean; num?: string };
   lane?: { word: string; y: number; size: number; speed: number; o: number; dir: number };
   accent: string;
+  frame?: { mat: number; radius: number };   // паспарту и скругление рамки (plans.mjs, R16)
   p: Record<string, any>;             // параметры приёма (§4)
   blur: number[][];                   // отрезки [от, до] (секунды плана), где включено размытие движения
 };
@@ -67,6 +68,26 @@ const Pic: React.FC<{ im: PImg; box: number[]; cam: { cx: number; cy: number; z:
     </div>
   );
 };
+
+// ---------- рамка: паспарту светлой бумаги + мягкая тень (18.11, отзыв Нарека: «картинка без рамки и тени на фоне — ужасно») ----------
+// Рамка стоит на месте (едет только вместе со всем полем плана), картинка зумится и едет ВНУТРИ неё.
+// Дети рисуются в координатах кадра (1080×1920), видно только окно рамки — так любой приём кладёт картинку в рамку без пересчёта.
+const PAPER_MAT = 'linear-gradient(170deg, #fffdf6 0%, #fbf6ea 60%, #f3e9d3 100%)';
+const Mat: React.FC<{ box: number[]; mat?: number; radius?: number; lift?: number; style?: React.CSSProperties; innerClip?: string; children?: React.ReactNode }> = ({ box, mat = 16, radius = 22, lift = 0, style, innerClip, children }) => {
+  const [x0, y0, x1, y1] = box;
+  const ix0 = x0 + mat, iy0 = y0 + mat;
+  return (
+    <div style={{ position: 'absolute', left: x0, top: y0, width: x1 - x0, height: y1 - y0, ...style }}>
+      <div style={{ position: 'absolute', inset: 0, borderRadius: radius, background: PAPER_MAT, boxShadow: frameShadow(lift) }} />
+      <div style={{ position: 'absolute', left: mat, top: mat, width: x1 - x0 - 2 * mat, height: y1 - y0 - 2 * mat, overflow: 'hidden', borderRadius: Math.max(4, radius - mat * 0.6), background: '#e9dcc0', clipPath: innerClip, isolation: 'isolate' }}>
+        <div style={{ position: 'absolute', left: -ix0, top: -iy0, width: W, height: H }}>{children}</div>
+        <div style={{ position: 'absolute', inset: 0, borderRadius: 'inherit', boxShadow: `inset 0 0 0 1px ${sh(0.18)}, inset 0 0 40px ${sh(0.12)}`, pointerEvents: 'none' }} />
+      </div>
+    </div>
+  );
+};
+const innerOf = (box: number[], mat = 16) => [box[0] + mat, box[1] + mat, box[2] - mat, box[3] - mat];
+const matOf = (P: PlanP) => P.frame?.mat ?? 16;
 
 // ---------- слова: мелкое связующее + крупное ключевое (slam / gather / line), раскладка по строкам с подгонкой ----------
 const measure = (() => { let cv: CanvasRenderingContext2D | null = null; return (s: string, font: string) => { cv = cv ?? document.createElement('canvas').getContext('2d')!; cv.font = font; return cv.measureText(s).width; }; })();
@@ -148,9 +169,9 @@ type KP = { P: PlanP; t: number };
 const SlamK: React.FC<KP> = ({ P, t }) => {
   const tx = P.text!;
   const bx = tx.box;
+  // 18.11: размытая картинка фоном убрана — картинка без рамки на бумаге запрещена (R16); slam — бумага, полоса, слова, лента
   return (
     <>
-      {P.src ? <Pic im={{ ...P.src, look: { blur: 14, dim: 0.05, ...(P.src.look ?? {}) } }} box={[0, 0, W, H]} cam={camAt(P.cam, t)} style={{ opacity: 0.35 }} /> : null}
       <AccentBar x0={bx[0] + 30} x1={bx[2] - 30} y={(bx[1] + bx[3]) / 2 + (bx[3] - bx[1]) * 0.33} h={18} t={t} at={accentAt(P)} color={P.accent} o={0.9} />
       <Words P={P} t={t} />
     </>
@@ -159,7 +180,6 @@ const SlamK: React.FC<KP> = ({ P, t }) => {
 
 const GatherK: React.FC<KP> = ({ P, t }) => (
   <>
-    {P.src ? <Pic im={{ ...P.src, look: { blur: 10, ...(P.src.look ?? {}) } }} box={[0, 0, W, H]} cam={camAt(P.cam, t)} style={{ opacity: P.p.bg_o ?? 0.45 }} /> : null}
     <Words P={P} t={t} />
   </>
 );
@@ -170,12 +190,15 @@ const TickerK: React.FC<KP> = ({ P, t }) => {
   const y = P.p.y ?? 1020;
   const x = P.p.x0 ?? (dir < 0 ? 60 : -1500);   // лента — слово три раза подряд, едет линейно весь план
   const cam = camAt(P.cam, t);
+  const ib = innerOf(P.box, matOf(P));
   return (
     <>
-      {P.src ? <Pic im={P.src} box={P.box} cam={cam} /> : null}
-      <div style={{ position: 'absolute', left: x, top: y - sz * 0.55, whiteSpace: 'nowrap', font: `${TYPE.big.weight} ${sz}px/1.1 ${SANS}`, color: P.accent, opacity: P.p.o ?? 0.26,
-        transform: `translateX(${dir < 0 ? -sp * t : sp * t}px)` }}>{`${word}  ${word}  ${word}`}</div>
-      {P.cut ? <Pic im={P.cut} box={P.box} cam={{ ...cam, z: cam.z * (1 + 0.04 * clamp01(t / P.dur)) }} fit="cover" style={{ filter: `drop-shadow(0 18px 26px ${sh(0.35)})` }} /> : null}
+      <Mat box={P.box} mat={matOf(P)}>
+        {P.src ? <Pic im={P.src} box={ib} cam={cam} /> : null}
+        <div style={{ position: 'absolute', left: x, top: y - sz * 0.55, whiteSpace: 'nowrap', font: `${TYPE.big.weight} ${sz}px/1.1 ${SANS}`, color: P.accent, opacity: P.p.o ?? 0.26,
+          transform: `translateX(${dir < 0 ? -sp * t : sp * t}px)` }}>{`${word}  ${word}  ${word}`}</div>
+        {P.cut ? <Pic im={P.cut} box={ib} cam={{ ...cam, z: cam.z * (1 + 0.04 * clamp01(t / P.dur)) }} fit="cover" style={{ filter: `drop-shadow(0 18px 26px ${sh(0.35)})` }} /> : null}
+      </Mat>
       {P.text ? <Words P={P} t={t} /> : null}
     </>
   );
@@ -195,18 +218,25 @@ const CutoutK: React.FC<KP> = ({ P, t }) => {
   const cq = OUT(clamp01((t - 0.08) / 0.3));
   // уход вырезки вверх за кадр (план 19 §8): "cut_out": t — с какой секунды плана
   const up = P.p.cut_out !== undefined ? IN(clamp01((t - P.p.cut_out) / 0.35)) : 0;
+  // 18.11: вся сцена приёма — в рамке (паспарту + тень): окно с фото и вырезка не висят на голой бумаге
+  const ib = innerOf(P.box, matOf(P));
   return (
     <>
-      <AccentDisc x={wx} y={wy} r={r + 26} t={t} color={P.accent} o={0.95} />
-      {P.src ? <Pic im={P.src} box={P.box} cam={cam} clip={clip} /> : null}
-      {P.cut ? <Pic im={P.cut} box={P.box} cam={{ cx: 0.5, cy: 0.5, z: 1 + 0.05 * clamp01(t / P.dur) }} style={{ transform: `translateY(${lerp(40, 0, cq) - 70 * clamp01(t / P.dur) - 1400 * up}px)`, opacity: clamp01((t - 0.08) / 0.08), filter: `drop-shadow(0 20px 28px ${sh(0.4)})` }} /> : null}
+      <Mat box={P.box} mat={matOf(P)}>
+        <div style={{ position: 'absolute', left: ib[0], top: ib[1], width: ib[2] - ib[0], height: ib[3] - ib[1], background: PAPER_MAT }} />
+        <AccentDisc x={wx} y={wy} r={r + 26} t={t} color={P.accent} o={0.95} />
+        {P.src ? <Pic im={P.src} box={P.box} cam={cam} clip={clip} /> : null}
+        {P.cut ? <Pic im={P.cut} box={ib} cam={{ cx: 0.5, cy: 0.5, z: 1 + 0.05 * clamp01(t / P.dur) }} style={{ transform: `translateY(${lerp(40, 0, cq) - 70 * clamp01(t / P.dur) - 1400 * up}px)`, opacity: clamp01((t - 0.08) / 0.08), filter: `drop-shadow(0 20px 28px ${sh(0.4)})` }} /> : null}
+      </Mat>
       {P.text ? <Words P={P} t={t} /> : null}
     </>
   );
 };
 
 const FramedPic: React.FC<{ P: PlanP; t: number; im?: PImg }> = ({ P, t, im }) => (
-  <Pic im={im ?? P.src!} box={P.box} cam={camAt(P.cam, t)} t={t} radius={P.bleed ? 0 : 18} shadow={P.bleed ? undefined : frameShadow(0)} />
+  <Mat box={P.box} mat={matOf(P)}>
+    <Pic im={im ?? P.src!} box={innerOf(P.box, matOf(P))} cam={camAt(P.cam, t)} t={t} />
+  </Mat>
 );
 
 const IrisK: React.FC<KP> = ({ P, t }) => (<><FramedPic P={P} t={t} />{P.text ? <Words P={P} t={t} /> : null}</>);
@@ -214,17 +244,23 @@ const PushK: React.FC<KP> = IrisK;
 
 const MatchK: React.FC<KP> = ({ P, t }) => {
   // предмет плана A (src) уменьшается и едет в точку предмета плана B (src2), B раскрывается из этой точки — 0,45 с
-  const d = P.p.match_dur ?? 0.45;
+  const d = P.p.match_dur ?? 0.5;
   const e = INOUT(clamp01(t / d));
   const [ax, ay] = P.p.a_at ?? [540, 960], [bx, by] = P.p.b_at ?? [540, 960];
   const s = lerp(1, P.p.a_scale ?? 0.16, e);
   const R = lerp(0, 1500, OUT(clamp01((t - d * 0.45) / (d * 0.9))));
+  const ib = innerOf(P.box, matOf(P));
+  // 18.11: и A, и B — карточки в рамке с тенью; B раскрывается кругом внутри своей рамки
   return (
     <>
-      {P.src2 ? <Pic im={P.src2} box={P.box} cam={camAt(P.cam, Math.max(0, t - d))} clip={`circle(${R}px at ${bx}px ${by}px)`} /> : null}
+      <Mat box={P.box} mat={matOf(P)}>
+        {P.src2 ? <Pic im={P.src2} box={ib} cam={camAt(P.cam, Math.max(0, t - d))} clip={`circle(${R}px at ${bx - ib[0]}px ${by - ib[1]}px)`} /> : null}
+      </Mat>
       {P.src && e < 0.999 ? (
         <div style={{ position: 'absolute', inset: 0, transformOrigin: `${ax}px ${ay}px`, transform: `translate(${(bx - ax) * e}px, ${(by - ay) * e}px) scale(${s})`, opacity: 1 - clamp01((e - 0.8) / 0.2) }}>
-          <Pic im={P.src} box={[0, 0, W, H]} cam={{ cx: 0.5, cy: 0.5, z: 1.05 }} />
+          <Mat box={P.box} mat={matOf(P)} lift={0.4}>
+            <Pic im={P.src} box={ib} cam={{ cx: 0.5, cy: 0.5, z: 1.05 }} />
+          </Mat>
         </div>
       ) : null}
       {P.text ? <Words P={P} t={t} /> : null}
@@ -235,23 +271,27 @@ const MatchK: React.FC<KP> = ({ P, t }) => {
 /** Полосы-шторки: n полос разных версий одного рисунка (день / ночь / снег) въезжают по очереди: 0,18 с, нахлёст 0,08 с. */
 const PanelsK: React.FC<KP> = ({ P, t }) => {
   const S = P.srcs ?? [];
-  const n = S.length, step = (P.p.strip ?? 0.18) - (P.p.overlap ?? 0.08);
+  // 18.11: полосы входят по одной раз в step (0,6 с по умолчанию — R17), каждая — 0,3 с; всё внутри одной рамки с тенью
+  const n = S.length, step = P.p.step ?? 0.6, strip = P.p.strip ?? 0.3;
   const cam = camAt(P.cam, t);
-  const [x0, y0, x1, y1] = P.box, sw = (x1 - x0) / n;
+  const ib = innerOf(P.box, matOf(P));
+  const [x0, y0, x1, y1] = ib, sw = (x1 - x0) / n;
   return (
     <>
-      {S.map((im, k) => {
-        const u = OUT(clamp01((t - k * step) / (P.p.strip ?? 0.18)));
-        if (u <= 0) return null;
-        const from = k % 2 ? 1 : -1;   // через одну — сверху и снизу
-        const clip = `inset(0 ${x1 - (x0 + (k + 1) * sw)}px 0 ${x0 + k * sw - x0}px)`;
-        return (
-          <div key={k} style={{ position: 'absolute', inset: 0, transform: `translateY(${from * (1 - u) * (y1 - y0)}px)` }}>
-            <Pic im={im} box={P.box} cam={{ ...cam, cy: cam.cy + 0.01 * k * Math.sin(t * 2) }} clip={clip} />
-          </div>
-        );
-      })}
-      {S.map((_, k) => k ? <div key={`l${k}`} style={{ position: 'absolute', left: x0 + k * sw - 3, top: y0, width: 6, height: y1 - y0, background: BRAND.paper2, boxShadow: `0 0 12px ${sh(0.3)}`, opacity: clamp01((t - k * step - 0.1) / 0.1) }} /> : null)}
+      <Mat box={P.box} mat={matOf(P)}>
+        {S.map((im, k) => {
+          const u = OUT(clamp01((t - k * step) / strip));
+          if (u <= 0) return null;
+          const from = k % 2 ? 1 : -1;   // через одну — сверху и снизу
+          const clip = `inset(0 ${x1 - (x0 + (k + 1) * sw)}px 0 ${k * sw}px)`;
+          return (
+            <div key={k} style={{ position: 'absolute', inset: 0, transform: `translateY(${from * (1 - u) * (y1 - y0)}px)` }}>
+              <Pic im={im} box={ib} cam={{ ...cam, cy: cam.cy + 0.01 * k * Math.sin(t * 2) }} clip={clip} />
+            </div>
+          );
+        })}
+        {S.map((_, k) => k ? <div key={`l${k}`} style={{ position: 'absolute', left: x0 + k * sw - 3, top: y0, width: 6, height: y1 - y0, background: BRAND.paper2, boxShadow: `0 0 12px ${sh(0.3)}`, opacity: clamp01((t - k * step - 0.1) / 0.1) }} /> : null)}
+      </Mat>
       {(P.p.labels ?? []).map((s: string, k: number) => (
         <Label key={`t${k}`} x={x0 + k * sw + sw / 2 - 60} y={(P.p.labels_y ?? 1330)} text={s} t={t} delay={k * step + 0.12} color={BRAND.paper2} size={44} />
       ))}
@@ -263,7 +303,7 @@ const PanelsK: React.FC<KP> = ({ P, t }) => {
 /** Стопка карточек: фото влетают по одному (шаг 0,25–0,35 с, вход 0,25 с), ложатся со сдвигом и наклоном ±3°, нижние отступают. */
 const StackK: React.FC<KP> = ({ P, t }) => {
   const S = (P.srcs ?? []).slice(0, 4);
-  const step = P.p.step ?? 0.3;
+  const step = P.p.step ?? 0.6;
   const [x0, y0, x1, y1] = P.box, bw = x1 - x0, bh = y1 - y0;
   return (
     <>
@@ -301,7 +341,9 @@ const Tilt3dK: React.FC<KP> = ({ P, t }) => {
       <div style={{ position: 'absolute', inset: 0, perspective: 1600, perspectiveOrigin: `540px ${(y0 + y1) / 2 - 200}px` }}>
         <div style={{ position: 'absolute', left: x0, top: y0, width: x1 - x0, height: y1 - y0, transformStyle: 'preserve-3d',
           transform: `rotateX(${rx}deg) rotateY(${ry}deg) translateX(${lerp(slide / 2, -slide / 2, INOUT(u))}px) translateZ(${lerp(-60, 40, u)}px)` }}>
-          <Pic im={P.src!} box={[0, 0, x1 - x0, y1 - y0]} cam={camAt(P.cam, t)} radius={14} shadow={frameShadow(0.6)} />
+          {/* 18.11: плоскость = карточка в паспарту с тенью (прокрутка вбок без рамки — «ужасно») */}
+          <div style={{ position: 'absolute', inset: 0, borderRadius: 22, background: PAPER_MAT, boxShadow: frameShadow(0.6) }} />
+          <Pic im={P.src!} box={[matOf(P), matOf(P), x1 - x0 - matOf(P), y1 - y0 - matOf(P)]} cam={camAt(P.cam, t)} radius={12} />
         </div>
       </div>
       {P.text ? <Words P={P} t={t} /> : null}
@@ -414,13 +456,15 @@ const SplitK: React.FC<KP> = ({ P, t }) => {
   const g = (gap * e + 40 * clamp01((t - at - 0.3) / Math.max(0.3, P.dur - at - 0.3))) * (1 - back);   // после разъезда части продолжают расходиться (удержание живое)
   const [x0, y0, x1, y1] = P.box;
   const yCut = y0 + (y1 - y0) * cy;
-  const im = P.cut ?? P.src!;
   const cam = camAt(P.cam, t);
-  const fr = !P.cut;
+  // 18.11: каждая половина — своя карточка в паспарту с тенью (картинка внутри стоит как в целом кадре)
+  const mt = matOf(P), ib = innerOf(P.box, mt);
   const part = (top: boolean) => (
-    <div style={{ position: 'absolute', inset: 0, transform: `translateY(${top ? -g : g}px)`, clipPath: top ? `inset(0 0 ${H - yCut}px 0)` : `inset(${yCut}px 0 0 0)`,
-      filter: P.cut ? `drop-shadow(0 16px 22px ${sh(0.35)})` : undefined }}>
-      <Pic im={im} box={P.box} cam={cam} radius={fr ? 16 : 0} shadow={fr ? frameShadow(0.2) : undefined} />
+    <div style={{ position: 'absolute', inset: 0, transform: `translateY(${top ? -g : g}px)` }}>
+      <Mat box={top ? [x0, y0, x1, yCut + mt / 2] : [x0, yCut - mt / 2, x1, y1]} mat={mt} lift={0.2}>
+        {P.src ? <Pic im={P.src} box={ib} cam={cam} /> : <div style={{ position: 'absolute', left: ib[0], top: ib[1], width: ib[2] - ib[0], height: ib[3] - ib[1], background: PAPER_MAT }} />}
+        {P.cut ? <Pic im={P.cut} box={ib} cam={cam} style={{ filter: `drop-shadow(0 16px 22px ${sh(0.35)})` }} /> : null}
+      </Mat>
     </div>
   );
   const labs: string[] = P.p.labels ?? [];
@@ -438,14 +482,17 @@ const SplitK: React.FC<KP> = ({ P, t }) => {
 const CompareK: React.FC<KP> = ({ P, t }) => {
   const at = P.p.wipe_at ?? 0.1, d = P.p.wipe ?? 0.6;
   const hx = lerp(P.p.from ?? 0.04, P.p.to ?? 0.96, IOS(clamp01((t - at) / d)));
-  const [x0, y0, x1, y1] = P.box;
+  const ib = innerOf(P.box, matOf(P));
+  const [x0, y0, x1, y1] = ib;
   const X = x0 + (x1 - x0) * hx;
   const cam = camAt(P.cam, t);
   return (
     <>
-      <Pic im={P.src!} box={P.box} cam={cam} radius={P.bleed ? 0 : 16} shadow={P.bleed ? undefined : frameShadow(0)} />
-      <Pic im={P.src2!} box={P.box} cam={cam} radius={P.bleed ? 0 : 16} clip={`inset(0 ${x1 - X}px 0 0)`} />
-      <div style={{ position: 'absolute', left: X - 4, top: y0, width: 8, height: y1 - y0, background: BRAND.paper2, boxShadow: `0 0 16px ${sh(0.4)}` }} />
+      <Mat box={P.box} mat={matOf(P)}>
+        <Pic im={P.src!} box={ib} cam={cam} />
+        <Pic im={P.src2!} box={ib} cam={cam} clip={`inset(0 ${x1 - X}px 0 0)`} />
+        <div style={{ position: 'absolute', left: X - 4, top: y0, width: 8, height: y1 - y0, background: BRAND.paper2, boxShadow: `0 0 16px ${sh(0.4)}` }} />
+      </Mat>
       <div style={{ position: 'absolute', left: X - 40, top: (y0 + y1) / 2 - 40, width: 80, height: 80, borderRadius: '50%', background: BRAND.paper2, boxShadow: frameShadow(0.3),
         display: 'flex', alignItems: 'center', justifyContent: 'center', font: `900 38px/1 ${SANS}`, color: BRAND.ink }}>‹ ›</div>
       {P.p.labels ? <><Label x={x0 + 30} y={y1 - 90} text={P.p.labels[0]} t={t} delay={0.1} color={BRAND.paper2} size={48} /><Label x={x1 - 30} y={y1 - 90} text={P.p.labels[1]} t={t} delay={0.16} color={BRAND.paper2} size={48} align="right" /></> : null}
@@ -459,7 +506,7 @@ const LoupeK: React.FC<KP> = ({ P, t }) => {
   const [fx, fy] = P.p.point ?? [0.5, 0.4];   // точка детали в долях картинки (не "at": это время начала плана)
   const mag = P.p.mag ?? 2, d = P.p.size ?? 330, at = P.p.loupe_at ?? 0.12;
   const cam = camAt(P.cam, t);
-  const [x0, y0, x1, y1] = P.box, bw = x1 - x0, bh = y1 - y0;
+  const [x0, y0, x1, y1] = innerOf(P.box, matOf(P)), bw = x1 - x0, bh = y1 - y0;   // картинка лежит во внутреннем окне рамки
   const im = P.src!;
   const s0 = Math.max(bw / im.w, bh / im.h);
   const dw = im.w * s0 * cam.z, dh = im.h * s0 * cam.z;
@@ -500,7 +547,7 @@ const OrbitK: React.FC<KP> = ({ P, t }) => {
           </div>
         );
       })}
-      {P.cut ? <Pic im={P.cut} box={P.box} cam={{ cx: 0.5, cy: 0.5, z: 1 + 0.04 * clamp01(t / P.dur) }} style={{ zIndex: Math.round(cy) }} /> : null}
+      {P.cut ? <div style={{ position: 'absolute', inset: 0, zIndex: Math.round(cy) }}><Mat box={P.box} mat={matOf(P)}><Pic im={P.cut} box={innerOf(P.box, matOf(P))} cam={{ cx: 0.5, cy: 0.5, z: 1 + 0.04 * clamp01(t / P.dur) }} /></Mat></div> : null}
       {P.text ? <Words P={P} t={t} /> : null}
     </>
   );

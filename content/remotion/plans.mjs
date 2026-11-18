@@ -25,7 +25,12 @@ export const TPOS = {
   right: [440, 290, 957, 580],
 };
 const FRAME = [190, 600, 890, 1300];      // картинка «на бумаге»: бока ≥ 145 px от края кадра с тенью и рамкой (zone.mjs, sliver; 150–930 краснело)
+const TALL = [190, 560, 890, 1500];       // высокая карточка (статуя, рисунок 9:16) — тоже в рамке
 const BLEED = [0, 0, W, H];
+// 18.11 отзыв Нарека: «картинка без рамки на фоне при зуме и прокрутке — ужасно». Любая картинка (фото, рисунок, запись)
+// лежит в паспарту MAT px светлой бумаги со скруглением и мягкой тенью — в покое, в зуме и в прокрутке; зум — ВНУТРИ рамки.
+// Под обрез (box "bleed") и картинка фоном у slam / gather — запрещены (проверка R16).
+export const MAT = 16, MAT_RADIUS = 22;
 
 // значения по умолчанию из §4 (вход / уход / где картинка / какой режим слов)
 export const KEYS = {
@@ -33,10 +38,10 @@ export const KEYS = {
   gather:  { tin: 'cut', tout: 'squash', box: null, mode: 'gather', big: false, need: ['text'] },
   ticker:  { tin: 'iris', tout: 'cut', box: FRAME, mode: 'line', need: ['cut', 'word'] },
   cutout:  { tin: 'cut', tout: 'cut', box: FRAME, mode: 'line', need: ['src', 'cut'] },
-  iris:    { tin: 'iris', tout: 'cut', box: BLEED, mode: 'line', need: ['src'] },
-  push:    { tin: 'cut', tout: 'cut', box: BLEED, mode: 'line', need: ['src'] },
-  match:   { tin: 'cut', tout: 'cut', box: BLEED, mode: 'line', need: ['src', 'src2'] },
-  panels:  { tin: 'cut', tout: 'cut', box: BLEED, mode: 'line', need: ['srcs2'] },
+  iris:    { tin: 'iris', tout: 'cut', box: TALL, mode: 'line', need: ['src'] },
+  push:    { tin: 'cut', tout: 'cut', box: TALL, mode: 'line', need: ['src'] },
+  match:   { tin: 'cut', tout: 'cut', box: TALL, mode: 'line', need: ['src', 'src2'] },
+  panels:  { tin: 'cut', tout: 'cut', box: TALL, mode: 'line', need: ['srcs2'] },
   stack:   { tin: 'cut', tout: 'cut', box: [190, 700, 890, 1170], mode: 'line', need: ['srcs2'] },
   tilt3d:  { tin: 'slide', tout: 'cut', box: [170, 640, 910, 1180], mode: 'line', need: ['src'] },
   screen:  { tin: 'slide', tout: 'cut', box: [270, 540, 810, 1560], mode: 'line', need: ['src'] },
@@ -111,9 +116,17 @@ export const compilePlans = (S, ctx) => {
     if (q.key === 'gather' && words(q.text).length > 6) errors.push(`${name}: слов ${words(q.text).length} — слетаются не больше 6`);
     if (q.key === 'slam' && String(q.text ?? '').match(/\*[^*]+\*/)?.[0]?.split(/\s+/).length > 3) errors.push(`${name}: крупно больше 3 слов`);
     // место картинки
-    const box = q.box === 'bleed' ? BLEED : Array.isArray(q.box) ? q.box : (K.box ?? BLEED);
+    const box = q.box === 'bleed' ? BLEED : Array.isArray(q.box) ? q.box : (K.box ?? FRAME);
     P.box = box;
     P.bleed = box[0] <= 0 && box[2] >= W && box[1] <= 0 && box[3] >= H;
+    // рамка и тень (R16): у каждой картинки плана — паспарту и мягкая тень; "mat" можно сделать шире, но не убрать
+    const pics = ['src', 'src2', 'cut', 'isrc'].filter((f) => P[f]).length + (P.srcs?.length ?? 0);
+    const picOnBg = (q.key === 'slam' || q.key === 'gather') && !!P.src;   // размытая картинка фоном — без рамки
+    P.frame = { mat: Math.max(MAT, +(q.mat ?? MAT)), radius: MAT_RADIUS };
+    // смены картинки ВНУТРИ плана (полосы, карточки стопки, годы счётчика) — не чаще раза в 0,6 с по умолчанию (R17, 18.11)
+    const innerStep = +(q.step ?? q.per ?? 0.6);
+    if (q.key === 'panels' || q.key === 'stack') P.p.step = innerStep;
+    if (q.key === 'count') P.p.per = innerStep;
     if (!P.bleed && (P.src || P.srcs || P.cut) && q.key !== 'orbit') zoneCards.push({ id: P.id, x: (box[0] + box[2]) / 2, y: (box[1] + box[3]) / 2, w: box[2] - box[0], h: box[3] - box[1], rot: 0 });
     // камера главной картинки
     let cam = q.cam;
@@ -200,13 +213,13 @@ export const compilePlans = (S, ctx) => {
       case 'iris': at(0, 'pop_drop', 'круговая шторка', G.pop); break;
       case 'push': at((q.dir ?? 'out') === 'in' ? 0 : 0, 'whoosh_thin', 'пролёт', G.whoosh); if ((q.dir ?? 'out') === 'in') at(q.dur - P.tout.dur, 'whoosh_thin', 'влёт в деталь', G.whoosh); break;
       case 'match': at(0, 'whoosh_simple', 'превращение', G.whoosh); break;
-      case 'panels': (q.srcs ?? []).forEach((_, k) => at(k * ((q.strip ?? 0.18) - (q.overlap ?? 0.08)), 'click_tap', `полоса ${k + 1}`, G.click)); break;
-      case 'stack': (q.srcs ?? []).slice(0, 4).forEach((_, k) => at(k * (q.step ?? 0.3), k % 2 ? 'click_tap' : 'pop_drop', `карточка ${k + 1}`, k % 2 ? G.click : G.pop)); break;
+      case 'panels': (q.srcs ?? []).forEach((_, k) => at(k * innerStep, 'click_tap', `полоса ${k + 1}`, G.click)); break;
+      case 'stack': (q.srcs ?? []).slice(0, 4).forEach((_, k) => at(k * innerStep, k % 2 ? 'click_tap' : 'pop_drop', `карточка ${k + 1}`, k % 2 ? G.click : G.pop)); break;
       case 'tilt3d': at(0, 'whoosh_page', 'плоскость', G.whoosh); break;
       case 'screen': at(0, 'whoosh_page', 'сайт', G.whoosh); if (q.tap) at(q.tap[0], 'click_tap', 'тап', G.click + 4); break;
       case 'type': { const s = String(q.typed ?? ''), per = q.per ?? 0.05, t0 = q.type_at ?? 0.12; at(0, 'pop_soft', 'поле', G.pop - 2); for (let k = 1; k < s.length; k += 3) at(t0 + k * per, 'key_1', `буква ${k + 1}`, G.key); at(t0 + s.length * per + 0.12, 'key_enter', 'нажатие', G.key + 2); break; }
       case 'inline': at(0, 'whoosh_thin', 'фраза', G.whoosh); { const w = txt?.words.find((x) => x.img); if (w) at(w.at, 'pop_drop', 'картинка в строке', G.pop); } break;
-      case 'count': { const ys = q.years ?? []; at(0, 'tick', 'год', G.tick); for (let k = 1; k < ys.length; k++) at((q.count_at ?? 0.05) + k * (q.per ?? 0.45), 'tick', `год ${ys[k]}`, G.tick); break; }
+      case 'count': { const ys = q.years ?? []; at(0, 'tick', 'год', G.tick); for (let k = 1; k < ys.length; k++) at((q.count_at ?? 0.05) + k * innerStep, 'tick', `год ${ys[k]}`, G.tick); break; }
       case 'split': at(0, 'click_tap', 'разрез', G.click); at((q.split_at ?? 0.15) + 0.3, 'tick', 'части разъехались', G.tick); break;
       case 'compare': at(0, 'tick', 'шторка: старт', G.tick); at((q.wipe_at ?? 0.1) + (q.wipe ?? 0.6), 'tick', 'шторка: финиш', G.tick); break;
       case 'loupe': at(0, 'whoosh_page', 'рисунок', G.whoosh); at(q.loupe_at ?? 0.12, 'pop_drop', 'лупа', G.pop); break;
@@ -235,8 +248,20 @@ export const compilePlans = (S, ctx) => {
     const keyMotion = extra.length > 0 || P.blur.length > 0;
     const staticCenter = !!P.src && !keyMotion && !txt && !P.lane && zoomRange <= 0.15 && pan <= 0.15;
     const firstWord = txt ? txt.words[0].at : null;
+    // R17: быстрых движений камеры внутри плана (отрезок ключей не «lin», зум ≥ 5 % или сдвиг ≥ 0,05) — одно
+    let moves = 0;
+    for (let j = 1; j < cam.length; j++) {
+      const a = cam[j - 1], b = cam[j];
+      const big = Math.abs(+b[3] / +a[3] - 1) >= 0.05 || Math.abs(+b[1] - +a[1]) >= 0.05 || Math.abs(+b[2] - +a[2]) >= 0.05;
+      if (big && b[4] !== 'lin') moves++;
+    }
+    // смены картинки внутри плана (секунды плана): полосы, карточки, годы, превращение, окно
+    const nIn = q.key === 'panels' ? (q.srcs?.length ?? 0) : q.key === 'stack' ? Math.min(4, q.srcs?.length ?? 0) : q.key === 'count' ? (q.years?.length ?? 0) : 0;
+    const inner = Array.from({ length: Math.max(0, nIn - 1) }, (_, k) => +((k + 1) * innerStep).toFixed(3));
+    if (q.key === 'match') inner.push(+(q.match_dur ?? 0.5).toFixed(3));
     facts.push({
       i, key: q.key, at: q.at, dur: q.dur, end: q.at + q.dur, tin: P.tin, tout: P.tout, tod: !!q.tod, layers, static: staticCenter,
+      pics, framed: pics === 0 || (!P.bleed && !picOnBg && P.frame.mat >= MAT), bleed: P.bleed && pics > 0, picOnBg, moves, inner,
       screenCam: q.key === 'screen' && pan + zoomRange > 0.02,
       text: txt ? { from: q.at + firstWord, to: q.at + q.dur, box: txt.box, accents: accentsOf(q.text) } : (q.key === 'type' || q.key === 'count') ? { from: q.at + 0.12, to: q.at + q.dur, box: q.field ?? q.box_year ?? [123, 820, 827, 1180], accents: q.key === 'count' ? 1 : 0 } : null,
     });

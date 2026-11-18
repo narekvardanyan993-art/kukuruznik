@@ -2,7 +2,7 @@
  "name": "lenin-story-02",
  "engine": "remotion",
  "build": "python3 tools/build_video.py content/scenes/lenin-story-02.json",
- "title": "ЭТАЛОН v3 (18.11): Ленин — «из чего был памятник» по docs/MOTION-V3.md §8: 22 плана на сетке музыки 116 BPM (резы в полудолю), 15 приёмов, голос Roger v4, запись chka.am/lenin/ (безголовый Chrome, виртуальное время, день → ночь).",
+ "title": "ЭТАЛОН v3b (18.11, отзыв Нарека 12:28): тот же сюжет и голос Roger v4; темп kuk-story-01 — 9 планов за 31,25 с (смена картинки только на паузе между фразами), 9 разных приёмов, каждая картинка в паспарту с тенью, без музыки.",
  "format": "02 история (метод сюжета v2) + монтаж v3",
  "hook": "тип A: вопрос-загадка — «Ինչի՞ց էր սարքված այս արձանը»",
  "fps": 60,
@@ -12,7 +12,7 @@
  ],
  "zone": "tiktok-2026",
  "seed": 5,
- "source": "Фото: tests/lenin/gallery-source/ — lenin-1940s (автор неизвестен, общественное достояние), stamp-1978 (почтовая марка СССР, общественное достояние), removal-1991-* (авторы — content/vo/lenin-story-01.txt и подпись поста). Рисунки: tests/lenin/frames/lenin_1*.webp (Gemini, слои станка). Запись сайта: work/lenin-v3/screen-d2n (chka.am/lenin/, безголовый Chrome 390×844 ×3, 32 мс сайта на кадр = ×2, work/lenin-v3/_tools/rec.mjs). Голос: content/vo/lenin-story-02.mp3 (ElevenLabs eleven_v4, Roger). Музыка: content/music/lenin-pulse-116.mp3 (ElevenLabs Music, тариф Нарека, 116 BPM, без вокала). Звуки: content/sfx/ (Pixabay Content License, SOURCES.md). Факты — tests/lenin/history.html.",
+ "source": "Фото: tests/lenin/gallery-source/ — lenin-1940s (автор неизвестен, общественное достояние), stamp-1978 (почтовая марка СССР, общественное достояние), removal-1991-* (авторы — content/vo/lenin-story-01.txt и подпись поста). Рисунки: tests/lenin/frames/lenin_1*.webp (Gemini, слои станка). Запись сайта: work/lenin-v3/screen-d2n (chka.am/lenin/, безголовый Chrome 390×844 ×3, 32 мс сайта на кадр = ×2, work/lenin-v3/_tools/rec.mjs). Голос: content/vo/lenin-story-02.mp3 (ElevenLabs eleven_v4, Roger). Музыки нет (как в kuk-story-01; синт-подклад lenin-pulse-116 убран 18.11). Звуки: content/sfx/ (Pixabay Content License, SOURCES.md). Факты — tests/lenin/history.html.",
  "bg": {
   "paper": "repo:engine/paper/old-paper-1.webp",
   "grid": 60
@@ -41,42 +41,6 @@
   "at": 0.05,
   "duck_threshold": 0.05,
   "duck_ratio": 4
- },
- "music": {
-  "file": "repo:content/music/lenin-pulse-116.mp3",
-  "db": -15,
-  "offset": 0.154,
-  "fade_in": 0.25,
-  "fade_out": 1.8
- },
- "beat": {
-  "bpm": 116.15,
-  "half": 0.2583,
-  "first": 0.154,
-  "units": [
-   3,
-   5,
-   4,
-   5,
-   7,
-   6,
-   7,
-   5,
-   6,
-   5,
-   5,
-   6,
-   6,
-   5,
-   6,
-   4,
-   6,
-   5,
-   6,
-   5,
-   10,
-   6
-  ]
  },
  "story": {
   "message": "Памятник Ленину на главной площади Еревана: статуя медная, постамент гранитный, открыт в 1940-м; в 1991-м его сняли — но он снова есть на chka.am.",
@@ -164,7 +128,7 @@
    {
     "id": "here",
     "at": 26.347,
-    "dur": 5.424,
+    "dur": 4.903,
     "thought": "Нет, но есть: рисунок на chka.am (адрес только на экране).",
     "caption": "Չկա, բայց *կա*",
     "caption_ru": "Нет, но есть",
@@ -177,15 +141,9 @@
  "plans": [
   {
    "key": "push",
-   "dur": 0.7749,
+   "dur": 2.0,
    "dir": "out",
    "src": "repo:tests/lenin/gallery-source/lenin-1940s.jpg",
-   "box": [
-    190,
-    560,
-    890,
-    1576
-   ],
    "focus": [
     0.5,
     0.08,
@@ -201,52 +159,11 @@
    "tpos": "high"
   },
   {
-   "key": "cutout",
-   "dur": 1.2915,
-   "src": {
-    "file": "repo:tests/lenin/gallery-source/lenin-1940s.jpg",
-    "look": {
-     "sepia": 0.7
-    }
-   },
-   "cut": "repo:tests/lenin/frames/lenin_1_building.webp",
-   "box": [
-    240,
-    560,
-    840,
-    1627
-   ],
-   "window_at": [
-    600,
-    900
-   ],
-   "r": 230,
-   "text": "էր սարքված այս *արձանը*",
-   "tpos": "left"
-  },
-  {
-   "key": "iris",
-   "dur": 1.0332,
-   "src": "repo:tests/lenin/gallery-source/stamp-1978.jpg",
-   "box": [
-    190,
-    640,
-    890,
-    1200
-   ],
-   "iris_at": [
-    540,
-    900
-   ],
-   "text": "*1938*",
-   "big": true,
-   "tpos": "top"
-  },
-  {
    "key": "tilt3d",
-   "dur": 1.2915,
+   "dur": 4.15,
    "src": "repo:tests/lenin/gallery-source/stamp-1978.jpg",
-   "text": "հայտարարեցին",
+   "slide": 320,
+   "text": "*1938*՝ համամիութենական մրցույթ",
    "tpos": [
     123,
     1220,
@@ -255,32 +172,14 @@
    ]
   },
   {
-   "key": "slam",
-   "dur": 1.8081,
-   "src": "repo:tests/lenin/gallery-source/stamp-1978.jpg",
-   "text": "համամիութենական *մրցույթ*",
-   "tpos": "mid"
-  },
-  {
-   "key": "loupe",
-   "dur": 1.5498,
-   "src": "repo:tests/lenin/frames/lenin_1.webp",
-   "point": [
-    0.72,
-    0.24
-   ],
-   "text": "Արձանը՝ *պղնձից*",
-   "tpos": "high"
-  },
-  {
    "key": "split",
-   "dur": 1.8081,
-   "cut": "repo:tests/lenin/frames/lenin_1_building.webp",
+   "dur": 3.3,
+   "src": "repo:tests/lenin/frames/lenin_1.webp",
    "box": [
     240,
-    560,
+    640,
     840,
-    1627
+    1640
    ],
    "cut_y": 0.375,
    "gap": 90,
@@ -288,47 +187,93 @@
     "պղինձ",
     "գրանիտ"
    ],
-   "label_x": 160,
-   "text": "պատվանդանը՝ *գրանիտից*",
-   "tpos": "right"
-  },
-  {
-   "key": "count",
-   "dur": 1.2915,
-   "years": [
-    "1938",
-    "1940"
-   ],
-   "per": 0.45,
-   "label": "Երևան",
-   "text": "նոյեմբերի *24*",
-   "tpos": "high"
+   "label_x": 120,
+   "text": "Պղինձ և *գրանիտ*",
+   "tpos": "high",
+   "cam": [
+    [
+     0,
+     0.5,
+     0.45,
+     1.0
+    ],
+    [
+     1.5,
+     0.5,
+     0.45,
+     1.04,
+     "lin"
+    ],
+    [
+     2.2,
+     0.5,
+     0.28,
+     1.36,
+     "out"
+    ],
+    [
+     3.3,
+     0.5,
+     0.27,
+     1.4,
+     "lin"
+    ]
+   ]
   },
   {
    "key": "match",
-   "dur": 1.5498,
+   "dur": 4.1,
    "src": "repo:tests/lenin/gallery-source/lenin-1940s.jpg",
    "src2": "repo:tests/lenin/frames/lenin_1.webp",
    "box": [
     240,
-    600,
+    640,
     840,
-    1470
+    1500
    ],
    "a_at": [
     540,
-    900
+    940
    ],
    "b_at": [
     600,
-    820
+    860
    ],
-   "text": "արձանը *բացվեց*",
-   "tpos": "left"
+   "text": "1940-ի նոյեմբերի 24՝ *բացվեց*",
+   "tpos": "left",
+   "cam": [
+    [
+     0,
+     0.5,
+     0.5,
+     1.06
+    ],
+    [
+     1.0,
+     0.46,
+     0.46,
+     1.14,
+     "lin"
+    ],
+    [
+     1.7,
+     0.6,
+     0.38,
+     1.4,
+     "out"
+    ],
+    [
+     3.6,
+     0.6,
+     0.37,
+     1.45,
+     "lin"
+    ]
+   ]
   },
   {
    "key": "panels",
-   "dur": 1.2915,
+   "dur": 4.55,
    "srcs": [
     "repo:tests/lenin/frames/lenin_1.webp",
     "repo:tests/lenin/frames/lenin_1_night.webp",
@@ -338,165 +283,126 @@
      "blend": "screen"
     }
    ],
-   "box": [
-    190,
-    560,
-    890,
-    1804
+   "cam": [
+    [
+     0,
+     0.62,
+     0.42,
+     1.08
+    ],
+    [
+     2.3,
+     0.62,
+     0.42,
+     1.12,
+     "lin"
+    ],
+    [
+     3.0,
+     0.58,
+     0.28,
+     1.3,
+     "out"
+    ],
+    [
+     4.55,
+     0.58,
+     0.27,
+     1.32,
+     "lin"
+    ]
    ],
-   "from": [
-    0.62,
-    0.42,
-    1.12
-   ],
-   "to": [
-    0.62,
-    0.42,
-    1.2
-   ],
-   "text": "տարիներ *անցան*",
-   "tpos": "high"
-  },
-  {
-   "key": "count",
-   "dur": 1.2915,
-   "years": [
-    "1940",
-    "1990"
-   ],
-   "per": 0.45,
-   "label": "Երևան"
-  },
-  {
-   "key": "gather",
-   "dur": 1.5498,
-   "src": "repo:tests/lenin/gallery-source/stamp-1978.jpg",
-   "text": "Հանրապետության *հրապարակ*",
-   "tpos": "mid"
-  },
-  {
-   "key": "tilt3d",
-   "dur": 1.5498,
-   "src": "repo:tests/lenin/gallery-source/removal-1991-square.jpg",
-   "ry": 12,
-   "text": "դարձավ *հրապարակ*",
-   "tpos": [
-    123,
-    1220,
-    827,
-    1425
-   ]
-  },
-  {
-   "key": "slam",
-   "dur": 1.2915,
-   "src": "repo:tests/lenin/gallery-source/removal-1991-crane.jpg",
-   "text": "1991, *մարտի 28*",
-   "tpos": "mid"
-  },
-  {
-   "key": "type",
-   "dur": 1.5498,
-   "typed": "որոշում՝ հանել",
-   "field": [
-    150,
-    620,
-    930,
-    760
-   ],
-   "text": "քաղաքային *խորհուրդը*",
-   "tpos": [
-    123,
-    860,
-    827,
-    1100
-   ]
-  },
-  {
-   "key": "push",
-   "dur": 1.0332,
-   "dir": "in",
-   "src": "repo:tests/lenin/gallery-source/removal-1991-crane.jpg",
-   "box": [
-    190,
-    640,
-    890,
-    1300
-   ],
-   "text": "որոշեց *հանել*",
-   "tpos": "top"
-  },
-  {
-   "key": "stack",
-   "dur": 1.5498,
-   "srcs": [
-    "repo:tests/lenin/gallery-source/removal-1991-crane.jpg",
-    "repo:tests/lenin/gallery-source/removal-1991-truck.jpg",
-    "repo:tests/lenin/gallery-source/removal-1991-square.jpg"
-   ],
-   "text": "*13 ապրիլի*",
-   "big": true,
+   "text": "*1990*՝ Հանրապետության հրապարակ",
    "tpos": "high"
   },
   {
    "key": "cutout",
-   "dur": 1.2915,
+   "dur": 3.7,
    "src": {
-    "file": "repo:tests/lenin/gallery-source/removal-1991-square.jpg",
+    "file": "repo:tests/lenin/gallery-source/removal-1991-crane.jpg",
     "look": {
      "sepia": 0.5
     }
    },
    "cut": "repo:tests/lenin/frames/lenin_1_building.webp",
    "box": [
-    240,
+    250,
     560,
-    840,
-    1627
+    830,
+    1567
    ],
    "window_at": [
-    540,
-    1000
+    560,
+    1060
    ],
-   "r": 250,
-   "cut_out": 0.35,
-   "text": "արձանը *հանեցին*",
-   "tpos": "left",
-   "accent": true,
-   "accent_at": 0.35
+   "r": 225,
+   "cut_out": 2.5,
+   "text": "Մարտի 28՝ որոշեցին *հանել*",
+   "tpos": "high"
   },
   {
-   "key": "inline",
-   "dur": 1.5498,
-   "isrc": "repo:tests/lenin/gallery-source/removal-1991-square.jpg",
-   "ipin": [
-    0.5,
-    0.55,
-    1.6
+   "key": "stack",
+   "dur": 4.4,
+   "step": 1.2,
+   "box": [
+    190,
+    600,
+    890,
+    1070
    ],
-   "text": "հրապարակում [] շատ *մարդ*",
-   "tpos": "mid"
+   "srcs": [
+    "repo:tests/lenin/gallery-source/removal-1991-crane.jpg",
+    "repo:tests/lenin/gallery-source/removal-1991-truck.jpg",
+    "repo:tests/lenin/gallery-source/removal-1991-square.jpg"
+   ],
+   "text": "*13 ապրիլի*՝ արձանը հանեցին",
+   "tpos": "low",
+   "accent": true,
+   "accent_at": 2.4
   },
   {
    "key": "iris",
-   "dur": 1.2915,
+   "dur": 2.5,
    "src": "repo:tests/lenin/frames/lenin_1.webp",
-   "box": [
-    190,
-    560,
-    890,
-    1804
-   ],
    "iris_at": [
     540,
     1000
    ],
    "text": "Չկա, բայց *կա*",
-   "tpos": "high"
+   "tpos": "high",
+   "cam": [
+    [
+     0,
+     0.5,
+     0.5,
+     1.0
+    ],
+    [
+     0.9,
+     0.5,
+     0.5,
+     1.05,
+     "lin"
+    ],
+    [
+     1.5,
+     0.6,
+     0.38,
+     1.24,
+     "out"
+    ],
+    [
+     2.5,
+     0.6,
+     0.37,
+     1.26,
+     "lin"
+    ]
+   ]
   },
   {
    "key": "screen",
-   "dur": 2.583,
+   "dur": 2.55,
    "src": {
     "file": "repo:work/lenin-v3/screen-d2n",
     "fps": 60
@@ -511,6 +417,8 @@
     0.36,
     1.16
    ],
+   "text": "*chka.am*",
+   "tpos": "high",
    "sfx": [
     {
      "at": 0,
@@ -533,19 +441,6 @@
      "gain": -27
     }
    ]
-  },
-  {
-   "key": "type",
-   "dur": 1.5498,
-   "typed": "chka.am",
-   "typed_accent": true,
-   "field": [
-    150,
-    640,
-    930,
-    780
-   ],
-   "underline": true
   }
  ]
 }

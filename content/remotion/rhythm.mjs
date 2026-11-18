@@ -5,27 +5,65 @@
 // Пороги — ровно из §5; не ослаблять под результат (CLAUDE.md §4). Невыполнимый порог — писать в отчёт.
 import { spawnSync } from 'node:child_process';
 
+// 18.11 отзыв Нарека на lenin-story-02 v3 («слишком быстро: кадр меняется почти под каждым словом»): темп — по kuk-story-01
+// (7000+ просмотров): 9 картинок за 31,7 с (2,84 на 10 с), медиана 3,6 с, самая короткая 2,55 с; картинка меняется на паузе
+// между фразами (за 0,25–0,5 с до новой фразы), внутри длинной фразы — не больше одной смены. Разнообразие приёмов (R3/R4) — прежнее.
 export const R = {
-  R1: { median: 1.6, body: 2.5, last: 2.5, screen: 3.0 },
-  R2: { per10: 6 },
+  R1: { min: 2.0, first: 1.5, medianMin: 2.6, median: 4.2, body: 5.0, last: 5.0, screen: 6.0 },
+  R2: { per10: 2.2, per10max: 4.0 },
   R3: { keys: 7 },
   R4: { maxPerKey: 3, slamGather: 6 },
   R5: { share: 0.10, maxLen: 1.0, zoom: 0.15 },
   R6: { layers: 3, share: 0.70 },
   R7: { fade: 0.25, inMin: 0.2, inMax: 0.4, outMin: 0.1, outMax: 0.2, zoomMin: 0.25, zoomMax: 0.35 },
-  R8: { mean: 2.5 },
-  R9: { live: 0.15, dead: 0.35, liveAt: 5, deadAt: 1 },
+  // 18.11 (отзыв Нарека): R8 2,5 и «живых ≥ 15 %» — числа быстрых студийных рефов; при темпе kuk-story-01 (у него 1,31 и 0 %) их добирают
+  // только частыми резкими зумами — тем, на что Нарек и жаловался. Новые: R8 ≥ 2,0 (в 1,5 раза живее kuk-story-01), живых ≥ 5 %;
+  // защита от «мёртвого» ролика — прежняя: мёртвых ≤ 35 %, стоп-кадров ≤ 20 % (R10). Карточки старого шаблона (kuk-story-03, 0,96) — красные.
+  R8: { mean: 2.0 },
+  R9: { live: 0.05, dead: 0.35, liveAt: 5, deadAt: 1 },
   R10: { share: 0.20, still: 0.15, maxRun: 1.0, tail: 2.5 },
-  R11: { text: 0.3, firstCut: 1.0, voice: 0.3 },
+  R11: { text: 0.3, firstCut: 2.5, voice: 0.3 },
   R12: { gap: 0.3 },
-  R13: { min: 1.5, max: 3.0, gap: 1.2, accents: 1 },
+  // 18.11: звук — на смену картинки и внутреннее событие плана, не на каждую полудолю (kuk-story-01 — 0,35/с); дыры закрывает голос, тишина ≤ 1,2 с — прежняя
+  R13: { min: 0.6, max: 3.0, gap: 1.2, accents: 1 },
   R14: { share: 0.80, accents: 1, samePlace: 120 },
-  R15: { tol: 0.05 },
+  // стык — на границе фразы: в паузе между фразами (± pause), или один раз внутри длинной фразы (≥ long с) на паузе между словами
+  // (± word), не ближе edge с к началу и концу фразы; шаг сюжета обязан начинаться на паузе голоса (± stepTol); каждая граница фраз — смена плана
+  R15: { pause: 0.12, word: 0.08, long: 3.0, edge: 1.2, innerPerPhrase: 1, stepTol: 0.35 },
+  R16: { mat: 16 },
+  R17: { moves: 1, innerGap: 0.5, innerMax: 3 },
+  R18: { overlap: 0.02, echo: 0.6, echoLag: 0.06 },
 };
 export const RULE_NAMES = {
   R1: 'длина плана', R2: 'планов на 10 с', R3: 'разных приёмов', R4: 'приём подряд', R5: 'одна статичная картинка по центру', R6: 'слои',
   R7: 'переходы (растворения)', R8: 'средняя разница кадров', R9: 'живые / мёртвые полсекунды', R10: 'стоп-кадр', R11: 'крючок',
-  R12: 'паузы голоса', R13: 'звук', R14: 'текст', R15: 'стык в такт',
+  R12: 'паузы голоса', R13: 'звук', R14: 'текст', R15: 'стык на границе фразы', R16: 'рамка и тень у картинки', R17: 'одно движение в плане',
+  R18: 'голос не звучит сам с собой',
+};
+
+/** Фразы голоса по шагам сюжета: граница шага = пауза между кусками речи рядом с step.at. */
+export const phrasesOf = (voice, steps = []) => {
+  const sp = [...(voice?.speech ?? [])].sort((a, b) => a[0] - b[0]);
+  if (!sp.length) return null;
+  const gaps = [];
+  for (let k = 1; k < sp.length; k++) gaps.push({ a: sp[k - 1][1], b: sp[k][0] });
+  const bounds = [], bad = [];
+  steps.slice(1).forEach((s, k) => {
+    // пауза между фразами — самая длинная из пауз рядом с началом шага (короткие паузы внутри слова — не граница)
+    const d = (q) => Math.abs((q.a + q.b) / 2 - s.at);
+    const near = gaps.filter((q) => d(q) <= R.R15.stepTol);
+    const g = near.length ? near.reduce((best, q) => (q.b - q.a > best.b - best.a + 1e-3 || (Math.abs(q.b - q.a - (best.b - best.a)) <= 1e-3 && d(q) < d(best)) ? q : best))
+      : gaps.reduce((best, q) => (!best || d(q) < d(best) ? q : best), null);
+    if (!near.length) bad.push({ step: k + 2, at: s.at, near: g });
+    else if (!bounds.includes(g)) bounds.push(g);
+  });
+  bounds.sort((p, q) => p.a - q.a);
+  const start = sp[0][0], end = sp[sp.length - 1][1];
+  const phrases = [];
+  let a = start;
+  for (const g of bounds) { phrases.push({ from: a, to: g.a }); a = g.b; }
+  phrases.push({ from: a, to: end });
+  return { phrases, bounds, gaps, bad, start, end };
 };
 const f2 = (x) => String(+(+x).toFixed(2)).replace('.', ',');
 const median = (a) => { const s = [...a].sort((x, y) => x - y); const m = s.length >> 1; return s.length ? (s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2) : 0; };
@@ -60,23 +98,27 @@ export const legacyFacts = (cards, items, dur) => {
 };
 
 // ---------- R1–R7, R11, R14, R15 по планам ----------
-export const checkPlanRules = ({ facts, dur, events = [], voice = null }) => {
+export const checkPlanRules = ({ facts, dur, events = [], voice = null, steps = [] }) => {
   const e = [];
   const add = (r, m) => e.push({ r, m: `${r} ${RULE_NAMES[r]}: ${m}` });
   const P = facts, n = P.length;
   if (!n) { add('R1', 'планов нет'); return e; }
   const durs = P.map((p) => p.dur);
-  // R1
+  // R1 (18.11: темп kuk-story-01 — медиана 2,6–4,2 с, план не короче 2,0 с, первый — 1,5 с)
   const md = median(durs);
   if (md > R.R1.median + 1e-6) add('R1', `медиана ${f2(md)} с > ${f2(R.R1.median)} с`);
+  if (md < R.R1.medianMin - 1e-6) add('R1', `медиана ${f2(md)} с < ${f2(R.R1.medianMin)} с — слишком часто (эталон темпа kuk-story-01: 3,6 с)`);
   P.forEach((p, k) => {
     const last = k === n - 1;
-    const lim = last ? R.R1.last : p.screenCam ? R.R1.screen : R.R1.body;
+    const lim = last ? R.R1.last : p.screenCam || p.key === 'compare' ? R.R1.screen : R.R1.body;
     if (p.dur > lim + 1e-6) add('R1', `план ${k + 1} (${p.key}, ${f2(p.at)}–${f2(p.end)} с) длится ${f2(p.dur)} с > ${f2(lim)} с${last ? ' (финальный)' : ''}`);
+    const lo = k === 0 ? R.R1.first : R.R1.min;
+    if (p.dur < lo - 1e-6) add('R1', `план ${k + 1} (${p.key}, ${f2(p.at)}–${f2(p.end)} с) длится ${f2(p.dur)} с < ${f2(lo)} с — не успеть понять`);
   });
   // R2
   const per10 = (n / dur) * 10;
   if (per10 < R.R2.per10 - 1e-6) add('R2', `${f2(per10)} плана на 10 с < ${R.R2.per10} (${n} планов за ${f2(dur)} с)`);
+  if (per10 > R.R2.per10max + 1e-6) add('R2', `${f2(per10)} плана на 10 с > ${f2(R.R2.per10max)} — слишком часто (${n} планов за ${f2(dur)} с; kuk-story-01 — 2,84)`);
   // R3
   const keys = [...new Set(P.map((p) => p.key))];
   if (keys.length < R.R3.keys) add('R3', `приёмов ${keys.length} (${keys.join(', ')}) < ${R.R3.keys}`);
@@ -127,12 +169,41 @@ export const checkPlanRules = ({ facts, dur, events = [], voice = null }) => {
     const same = (u, v) => Math.abs(u[0] - v[0]) < R.R14.samePlace && Math.abs(u[1] - v[1]) < R.R14.samePlace;
     if (same(a, b) && same(b, c)) add('R14', `текст планов ${T[k - 2].i + 1}, ${T[k - 1].i + 1}, ${T[k].i + 1} стоит на одном месте — менять место хотя бы через план`);
   }
-  // R15
-  const beats = [...events.filter((x) => x.file !== null).map((x) => x.t), ...(voice?.onsets ?? [])];
-  for (let k = 1; k < n; k++) {
-    const b = P[k].at;
-    const near = beats.reduce((a, x) => (Math.abs(x - b) < Math.abs(a - b) ? x : a), Infinity);
-    if (!(Math.abs(near - b) <= R.R15.tol + 1e-6)) add('R15', `смена плана ${k} → ${k + 1} на ${f2(b)} с: ближайший удар звука / слог голоса ${Number.isFinite(near) ? `на ${f2(near)} с (${f2(Math.abs(near - b))} с)` : 'нет'} — нужно ±${f2(R.R15.tol)} с`);
+  // R15 (18.11): смена плана — на границе фразы голоса, не на слове и не на доле музыки
+  const PH = voice?.speech?.length ? phrasesOf(voice, steps) : null;
+  if (PH) {
+    for (const b of PH.bad) add('R15', `шаг ${b.step} (${f2(b.at)} с) начинается не на паузе голоса${b.near ? ` (ближайшая пауза ${f2(b.near.a)}–${f2(b.near.b)} с)` : ''} — сдвинуть шаг на паузу между фразами`);
+    const inner = PH.phrases.map(() => 0);
+    const covered = PH.bounds.map(() => false);
+    for (let k = 1; k < n; k++) {
+      const c = P[k].at, nm = `смена плана ${k} → ${k + 1} на ${f2(c)} с`;
+      if (c >= PH.end - 0.05 || c <= PH.start + 0.05) continue;   // до первого слова и после последнего — свободно
+      const bi = PH.bounds.findIndex((g) => c >= g.a - R.R15.pause - 1e-6 && c <= g.b + R.R15.pause + 1e-6);
+      if (bi >= 0) { covered[bi] = true; continue; }
+      const pi = PH.phrases.findIndex((q) => c > q.from && c < q.to);
+      if (pi < 0) { add('R15', `${nm}: не на границе фразы`); continue; }
+      const q = PH.phrases[pi], len = q.to - q.from;
+      const onGap = PH.gaps.some((g) => g.a > q.from && g.b < q.to && c >= g.a - R.R15.word - 1e-6 && c <= g.b + R.R15.word + 1e-6);
+      if (len < R.R15.long - 1e-6) add('R15', `${nm}: внутри фразы ${f2(q.from)}–${f2(q.to)} с (${f2(len)} с < ${f2(R.R15.long)} с — короткую фразу не резать)`);
+      else if (c - q.from < R.R15.edge - 1e-6 || q.to - c < R.R15.edge - 1e-6) add('R15', `${nm}: ближе ${f2(R.R15.edge)} с к краю фразы ${f2(q.from)}–${f2(q.to)} с`);
+      else if (!onGap) add('R15', `${nm}: посреди слова (внутри фразы рез только на паузе между словами ±${f2(R.R15.word)} с)`);
+      else if (++inner[pi] > R.R15.innerPerPhrase) add('R15', `фраза ${pi + 1} (${f2(q.from)}–${f2(q.to)} с): смен внутри ${inner[pi]} > ${R.R15.innerPerPhrase}`);
+    }
+    covered.forEach((ok, k) => { if (!ok) add('R15', `граница фраз ${k + 1} → ${k + 2} (пауза ${f2(PH.bounds[k].a)}–${f2(PH.bounds[k].b)} с) без смены плана — новая мысль, новая картинка`); });
+  }
+  // R16 (18.11): картинка на фоне — всегда в паспарту и с тенью (под обрез и размытым фоном — нельзя)
+  for (const p of P) {
+    if (p.framed === undefined) continue;   // старые сценарии: рамку рисует карточка
+    if (p.bleed) add('R16', `план ${p.i + 1} (${p.key}): картинка под обрез, без рамки и тени`);
+    else if (p.picOnBg) add('R16', `план ${p.i + 1} (${p.key}): картинка фоном без рамки (убрать src или взять приём с карточкой)`);
+    else if (!p.framed) add('R16', `план ${p.i + 1} (${p.key}): рамка уже ${R.R16.mat} px`);
+  }
+  // R17 (18.11): внутри плана — одно движение камеры; смены картинки внутри плана не чаще раза в 0,5 с и не больше трёх
+  for (const p of P) {
+    if (p.moves !== undefined && p.moves > R.R17.moves) add('R17', `план ${p.i + 1} (${p.key}): быстрых движений камеры ${p.moves} > ${R.R17.moves}`);
+    const t = [0, ...(p.inner ?? [])];
+    for (let k = 1; k < t.length; k++) if (t[k] - t[k - 1] < R.R17.innerGap - 1e-6) { add('R17', `план ${p.i + 1} (${p.key}): смена картинки внутри через ${f2(t[k] - t[k - 1])} с < ${f2(R.R17.innerGap)} с`); break; }
+    if ((p.inner ?? []).length > R.R17.innerMax) add('R17', `план ${p.i + 1} (${p.key}): смен картинки внутри ${p.inner.length} > ${R.R17.innerMax}`);
   }
   return e;
 };
@@ -144,6 +215,26 @@ export const checkVoiceRules = (vo) => {
   if (!vo || !vo.voice) { add('голоса нет (content/vo/<имя>.mp3) — ролик без голоса к посту не готов'); return e; }
   for (const s of vo.silences_inside ?? []) add(`тишина внутри голоса ${f2(s.dur)} с на ${f2(s.at)} с ролика > ${f2(R.R12.gap)} с (silencedetect −35 dB)`);
   for (const g of vo.gaps ?? []) if (g.dur > R.R12.gap + 1e-6) add(`между фразами ${g.from} и ${g.to} — ${f2(g.dur)} с тишины > ${f2(R.R12.gap)} с`);
+  // R18 (18.11, «два голоса одновременно»): куски голоса на шкале ролика не налезают друг на друга; один файл/кусок файла — один раз
+  const r18 = (m) => e.push({ r: 'R18', m: `R18 ${RULE_NAMES.R18}: ${m}` });
+  const ph = (vo.phrases ?? []).map((p, k) => ({ k: k + 1, a: p.at, b: p.at + p.len / (p.tempo || 1), f: `${(vo.voice ?? [])[0] ?? ''}`, from: p.file_from, to: p.file_to }));
+  for (let i = 0; i < ph.length; i++) for (let j = i + 1; j < ph.length; j++) {
+    const o = Math.min(ph[i].b, ph[j].b) - Math.max(ph[i].a, ph[j].a);
+    if (o > R.R18.overlap) r18(`фразы ${ph[i].k} (${f2(ph[i].a)}–${f2(ph[i].b)} с) и ${ph[j].k} (${f2(ph[j].a)}–${f2(ph[j].b)} с) звучат разом ${f2(o)} с`);
+    const fo = Math.min(ph[i].to, ph[j].to) - Math.max(ph[i].from, ph[j].from);
+    if ((vo.voice ?? []).length === 1 && fo > R.R18.overlap) r18(`фразы ${ph[i].k} и ${ph[j].k} берут один и тот же кусок записи (${f2(Math.max(ph[i].from, ph[j].from))}–${f2(Math.min(ph[i].to, ph[j].to))} с) — голос повторится`);
+  }
+  return e;
+};
+
+/** R18 по готовому звуку: voice_check.py — каждый кусок голоса (0,5 с) найден в звуке ролика ровно в одном месте. */
+export const checkVoiceEcho = (res) => {
+  const e = [];
+  const add = (m) => e.push({ r: 'R18', m: `R18 ${RULE_NAMES.R18}: ${m}` });
+  if (!res) { add('проверка звука не запустилась (python3 + numpy, content/remotion/voice_check.py)'); return e; }
+  if (res.error) { add(`проверка звука: ${res.error}`); return e; }
+  for (const d of res.echo ?? []) add(`кусок голоса ${f2(d.t)} с звучит ещё раз на ${f2(d.at)} с (r ${f2(d.r)} ≥ ${f2(R.R18.echo)}) — два голоса разом`);
+  for (const d of res.shifted ?? []) add(`кусок голоса ${f2(d.t)} с стоит в ролике на ${f2(d.at)} с (сдвиг ${f2(d.at - d.t)} с)`);
   return e;
 };
 
