@@ -977,7 +977,7 @@ def card_markup(slug, image, eyebrow, title, meta, about, no=None, hall='I', bas
         '              <a class="btn btn-ghost btn-about" href="%s/about.html">%s<span>%s</span></a>' % (e(pre), PAGE_ICON, _i18n_spans(about)),
         '            </div>',
     ] + ([   # e1.58: «Оставить надпись» — у здания с продажей мест (building.json sale)
-        '            <a class="card-sale" href="%s">%s<span>%s</span></a>' % (e(sale['url']), CARVE_ICON, _i18n_spans({l: SALE_WORD[l] % (sale['left'], sale['total']) for l in LANGS}))
+        '            <a class="card-sale" href="%s">%s<span>%s</span></a>' % (e(sale['url']), CARVE_ICON, _i18n_spans(SALE_WORD))
     ] if sale and sale.get('left', 0) > 0 else []) + [
         '          </div>',
         '        </div>',
@@ -985,7 +985,7 @@ def card_markup(slug, image, eyebrow, title, meta, about, no=None, hall='I', bas
     return lines
 
 
-SALE_WORD = {'hy': 'Թողնել քո անունը · մնաց %d/%d', 'ru': 'Оставить надпись · осталось %d из %d', 'en': 'Leave your name · %d of %d left'}
+SALE_WORD = {'hy': 'Թողնել քո անունը', 'ru': 'Оставить надпись', 'en': 'Leave your name'}   # бирка B без цены и остатка (18.11)
 CARVE_ICON = '<svg class="carve-i" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.4 25.6 Q9.6 21.2 13.8 16.9"/><path d="M12.2 15.3 L19.6 7.8 Q21.4 6.2 23.4 7.4 Q25.2 9.1 23.8 11 L16.4 18.6 Z"/><path d="M6.2 28.2 Q15.8 27.6 26.6 28.3"/></svg>'
 HALL_WORD = {'hy': 'Սրահ %s', 'ru': 'Зал %s', 'en': 'Room %s'}   # s43: зал экспоната — на самой наклейке
 EXHIBIT_WORD = {'hy': 'Ցուցանմուշ № %03d', 'ru': 'Экспонат № %03d', 'en': 'Exhibit No. %03d'}   # этикетка марки (s39): номер = postcard.no
