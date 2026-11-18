@@ -48,7 +48,7 @@ import crypto from 'crypto';
 import { spawnSync } from 'child_process';
 import { fileURLToPath } from 'url';
 import { SHARE_HOOK, CARD_DETERMINISM, phoneCardStep, cardTapSave, cardSheetClose } from './card_check.mjs';
-import { settleCaption } from './check_site_settle.mjs';
+import { settleCaption, RANDOM_SRC, IMAGES_SRC, advanceSettled } from './check_site_settle.mjs';
 import { FPS_WARN, FPS_DROP, FPS_ROUNDS, viewerFingerprint, fpsToMeasure, judgeFps } from './check_site_fps.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -89,6 +89,7 @@ for (let i = 0; i < argv.length; i++) {
   else if (a === '--fps-all') opt.fpsAll = true;
   else if (a === '--no-walk') opt.walk = false;
   else if (a === '--no-structure') opt.structure = false;
+  else if (a === '--dbg') opt.dbg = true;
   else if (a === '--compare-as') opt.pairs = (opt.pairs || []).concat(val().split(',').filter(Boolean).map((x) => { const [b, a] = x.split('='); if (!a || !b) { console.error('--compare-as: нужно B=A'); process.exit(2); } return { b, a }; }));
   else if (a === '--out') opt.out = path.resolve(val());
   else if (a === '--renderer') opt.renderer = val();
@@ -219,11 +220,10 @@ const INIT_SCRIPT = () => {
     try { if (this.classList && this.classList.contains('mg-spark')) { an.pause(); an.currentTime = 0; an.__vt = 0; sparks.add(an); } } catch (e) {}
     return an;
   };
-  window.__advance = (ms) => { const n = Math.ceil(ms / 16); for (let i = 0; i < n; i++) { vt += 16; const c = q; q = []; c.forEach((cb) => cb(vt)); }
-    sparks.forEach((an) => { try { an.__vt += n * 16; an.currentTime = an.__vt; } catch (e) {} }); };
-  let s = 12345;
-  window.__seed = (n) => { s = n | 0; };
-  Math.random = () => { s |= 0; s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+  window.__vtNow = () => vt;
+  // Math.random и __seed ставит RANDOM_SRC (check_site_settle.mjs) ДО этого скрипта: внутри кадров — поток A, вне — поток B
+  window.__advance = (ms) => window.__rndAdv(() => { const n = Math.ceil(ms / 16); for (let i = 0; i < n; i++) { vt += 16; const c = q; q = []; c.forEach((cb) => cb(vt)); }
+    sparks.forEach((an) => { try { an.__vt += n * 16; an.currentTime = an.__vt; } catch (e) {} }); });
   // открытка: картинку, которую страница отдаёт на скачивание, запоминаем для сравнения; сам файл не скачивается
   const oc = URL.createObjectURL;
   URL.createObjectURL = function (b) { try { if (b instanceof Blob && /^image\//.test(b.type) && !window.__lastImageBlob) window.__lastImageBlob = b; } catch (e) {} return oc.apply(this, arguments); };   // e1.36: первый файл = лицо (с оборотом их два)
@@ -260,7 +260,7 @@ async function newPage(browser, origin, vp, { virtual = true, mobile = false, ds
     if (!/ERR_ABORTED/.test((r.failure() || {}).errorText || '')) problems.push({ type: 'не загрузился', msg: r.url().replace(origin, '') + ' ' + ((r.failure() || {}).errorText || '') }); });
   await page.setViewport({ width: vp.width, height: vp.height, deviceScaleFactor: dsf, isMobile: mobile, hasTouch: mobile });
   if (keepAnimations) await page.evaluateOnNewDocument(() => { window.__keepAnimations = true; });
-  if (virtual) { await page.evaluateOnNewDocument(INIT_SCRIPT); await page.evaluateOnNewDocument(CARD_DETERMINISM); }
+  if (virtual) { await page.evaluateOnNewDocument(RANDOM_SRC); await page.evaluateOnNewDocument(IMAGES_SRC); await page.evaluateOnNewDocument(INIT_SCRIPT); await page.evaluateOnNewDocument(CARD_DETERMINISM); }
   if (mobile) await page.evaluateOnNewDocument(SHARE_HOOK);   // телефон: открытка уходит через navigator.share (tools/card_check.mjs)
   return { page, problems, get external() { return external; }, close: () => ctx.close().catch(() => {}) };
 }
@@ -306,7 +306,7 @@ async function captureViewer(browser, origin, target, vpName, outDir) {
   const P = await newPage(browser, origin, vp, { mobile: vpName === 'phone' });
   const { page, problems } = P;
   const shots = {};
-  const adv = (ms) => page.evaluate((m) => window.__advance(m), ms);
+  const adv = (ms) => advanceSettled(page, ms);
   // Перед снимком ждём, пока GPU разберёт всю очередь кадров (gl.finish): иначе на снимок попадает не последний кадр, а один из предыдущих
   // (другая фаза «дыхания» и ветра) — и мелкие детали на резких краях выходят чуть по-разному от прогона к прогону.
   const gpuDone = () => page.evaluate(() => { const c = document.getElementById('gl'); const g = c && (c.getContext('webgl') || c.getContext('experimental-webgl')); if (g) { g.finish(); const px = new Uint8Array(4); g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, px); } });
@@ -315,6 +315,7 @@ async function captureViewer(browser, origin, target, vpName, outDir) {
     await settleDom(page); await settleCaption(page); await gpuDone(); await sleep(60);
     const regions = await noiseRegions(page, vpName);
     const buf = await page.screenshot({ type: 'png' });
+    if (opt.dbg) console.log('DBG', name, shotSha(buf), await page.evaluate(() => [window.__vtNow(), window.Details && window.Details.paradeProgress ? window.Details.paradeProgress(window.__vtNow()) : -2]));
     fs.writeFileSync(path.join(outDir, name + '.png'), buf);
     shots[name] = { sha: shotSha(buf), bytes: buf.length, regions };
   };
@@ -399,7 +400,7 @@ async function captureWalk(browser, origin, target, vpName, outDir) {
   const P = await newPage(browser, origin, vp, { mobile: phone, keepAnimations: true });
   const { page, problems } = P;
   const shots = {};
-  const adv = (ms) => page.evaluate((m) => window.__advance(m), ms);
+  const adv = (ms) => advanceSettled(page, ms);
   const seed = (s) => page.evaluate((v) => window.__seed(v), hashSeed(`${target.id}|walk|${vpName}|${s}`));
   const gpuDone = () => page.evaluate(() => { const c = document.getElementById('gl'); const g = c && (c.getContext('webgl') || c.getContext('experimental-webgl')); if (g) { g.finish(); const px = new Uint8Array(4); g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, px); } });
   const snap = async (name) => {
@@ -525,8 +526,8 @@ async function checkStructure(browser, origin, target) {
   const P = await newPage(browser, origin, VIEWPORTS.phone, { mobile: true });
   const { page, problems } = P;
   const bad = (msg) => problems.push({ type: 'структура', msg, vp: 'structure' });
-  const adv = (ms) => page.evaluate((m) => window.__advance(m), ms);
-  const info = { frames: 0, dots: [], parade: [], texts: 0 };
+  const adv = (ms) => advanceSettled(page, ms);
+  const info ={ frames: 0, dots: [], parade: [], texts: 0 };
   try {
     await page.goto(origin + target.url, { waitUntil: 'load', timeout: 60000 });
     await waitViewerLoaded(page, target.id);
