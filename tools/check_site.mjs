@@ -48,7 +48,7 @@ import crypto from 'crypto';
 import { spawnSync } from 'child_process';
 import { fileURLToPath } from 'url';
 import { SHARE_HOOK, CARD_DETERMINISM, phoneCardStep, cardTapSave, cardSheetClose } from './card_check.mjs';
-import { settleCaption, RANDOM_SRC, IMAGES_SRC, advanceSettled } from './check_site_settle.mjs';
+import { settleCaption, RANDOM_SRC, IMAGES_SRC, DEMO_OFF_SRC, PRESENT_SRC, presented, REFRESH_DOTS_SRC, refreshDots, REFRESH_PANEL_SRC, refreshPanel, clockSrc, settleAnimations, advanceSettled } from './check_site_settle.mjs';
 import { FPS_WARN, FPS_DROP, FPS_ROUNDS, viewerFingerprint, fpsToMeasure, judgeFps } from './check_site_fps.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -247,7 +247,7 @@ const settleDom = (page) => page.evaluate(async () => {
 });
 const hashSeed = (s) => { let h = 2166136261; for (const c of s) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; };
 
-async function newPage(browser, origin, vp, { virtual = true, mobile = false, dsf = 1, keepAnimations = false } = {}) {
+async function newPage(browser, origin, vp, { virtual = true, mobile = false, dsf = 1, keepAnimations = false, noDemo = false } = {}) {
   const ctx = await browser.createBrowserContext();   // своя сессия: язык, свёрнутая панель и т.п. не переходят из снимка в снимок
   const page = await ctx.newPage();
   const problems = [];
@@ -260,7 +260,8 @@ async function newPage(browser, origin, vp, { virtual = true, mobile = false, ds
     if (!/ERR_ABORTED/.test((r.failure() || {}).errorText || '')) problems.push({ type: 'не загрузился', msg: r.url().replace(origin, '') + ' ' + ((r.failure() || {}).errorText || '') }); });
   await page.setViewport({ width: vp.width, height: vp.height, deviceScaleFactor: dsf, isMobile: mobile, hasTouch: mobile });
   if (keepAnimations) await page.evaluateOnNewDocument(() => { window.__keepAnimations = true; });
-  if (virtual) { await page.evaluateOnNewDocument(RANDOM_SRC); await page.evaluateOnNewDocument(IMAGES_SRC); await page.evaluateOnNewDocument(INIT_SCRIPT); await page.evaluateOnNewDocument(CARD_DETERMINISM); }
+  if (virtual) { await page.evaluateOnNewDocument(clockSrc()); await page.evaluateOnNewDocument(RANDOM_SRC); await page.evaluateOnNewDocument(IMAGES_SRC); await page.evaluateOnNewDocument(PRESENT_SRC); await page.evaluateOnNewDocument(REFRESH_DOTS_SRC); await page.evaluateOnNewDocument(REFRESH_PANEL_SRC); await page.evaluateOnNewDocument(INIT_SCRIPT); await page.evaluateOnNewDocument(CARD_DETERMINISM); }
+  if (virtual && noDemo) await page.evaluateOnNewDocument(DEMO_OFF_SRC);
   if (mobile) await page.evaluateOnNewDocument(SHARE_HOOK);   // телефон: открытка уходит через navigator.share (tools/card_check.mjs)
   return { page, problems, get external() { return external; }, close: () => ctx.close().catch(() => {}) };
 }
@@ -303,7 +304,7 @@ const shotSha = (buf) => crypto.createHash('sha256').update(buf).digest('hex').s
 // ---------- снимки просмотрщика ----------
 async function captureViewer(browser, origin, target, vpName, outDir) {
   const vp = VIEWPORTS[vpName];
-  const P = await newPage(browser, origin, vp, { mobile: vpName === 'phone' });
+  const P = await newPage(browser, origin, vp, { mobile: vpName === 'phone', noDemo: true });
   const { page, problems } = P;
   const shots = {};
   const adv = (ms) => advanceSettled(page, ms);
@@ -312,10 +313,14 @@ async function captureViewer(browser, origin, target, vpName, outDir) {
   const gpuDone = () => page.evaluate(() => { const c = document.getElementById('gl'); const g = c && (c.getContext('webgl') || c.getContext('experimental-webgl')); if (g) { g.finish(); const px = new Uint8Array(4); g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, px); } });
   const snap = async (name) => {
     for (let k = 0; k < 50 && (await page.evaluate(() => !!(window.__viewer && window.__viewer.mvBusy && window.__viewer.mvBusy()))); k++) { await sleep(100); await adv(16); }   // e1.14: видео синемаграфа текущего кадра уже в текстуре
-    await settleDom(page); await settleCaption(page); await gpuDone(); await sleep(60);
+    await settleDom(page); await settleCaption(page); await gpuDone(); await sleep(60); await refreshDots(page); await refreshPanel(page); await presented(page);
     const regions = await noiseRegions(page, vpName);
     const buf = await page.screenshot({ type: 'png' });
-    if (opt.dbg) console.log('DBG', name, shotSha(buf), await page.evaluate(() => [window.__vtNow(), window.Details && window.Details.paradeProgress ? window.Details.paradeProgress(window.__vtNow()) : -2]));
+    if (opt.dbg) console.log('DBG', name, shotSha(buf), await page.evaluate(() => {   // диагностика расхождений: слои по отдельности (2D-холст деталей, точки-подсказки, класс подсказки)
+      const sh = (t) => { let h = 2166136261; for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(16); };
+      const fx = document.getElementById('fxCanvas'), hs = [...document.querySelectorAll('.hs-dot')].map((d) => d.style.transform + d.className).join('|');
+      return [window.__vtNow(), window.Details && window.Details.paradeProgress ? window.Details.paradeProgress(window.__vtNow()) : -2, 'fx', fx ? sh(fx.toDataURL()) : '-', 'hs', sh(hs), 'hint', document.querySelectorAll('.sh-hint').length];
+    }));
     fs.writeFileSync(path.join(outDir, name + '.png'), buf);
     shots[name] = { sha: shotSha(buf), bytes: buf.length, regions };
   };
@@ -404,7 +409,7 @@ async function captureWalk(browser, origin, target, vpName, outDir) {
   const seed = (s) => page.evaluate((v) => window.__seed(v), hashSeed(`${target.id}|walk|${vpName}|${s}`));
   const gpuDone = () => page.evaluate(() => { const c = document.getElementById('gl'); const g = c && (c.getContext('webgl') || c.getContext('experimental-webgl')); if (g) { g.finish(); const px = new Uint8Array(4); g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, px); } });
   const snap = async (name) => {
-    await seed('snap-' + name); await adv(700); for (let k = 0; k < 50 && (await page.evaluate(() => !!(window.__viewer && window.__viewer.mvBusy && window.__viewer.mvBusy()))); k++) { await sleep(100); await adv(16); } await settleDom(page); await settleCaption(page); await gpuDone(); await sleep(60);
+    await seed('snap-' + name); await adv(700); for (let k = 0; k < 50 && (await page.evaluate(() => !!(window.__viewer && window.__viewer.mvBusy && window.__viewer.mvBusy()))); k++) { await sleep(100); await adv(16); } await settleDom(page); await settleCaption(page); await gpuDone(); await sleep(60); await refreshDots(page); await refreshPanel(page); await presented(page);
     const regions = await noiseRegions(page, vpName);
     const buf = await page.screenshot({ type: 'png' });
     fs.writeFileSync(path.join(outDir, name + '.png'), buf);
@@ -437,6 +442,7 @@ async function captureWalk(browser, origin, target, vpName, outDir) {
     if (goneMs == null) throw new Error(`заставка не ушла за ${WELCOME_MAX_S} с`);
     if (loadedMs == null) throw new Error(`кадры не загрузились за ${LOADED_MAX_S} с (заставка ушла за ${(goneMs / 1000).toFixed(1)} с)`);
     const welcomeMs = { gone: goneMs, loaded: loadedMs };
+    await settleAnimations(page);   // конечные анимации интерфейса (перо панели) доигрывают до конца — до заморозки у обеих копий одно состояние
     await page.evaluate(() => window.__freezeAnimations());
     await page.evaluate(() => document.fonts && document.fonts.ready);
     await sleep(phone ? 600 : 3000);   // демо-наклон после приветствия (таймер 250 мс); на ПК — стена из букв и «перо» панели

@@ -74,3 +74,66 @@ export async function settleCaption(page, { maxMs = 6000 } = {}) {
   }
   return false;
 }
+// ---- Демо-наклон приветствия (18.11, закат Кукурузника) ----
+// Когда приветствие уходит, движок зовёт window.__demoTilt: РЕАЛЬНЫЙ setTimeout 250 мс → demoStart (наклон ±1 на 1,5 с виртуального времени,
+// потом возврат к нулю по экспоненте curX += (0 - curX) * k), и РЕАЛЬНЫЙ setTimeout 2,6 с → подсказка кнопки. Момент старта относительно
+// виртуальных часов зависит от скорости машины: демо успевает доиграть до снимка или нет → остаток наклона ~1e-5…1e-3 сдвигает рисунок на доли пикселя,
+// и на контрастных краях (башня, точки-подсказки) снимки отличаются на 1–4 из 255 в нескольких пикселях (sunset-f2/f5 Кукурузника).
+// Для снимков просмотрщика демо выключаем: __demoTilt остаётся неопределённым (присвоение движка игнорируется), onHide приветствия его не вызывает.
+// Приветствие в снимки и так не берётся (удаляется), наклон дальше задаёт только сама проверка.
+export const DEMO_OFF_SRC = `(() => { try { Object.defineProperty(window, '__demoTilt', { configurable: true, get() { return undefined; }, set() {} }); } catch (e) {} })();`;
+// ---- Показ последнего кадра перед снимком (18.11, parade-mid / walk-1 / закат Кукурузника) ----
+// Ставится ДО INIT_SCRIPT (он подменяет requestAnimationFrame). Состояние страницы у двух копий одинаковое (время, зерно, холст деталей и
+// точки-подсказки — совпадали хеш в хеш), а снимки WebGL всё равно изредка расходились на 1–4/255 по краям башни: браузер ещё не вывел
+// последний нарисованный кадр, и в снимок попадал предыдущий (фаза «дыхания» на 16 мс раньше — сдвиг ~0,01 px). gl.finish() ждёт только GPU.
+// Решение: настоящие (не подменённые) requestAnimationFrame — два подряд: после них композитор точно показал последнее состояние холстов.
+// Виртуальное время они не двигают. Страница в фоне/зависла — не ждём дольше 2 с (снимок всё равно сверяется строго).
+export const PRESENT_SRC = `(() => {
+  const nraf = window.requestAnimationFrame.bind(window);
+  window.__presented = () => Promise.race([new Promise((r) => nraf(() => nraf(() => r(1)))), new Promise((r) => setTimeout(() => r(0), 2000))]);
+})();`;
+export const presented = (page) => page.evaluate(() => (window.__presented ? window.__presented() : 1));
+// ---- Точки-подсказки: свежая растеризация перед снимком (18.11; те же 128 пикселей у трёх точек Кукурузника в parade-mid и «край точки» на закате) ----
+// Состояние точек у двух копий одинаковое (transform и классы совпадали по хешу, кадры/холсты тоже), а края их тени (box-shadow 4px) и ореола
+// Chrome растеризует по-разному — в зависимости от того, сколько раз и на каком положении слой точек успел перерастеризоваться по пути
+// (коммиты композитора идут в РЕАЛЬНОМ времени, между кусками виртуального). Снимаем историю: прячем контейнер #hotspots, форсируем раскладку,
+// возвращаем — слой точек строится заново сразу в итоговом положении; дальше обычное ожидание показа (presented). Состояние страницы не меняется.
+export const REFRESH_DOTS_SRC = `(() => { window.__refreshDots = () => { const h = document.getElementById('hotspots'); if (!h) return 0; const d = h.style.display; h.style.display = 'none'; void h.offsetHeight; h.style.display = d; void h.offsetHeight; return h.children.length; }; })();`;
+export const refreshDots = (page) => page.evaluate(() => (window.__refreshDots ? window.__refreshDots() : 0));
+// ---- Панель ПК: свежая растеризация перед снимком (18.11; панель слева, x 33–35, y 866–877: «острый» угол карточки у нижнего края) ----
+// Тот же класс, что у точек: состояние (DOM, стили, прокрутка) у копий одинаковое, а край карточки у среза панели Chrome иногда растеризует иначе
+// ВСЕМ прогоном подряд (Ленин A pc: 24 снимка по 31 px, до 72/255; test-1 walk-1: 12 px, до 129/255), потом снова как у всех. Лечение — как у точек:
+// прячем #panel, форсируем раскладку, возвращаем; прокрутки (scrollTop/Left) вложенных элементов запоминаем и возвращаем. Состояние страницы не меняется.
+export const REFRESH_PANEL_SRC = `(() => { window.__refreshPanel = () => {
+  const p = document.getElementById('panel'); if (!p) return 0;
+  const sc = []; for (const e of [p, ...p.querySelectorAll('*')]) if (e.scrollTop || e.scrollLeft) sc.push([e, e.scrollTop, e.scrollLeft]);
+  const d = p.style.display; p.style.display = 'none'; void p.offsetHeight; p.style.display = d; void p.offsetHeight;
+  for (const [e, t, l] of sc) { e.scrollTop = t; e.scrollLeft = l; }
+  return 1; }; })();`;
+export const refreshPanel = (page) => page.evaluate(() => (window.__refreshPanel ? window.__refreshPanel() : 0));
+// ---- Конечные CSS-анимации перед заморозкой (18.11, перо панели ПК: walk-1-after-welcome у test-1 и Ленина) ----
+// Прогулка снимает страницу с живыми анимациями, а потом ставит стиль `animation:none` (__freezeAnimations). Анимации интерфейса (перо панели ~1,1 с,
+// появление) идут по РЕАЛЬНОМУ времени: если заморозка попала в середину, а у другой копии — после конца, состояние «перо дорисовано» и «перо оборвано»
+// отличается (в углу панели точка округлого окончания линии, 12 px с разницей до 129/255). Лечение: перед заморозкой ждём, пока КОНЕЧНЫЕ анимации
+// (iterations не бесконечность) закончатся; бесконечные (пульсации) не ждём — их гасит заморозка. Потолок ожидания — maxMs, потом идём дальше (снимок сверяется строго).
+export const finiteAnimationsRunning = (page) => page.evaluate(() => document.getAnimations().filter((a) => {
+  try { return (a.playState === 'running' || a.pending) && a.effect.getComputedTiming().endTime !== Infinity; } catch (e) { return false; }
+}).length);
+export async function settleAnimations(page, { maxMs = 8000 } = {}) {
+  const t0 = Date.now();
+  while (Date.now() - t0 < maxMs) { if ((await finiteAnimationsRunning(page)) === 0) return true; await wait(50); }
+  return false;
+}
+// ---- Часы суток страницы (18.11, собака Погоса / клипы-актёры по часам) ----
+// Движок выбирает ролики-актёры «по часам»: clockHour() берёт new Date().getHours() (engine/viewer.js:1116; ?hour= его перекрывает, но в адресах проверки его нет).
+// Копии A и B снимаются в РАЗНОЕ время (полный прогон ~45 мин): на границе часа набор подходящих роликов менялся, и у Погоса в day-f1 собака
+// то с миской, то лежит (9 снимков; ещё walk у Ленина и кадры test-1). Лечение: new Date() без аргументов = фиксированный момент суток
+// (час CLOCK_HOUR_DEFAULT, минуты 0, дата сегодняшняя). Date.now() НЕ трогаем (ждущие циклы страницы и подмена card_check опираются на него),
+// Date с аргументами — как есть.
+export const CLOCK_HOUR_DEFAULT = 12;
+export const clockSrc = (hour = CLOCK_HOUR_DEFAULT) => `(() => {
+  const D = Date, d0 = new D(); d0.setHours(${Number(hour)}, 0, 0, 0); const BASE = d0.getTime();
+  const FD = function (...a) { if (!new.target) return new D(BASE).toString(); return a.length ? new D(...a) : new D(BASE); };
+  FD.prototype = D.prototype; FD.UTC = D.UTC; FD.parse = D.parse; FD.now = D.now;
+  window.Date = FD;
+})();`;
