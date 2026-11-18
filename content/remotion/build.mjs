@@ -423,7 +423,14 @@ if (V3) {
     if (imgCache[key]) return imgCache[key];
     const abs = resolveSrc(o.file);
     let r;
-    if (/\.(mp4|mov|webm|m4v)$/i.test(abs)) {
+    if (fs.statSync(abs).isDirectory()) {
+      // папка кадров 0000.jpg, 0001.jpg … (запись экрана кадр за кадром, 60 к/с) — играется 1:1, без перекодирования
+      const fr = fs.readdirSync(abs).filter((f) => /^\d{4}\.jpg$/.test(f)).sort();
+      if (!fr.length) throw new Error(`папка кадров ${o.file}: нет файлов 0000.jpg …`);
+      const pr = probe(path.join(abs, fr[0]));
+      if ((o.fps ?? fps) !== fps) warn(`папка кадров ${o.file}: ${o.fps} к/с ≠ ${fps} к/с ролика — кадры пойдут не 1:1`);
+      r = { kind: 'seq', path: publish(abs), w: pr.w, h: pr.h, frames: fr.length, fps: o.fps ?? fps };
+    } else if (/\.(mp4|mov|webm|m4v)$/i.test(abs)) {
       const pr = probe(abs), len = o.segs ? o.segs.reduce((a, g) => a + (g.to - g.from) / (g.rate ?? 1), 0) : (o.len ?? 3);
       const rel = LIGHT ? '_vid/none' : videoToSeq(abs, o.segs ? o.segs.map((g) => ({ start: g.from, rate: g.rate ?? 1, len: (g.to - g.from) / (g.rate ?? 1) })) : [{ start: o.start ?? 0, rate: o.rate ?? 1, len }], `plan-${path.basename(abs, path.extname(abs))}`, o.crop, o.interp === false);
       r = { kind: 'seq', path: rel, w: o.crop ? o.crop[2] : pr.w, h: o.crop ? o.crop[3] : pr.h, frames: Math.round(len * fps), fps };
