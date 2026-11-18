@@ -352,16 +352,58 @@ const Tilt3dK: React.FC<KP> = ({ P, t }) => {
 };
 
 /** Сайт крупно: запись экрана (кадры) в рамке телефона, камера летит к месту тапа; тап-кольцо на главное нажатие. */
+/** Экран блокировки (19.11, ролик обоев): часы и дата как на iPhone поверх обоев — графика интерфейса, не рисунок.
+ *  lock: { times: ["10:24", …], dates: ["…", …] } — по строке на картинку srcs; смена — раз в step (по умолчанию 0,6 с). */
+const LockUI: React.FC<{ w: number; h: number; time: string; date: string; prev?: { time: string; date: string }; u: number }> = ({ w, h, time, date, prev, u }) => {
+  const k = w / 393;                                  // точки iPhone 15 → пиксели экрана в кадре
+  const FONT = '-apple-system, "SF Pro Display", "Helvetica Neue", system-ui, sans-serif';
+  const ts = '0 1px 6px rgba(0,0,0,0.28)';
+  const roll = (a: string, b: string | undefined, size: number, weight: number, top: number, ls: number) => {
+    const e = OUT(u), changed = b !== undefined && b !== a;
+    const box: React.CSSProperties = { position: 'absolute', left: 0, width: w, top, textAlign: 'center', font: `${weight} ${size}px/1 ${FONT}`, color: 'rgba(255,255,255,0.94)', textShadow: ts, letterSpacing: ls, whiteSpace: 'nowrap' };
+    return changed && e < 1 ? (
+      <>
+        <div style={{ ...box, transform: `translateY(${-size * 0.35 * e}px)`, opacity: 1 - e }}>{b}</div>
+        <div style={{ ...box, transform: `translateY(${size * 0.35 * (1 - e)}px)`, opacity: e }}>{a}</div>
+      </>
+    ) : <div style={box}>{a}</div>;
+  };
+  return (
+    <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}>
+      <div style={{ position: 'absolute', left: w / 2 - 63 * k, top: 11 * k, width: 126 * k, height: 37 * k, borderRadius: 19 * k, background: '#0b0a09' }} />
+      {roll(date, prev?.date, 19 * k, 600, 74 * k, 0)}
+      {roll(time, prev?.time, 100 * k, 700, 98 * k, -2 * k)}
+      {[0, 1].map((s) => (
+        <div key={s} style={{ position: 'absolute', top: h - 98 * k, left: s ? w - 96 * k : 46 * k, width: 50 * k, height: 50 * k, borderRadius: '50%',
+          background: 'rgba(30,26,22,0.42)', backdropFilter: 'blur(6px)' }} />
+      ))}
+      <div style={{ position: 'absolute', left: w / 2 - 70 * k, top: h - 13 * k, width: 140 * k, height: 5 * k, borderRadius: 3 * k, background: 'rgba(255,255,255,0.9)' }} />
+    </div>
+  );
+};
+
 const ScreenK: React.FC<KP> = ({ P, t }) => {
   const [x0, y0, x1, y1] = P.box, bw = x1 - x0, bh = y1 - y0, m = 22;
   const tap = P.p.tap as number[] | undefined;    // [t, x, y] — x, y доли экрана
   const cam = camAt(P.cam, t);
   const tr = tap ? clamp01((t - tap[0]) / 0.5) : 0;
+  const lock = P.p.lock as { times?: string[]; dates?: string[] } | undefined;
+  const S = P.srcs?.length ? P.srcs : [P.src!];
+  const step = P.p.step ?? 0.6, fade = 0.25;
+  const idx = Math.max(0, Math.min(S.length - 1, Math.floor(t / step)));
+  const u = idx > 0 ? clamp01((t - idx * step) / fade) : 1;
+  const L = (k: number) => ({ time: lock?.times?.[k] ?? lock?.times?.[0] ?? '9:41', date: lock?.dates?.[k] ?? lock?.dates?.[0] ?? '' });
   return (
     <>
       <div style={{ position: 'absolute', left: x0, top: y0, width: bw, height: bh, borderRadius: 64, background: 'linear-gradient(160deg, #3a332d 0%, #1f1b18 45%, #2b2520 100%)', boxShadow: frameShadow(0.4),
         transform: `translateY(${6 * Math.sin(t * 2.1)}px) rotate(${0.4 * Math.sin(t * 1.3)}deg)` }}>
-        <Pic im={P.src!} box={[m, m, bw - m, bh - m]} cam={cam} t={t} radius={46} />
+        {idx > 0 && u < 1 ? <Pic im={S[idx - 1]} box={[m, m, bw - m, bh - m]} cam={cam} t={t} radius={46} /> : null}
+        <Pic im={S[idx]} box={[m, m, bw - m, bh - m]} cam={cam} t={t} radius={46} style={{ opacity: u }} />
+        {lock ? (
+          <div style={{ position: 'absolute', left: m, top: m, width: bw - 2 * m, height: bh - 2 * m, borderRadius: 46, overflow: 'hidden' }}>
+            <LockUI w={bw - 2 * m} h={bh - 2 * m} {...L(idx)} prev={idx > 0 ? L(idx - 1) : undefined} u={u} />
+          </div>
+        ) : null}
         {tap && t >= tap[0] && tr < 1 ? (
           <div style={{ position: 'absolute', left: m + tap[1] * (bw - 2 * m) - 70, top: m + tap[2] * (bh - 2 * m) - 70, width: 140, height: 140, borderRadius: '50%',
             border: `6px solid ${P.accent}`, transform: `scale(${lerp(0.4, 1.6, OUT(tr))})`, opacity: 1 - tr }} />

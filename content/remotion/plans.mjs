@@ -43,7 +43,7 @@ export const SENSE = {
   'до-после':    { keys: ['compare', 'match', 'cutout'], what: 'было и стало на одном месте' },
   'превращение': { keys: ['match'], what: 'тот же предмет в другом виде (фото → рисунок)' },
   'дата':        { keys: ['count', 'slam'], what: 'год или число — цифры' },
-  'время':       { keys: ['panels'], what: 'день / ночь / снег одного рисунка' },
+  'время':       { keys: ['panels', 'screen'], what: 'день / ночь / снег одного рисунка (screen + lock — обои листаются на экране блокировки, 19.11)' },
   'событие':     { keys: ['stack'], what: 'несколько снимков одного события' },
   'документ':    { keys: ['tilt3d'], what: 'марка, газета, бумага лежит на столе' },
   'место':       { keys: ['iris', 'loupe', 'screen'], what: 'где это: точка на рисунке или сайте (карта — только листом Gemini)' },
@@ -258,7 +258,7 @@ export const compilePlans = (S, ctx) => {
     P.frame = { mat: Math.max(MAT, +(q.mat ?? MAT)), radius: MAT_RADIUS };
     // смены картинки ВНУТРИ плана (полосы, карточки стопки, годы счётчика) — не чаще раза в 0,6 с по умолчанию (R17, 18.11)
     const innerStep = +(q.step ?? q.per ?? 0.6);
-    if (q.key === 'panels' || q.key === 'stack') P.p.step = innerStep;
+    if (q.key === 'panels' || q.key === 'stack' || q.key === 'screen') P.p.step = innerStep;
     if (q.key === 'count') P.p.per = innerStep;
     if (!P.bleed && (P.src || P.srcs || P.cut) && q.key !== 'orbit') zoneCards.push({ id: P.id, x: (box[0] + box[2]) / 2, y: (box[1] + box[3]) / 2, w: box[2] - box[0], h: box[3] - box[1], rot: 0 });
     // камера главной картинки
@@ -359,7 +359,7 @@ export const compilePlans = (S, ctx) => {
       case 'match': V(0, 'move', 'превращение'); V((q.match_dur ?? 0.5) * 0.45, 'in', 'кадр B раскрывается'); break;
       case 'panels': (q.srcs ?? []).forEach((_, k) => k && V(k * innerStep, 'inner', `полоса ${k + 1}`)); break;
       case 'stack': (q.srcs ?? []).slice(0, 4).forEach((_, k) => k && V(k * innerStep, 'in', `карточка ${k + 1}`)); break;
-      case 'screen': if (q.tap) V(q.tap[0], 'tap', 'тап'); break;
+      case 'screen': if (q.tap) V(q.tap[0], 'tap', 'тап'); (q.srcs ?? []).forEach((_, k) => k && V(k * innerStep, 'inner', `обои ${k + 1}`)); break;
       case 'type': { const s = String(q.typed ?? ''), per = q.per ?? 0.05, t0 = q.type_at ?? 0.12; for (let k = 1; k < s.length; k += 3) V(t0 + k * per, 'key', `буква ${k + 1}`); V(t0 + s.length * per + 0.12, 'enter', 'нажатие'); break; }
       case 'inline': { const w = txt?.words.find((x) => x.img); if (w) V(w.at, 'in', 'картинка в строке'); } break;
       case 'count': { const ys = q.years ?? []; for (let k = 1; k < ys.length; k++) V((q.count_at ?? 0.05) + k * innerStep, 'inner', `год ${ys[k]}`); break; }
@@ -413,7 +413,7 @@ export const compilePlans = (S, ctx) => {
       if (big && b[4] !== 'lin') moves++;
     }
     // смены картинки внутри плана (секунды плана): полосы, карточки, годы, превращение, окно
-    const nIn = q.key === 'panels' ? (q.srcs?.length ?? 0) : q.key === 'stack' ? Math.min(4, q.srcs?.length ?? 0) : q.key === 'count' ? (q.years?.length ?? 0) : 0;
+    const nIn = q.key === 'panels' || q.key === 'screen' ? (q.srcs?.length ?? 0) : q.key === 'stack' ? Math.min(4, q.srcs?.length ?? 0) : q.key === 'count' ? (q.years?.length ?? 0) : 0;
     const inner = Array.from({ length: Math.max(0, nIn - 1) }, (_, k) => +((k + 1) * innerStep).toFixed(3));
     if (q.key === 'match') inner.push(+(q.match_dur ?? 0.5).toFixed(3));
     // ---------- R20 проезд вбок, R21 край картинки (тело плана: после входа и до ухода — переходы не считаются) ----------
