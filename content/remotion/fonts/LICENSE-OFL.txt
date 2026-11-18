@@ -1,0 +1,17 @@
+Noto Serif и Noto Serif Armenian
+Copyright 2022 The Noto Project Authors (https://github.com/notofonts/latin-greek-cyrillic, https://github.com/notofonts/armenian)
+
+Лицензия: SIL Open Font License, Version 1.1 — https://openfontlicense.org
+Шрифты можно свободно использовать, встраивать и распространять, в том числе в коммерческих проектах.
+
+Файлы (переменный вес 400–700, woff2, подмножества Google Fonts):
+  NotoSerif-latin.woff2, NotoSerif-cyrillic.woff2 — Noto Serif (латиница, кириллица)
+  NotoSerifArmenian-armenian.woff2 — Noto Serif Armenian (армянский)
+Источник: fonts.gstatic.com (Google Fonts): notoserif/v33, notoserifarmenian/v30.
+
+Эта папка (content/remotion/fonts/) — второй шрифт бренда роликов v3 (18.11.2026):
+  NotoSansArmenian-Medium.woff2, -Bold.woff2, -Black.woff2 — Noto Sans Armenian (армянский; латиницы и цифр нет — они из Noto Serif)
+Copyright 2015 Google Inc. / The Noto Project Authors (https://github.com/notofonts/armenian)
+Лицензия: SIL Open Font License, Version 1.1 — проверяется по полю License в самом шрифте (extract_fonts.py).
+Источник: системная коллекция macOS /System/Library/Fonts/NotoSansArmenian.ttc, перепаковка в woff2 без изменений глифов (fonttools).
+Noto Serif / Noto Serif Armenian (выше) лежат в engine/fonts/ — шрифты сайта.

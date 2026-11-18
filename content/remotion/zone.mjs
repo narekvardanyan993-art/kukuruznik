@@ -84,7 +84,7 @@ export const checkZone = ({ cards, items, width: W = 1080 }, Z) => {
 // ---------- метод сюжета ----------
 // слова фразы: знаки по краям слова не считаются; «chka.am», «Պողոս-Պետրոս», «1930-ականներին» — по одному слову
 export const words = (s) => String(s ?? '').split(/\s+/).map((w) => w.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '')).filter(Boolean);
-export const STORY = { steps: [5, 8], stepDur: [2, 4], captionWords: 6, voWords: 45 };
+export const STORY = { steps: [5, 8], stepDur: [2, 4], stepDurInner: 6, captionWords: 6, voWords: 45 };
 
 /** Проверка сюжета: посыл, 5–8 шагов по 2–4 с подряд без дыр, подпись ≤ 6 слов, голос ≤ 45 слов, «что понял незнакомец» на 1 / 3 / 10 с. */
 export const checkStory = (st, dur) => {
@@ -97,7 +97,9 @@ export const checkStory = (st, dur) => {
   steps.forEach((s, i) => {
     const n = i + 1;
     if (Math.abs(s.at - t) > 0.011) e.push(`шаг ${n}: начинается на ${s.at} с, прошлый кончился на ${+t.toFixed(2)} с — шаги идут подряд`);
-    if (s.dur < STORY.stepDur[0] - 1e-6 || s.dur > STORY.stepDur[1] + 1e-6) e.push(`шаг ${n}: ${s.dur} с — шаг длится ${STORY.stepDur[0]}–${STORY.stepDur[1]} с`);
+    const mx = s.inner ? STORY.stepDurInner : STORY.stepDur[1];
+    if (s.inner && !['wipe', 'second'].includes(s.inner)) e.push(`шаг ${n}: inner = wipe | second`);
+    if (s.dur < STORY.stepDur[0] - 1e-6 || s.dur > mx + 1e-6) e.push(`шаг ${n}: ${s.dur} с — шаг длится ${STORY.stepDur[0]}–${s.inner ? STORY.stepDurInner : STORY.stepDur[1]} с`);
     if (!s.thought) e.push(`шаг ${n}: нет мысли шага (thought) — шаг = одна мысль`);
     const cw = words(s.caption).length;
     if (!cw) e.push(`шаг ${n}: нет подписи (caption)`);

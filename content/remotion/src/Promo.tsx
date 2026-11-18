@@ -3,14 +3,16 @@ import { AbsoluteFill, continueRender, delayRender, staticFile, useCurrentFrame 
 import { Paper } from './parts/Paper';
 import { CardP, CardSeq } from './parts/Card';
 import { FontCtx, Item, ItemP } from './parts/Items';
+import { PlanP, PlanView } from './parts/Plans';
 
 export type PromoProps = {
   fps: number; width: number; height: number; durationInFrames: number;
   safe: [number, number, number];
   bg: { paper: string; grid: number };
-  fonts: { family: string; path: string; range: string }[];
+  fonts: { family: string; path: string; range: string; weight?: string }[];
   cards: CardP[];
   items: ItemP[];
+  plans?: PlanP[];         // монтаж v3 (plans.mjs): план = приём азбуки MOTION-V3 §4
   shakes: { t: number; amp: number }[];
   showSafe?: boolean;
   // безопасный кадр TikTok (zone.mjs): видимая ширина на высоком экране, верх и низ интерфейса, колонка кнопок
@@ -49,7 +51,7 @@ const useFonts = (fonts: PromoProps['fonts']) => {
   const [ready, setReady] = useState(0);
   useEffect(() => {
     Promise.all(fonts.map(async (f) => {
-      const ff = new FontFace(f.family, `url(${staticFile(f.path)}) format("woff2")`, { weight: '100 900', unicodeRange: f.range });
+      const ff = new FontFace(f.family, `url(${staticFile(f.path)}) format("woff2")`, { weight: f.weight ?? '100 900', unicodeRange: f.range });
       await ff.load();
       (document as any).fonts.add(ff);
     })).then(() => { setReady(1); continueRender(h); }).catch((e) => { console.error(e); setReady(1); continueRender(h); });
@@ -79,6 +81,9 @@ export const Promo: React.FC<PromoProps> = (P) => {
     <AbsoluteFill style={{ overflow: 'hidden' }}>
       <Defs />
       <Paper paper={P.bg.paper} grid={P.bg.grid} />
+      {P.plans?.length ? (
+        <FontCtx.Provider value={fontsReady}>{P.plans.map((p) => <PlanView key={p.id} P={p} T={T} fps={P.fps} />)}</FontCtx.Provider>
+      ) : null}
       {P.cards.map((c) => {
         const own = P.items.filter((i) => i.on === c.id && i.kind !== 'sfx');
         return <CardSeq key={c.id} c={c} shake={shakeAt} items={own} />;

@@ -5,6 +5,10 @@
 //        --browser <путь к Chrome> · --concurrency N · --check (только проверки кадра и сюжета, без сборки)
 //        --dry (сценарий → свойства и события, без рендера) · --stdin (сценарий из stdin: проверки без файла)
 // Сюжет, подписи, голос, безопасный кадр TikTok — README.md, раздел «Ролик v2»; проверки — zone.mjs
+// Монтаж v3 (18.11): "plans" — планы-приёмы поверх шагов (plans.mjs, src/parts/Plans.tsx), проверки R1–R15 (rhythm.mjs):
+//        нарушение = сборка красная (код 1); --draft — те же нарушения предупреждениями (черновик, не к посту).
+//        --rhythm — только проверка R1–R15 по сценарию и готовому content/out/<имя>.mp4 (без рендера; красное — код 1).
+//        У старых сценариев (без plans) нарушения R — предупреждения; план = карточка.
 // Результат: content/out/<имя>.mp4, <имя>-sfx.wav (если в content/sfx/ есть звуки), <имя>-sheet.jpg, <имя>-events.json,
 //            <имя>-zoom10.jpg (10 кадров подряд на наезде) + проверка плавности в конце
 import { spawnSync } from 'node:child_process';
@@ -13,6 +17,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkStory, checkZone, words as storyWords, zoneOf } from './zone.mjs';
+import { compilePlans } from './plans.mjs';
+import { checkMotionRules, checkPlanRules, checkSoundRules, checkVoiceRules, legacyFacts, measureMotion, summary } from './rhythm.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, '../..');
@@ -53,8 +59,11 @@ if (flag('--measure')) {
 const scenePath = argv.find((a) => a.endsWith('.json'));
 if (!scenePath && !flag('--stdin')) { console.error('нужен сценарий: node content/remotion/build.mjs content/scenes/<имя>.json'); process.exit(2); }
 const S = JSON.parse(flag('--stdin') ? fs.readFileSync(0, 'utf8') : fs.readFileSync(path.resolve(scenePath), 'utf8'));
-const CHECK = flag('--check');   // только проверки кадра и сюжета
-const LIGHT = CHECK || flag('--audio-only');   // картинка не нужна: ролики не режутся на кадры, файлы в public/ не копируются
+const CHECK = flag('--check');   // только проверки кадра и сюжета (у сценария v3 — и ритма по планам)
+const RHYTHM = flag('--rhythm'); // только R1–R15: сценарий + готовый mp4
+const DRAFT = flag('--draft');   // v3: нарушения R — предупреждения
+const V3 = !!S.plans?.length;
+const LIGHT = CHECK || RHYTHM || flag('--audio-only');   // картинка не нужна: ролики не режутся на кадры, файлы в public/ не копируются
 const fps = S.fps ?? 30;
 const [W, H] = S.size ?? [1080, 1920];
 const t0 = Date.now();
@@ -267,7 +276,8 @@ const STEPS = S.story?.steps ?? [];
 // шаг с "vo_cont": true — продолжение фразы предыдущего шага (длинная фраза на два коротких шага): своей записи у него нет, фраза идёт через оба шага
 const VSTEPS = STEPS.reduce((a, s) => { if (s.vo_cont && a.length) { const q = a[a.length - 1]; q.dur += s.dur; q.vo = `${q.vo} ${s.vo}`; q.vo_say = `${q.vo_say ?? q.vo_orig} ${s.vo_say ?? s.vo}`; } else a.push({ ...s, vo_orig: s.vo }); return a; }, []);
 const CAP = { box: [120, 285, 960, 545], size: 96, lead: 0.08, tail: 0.1, ...(S.story?.caption ?? {}) };
-STEPS.forEach((s, i) => flat.push({ kind: 'caption', id: `caption${i + 1}`, at: +(s.at + CAP.lead).toFixed(3), dur: +(s.dur - CAP.lead - CAP.tail).toFixed(3), text: s.caption, box: s.box ?? CAP.box, size: s.size ?? CAP.size, ...(s.underline ? { underline: true } : {}) }));
+// v3: подписи шагов полосой не ставятся — текст несут планы (R14: текст = кадр, меняет место); шаги — смысл и голос
+if (!V3) STEPS.forEach((s, i) => flat.push({ kind: 'caption', id: `caption${i + 1}`, at: +(s.at + CAP.lead).toFixed(3), dur: +(s.dur - CAP.lead - CAP.tail).toFixed(3), text: s.caption, box: s.box ?? CAP.box, size: s.size ?? CAP.size, ...(s.underline ? { underline: true } : {}) }));
 const SIZE = { dot: 44, chip: 54, tap: 140, ruler: 34, loupe: 300 };
 const items = flat.map((it) => {
   const d = { ...D[it.kind], ...it };
@@ -282,24 +292,179 @@ const items = flat.map((it) => {
 });
 
 const shakes = items.filter((i) => i.kind === 'stamp').map((i) => ({ t: i.at + i.impact, amp: i.shake ?? 16 }));
-const dur = S.dur ?? Math.max(...cards.map((c) => c.at + c.dur));
+const planTotal = V3 ? +S.plans.reduce((a, p) => a + (p.dur ?? 0), 0).toFixed(4) : 0;
+const dur = S.dur ?? (V3 ? planTotal : Math.max(...cards.map((c) => c.at + c.dur)));
+const name = S.name;
+const VO_LEAD = S.vo?.lead ?? 0.25;
+
+// ---------- закадровый голос: разбор ДО рендера (тайминги нужны проверкам R11, R12, R13, R15 и притяжке стыков) ----------
+// Файл: content/vo/<имя>.mp3 (wav, m4a) или content/vo/<имя>/01.mp3, 02.mp3 … (или единственный файл в папке).
+// Старые сценарии: фраза k встаёт в начало шага k (+ vo.lead); один файл режется по самым длинным паузам (или vo.cuts).
+// v3 (plans): голос идёт ОДНИМ куском с vo.at (0,05 с) — как его отдал vo_eleven.py (паузы ≤ 0,3 с), без резки по шагам.
+// Тайминги слов: content/vo/<имя>-words.json (ответ ElevenLabs with-timestamps: alignment.characters + character_start_times_seconds,
+// или {"words": [{"w", "start"}]}) — если есть; иначе — по паузам mp3: начало каждого куска речи (silencedetect −35 dB, 0,05 с).
+const ffq = (args) => spawnSync('ffmpeg', ['-hide_banner', '-nostats', ...args, '-f', 'null', '-'], { encoding: 'utf8', maxBuffer: 1 << 28 }).stderr ?? '';
+const adur = (f) => parseFloat(run('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', f], { quiet: true }));
+const silencesOf = (f, noise, d) => {
+  const err = ffq(['-i', f, '-af', `silencedetect=noise=${noise}dB:d=${d}`]), D = adur(f);
+  const st = [...err.matchAll(/silence_start: (-?[\d.]+)/g)].map((m) => Math.max(0, +m[1]));
+  const en = [...err.matchAll(/silence_end: ([\d.]+)/g)].map((m) => +m[1]);
+  return { D, sil: st.map((a, k) => ({ a, b: en[k] ?? D })) };
+};
+const analyzeVoice = () => {
+  const cfg = S.vo ?? {};
+  const VOD = path.join(REPO, 'content/vo');
+  const whole = V3 && (cfg.mode ?? 'whole') === 'whole';
+  const slots = whole
+    ? [{ step: 1, at: +(cfg.at ?? 0.05).toFixed(3), room: +(dur - (cfg.at ?? 0.05)).toFixed(3), text: STEPS.map((s) => s.vo).join(' ') }]
+    : VSTEPS.map((s, i) => { const ld = s.vo_lead ?? VO_LEAD; return { step: i + 1, at: +(s.at + ld).toFixed(3), room: +(s.dur - ld - 0.1).toFixed(3), text: s.vo }; });
+  const dirV = path.join(VOD, name ?? '_');
+  const inDir = fs.existsSync(dirV) ? fs.readdirSync(dirV).filter((f) => /\.(mp3|wav|m4a)$/i.test(f)).sort().map((f) => path.join(dirV, f)) : [];
+  const many = inDir.filter((f) => /^\d/.test(path.basename(f)));
+  let one = ['mp3', 'wav', 'm4a'].map((e) => path.join(VOD, `${name}.${e}`)).find((f) => fs.existsSync(f)) ?? (!many.length && inDir.length === 1 ? inDir[0] : undefined);
+  let phrases = null;   // [{file, from, to}] — секунды файла
+  if (!STEPS.length && !whole) return { has: false, slots, json: { name, voice: null, slots } };
+  if (many.length && !whole) {
+    if (many.length !== slots.length) warn(`голос: в content/vo/${name}/ файлов ${many.length}, шагов ${slots.length} — лишние не взяты, недостающие шаги без голоса`);
+    phrases = many.slice(0, slots.length).map((f) => ({ file: f, from: 0, to: adur(f) }));
+  } else if (one && cfg.cuts && !whole) {
+    phrases = cfg.cuts.slice(0, slots.length).map(([from, to]) => ({ file: one, from, to }));
+  } else if (one) {
+    // v3: паузы внутри голоса > vo.max_gap (0,25 с) укорачиваются до него — R12 «тишина ≤ 0,3 с» (vo_eleven.py оставляет ~0,31 с
+    // по своему порогу −40 dB; −35 dB видит длиннее). Режется только тишина: середина паузы, края речи не трогаются.
+    if (whole && (cfg.max_gap ?? 0.25) > 0) {
+      const mg = cfg.max_gap ?? 0.25, { D: D0, sil: s0 } = silencesOf(one, -35, mg);
+      const long = s0.filter((q) => q.a > 0.05 && q.b < D0 - 0.05 && q.b - q.a > mg);
+      if (long.length) {
+        const keep = []; let c = 0;
+        for (const q of long) { keep.push([c, q.a + mg / 2]); c = q.b - mg / 2; }
+        keep.push([c, D0]);
+        const sq = path.join(HERE, '.props', `${name}-vo-squeezed.wav`);
+        fs.mkdirSync(path.dirname(sq), { recursive: true });
+        const fl = keep.map(([a, b], k) => `[0:a]atrim=${a.toFixed(4)}:${b.toFixed(4)},asetpts=PTS-STARTPTS[s${k}]`).join(';') + `;${keep.map((_, k) => `[s${k}]`).join('')}concat=n=${keep.length}:v=0:a=1[o]`;
+        run('ffmpeg', ['-y', '-v', 'error', '-i', one, '-filter_complex', fl, '-map', '[o]', '-c:a', 'pcm_s16le', sq]);
+        log(`голос: ${long.length} пауз длиннее ${mg} с укорочены до ${mg} с (${(long.reduce((a, q) => a + q.b - q.a - mg, 0)).toFixed(2)} с) → ${path.relative(REPO, sq)}`);
+        one = sq;
+      }
+    }
+    const { D, sil } = silencesOf(one, cfg.noise ?? -35, 0.18);
+    const head = sil.find((q) => q.a < 0.05)?.b ?? 0, tail = sil.find((q) => q.b > D - 0.05)?.a ?? D;
+    const inner = sil.filter((q) => q.a >= 0.05 && q.b <= D - 0.05).sort((p, q) => (q.b - q.a) - (p.b - p.a));
+    if (whole) phrases = [{ file: one, from: Math.max(0, head - 0.03), to: Math.min(D, tail + 0.05) }];
+    else if (inner.length < slots.length - 1) {
+      warn(`голос: в файле пауз ${inner.length}, для ${slots.length} фраз нужно ${slots.length - 1} — голос поставлен одним куском с шага 1; записать с паузой ≥ 0,5 с между фразами, дать vo.cuts или файлы по шагам`);
+      phrases = [{ file: one, from: head, to: tail }];
+    } else {
+      const cut = inner.slice(0, slots.length - 1).sort((p, q) => p.a - q.a);
+      phrases = slots.map((_, k) => ({ file: one, from: k ? cut[k - 1].b : head, to: k < cut.length ? cut[k].a : tail }));
+    }
+  }
+  if (!phrases) return { has: false, slots, json: { name, voice: null, slots } };
+  // ускорение фразы, если не влезает в шаг (только старые сценарии: у v3 голос задаёт время, а не наоборот)
+  const rep = phrases.map((p, k) => {
+    const sl = slots[k], len = p.to - p.from;
+    let tempo = 1;
+    if (!whole && phrases.length > 1 && len > sl.room) {
+      tempo = Math.min(S.vo?.max_tempo ?? 1.12, len / sl.room);
+      if (len / tempo > sl.room + 0.03) warn(`голос: фраза ${sl.step} длится ${len.toFixed(2)} с, в шаге места ${sl.room} с — не помещается даже с ускорением ×${tempo.toFixed(2)}: удлинить шаг или сократить фразу`);
+      else warn(`голос: фраза ${sl.step} (${len.toFixed(2)} с) ускорена ×${tempo.toFixed(2)}, чтобы поместиться в шаг (${sl.room} с)`);
+    }
+    if (whole && sl.at + len > dur + 0.01) warn(`голос: ${len.toFixed(2)} с с ${sl.at} с не помещается в ролик ${dur} с — удлинить планы`);
+    return { step: sl.step, at: sl.at, file_from: +p.from.toFixed(3), file_to: +p.to.toFixed(3), len: +len.toFixed(3), room: sl.room, tempo: +tempo.toFixed(3), text: sl.text };
+  });
+  // речь, слоги, тишина внутри — на шкале ролика
+  const toT = (r, x) => r.at + (x - r.file_from) / r.tempo;
+  const speech = [], onsets = [], inside = [], cache = {};
+  phrases.forEach((p, k) => {
+    const r = rep[k];
+    cache[p.file] = cache[p.file] ?? { fine: silencesOf(p.file, -35, 0.05), long: silencesOf(p.file, -35, 0.3) };
+    const { fine, long } = cache[p.file];
+    let cur = p.from;
+    for (const q of fine.sil.filter((q) => q.b > p.from && q.a < p.to).sort((a, b) => a.a - b.a)) {
+      if (q.a > cur + 0.02) { speech.push([+toT(r, cur).toFixed(3), +toT(r, Math.min(q.a, p.to)).toFixed(3)]); onsets.push(+toT(r, cur).toFixed(3)); }
+      cur = Math.max(cur, q.b);
+    }
+    if (p.to > cur + 0.02) { speech.push([+toT(r, cur).toFixed(3), +toT(r, p.to).toFixed(3)]); onsets.push(+toT(r, cur).toFixed(3)); }
+    for (const q of long.sil) if (q.a > p.from + 0.02 && q.b < p.to - 0.02) inside.push({ at: +toT(r, q.a).toFixed(3), dur: +((q.b - q.a) / r.tempo).toFixed(3) });
+  });
+  // слова из ElevenLabs with-timestamps (если положили рядом) — вместо кусков речи
+  const wf = path.join(VOD, `${name}-words.json`);
+  let wordSrc = 'mp3-паузы';
+  if (fs.existsSync(wf) && phrases.length === 1) {
+    try {
+      const J = JSON.parse(fs.readFileSync(wf, 'utf8'));
+      let st = [];
+      const al = J.alignment ?? J.normalized_alignment;
+      if (al?.characters) al.characters.forEach((ch, k) => { if (!/\s/.test(ch) && (k === 0 || /\s/.test(al.characters[k - 1]))) st.push(al.character_start_times_seconds[k]); });
+      else if (J.words) st = J.words.map((w) => w.start);
+      if (st.length) { onsets.length = 0; st.forEach((x) => onsets.push(+toT(rep[0], x).toFixed(3))); wordSrc = 'with-timestamps'; }
+    } catch (e) { warn(`голос: ${path.relative(REPO, wf)} не читается — слова по паузам mp3`); }
+  }
+  const gaps = [];
+  for (let k = 1; k < rep.length; k++) {
+    const a = speech.filter((s) => s[1] <= toT(rep[k - 1], rep[k - 1].file_to) + 1e-3).pop()?.[1] ?? toT(rep[k - 1], rep[k - 1].file_to);
+    const b = speech.find((s) => s[0] >= rep[k].at - 1e-3)?.[0] ?? rep[k].at;
+    gaps.push({ from: k, to: k + 1, dur: +Math.max(0, b - a).toFixed(3) });
+  }
+  const src = [...new Set(phrases.map((p) => p.file))];
+  const json = { name, voice: src.map((f) => path.relative(REPO, f)), split: whole ? 'whole' : many.length ? 'files' : cfg.cuts ? 'cuts' : 'auto', words_from: wordSrc,
+    phrases: rep, first: onsets[0] ?? null, speech, onsets, silences_inside: inside, gaps };
+  return { has: true, phrases, rep, src, json, first: onsets[0] ?? null, onsets, speech };
+};
+const VOICE = CHECK && !V3 ? { has: false, json: null, onsets: [] } : analyzeVoice();
+
+// ---------- монтаж v3: планы ----------
+let PL = null;
+if (V3) {
+  const imgCache = {};
+  const img = (spec) => {
+    const o = typeof spec === 'string' ? { file: spec } : spec;
+    const key = JSON.stringify(o);
+    if (imgCache[key]) return imgCache[key];
+    const abs = resolveSrc(o.file);
+    let r;
+    if (/\.(mp4|mov|webm|m4v)$/i.test(abs)) {
+      const pr = probe(abs), len = o.segs ? o.segs.reduce((a, g) => a + (g.to - g.from) / (g.rate ?? 1), 0) : (o.len ?? 3);
+      const rel = LIGHT ? '_vid/none' : videoToSeq(abs, o.segs ? o.segs.map((g) => ({ start: g.from, rate: g.rate ?? 1, len: (g.to - g.from) / (g.rate ?? 1) })) : [{ start: o.start ?? 0, rate: o.rate ?? 1, len }], `plan-${path.basename(abs, path.extname(abs))}`, o.crop, o.interp === false);
+      r = { kind: 'seq', path: rel, w: o.crop ? o.crop[2] : pr.w, h: o.crop ? o.crop[3] : pr.h, frames: Math.round(len * fps), fps };
+    } else {
+      const pr = probe(abs);
+      r = { kind: 'image', path: publish(abs), w: pr.w, h: pr.h };
+    }
+    if (o.look) r.look = o.look;
+    if (o.under) { r.under = img(o.under); r.blend = o.blend ?? 'screen'; }   // слой станка (снег — белое на чёрном) поверх подложки
+    return (imgCache[key] = r);
+  };
+  PL = compilePlans(S, { img, warn, fps, onsets: VOICE.onsets ?? [] });
+  if (S.dur && Math.abs(S.dur - PL.total) > 0.011) PL.errors.push(`планы кончаются на ${PL.total} с, ролик — ${S.dur} с`);
+}
+
+// шрифты: сценарий (сайт) + бренд роликов v3 — второй шрифт Noto Sans Armenian (fonts/, OFL)
 const fontList = (S.fonts ?? []).map((f) => ({ family: 'Chka Serif', path: publish(resolveSrc(f.file)), range: f.range }));
+if (V3) {
+  if (!fontList.length) fontList.push(
+    { family: 'Chka Serif', path: publish(resolveSrc('repo:engine/fonts/NotoSerif-latin.woff2')), range: 'U+0000-00FF, U+0131, U+0152-0153, U+2000-206F, U+2190-21FF' },
+    { family: 'Chka Serif', path: publish(resolveSrc('repo:engine/fonts/NotoSerifArmenian-armenian.woff2')), range: 'U+0530-058F, U+FB13-FB17' });
+  for (const [w, f] of [['500', 'Medium'], ['700', 'Bold'], ['900', 'Black']]) fontList.push({ family: 'Chka Sans', weight: w, path: publish(resolveSrc(`repo:content/remotion/fonts/NotoSansArmenian-${f}.woff2`)), range: 'U+0530-058F, U+FB13-FB17' });
+}
 const props = {
   fps, width: W, height: H, durationInFrames: Math.round(dur * fps), safe: S.safe ?? [250, 600, 160],
   bg: { paper: S.bg?.paper ? publish(resolveSrc(S.bg.paper)) : '', grid: S.bg?.grid ?? 60 },
   fonts: fontList, cards, items, shakes, showSafe: flag('--still') || flag('--safe'),
+  ...(PL ? { plans: PL.plans } : {}),
   ...(Z ? { zone: Z } : {}),
 };
 
 // ---------- проверки сборки: безопасный кадр TikTok и метод сюжета (zone.mjs) ----------
 // Ошибка = сборки нет (кроме --still: кадр с рамкой зоны нужен, чтобы увидеть, что не так).
-if (Z || S.story) {
-  const gate = [...(Z ? checkZone(props, Z) : []), ...(S.story ? checkStory(S.story, dur) : [])];
+if (Z || S.story || PL) {
+  const zp = PL ? { ...props, cards: [...cards, ...PL.zoneCards], items: [...items, ...PL.zoneItems] } : props;
+  const gate = [...(PL ? PL.errors : []), ...(Z ? checkZone(zp, Z) : []), ...(S.story ? checkStory(S.story, dur) : [])];
   if (gate.length) console.log('ОШИБКА СБОРКИ (кадр и сюжет):\n- ' + gate.join('\n- '));
-  else log(`кадр и сюжет: зелёная${Z ? ` · зона ${typeof S.zone === 'string' ? S.zone : 'своя'}` : ''}${S.story ? ` · шагов ${STEPS.length}, слов в голосе ${STEPS.reduce((a, s) => a + storyWords(s.vo).length, 0)}` : ''}`);
+  else log(`кадр и сюжет: зелёная${Z ? ` · зона ${typeof S.zone === 'string' ? S.zone : 'своя'}` : ''}${S.story ? ` · шагов ${STEPS.length}, слов в голосе ${STEPS.reduce((a, s) => a + storyWords(s.vo).length, 0)}` : ''}${PL ? ` · планов ${PL.plans.length}` : ''}`);
   if (gate.length && !flag('--still')) process.exit(1);
 }
-if (CHECK) process.exit(0);
+if (CHECK && !V3) process.exit(0);
 
 // ---------- события звука: каждое появление и уход ----------
 const G = { whoosh: -19, pop: -17, click: -23, stamp: -11, out: -21, key: -21, tick: -22, scroll: -22 };
@@ -356,6 +521,7 @@ for (const i of items) {
   }
 }
 CUR = null;
+if (PL) for (const e of PL.events) if (e.t >= 0 && e.t < dur) ev.push(e);   // звуки планов v3 (plans.mjs): стык = удар (R15)
 ev.sort((a, b) => a.t - b.t);
 
 // файлы по типу: content/sfx/<тип>*.wav|mp3; один и тот же файл подряд не повторять
@@ -399,7 +565,7 @@ const moments = (S.moments ?? []).map((m) => {
   const len = m.to - m.from;
   return { name: m.name, from: m.from, to: m.to, pause_s: +len.toFixed(2), sounds: n, sec_per_sound: n ? +(len / n).toFixed(2) : null };
 });
-if (S.tempo !== false) {
+if (S.tempo !== false && !V3) {   // у v3 темп звука — R13
   if (density.gaps.length) warn(`звук: тишина дольше ${GAP} с — ${density.gaps.join(', ')}`);
   if (density.max_together > 2) warn(`звук: ${density.max_together} звука разом на ${density.together_at} с (не больше двух)`);
   for (const m of moments) {
@@ -410,13 +576,47 @@ if (S.tempo !== false) {
 
 fs.mkdirSync(OUT, { recursive: true });
 fs.mkdirSync(path.join(HERE, '.props'), { recursive: true });
-const name = S.name;
 const propsFile = path.join(HERE, '.props', `${name}.json`);
-if (!flag('--audio-only')) fs.writeFileSync(propsFile, JSON.stringify(props));
+if (!flag('--audio-only') && !CHECK && !RHYTHM) fs.writeFileSync(propsFile, JSON.stringify(props));
 const evFile = path.join(OUT, `${name}-events.json`);
-fs.writeFileSync(evFile, JSON.stringify({ name, dur, fps, sfx_dir: 'content/sfx', density, moments, counts: Object.fromEntries(Object.keys(G).map((k) => [k, ev.filter((e) => String(e.type).startsWith(k)).length])), events: ev }, null, 1));
+const evJson = { name, dur, fps, sfx_dir: 'content/sfx', density, moments, counts: Object.fromEntries(Object.keys(G).map((k) => [k, ev.filter((e) => String(e.type).startsWith(k)).length])), events: ev };
+const voFile = path.join(OUT, `${name}-vo.json`);
+if (!CHECK) {
+  fs.writeFileSync(evFile, JSON.stringify(evJson, null, 1));
+  if (VOICE.json) fs.writeFileSync(voFile, JSON.stringify(VOICE.json, null, 1));
+}
+
+// ---------- ритм R1–R15 (rhythm.mjs, MOTION-V3 §5) ----------
+// v3: нарушение = сборка красная (кроме --draft); старые сценарии — предупреждения (план = карточка); --rhythm — всегда красное при нарушении.
+const facts = PL ? PL.facts : legacyFacts(cards, items, dur);
+const rErr = [
+  ...checkPlanRules({ facts, dur, events: ev, voice: VOICE.has ? VOICE : null }),
+  ...checkVoiceRules(VOICE.json),
+  ...checkSoundRules(evJson, VOICE.json, dur),
+];
+const rhythmFile = path.join(OUT, `${name}-rhythm.json`);
+const reportRhythm = (errs, motion, final) => {
+  const sm = summary(errs);
+  const red = sm.rules.length > 0;
+  const hard = V3 && !DRAFT || RHYTHM;
+  if (!CHECK) fs.writeFileSync(rhythmFile, JSON.stringify({ name, v3: V3, draft: DRAFT, verdict: red ? 'red' : 'green', rules: sm.rules, errors: sm.lines, plans: facts.map((p) => ({ n: p.i + 1, key: p.key, at: +p.at.toFixed(3), dur: +p.dur.toFixed(3), layers: p.layers, static: p.static })), motion: motion ?? null, final }, null, 1));
+  if (!red) { log(`ритм R1–R15: зелёная${final ? '' : ' (по разметке; R8–R10 — после рендера)'}`); return false; }
+  if (hard) console.log(`ОШИБКА СБОРКИ (ритм v3, MOTION-V3 §5): ${sm.rules.join(', ')}\n- ` + sm.lines.join('\n- '));
+  else for (const l of sm.lines) warn(`ритм: ${l}`);
+  return hard;
+};
+if (RHYTHM) {
+  // проверка готового ролика: R8–R10 по content/out/<имя>.mp4
+  const mp4r = path.join(OUT, `${name}.mp4`);
+  const m = fs.existsSync(mp4r) ? measureMotion(mp4r) : null;
+  if (!m) console.log(`нет ${path.relative(REPO, mp4r)} — R8–R10 не проверены`);
+  else log(`движение кадра (${path.basename(mp4r)}): средняя разница ${m.mean}, живых ${Math.round(m.live * 100)} %, мёртвых ${Math.round(m.dead * 100)} %, стоп-кадров ${Math.round(m.still * 100)} %, самый длинный ${m.still_run} с`);
+  const all = [...rErr, ...(m ? checkMotionRules(m) : [])];
+  process.exit(reportRhythm(all, m, true) ? 1 : 0);
+}
+if (reportRhythm(rErr, null, false)) process.exit(1);
+if (CHECK) process.exit(0);
 // сюжет → таблица шагов для отчёта и текст закадрового голоса (один источник — сценарий)
-const VO_LEAD = S.vo?.lead ?? 0.25;
 if (S.story) {
   const f2 = (x) => String(+(+x).toFixed(2)).replace('.', ',');
   const md = [`# ${name} — сюжет`, '', `Посыл: ${S.story.message}`, '',
@@ -506,69 +706,25 @@ if (withFile.length) {
 } else {
   log(`звуков нет (content/sfx/ пуст) — ролик без звука, разметка в ${path.relative(REPO, evFile)}`);
 }
-// ---------- закадровый голос: content/vo/<имя>.mp3 (wav, m4a) или content/vo/<имя>/01.mp3, 02.mp3 … ----------
-// Фраза k звучит с начала шага k (+ vo.lead, по умолчанию 0,25 с) — там же, где стоит подпись шага.
-// Один файл сборщик режет сам: n − 1 самых длинных пауз = границы фраз (или vo.cuts: [[с, по], …] в секундах файла).
-// Фраза длиннее шага — ускоряется до ×1,12 (vo.max_tempo) с предупреждением. Под голосом звуки событий тише.
-// Нет файла — ролик собирается с подписями, без ошибки.
-// Теги в квадратных скобках ([pause]) в тексте для генератора — паузы между фразами; в подписях их нет.
+// ---------- закадровый голос: сведение (разбор файла, фразы, ускорение и тайминги — analyzeVoice() выше) ----------
+// Под голосом звуки событий тише. Нет файла — ролик собирается с подписями, без ошибки (у v3 — красный R11/R12).
 let mixWav = null;
-if (STEPS.length) {
+if (STEPS.length || V3) {
   const cfg = S.vo ?? {};
-  const VOD = path.join(REPO, 'content/vo');
-  // s.vo_lead — свой отступ голоса в шаге (длинная фраза в 4-секундном шаге: 0 — начать с границы шага)
-  const slots = VSTEPS.map((s, i) => { const ld = s.vo_lead ?? VO_LEAD; return { step: i + 1, at: +(s.at + ld).toFixed(3), room: +(s.dur - ld - 0.1).toFixed(3), text: s.vo }; });
-  const dirV = path.join(VOD, name);
-  const inDir = fs.existsSync(dirV) ? fs.readdirSync(dirV).filter((f) => /\.(mp3|wav|m4a)$/i.test(f)).sort().map((f) => path.join(dirV, f)) : [];
-  const many = inDir.filter((f) => /^\d/.test(path.basename(f)));
-  // один файл: content/vo/<имя>.mp3 — или единственный файл с любым именем в папке content/vo/<имя>/ (скачали из ElevenLabs и перетащили, не переименовывая)
-  const one = ['mp3', 'wav', 'm4a'].map((e) => path.join(VOD, `${name}.${e}`)).find((f) => fs.existsSync(f)) ?? (!many.length && inDir.length === 1 ? inDir[0] : undefined);
-  const ff = (args) => spawnSync('ffmpeg', ['-hide_banner', '-nostats', ...args, '-f', 'null', '-'], { encoding: 'utf8' }).stderr ?? '';
-  const adur = (f) => parseFloat(run('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', f], { quiet: true }));
-  let phrases = null;   // [{file, from, to}] — секунды файла
-  if (many.length) {
-    if (many.length !== slots.length) warn(`голос: в content/vo/${name}/ файлов ${many.length}, шагов ${slots.length} — лишние не взяты, недостающие шаги без голоса`);
-    phrases = many.slice(0, slots.length).map((f) => ({ file: f, from: 0, to: adur(f) }));
-  } else if (one && cfg.cuts) {
-    phrases = cfg.cuts.slice(0, slots.length).map(([from, to]) => ({ file: one, from, to }));
-  } else if (one) {
-    const D = adur(one), err = ff(['-i', one, '-af', `silencedetect=noise=${cfg.noise ?? -35}dB:d=0.18`]);
-    const st = [...err.matchAll(/silence_start: (-?[\d.]+)/g)].map((m) => Math.max(0, +m[1]));
-    const en = [...err.matchAll(/silence_end: ([\d.]+)/g)].map((m) => +m[1]);
-    const sil = st.map((a, k) => ({ a, b: en[k] ?? D }));
-    const head = sil.find((q) => q.a < 0.05)?.b ?? 0, tail = sil.find((q) => q.b > D - 0.05)?.a ?? D;
-    const inner = sil.filter((q) => q.a >= 0.05 && q.b <= D - 0.05).sort((p, q) => (q.b - q.a) - (p.b - p.a));
-    if (inner.length < slots.length - 1) {
-      warn(`голос: в файле пауз ${inner.length}, для ${slots.length} фраз нужно ${slots.length - 1} — голос поставлен одним куском с шага 1; записать с паузой ≥ 0,5 с между фразами, дать vo.cuts или файлы по шагам`);
-      phrases = [{ file: one, from: head, to: tail }];
-    } else {
-      const cut = inner.slice(0, slots.length - 1).sort((p, q) => p.a - q.a);
-      phrases = slots.map((_, k) => ({ file: one, from: k ? cut[k - 1].b : head, to: k < cut.length ? cut[k].a : tail }));
-    }
-  }
-  const voFile = path.join(OUT, `${name}-vo.json`);
-  if (!phrases) {
-    log(`голоса нет (content/vo/${name}.mp3) — ролик с подписями; текст для озвучки — content/vo/${name}.txt`);
-    fs.writeFileSync(voFile, JSON.stringify({ name, voice: null, slots }, null, 1));
+  if (!VOICE.has) {
+    log(`голоса нет (content/vo/${name}.mp3) — ролик ${V3 ? 'без голоса' : 'с подписями'}; текст для озвучки — content/vo/${name}.txt`);
   } else {
-    const src = [...new Set(phrases.map((p) => p.file))];
+    const phrases = VOICE.phrases, rep = VOICE.rep, src = VOICE.src;
     // громкость: пик каждого файла голоса → −3 dB (+ vo.db)
-    const peak = Object.fromEntries(src.map((f) => [f, parseFloat(/max_volume: (-?[\d.]+) dB/.exec(ff(['-i', f, '-af', 'volumedetect']))?.[1] ?? '-3')]));
+    const peak = Object.fromEntries(src.map((f) => [f, parseFloat(/max_volume: (-?[\d.]+) dB/.exec(ffq(['-i', f, '-af', 'volumedetect']))?.[1] ?? '-3')]));
     const a = ['-y', '-v', 'error'];
     if (withFile.length) a.push('-i', wav); else a.push('-f', 'lavfi', '-t', String(dur), '-i', 'anullsrc=r=48000:cl=stereo');
-    const fl = [], rep = [];
+    const fl = [];
     phrases.forEach((p, k) => {
-      const sl = slots[k], len = p.to - p.from;
-      let tempo = 1;
-      if (phrases.length > 1 && len > sl.room) {
-        tempo = Math.min(cfg.max_tempo ?? 1.12, len / sl.room);
-        if (len / tempo > sl.room + 0.03) warn(`голос: фраза ${sl.step} длится ${len.toFixed(2)} с, в шаге места ${sl.room} с — не помещается даже с ускорением ×${tempo.toFixed(2)}: удлинить шаг или сократить фразу`);
-        else warn(`голос: фраза ${sl.step} (${len.toFixed(2)} с) ускорена ×${tempo.toFixed(2)}, чтобы поместиться в шаг (${sl.room} с)`);
-      }
+      const r = rep[k], tempo = r.tempo;
       a.push('-i', p.file);
-      const ms = Math.round(sl.at * 1000), g = (cfg.db ?? 0) - 3 - peak[p.file];
+      const ms = Math.round(r.at * 1000), g = (cfg.db ?? 0) - 3 - peak[p.file];
       fl.push(`[${k + 1}:a]atrim=${p.from.toFixed(3)}:${p.to.toFixed(3)},asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo,${tempo > 1 ? `atempo=${tempo.toFixed(4)},` : ''}afade=t=in:st=0:d=0.02,volume=${g.toFixed(2)}dB,acompressor=threshold=0.12:ratio=3:attack=5:release=120:makeup=2,adelay=${ms}|${ms}[v${k}]`);
-      rep.push({ step: sl.step, at: sl.at, file_from: +p.from.toFixed(3), file_to: +p.to.toFixed(3), len: +len.toFixed(3), room: sl.room, tempo: +tempo.toFixed(3), text: sl.text });
     });
     fl.push(`${phrases.map((_, k) => `[v${k}]`).join('')}${phrases.length > 1 ? `amix=inputs=${phrases.length}:normalize=0:duration=longest,` : ''}apad=whole_dur=${dur},atrim=0:${dur},asplit=2[vo][key]`);
     // звуки событий под голосом тише: сжатие по голосу (замер: −6…−7 dB при голосе с пиком −3 dB), отпускает за 0,35 с
@@ -576,9 +732,7 @@ if (STEPS.length) {
     fl.push(`[duck][vo]amix=inputs=2:normalize=0:duration=first,alimiter=limit=0.9,apad=whole_dur=${dur}[out]`);
     mixWav = path.join(HERE, '.props', `${name}-mix.wav`);
     run('ffmpeg', [...a, '-filter_complex', fl.join(';'), '-map', '[out]', '-t', String(dur), '-c:a', 'pcm_s16le', mixWav]);
-    const rel = src.map((f) => path.relative(REPO, f));
-    fs.writeFileSync(voFile, JSON.stringify({ name, voice: rel, split: many.length ? 'files' : cfg.cuts ? 'cuts' : 'auto', phrases: rep }, null, 1));
-    log(`голос: ${phrases.length} фраз (${rel.join(', ')}) → в звук ролика, события под голосом тише; тайминги — ${path.relative(REPO, voFile)}`);
+    log(`голос: ${phrases.length} ${VOICE.json.split === 'whole' ? 'кусок (v3, одним куском)' : 'фраз'} (${VOICE.json.voice.join(', ')}) → в звук ролика, события под голосом тише; тайминги — ${path.relative(REPO, voFile)}`);
   }
 }
 // громкость ролика ("loudness": -15): весь звук приводится к этой громкости (LUFS) одним усилением + ограничитель пиков −1,5 dB.
@@ -680,4 +834,12 @@ if (Z) {
   console.table(rows);
   log(`плавность: повторов кадров ${rep} · 10 кадров подряд с ${zt.toFixed(2)} с → ${path.relative(REPO, strip)}`);
   if (warns.length) console.log('ВНИМАНИЕ:\n- ' + warns.join('\n- '));
+}
+
+// ---------- ритм по готовому ролику: R8–R10 (движение кадра, логика work/motion-ref/_tools/ours.py) ----------
+// Сводка R1–R15 — content/out/<имя>-rhythm.json; у v3 красное = код 1 (ролик лежит, но к посту не готов), --draft — предупреждения.
+if (!opt('--frames')) {
+  const m = measureMotion(mp4);
+  if (m) log(`движение кадра: средняя разница ${m.mean} (R8 ≥ 2,5), живых ${Math.round(m.live * 100)} % / мёртвых ${Math.round(m.dead * 100)} % (R9), стоп-кадров ${Math.round(m.still * 100)} %, самый длинный ${m.still_run} с (R10)`);
+  if (reportRhythm([...rErr, ...checkMotionRules(m)], m, true)) process.exit(1);
 }

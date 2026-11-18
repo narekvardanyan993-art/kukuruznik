@@ -1,0 +1,49 @@
+{
+  "name": "v3-test",
+  "engine": "remotion",
+  "build": "python3 tools/build_video.py content/scenes/v3-test.json",
+  "title": "Эталон шаблона v3 (18.11): 10 с, 8 планов, 8 приёмов азбуки MOTION-V3 §4 — сборка обязана быть зелёной по R1–R15. Не для поста.",
+  "fps": 60,
+  "size": [1080, 1920],
+  "zone": "tiktok-2026",
+  "seed": 3,
+  "source": "Фото: tests/lenin/gallery-source (lenin-1940s, stamp-1978, removal-1991-*; авторы — tests/lenin/sources). Рисунки: tests/lenin/frames/lenin_1*.webp (Gemini, слои станка). Факты — lenin-story-02 (вычитаны).",
+  "bg": { "paper": "repo:engine/paper/old-paper-1.webp", "grid": 60 },
+  "brand": { "accent": "#A3262E" },
+  "room": { "db": -31, "lowpass": 380 },
+  "soft": { "lowpass": 4500 },
+  "vo": { "at": 0.05, "duck_threshold": 0.05, "duck_ratio": 4 },
+  "v3": { "snap": 0.12 },
+  "story": {
+    "message": "Памятник Ленину в Ереване: медная статуя на гранитном постаменте, в 1991-м его сняли — но он снова есть на chka.am.",
+    "path": "вопрос «из чего он?» → медь → гранит → снят в 1991 → «Չկա, բայց կա»",
+    "stranger": {
+      "1": "Видит памятник и вопрос «Из чего сделан?».",
+      "3": "Понял: ролик про то, как устроен памятник; статуя медная.",
+      "10": "Знает: медь и гранит, снят в 1991-м, а на chka.am он есть."
+    },
+    "steps": [
+      { "id": "what", "at": 0.0, "dur": 2.0, "thought": "Вопрос: из чего памятник.", "caption": "Ինչի՞ց էր *արձանը*", "caption_ru": "Из чего была статуя?", "vo": "Ինչի՞ց էր սարքված այս արձանը", "vo_ru": "Из чего была сделана эта статуя?" },
+      { "id": "copper", "at": 2.0, "dur": 2.0, "thought": "Статуя медная.", "caption": "Արձանը՝ *պղնձից*", "caption_ru": "Статуя — из меди", "vo": "Արձանը պղնձից էր", "vo_ru": "Статуя была из меди" },
+      { "id": "granite", "at": 4.0, "dur": 2.0, "thought": "Постамент гранитный.", "caption": "Պատվանդանը՝ *գրանիտից*", "caption_ru": "Постамент — из гранита", "vo": "Պատվանդանը՝ գրանիտից", "vo_ru": "Постамент — из гранита" },
+      { "id": "removed", "at": 6.0, "dur": 2.0, "thought": "В 1991-м статую сняли.", "caption": "*1991*՝ հանեցին", "caption_ru": "1991: сняли", "vo": "1991-ին այն հանեցին", "vo_ru": "В 1991 её сняли" },
+      { "id": "here", "at": 8.0, "dur": 2.4, "thought": "Нет, но есть: chka.am.", "caption": "Չկա, բայց *կա*", "caption_ru": "Нет, но есть", "vo": "Չկա, բայց կա։", "vo_ru": "Нет, но есть." }
+    ]
+  },
+  "plans": [
+    { "key": "push", "dur": 0.95, "dir": "out", "src": "repo:tests/lenin/gallery-source/lenin-1940s.jpg", "box": [190, 560, 890, 1576],
+      "focus": [0.5, 0.08, 3], "whole": [0.5, 0.5, 1.0], "text": "*Ինչի՞ց*", "big": true, "tpos": "high" },
+    { "key": "cutout", "dur": 1.14, "src": { "file": "repo:tests/lenin/gallery-source/lenin-1940s.jpg", "look": { "sepia": 0.7 } },
+      "cut": "repo:tests/lenin/frames/lenin_1_building.webp", "box": [240, 560, 840, 1627], "window_at": [600, 900], "r": 230,
+      "text": "այս *արձանը*", "tpos": "left" },
+    { "key": "split", "dur": 1.58, "cut": "repo:tests/lenin/frames/lenin_1_building.webp", "box": [240, 560, 840, 1627], "cut_y": 0.375, "gap": 90,
+      "labels": ["պղինձ", "գրանիտ"], "label_x": 160, "text": "Արձանը՝ *պղնձից*", "tpos": "right" },
+    { "key": "slam", "dur": 1.08, "src": "repo:tests/lenin/frames/lenin_1.webp", "text": "Պատվանդանը՝ *գրանիտից*", "tpos": "mid" },
+    { "key": "panels", "dur": 0.83, "srcs": ["repo:tests/lenin/frames/lenin_1.webp", "repo:tests/lenin/frames/lenin_1_night.webp", { "file": "repo:tests/lenin/frames/lenin_1_snow.webp", "under": "repo:tests/lenin/frames/lenin_1.webp", "blend": "screen" }],
+      "box": [190, 560, 890, 1804], "from": [0.62, 0.42, 1.12], "to": [0.62, 0.42, 1.2], "text": "Ցերեկ, գիշեր, *ձյուն*", "tpos": "left" },
+    { "key": "count", "dur": 1.27, "years": ["1940", "1991"], "per": 0.45, "label": "Երևան" },
+    { "key": "stack", "dur": 1.61, "srcs": ["repo:tests/lenin/gallery-source/removal-1991-crane.jpg", "repo:tests/lenin/gallery-source/removal-1991-truck.jpg", "repo:tests/lenin/gallery-source/removal-1991-square.jpg"],
+      "text": "*հանեցին*", "big": true, "tpos": "high", "accent": true, "accent_at": 0.6 },
+    { "key": "type", "dur": 1.94, "typed": "chka.am", "typed_accent": true, "field": [150, 640, 930, 780], "underline": true, "text": "Չկա, բայց *կա*", "tpos": "high" }
+  ]
+}

@@ -8,9 +8,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)), REPO = path.resolve(HERE, '../..');
+// ffmpeg / ffprobe — из _bin репозитория (как у tools/build_video.py): без них сборщик падает на первой картинке
+const env = { ...process.env, PATH: `${path.join(REPO, '_bin')}${path.delimiter}/opt/homebrew/bin:/usr/local/bin:${process.env.PATH}` };
 const load = (n) => JSON.parse(fs.readFileSync(path.join(REPO, 'content/scenes', `${n}.json`), 'utf8'));
 const check = (S) => {
-  const r = spawnSync('node', [path.join(HERE, 'build.mjs'), '--check', '--stdin'], { input: JSON.stringify(S), encoding: 'utf8', cwd: REPO });
+  const r = spawnSync('node', [path.join(HERE, 'build.mjs'), '--check', '--stdin'], { input: JSON.stringify(S), encoding: 'utf8', cwd: REPO, env });
   return { code: r.status, out: (r.stdout ?? '') + (r.stderr ?? '') };
 };
 const edit = (fn) => { const S = load('story-pogos-03'); fn(S); return S; };

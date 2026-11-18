@@ -1,0 +1,27 @@
+{
+  "name": "v3-abc",
+  "engine": "remotion",
+  "build": "python3 tools/build_video.py content/scenes/v3-abc.json --draft",
+  "title": "Смотр азбуки v3, часть 2 (18.11): остальные 10 приёмов MOTION-V3 §4, которых нет в v3-test (gather, ticker, iris, match, tilt3d, screen, inline, compare, loupe, orbit). Без голоса и сюжета — собирать с --draft; проверка, что приёмы рисуются, а не эталон ритма. Не для поста.",
+  "fps": 60,
+  "size": [1080, 1920],
+  "zone": "tiktok-2026",
+  "seed": 5,
+  "source": "Фото: tests/lenin/gallery-source (авторы — tests/lenin/sources). Рисунки: tests/lenin/frames, tests/pogos-petros/frames (Gemini, слои станка). Запись сайта: content/raw/site-tour-01.mp4.",
+  "bg": { "paper": "repo:engine/paper/old-paper-1.webp", "grid": 60 },
+  "brand": { "accent": "#A3262E" },
+  "room": { "db": -31, "lowpass": 380 },
+  "soft": { "lowpass": 4500 },
+  "plans": [
+    { "key": "gather", "dur": 1.2, "src": "repo:tests/lenin/gallery-source/stamp-1978.jpg", "text": "Հանրապետության *հրապարակ*", "tpos": "mid" },
+    { "key": "ticker", "dur": 1.4, "src": "repo:tests/lenin/frames/lenin_1_bg.webp", "cut": "repo:tests/lenin/frames/lenin_1_building.webp", "word": "ԱՐՁԱՆ", "box": [190, 560, 890, 1804], "text": "*արձանը*", "tpos": "high" },
+    { "key": "iris", "dur": 1.2, "src": "repo:tests/lenin/gallery-source/stamp-1978.jpg", "box": [190, 640, 890, 1200], "iris_at": [540, 900], "text": "*1938*՝ մրցույթ", "tpos": "top" },
+    { "key": "match", "dur": 1.2, "src": "repo:tests/lenin/gallery-source/lenin-1940s.jpg", "src2": "repo:tests/lenin/frames/lenin_1.webp", "box": [190, 560, 890, 1804], "a_at": [540, 900], "b_at": [600, 820], "text": "արձանը *բացվեց*", "tpos": "left" },
+    { "key": "tilt3d", "dur": 1.4, "src": "repo:tests/lenin/gallery-source/stamp-1978.jpg", "text": "*հրապարակը*", "tpos": "high" },
+    { "key": "screen", "dur": 1.5, "src": { "file": "repo:content/raw/site-tour-01.mp4", "crop": [0, 150, 1180, 2406], "segs": [{ "from": 0.55, "to": 2.05, "rate": 1 }] }, "tap": [0.9, 0.5, 0.55], "text": "*chka.am*", "tpos": "top" },
+    { "key": "inline", "dur": 1.4, "isrc": "repo:tests/lenin/gallery-source/removal-1991-square.jpg", "ipin": [0.5, 0.55, 1.6], "text": "հրապարակում [] *շատ* մարդ", "tpos": "mid" },
+    { "key": "compare", "dur": 1.4, "src": "repo:tests/lenin/gallery-source/lenin-1940s.jpg", "src2": "repo:tests/lenin/frames/lenin_1.webp", "labels": ["1940", "chka.am"], "text": "Չկա, բայց *կա*", "tpos": "top" },
+    { "key": "loupe", "dur": 1.2, "src": "repo:tests/lenin/frames/lenin_1.webp", "point": [0.72, 0.24], "text": "*պղինձ*", "tpos": "high" },
+    { "key": "orbit", "dur": 1.5, "srcs": ["repo:tests/lenin/frames/lenin_1.webp", "repo:tests/pogos-petros/frames/pogos_a.webp", "repo:kukuruznik/gallery-source/facade.jpg", "repo:tests/lenin/gallery-source/stamp-1978.jpg", "repo:tests/pogos-petros/frames/pogos_b.webp"], "text": "Երևանի *չկա*-ները", "tpos": "top" }
+  ]
+}

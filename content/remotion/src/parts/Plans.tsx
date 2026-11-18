@@ -1,0 +1,591 @@
+// Монтаж v3 (18.11): планы поверх шагов сюжета — docs/MOTION-V3.md §4 (азбука 18 приёмов), §7.
+// Сценарий: "plans": [{ key, dur, … }] → plans.mjs (значения по умолчанию из §4, места, звуки, слои) → сюда.
+// Код двигает, режет, маскирует; всё видимое внутри картинок — рисунки Gemini (и слои станка), архивное фото,
+// запись сайта. Графика вокруг (уголки, полосы, круг акцента, подписи) — brand.tsx.
+import React, { useContext, useMemo } from 'react';
+import { Img, staticFile } from 'remotion';
+import { IN, INOUT, IOS, OUT, clamp01, lerp, sh } from './ease';
+import { keyed } from './Card';
+import { FontCtx } from './Items';
+import { AccentBar, AccentDisc, BRAND, Corners, Label, Particles, SANS, SERIF, TYPE, Underline, frameShadow, inkShadow } from './brand';
+
+export type PImg = { path: string; w: number; h: number; kind?: 'image' | 'seq'; frames?: number; fps?: number; look?: { sepia?: number; gray?: number; dim?: number; blur?: number };
+  under?: PImg; blend?: string };   // слой станка поверх подложки: снег (_snow — белое на чёрном) = {"file": …_snow, "under": …день, "blend": "screen"}
+export type PWord = { s: string; big?: boolean; acc?: boolean; at: number; img?: boolean };
+export type PlanP = {
+  id: string; key: string; i: number; n: number; at: number; dur: number; vis: number;
+  tin: { type: string; dur: number; cx?: number; cy?: number; dir?: string };
+  tout: { type: string; dur: number; cx?: number; cy?: number; dir?: string };
+  src?: PImg; src2?: PImg; srcs?: PImg[]; cut?: PImg; isrc?: PImg;
+  cam?: (number | string)[][];        // [t, cx, cy, z, кривая?] — камера главной картинки (t от начала плана)
+  box: number[];                      // где лежит главная картинка [x0, y0, x1, y1] (кадр целиком = «под обрез»)
+  bleed: boolean;
+  text?: { words: PWord[]; box: number[]; mode: string; size: number; big: number; color?: string };
+  decor: { corners?: number[]; label?: string; label2?: string; particles?: boolean; num?: string };
+  lane?: { word: string; y: number; size: number; speed: number; o: number; dir: number };
+  accent: string;
+  p: Record<string, any>;             // параметры приёма (§4)
+  blur: number[][];                   // отрезки [от, до] (секунды плана), где включено размытие движения
+};
+
+const W = 1080, H = 1920;
+const url = (im: PImg, t = 0) => {
+  if (im.kind === 'seq') {
+    const n = im.frames ?? 1, i = Math.max(0, Math.min(n - 1, Math.floor(t * (im.fps ?? 30) + 1e-6)));
+    return staticFile(`${im.path}/${String(i).padStart(4, '0')}.jpg`);
+  }
+  return staticFile(im.path);
+};
+const lookOf = (lk?: PImg['look']) => {
+  if (!lk) return undefined;
+  const f: string[] = [];
+  if (lk.sepia) f.push(`sepia(${lk.sepia}) contrast(1.06)`);
+  if (lk.gray) f.push(`grayscale(${lk.gray})`);
+  if (lk.dim) f.push(`brightness(${1 - lk.dim})`);
+  if (lk.blur) f.push(`blur(${lk.blur}px)`);
+  return f.length ? f.join(' ') : undefined;
+};
+const camAt = (keys: (number | string)[][] | undefined, t: number) => {
+  if (!keys?.length) return { cx: 0.5, cy: 0.5, z: 1 };
+  const K = keys.map(([kt, a, b, z, e]) => ({ t: +kt, a: +a, b: +b, z: +z, e: e as string | undefined }));
+  return { cx: keyed(K, t, (k) => k.a), cy: keyed(K, t, (k) => k.b), z: keyed(K, t, (k) => k.z) };
+};
+
+/** Картинка в окне [x0,y0,x1,y1] по камере (cover, без полос фона); размер картинки постоянный — приближение только transform. */
+const Pic: React.FC<{ im: PImg; box: number[]; cam: { cx: number; cy: number; z: number }; t?: number; radius?: number; shadow?: string; fit?: 'cover' | 'contain'; style?: React.CSSProperties; clip?: string }> = ({ im, box, cam, t = 0, radius = 0, shadow, fit = 'cover', style, clip }) => {
+  const bw = box[2] - box[0], bh = box[3] - box[1];
+  const s0 = fit === 'contain' ? Math.min(bw / im.w, bh / im.h) : Math.max(bw / im.w, bh / im.h);
+  const dw = im.w * s0 * cam.z, dh = im.h * s0 * cam.z;
+  let left = bw / 2 - cam.cx * dw, top = bh / 2 - cam.cy * dh;
+  if (fit === 'cover') { left = Math.min(0, Math.max(bw - dw, left)); top = Math.min(0, Math.max(bh - dh, top)); }
+  return (
+    <div style={{ position: 'absolute', left: box[0], top: box[1], width: bw, height: bh, overflow: 'hidden', borderRadius: radius, boxShadow: shadow, clipPath: clip, isolation: 'isolate', ...style }}>
+      {im.under ? <Img src={url(im.under, t)} style={{ position: 'absolute', left: 0, top: 0, width: dw / cam.z, height: dh / cam.z, maxWidth: 'none',
+        transform: `translate(${left}px, ${top}px) scale(${cam.z})`, transformOrigin: '0 0', filter: lookOf(im.under.look) }} /> : null}
+      <Img src={url(im, t)} style={{ position: 'absolute', left: 0, top: 0, width: dw / cam.z, height: dh / cam.z, maxWidth: 'none',
+        transform: `translate(${left}px, ${top}px) scale(${cam.z})`, transformOrigin: '0 0', filter: lookOf(im.look), mixBlendMode: (im.blend as any) ?? undefined }} />
+    </div>
+  );
+};
+
+// ---------- слова: мелкое связующее + крупное ключевое (slam / gather / line), раскладка по строкам с подгонкой ----------
+const measure = (() => { let cv: CanvasRenderingContext2D | null = null; return (s: string, font: string) => { cv = cv ?? document.createElement('canvas').getContext('2d')!; cv.font = font; return cv.measureText(s).width; }; })();
+type Line = { words: (PWord & { k: number })[]; big: boolean; size: number; h: number };
+const layout = (tx: NonNullable<PlanP['text']>, ready: number) => {
+  const [x0, y0, x1, y1] = tx.box; const bw = x1 - x0, bh = y1 - y0;
+  const lines: Line[] = [];
+  let cur: Line | null = null;
+  tx.words.forEach((w, k) => {
+    if (w.big) { lines.push({ words: [{ ...w, k }], big: true, size: tx.big, h: 0 }); cur = null; return; }
+    const sm = tx.size;
+    const wd = (ws: PWord[]) => measure(ws.map((q) => q.s).join(' '), `${TYPE.small.weight} ${sm}px ${TYPE.small.font}`) + (ws.some((q) => q.img) ? sm * 1.5 : 0);
+    if (cur && wd([...cur.words, w]) <= bw) cur.words.push({ ...w, k });
+    else { cur = { words: [{ ...w, k }], big: false, size: sm, h: 0 }; lines.push(cur); }
+  });
+  // крупное слово — до ширины окна; всё вместе — в высоту окна
+  for (const l of lines) if (l.big) {
+    const wd = measure(l.words[0].s, `${TYPE.big.weight} 100px ${TYPE.big.font}`) || 1;
+    l.size = Math.min(tx.big, (bw / wd) * 100 * 0.82);   // запас 18 %: слой плывёт (×1,11 и ±50 px) — буквы не уходят из зоны TikTok
+  }
+  const hOf = () => lines.reduce((a, l) => a + l.size * (l.big ? 1.02 : 1.25), 0);
+  const k = Math.min(1, bh / Math.max(1, hOf()));
+  for (const l of lines) { l.size *= k; l.h = l.size * (l.big ? 1.02 : 1.25); }
+  return { lines, total: hOf(), ready };
+};
+
+const Words: React.FC<{ P: PlanP; t: number; inline?: React.ReactNode }> = ({ P, t, inline }) => {
+  const ready = useContext(FontCtx);
+  const tx = P.text!;
+  const L = useMemo(() => layout(tx, ready), [tx, ready]);
+  const [x0, y0, x1, y1] = tx.box;
+  const mode = tx.mode;
+  // слой текста живёт весь план: лёгкий наезд и дрейф (у референсов текст не замирает)
+  // замер v3-test 18.11: дрейф 3,5 % / 10 px давал «мёртвое» удержание — теперь 7 % и 36 px, строки едут навстречу друг другу
+  const u = clamp01(t / Math.max(0.3, P.dur));
+  const drift = 1 + 0.07 * u;
+  const seedOf = (k: number) => { const x = Math.sin((k + 1) * 91.7 + P.i * 13.1) * 43758.5; return x - Math.floor(x); };
+  return (
+    <div style={{ position: 'absolute', left: x0, top: y0, width: x1 - x0, height: y1 - y0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
+      transform: `scale(${drift}) translateY(${-36 * u}px)` }}>
+      {L.lines.map((l, li) => (
+        <div key={li} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: l.h, whiteSpace: 'nowrap',
+          transform: `translateX(${(li % 2 ? 1 : -1) * (P.i % 2 ? -1 : 1) * 40 * (u - 0.5) * 0.5}px)` }}>
+          {l.words.map((w) => {
+            const u = t - w.at;
+            if (u < 0) return <span key={w.k} style={{ display: 'inline-block', width: 0 }} />;
+            let tf = '', o = 1, bl = 0;
+            if (mode === 'gather') {
+              // слова врассыпную (±300 px, наклон ±8°, размытие 10 px) → слетаются за 0,3 с, задержки 0–0,08 с
+              const d = clamp01((u - seedOf(w.k) * 0.08) / 0.3), e = OUT(d);
+              const dx = (seedOf(w.k + 7) - 0.5) * 600, dy = (seedOf(w.k + 3) - 0.5) * 600, r = (seedOf(w.k + 5) - 0.5) * 16;
+              tf = `translate(${lerp(dx, 0, e)}px, ${lerp(dy, 0, e)}px) rotate(${lerp(r, 0, e)}deg)`; bl = lerp(10, 0, e); o = clamp01(d * 4);
+            } else {
+              // удар: 0,18 с — масштаб 1,15 → 1, размытие 8 → 0, сдвиг 20 px (slam); мягче у подписей других приёмов
+              const dd = mode === 'slam' ? 0.18 : 0.22, e = OUT(clamp01(u / dd));
+              tf = `translateY(${lerp(20, 0, e)}px) scale(${lerp(mode === 'slam' ? 1.15 : 1.08, 1, e)})`; bl = lerp(8, 0, e); o = clamp01(u / 0.06);
+            }
+            const color = w.acc ? P.accent : tx.color ?? BRAND.ink;
+            const font = l.big ? `${TYPE.big.weight} ${l.size}px/1 ${TYPE.big.font}` : `${TYPE.small.weight} ${l.size}px/1.1 ${TYPE.small.font}`;
+            return (
+              <span key={w.k} style={{ display: 'inline-block', margin: `0 ${l.size * 0.14}px`, font, color, opacity: o, transform: tf, filter: bl > 0.3 ? `blur(${bl}px)` : undefined,
+                textShadow: inkShadow(l.big ? 1.4 : 1), letterSpacing: l.big ? '-0.01em' : '0' }}>
+                {w.img ? inline : w.s}
+              </span>
+            );
+          })}
+        </div>
+      ))}
+    </div>
+  );
+};
+
+/** Огибающая планового входа слова-акцента: когда подчёркивание. */
+const accentAt = (P: PlanP) => (P.text?.words.find((w) => w.acc)?.at ?? 0) + 0.18;
+
+// ---------- приёмы ----------
+type KP = { P: PlanP; t: number };
+
+const SlamK: React.FC<KP> = ({ P, t }) => {
+  const tx = P.text!;
+  const bx = tx.box;
+  return (
+    <>
+      {P.src ? <Pic im={{ ...P.src, look: { blur: 14, dim: 0.05, ...(P.src.look ?? {}) } }} box={[0, 0, W, H]} cam={camAt(P.cam, t)} style={{ opacity: 0.35 }} /> : null}
+      <AccentBar x0={bx[0] + 30} x1={bx[2] - 30} y={(bx[1] + bx[3]) / 2 + (bx[3] - bx[1]) * 0.33} h={18} t={t} at={accentAt(P)} color={P.accent} o={0.9} />
+      <Words P={P} t={t} />
+    </>
+  );
+};
+
+const GatherK: React.FC<KP> = ({ P, t }) => (
+  <>
+    {P.src ? <Pic im={{ ...P.src, look: { blur: 10, ...(P.src.look ?? {}) } }} box={[0, 0, W, H]} cam={camAt(P.cam, t)} style={{ opacity: P.p.bg_o ?? 0.45 }} /> : null}
+    <Words P={P} t={t} />
+  </>
+);
+
+const TickerK: React.FC<KP> = ({ P, t }) => {
+  const word = String(P.p.word ?? '');
+  const sz = P.p.size ?? 380, sp = P.p.speed ?? 320, dir = P.p.dir ?? -1;
+  const y = P.p.y ?? 1020;
+  const x = P.p.x0 ?? (dir < 0 ? 60 : -1500);   // лента — слово три раза подряд, едет линейно весь план
+  const cam = camAt(P.cam, t);
+  return (
+    <>
+      {P.src ? <Pic im={P.src} box={P.box} cam={cam} /> : null}
+      <div style={{ position: 'absolute', left: x, top: y - sz * 0.55, whiteSpace: 'nowrap', font: `${TYPE.big.weight} ${sz}px/1.1 ${SANS}`, color: P.accent, opacity: P.p.o ?? 0.26,
+        transform: `translateX(${dir < 0 ? -sp * t : sp * t}px)` }}>{`${word}  ${word}  ${word}`}</div>
+      {P.cut ? <Pic im={P.cut} box={P.box} cam={{ ...cam, z: cam.z * (1 + 0.04 * clamp01(t / P.dur)) }} fit="cover" style={{ filter: `drop-shadow(0 18px 26px ${sh(0.35)})` }} /> : null}
+      {P.text ? <Words P={P} t={t} /> : null}
+    </>
+  );
+};
+
+/** Окно-маска растёт из точки 0 → 1 за 0,35 с; в окне — другая картинка; поверх — вырезка здания, входит на 0,08 с позже снизу на 40 px. */
+const CutoutK: React.FC<KP> = ({ P, t }) => {
+  const [wx, wy] = P.p.window_at ?? [540, 1000];
+  const r = P.p.r ?? 380;
+  const p = OUT(clamp01(t / 0.35));
+  const cam = camAt(P.cam, t);
+  const shape = P.p.shape ?? 'circle';
+  const R = r * p;
+  // окно — в координатах картинки (её прямоугольник P.box)
+  const bx = wx - P.box[0], by = wy - P.box[1], bw = P.box[2] - P.box[0], bh = P.box[3] - P.box[1];
+  const clip = shape === 'circle' ? `circle(${R}px at ${bx}px ${by}px)` : `inset(${by - R * 1.2}px ${bw - bx - R * 0.9}px ${bh - by - R * 1.2}px ${bx - R * 0.9}px round 18px)`;
+  const cq = OUT(clamp01((t - 0.08) / 0.3));
+  // уход вырезки вверх за кадр (план 19 §8): "cut_out": t — с какой секунды плана
+  const up = P.p.cut_out !== undefined ? IN(clamp01((t - P.p.cut_out) / 0.35)) : 0;
+  return (
+    <>
+      <AccentDisc x={wx} y={wy} r={r + 26} t={t} color={P.accent} o={0.95} />
+      {P.src ? <Pic im={P.src} box={P.box} cam={cam} clip={clip} /> : null}
+      {P.cut ? <Pic im={P.cut} box={P.box} cam={{ cx: 0.5, cy: 0.5, z: 1 + 0.05 * clamp01(t / P.dur) }} style={{ transform: `translateY(${lerp(40, 0, cq) - 70 * clamp01(t / P.dur) - 1400 * up}px)`, opacity: clamp01((t - 0.08) / 0.08), filter: `drop-shadow(0 20px 28px ${sh(0.4)})` }} /> : null}
+      {P.text ? <Words P={P} t={t} /> : null}
+    </>
+  );
+};
+
+const FramedPic: React.FC<{ P: PlanP; t: number; im?: PImg }> = ({ P, t, im }) => (
+  <Pic im={im ?? P.src!} box={P.box} cam={camAt(P.cam, t)} t={t} radius={P.bleed ? 0 : 18} shadow={P.bleed ? undefined : frameShadow(0)} />
+);
+
+const IrisK: React.FC<KP> = ({ P, t }) => (<><FramedPic P={P} t={t} />{P.text ? <Words P={P} t={t} /> : null}</>);
+const PushK: React.FC<KP> = IrisK;
+
+const MatchK: React.FC<KP> = ({ P, t }) => {
+  // предмет плана A (src) уменьшается и едет в точку предмета плана B (src2), B раскрывается из этой точки — 0,45 с
+  const d = P.p.match_dur ?? 0.45;
+  const e = INOUT(clamp01(t / d));
+  const [ax, ay] = P.p.a_at ?? [540, 960], [bx, by] = P.p.b_at ?? [540, 960];
+  const s = lerp(1, P.p.a_scale ?? 0.16, e);
+  const R = lerp(0, 1500, OUT(clamp01((t - d * 0.45) / (d * 0.9))));
+  return (
+    <>
+      {P.src2 ? <Pic im={P.src2} box={P.box} cam={camAt(P.cam, Math.max(0, t - d))} clip={`circle(${R}px at ${bx}px ${by}px)`} /> : null}
+      {P.src && e < 0.999 ? (
+        <div style={{ position: 'absolute', inset: 0, transformOrigin: `${ax}px ${ay}px`, transform: `translate(${(bx - ax) * e}px, ${(by - ay) * e}px) scale(${s})`, opacity: 1 - clamp01((e - 0.8) / 0.2) }}>
+          <Pic im={P.src} box={[0, 0, W, H]} cam={{ cx: 0.5, cy: 0.5, z: 1.05 }} />
+        </div>
+      ) : null}
+      {P.text ? <Words P={P} t={t} /> : null}
+    </>
+  );
+};
+
+/** Полосы-шторки: n полос разных версий одного рисунка (день / ночь / снег) въезжают по очереди: 0,18 с, нахлёст 0,08 с. */
+const PanelsK: React.FC<KP> = ({ P, t }) => {
+  const S = P.srcs ?? [];
+  const n = S.length, step = (P.p.strip ?? 0.18) - (P.p.overlap ?? 0.08);
+  const cam = camAt(P.cam, t);
+  const [x0, y0, x1, y1] = P.box, sw = (x1 - x0) / n;
+  return (
+    <>
+      {S.map((im, k) => {
+        const u = OUT(clamp01((t - k * step) / (P.p.strip ?? 0.18)));
+        if (u <= 0) return null;
+        const from = k % 2 ? 1 : -1;   // через одну — сверху и снизу
+        const clip = `inset(0 ${x1 - (x0 + (k + 1) * sw)}px 0 ${x0 + k * sw - x0}px)`;
+        return (
+          <div key={k} style={{ position: 'absolute', inset: 0, transform: `translateY(${from * (1 - u) * (y1 - y0)}px)` }}>
+            <Pic im={im} box={P.box} cam={{ ...cam, cy: cam.cy + 0.01 * k * Math.sin(t * 2) }} clip={clip} />
+          </div>
+        );
+      })}
+      {S.map((_, k) => k ? <div key={`l${k}`} style={{ position: 'absolute', left: x0 + k * sw - 3, top: y0, width: 6, height: y1 - y0, background: BRAND.paper2, boxShadow: `0 0 12px ${sh(0.3)}`, opacity: clamp01((t - k * step - 0.1) / 0.1) }} /> : null)}
+      {(P.p.labels ?? []).map((s: string, k: number) => (
+        <Label key={`t${k}`} x={x0 + k * sw + sw / 2 - 60} y={(P.p.labels_y ?? 1330)} text={s} t={t} delay={k * step + 0.12} color={BRAND.paper2} size={44} />
+      ))}
+      {P.text ? <Words P={P} t={t} /> : null}
+    </>
+  );
+};
+
+/** Стопка карточек: фото влетают по одному (шаг 0,25–0,35 с, вход 0,25 с), ложатся со сдвигом и наклоном ±3°, нижние отступают. */
+const StackK: React.FC<KP> = ({ P, t }) => {
+  const S = (P.srcs ?? []).slice(0, 4);
+  const step = P.p.step ?? 0.3;
+  const [x0, y0, x1, y1] = P.box, bw = x1 - x0, bh = y1 - y0;
+  return (
+    <>
+      {S.map((im, k) => {
+        const u = t - k * step;
+        if (u < 0) return null;
+        const e = OUT(clamp01(u / 0.25));
+        const above = S.filter((_, j) => j > k && t - j * step > 0).length;
+        const sc = Math.pow(0.94, above) * lerp(1.12, 1, e);
+        const rot = [-3, 2.4, -1.6, 3][k] + 0.4 * Math.sin(t * 1.6 + k);
+        const from = k % 2 ? [520, 260] : [-520, 340];
+        const dx = [-24, 22, -12, 16][k] - above * 8, dy = [-18, 12, 20, -8][k] - above * 26;
+        return (
+          <div key={k} style={{ position: 'absolute', left: x0, top: y0, width: bw, height: bh, transform: `translate(${lerp(from[0], dx, e)}px, ${lerp(from[1], dy, e)}px) rotate(${lerp(rot * 3, rot, e)}deg) scale(${sc})`,
+            filter: e < 0.98 ? `blur(${lerp(6, 0, e)}px)` : undefined }}>
+            <div style={{ position: 'absolute', inset: 0, background: BRAND.paper2, borderRadius: 14, boxShadow: frameShadow(1 - e + 0.25 * above), padding: 16, boxSizing: 'border-box' }}>
+              <Pic im={im} box={[16, 16, bw - 16, bh - 16]} cam={{ cx: 0.5, cy: 0.5, z: 1 + 0.04 * clamp01(u / 1.5) }} radius={6} />
+              <div style={{ position: 'absolute', inset: 0, borderRadius: 14, background: `rgba(42,36,32,${0.1 * above})` }} />
+            </div>
+          </div>
+        );
+      })}
+      {P.text ? <Words P={P} t={t} /> : null}
+    </>
+  );
+};
+
+/** Наклонная плоскость: карточка в перспективе rx 20–35°, ry ±15°, камера скользит вдоль 300–500 px; уходит по своей оси. */
+const Tilt3dK: React.FC<KP> = ({ P, t }) => {
+  const rx = P.p.rx ?? 28, ry = P.p.ry ?? -12, slide = P.p.slide ?? 400;
+  const u = clamp01(t / P.dur);
+  const [x0, y0, x1, y1] = P.box;
+  return (
+    <>
+      <div style={{ position: 'absolute', inset: 0, perspective: 1600, perspectiveOrigin: `540px ${(y0 + y1) / 2 - 200}px` }}>
+        <div style={{ position: 'absolute', left: x0, top: y0, width: x1 - x0, height: y1 - y0, transformStyle: 'preserve-3d',
+          transform: `rotateX(${rx}deg) rotateY(${ry}deg) translateX(${lerp(slide / 2, -slide / 2, INOUT(u))}px) translateZ(${lerp(-60, 40, u)}px)` }}>
+          <Pic im={P.src!} box={[0, 0, x1 - x0, y1 - y0]} cam={camAt(P.cam, t)} radius={14} shadow={frameShadow(0.6)} />
+        </div>
+      </div>
+      {P.text ? <Words P={P} t={t} /> : null}
+    </>
+  );
+};
+
+/** Сайт крупно: запись экрана (кадры) в рамке телефона, камера летит к месту тапа; тап-кольцо на главное нажатие. */
+const ScreenK: React.FC<KP> = ({ P, t }) => {
+  const [x0, y0, x1, y1] = P.box, bw = x1 - x0, bh = y1 - y0, m = 22;
+  const tap = P.p.tap as number[] | undefined;    // [t, x, y] — x, y доли экрана
+  const cam = camAt(P.cam, t);
+  const tr = tap ? clamp01((t - tap[0]) / 0.5) : 0;
+  return (
+    <>
+      <div style={{ position: 'absolute', left: x0, top: y0, width: bw, height: bh, borderRadius: 64, background: 'linear-gradient(160deg, #3a332d 0%, #1f1b18 45%, #2b2520 100%)', boxShadow: frameShadow(0.4),
+        transform: `translateY(${6 * Math.sin(t * 2.1)}px) rotate(${0.4 * Math.sin(t * 1.3)}deg)` }}>
+        <Pic im={P.src!} box={[m, m, bw - m, bh - m]} cam={cam} t={t} radius={46} />
+        {tap && t >= tap[0] && tr < 1 ? (
+          <div style={{ position: 'absolute', left: m + tap[1] * (bw - 2 * m) - 70, top: m + tap[2] * (bh - 2 * m) - 70, width: 140, height: 140, borderRadius: '50%',
+            border: `6px solid ${P.accent}`, transform: `scale(${lerp(0.4, 1.6, OUT(tr))})`, opacity: 1 - tr }} />
+        ) : null}
+      </div>
+      {P.text ? <Words P={P} t={t} /> : null}
+    </>
+  );
+};
+
+/** Набор: строка-поле, текст печатается по букве (0,05 с), курсор мигает, в конце — нажатие (поле «вдавливается»). */
+const TypeK: React.FC<KP> = ({ P, t }) => {
+  const s = String(P.p.typed ?? '');
+  const per = P.p.per ?? 0.05, t0 = P.p.type_at ?? 0.12;
+  const n = Math.max(0, Math.min(s.length, Math.floor((t - t0) / per) + 1));
+  const [x0, y0, x1, y1] = P.p.field ?? [150, 860, 930, 1000];
+  const pin = OUT(clamp01(t / 0.25));
+  const enter = t0 + s.length * per + 0.12;
+  const press = t > enter ? Math.sin(clamp01((t - enter) / 0.18) * Math.PI) : 0;
+  const fs = P.p.size ?? 84;
+  const acc = !!P.p.typed_accent;
+  return (
+    <>
+      <div style={{ position: 'absolute', left: x0, top: y0, width: x1 - x0, height: y1 - y0, borderRadius: (y1 - y0) / 2, background: BRAND.paper2,
+        boxShadow: frameShadow(1 - pin), transform: `translateY(${lerp(30, 0, pin)}px) scale(${lerp(0.94, 1, pin) * (1 - 0.03 * press)})`, opacity: clamp01(t / 0.08),
+        display: 'flex', alignItems: 'center', padding: `0 ${(y1 - y0) * 0.45}px`, boxSizing: 'border-box', border: `3px solid ${BRAND.ink}` }}>
+        <span style={{ font: `700 ${fs}px/1 ${SERIF}`, color: acc ? P.accent : BRAND.ink, whiteSpace: 'nowrap' }}>{s.slice(0, n)}</span>
+        <span style={{ display: 'inline-block', width: 6, height: fs * 0.95, marginLeft: 6, background: P.accent, opacity: Math.floor(t * 3.4) % 2 ? 0.15 : 1 }} />
+      </div>
+      {P.p.underline ? <Underline x0={x0 + 40} x1={x1 - 40} y={y1 + 34} t={t} at={enter} color={P.accent} /> : null}
+      {P.text ? <Words P={P} t={t} /> : null}
+    </>
+  );
+};
+
+/** Картинка в строке: кружок фото встаёт во фразу на место слова [] — высота 1,3 строки, входит каплей вместе со своим словом. */
+const InlineK: React.FC<KP> = ({ P, t }) => {
+  const sz = (P.text?.size ?? 64) * 1.3 * 1.25;
+  const w = P.text?.words.find((q) => q.img);
+  const u = w ? t - w.at : 0;
+  const sc = u <= 0 ? 0 : u < 0.11 ? 1.12 * OUT(u / 0.11) : u < 0.18 ? lerp(1.12, 0.96, (u - 0.11) / 0.07) : u < 0.25 ? lerp(0.96, 1, (u - 0.18) / 0.07) : 1;
+  const pin = P.p.ipin ?? [0.5, 0.5, 2];
+  const node = P.isrc ? (
+    <span style={{ display: 'inline-block', width: sz, height: sz, borderRadius: '50%', overflow: 'hidden', verticalAlign: 'middle', position: 'relative', transform: `scale(${sc})`, boxShadow: `0 0 0 5px ${BRAND.paper2}, ${frameShadow(0.3)}` }}>
+      <Pic im={P.isrc} box={[0, 0, sz, sz]} cam={{ cx: pin[0], cy: pin[1], z: pin[2] * (1 + 0.06 * clamp01(t / P.dur)) }} />
+    </span>
+  ) : null;
+  return <Words P={P} t={t} inline={node} />;
+};
+
+/** Год листается: разряды катятся как счётчик (меняются только разные), с размытием по вертикали; шаг 0,4–0,6 с. */
+const CountK: React.FC<KP> = ({ P, t }) => {
+  const seq: string[] = (P.p.years ?? ['1938']).map(String);
+  const per = P.p.per ?? 0.45, t0 = P.p.count_at ?? 0.05;
+  const sz = P.p.size ?? TYPE.count.size;
+  const [x0, y0, x1, y1] = P.p.box ?? [123, 820, 827, 1180];
+  const k = Math.max(0, Math.min(seq.length - 1, Math.floor((t - t0) / per)));
+  const u = clamp01((t - t0 - k * per) / 0.22);
+  const prev = seq[Math.max(0, k - (k > 0 && u < 1 ? 1 : 0))], cur = seq[k];
+  const len = Math.max(...seq.map((s) => s.length));
+  const pin = OUT(clamp01(t / 0.2));
+  return (
+    <>
+      <AccentBar x0={x0 + 20} x1={x1 - 20} y={(y0 + y1) / 2 + sz * 0.52} h={14} t={t} at={0.1} color={P.accent} />
+      <div style={{ position: 'absolute', left: x0, top: y0, width: x1 - x0, height: y1 - y0, display: 'flex', alignItems: 'center', justifyContent: 'center',
+        transform: `scale(${lerp(1.12, 1, pin) * (1 + 0.03 * clamp01(t / P.dur))})`, opacity: clamp01(t / 0.06) }}>
+        {Array.from({ length: len }, (_, d) => {
+          const a = prev[d] ?? '', b = cur[d] ?? '';
+          const roll = k > 0 && a !== b && u < 1;
+          const e = OUT(u);
+          const bl = roll ? 7 * Math.sin(Math.PI * e) : 0;   // разряд «смазан», пока катится
+          const cell = (s: string, y: number, o: number) => (
+            <span style={{ position: 'absolute', left: 0, right: 0, textAlign: 'center', transform: `translateY(${y}px) scaleY(${1 + 0.18 * bl / 7})`, opacity: o, filter: bl > 0.3 ? `blur(${bl}px)` : undefined }}>{s}</span>
+          );
+          return (
+            <span key={d} style={{ position: 'relative', display: 'inline-block', width: sz * 0.62, height: sz * 1.1, overflow: 'hidden', font: `${TYPE.count.weight} ${sz}px/1.1 ${SERIF}`, color: d >= len - 2 ? P.accent : BRAND.ink, textShadow: inkShadow(1.5) }}>
+              {roll ? <>{cell(a, -sz * 1.1 * e, 1 - e)}{cell(b, sz * 1.1 * (1 - e), e)}</> : cell(b, 0, 1)}
+            </span>
+          );
+        })}
+      </div>
+      {P.text ? <Words P={P} t={t} /> : null}
+    </>
+  );
+};
+
+/** Разрез: рисунок/вырезка режется по линии y; части разъезжаются (0,3 с на 60–120 px), у каждой своя подпись; съезд 0,2 с. */
+const SplitK: React.FC<KP> = ({ P, t }) => {
+  const cy = P.p.cut_y ?? 0.5, gap = P.p.gap ?? 90, at = P.p.split_at ?? 0.15;
+  const e = OUT(clamp01((t - at) / 0.3));
+  const back = P.p.close_at !== undefined ? IN(clamp01((t - P.p.close_at) / 0.2)) : 0;
+  const g = (gap * e + 40 * clamp01((t - at - 0.3) / Math.max(0.3, P.dur - at - 0.3))) * (1 - back);   // после разъезда части продолжают расходиться (удержание живое)
+  const [x0, y0, x1, y1] = P.box;
+  const yCut = y0 + (y1 - y0) * cy;
+  const im = P.cut ?? P.src!;
+  const cam = camAt(P.cam, t);
+  const fr = !P.cut;
+  const part = (top: boolean) => (
+    <div style={{ position: 'absolute', inset: 0, transform: `translateY(${top ? -g : g}px)`, clipPath: top ? `inset(0 0 ${H - yCut}px 0)` : `inset(${yCut}px 0 0 0)`,
+      filter: P.cut ? `drop-shadow(0 16px 22px ${sh(0.35)})` : undefined }}>
+      <Pic im={im} box={P.box} cam={cam} radius={fr ? 16 : 0} shadow={fr ? frameShadow(0.2) : undefined} />
+    </div>
+  );
+  const labs: string[] = P.p.labels ?? [];
+  return (
+    <>
+      {part(true)}{part(false)}
+      {labs[0] ? <Label x={P.p.label_x ?? 150} y={yCut - g - 120} text={labs[0]} t={t} delay={at + 0.2} color={P.accent} size={64} /> : null}
+      {labs[1] ? <Label x={P.p.label_x ?? 150} y={yCut + g + 60} text={labs[1]} t={t} delay={at + 0.28} color={P.accent} size={64} /> : null}
+      {P.text ? <Words P={P} t={t} /> : null}
+    </>
+  );
+};
+
+/** До/после шторкой, быстро: ручка проходит за 0,6 с, держит 0,8 с. Слева от ручки — src2 (наш рисунок), справа — src (фото). */
+const CompareK: React.FC<KP> = ({ P, t }) => {
+  const at = P.p.wipe_at ?? 0.1, d = P.p.wipe ?? 0.6;
+  const hx = lerp(P.p.from ?? 0.04, P.p.to ?? 0.96, IOS(clamp01((t - at) / d)));
+  const [x0, y0, x1, y1] = P.box;
+  const X = x0 + (x1 - x0) * hx;
+  const cam = camAt(P.cam, t);
+  return (
+    <>
+      <Pic im={P.src!} box={P.box} cam={cam} radius={P.bleed ? 0 : 16} shadow={P.bleed ? undefined : frameShadow(0)} />
+      <Pic im={P.src2!} box={P.box} cam={cam} radius={P.bleed ? 0 : 16} clip={`inset(0 ${x1 - X}px 0 0)`} />
+      <div style={{ position: 'absolute', left: X - 4, top: y0, width: 8, height: y1 - y0, background: BRAND.paper2, boxShadow: `0 0 16px ${sh(0.4)}` }} />
+      <div style={{ position: 'absolute', left: X - 40, top: (y0 + y1) / 2 - 40, width: 80, height: 80, borderRadius: '50%', background: BRAND.paper2, boxShadow: frameShadow(0.3),
+        display: 'flex', alignItems: 'center', justifyContent: 'center', font: `900 38px/1 ${SANS}`, color: BRAND.ink }}>‹ ›</div>
+      {P.p.labels ? <><Label x={x0 + 30} y={y1 - 90} text={P.p.labels[0]} t={t} delay={0.1} color={BRAND.paper2} size={48} /><Label x={x1 - 30} y={y1 - 90} text={P.p.labels[1]} t={t} delay={0.16} color={BRAND.paper2} size={48} align="right" /></> : null}
+      {P.text ? <Words P={P} t={t} /> : null}
+    </>
+  );
+};
+
+/** Лупа над деталью рисунка: вход каплей 0,25 с, ×2. */
+const LoupeK: React.FC<KP> = ({ P, t }) => {
+  const [fx, fy] = P.p.point ?? [0.5, 0.4];   // точка детали в долях картинки (не "at": это время начала плана)
+  const mag = P.p.mag ?? 2, d = P.p.size ?? 330, at = P.p.loupe_at ?? 0.12;
+  const cam = camAt(P.cam, t);
+  const [x0, y0, x1, y1] = P.box, bw = x1 - x0, bh = y1 - y0;
+  const im = P.src!;
+  const s0 = Math.max(bw / im.w, bh / im.h);
+  const dw = im.w * s0 * cam.z, dh = im.h * s0 * cam.z;
+  const left = Math.min(0, Math.max(bw - dw, bw / 2 - cam.cx * dw)), top = Math.min(0, Math.max(bh - dh, bh / 2 - cam.cy * dh));
+  const X = x0 + left + fx * dw, Y = y0 + top + fy * dh;
+  const u = t - at;
+  const sc = u <= 0 ? 0 : u < 0.11 ? 1.12 * OUT(u / 0.11) : u < 0.18 ? lerp(1.12, 0.96, (u - 0.11) / 0.07) : u < 0.25 ? lerp(0.96, 1, (u - 0.18) / 0.07) : 1 + 0.015 * Math.sin(u * 3.2);
+  return (
+    <>
+      <FramedPic P={P} t={t} />
+      {u > 0 ? (
+        <div style={{ position: 'absolute', left: X - d / 2, top: Y - d / 2, width: d, height: d, borderRadius: '50%', overflow: 'hidden', transform: `scale(${sc})`,
+          boxShadow: `0 0 0 ${d * 0.035}px ${BRAND.paper2}, 0 0 0 ${d * 0.05}px ${sh(0.55)}, ${frameShadow(0.6)}` }}>
+          <Img src={url(im)} style={{ position: 'absolute', left: d / 2 - fx * dw * mag, top: d / 2 - fy * dh * mag, width: dw * mag, height: dh * mag, maxWidth: 'none', filter: lookOf(im.look) }} />
+        </div>
+      ) : null}
+      {P.text ? <Words P={P} t={t} /> : null}
+    </>
+  );
+};
+
+/** Орбита: 3–6 маленьких кружков-фото едут по кругу (оборот 4–6 с), входят каплей по очереди; колец-линий нет. */
+const OrbitK: React.FC<KP> = ({ P, t }) => {
+  const S = (P.srcs ?? []).slice(0, 6);
+  const [cx, cy] = P.p.center ?? [540, 1000];
+  const R = P.p.radius ?? 300, per = P.p.period ?? 5, d = P.p.size ?? 190;
+  return (
+    <>
+      {S.map((im, k) => {
+        const u = t - k * 0.09;
+        if (u < 0) return null;
+        const sc = u < 0.11 ? 1.12 * OUT(u / 0.11) : u < 0.18 ? lerp(1.12, 0.96, (u - 0.11) / 0.07) : u < 0.25 ? lerp(0.96, 1, (u - 0.18) / 0.07) : 1;
+        const a = (2 * Math.PI * k) / S.length + (2 * Math.PI * t) / per;
+        const x = cx + R * Math.cos(a), y = cy + R * 0.78 * Math.sin(a);
+        return (
+          <div key={k} style={{ position: 'absolute', left: x - d / 2, top: y - d / 2, width: d, height: d, borderRadius: '50%', overflow: 'hidden', transform: `scale(${sc})`, boxShadow: `0 0 0 6px ${BRAND.paper2}, ${frameShadow(0.3)}`, zIndex: Math.round(y) }}>
+            <Pic im={im} box={[0, 0, d, d]} cam={{ cx: 0.5, cy: 0.45, z: 1.15 }} />
+          </div>
+        );
+      })}
+      {P.cut ? <Pic im={P.cut} box={P.box} cam={{ cx: 0.5, cy: 0.5, z: 1 + 0.04 * clamp01(t / P.dur) }} style={{ zIndex: Math.round(cy) }} /> : null}
+      {P.text ? <Words P={P} t={t} /> : null}
+    </>
+  );
+};
+
+const KEYS: Record<string, React.FC<KP>> = {
+  slam: SlamK, gather: GatherK, ticker: TickerK, cutout: CutoutK, iris: IrisK, push: PushK, match: MatchK, panels: PanelsK,
+  stack: StackK, tilt3d: Tilt3dK, screen: ScreenK, type: TypeK, inline: InlineK, count: CountK, split: SplitK,
+  compare: CompareK, loupe: LoupeK, orbit: OrbitK,
+};
+
+/** Декор плана: уголки вокруг картинки, мелкая подпись (год, место), номер, пылинки — входят лесенкой. */
+const TEXT_ONLY = new Set(['slam', 'gather', 'type', 'count', 'inline', 'orbit']);
+const Decor: React.FC<KP> = ({ P, t }) => {
+  const dark = P.bleed && !TEXT_ONLY.has(P.key);   // светлый декор — только поверх картинки под обрез; на бумаге — тушь
+  return (
+  <>
+    {P.decor.particles ? <Particles t={t + P.at} seed={P.i + 1} color={dark ? BRAND.paper2 : BRAND.ink} /> : null}
+    {P.decor.corners ? <Corners box={P.decor.corners} t={t} color={dark ? BRAND.paper2 : BRAND.ink} /> : null}
+    {P.decor.label ? <Label x={150} y={300} text={P.decor.label} t={t} delay={0.08} color={dark ? BRAND.paper2 : BRAND.ink2} /> : null}
+    {P.decor.num ? <Label x={930} y={300} text={P.decor.num} t={t} delay={0.14} color={dark ? BRAND.paper2 : BRAND.ink2} align="right" /> : null}
+  </>
+  );
+};
+
+/** Лента огромного слова за планом: тушь 13 %, едет линейно весь план (реф 2) — фон, не главный текст. */
+const Lane: React.FC<KP> = ({ P, t }) => {
+  const L = P.lane!;
+  const x0 = L.dir < 0 ? 40 : -1700;
+  return (
+    <div style={{ position: 'absolute', left: x0, top: L.y - L.size * 0.55, whiteSpace: 'nowrap', font: `${TYPE.big.weight} ${L.size}px/1.1 ${SANS}`, color: BRAND.ink, opacity: L.o,
+      transform: `translateX(${L.dir * L.speed * t}px)` }}>{`${L.word}   ${L.word}   ${L.word}`}</div>
+  );
+};
+
+/** Один план во времени t (секунды от его начала): вход (маска / сдвиг), тело приёма, уход (пролёт / сплющивание). */
+const Body: React.FC<KP> = ({ P, t }) => {
+  const K = KEYS[P.key];
+  let tf = '', o = 1, blur = 0, clip: string | undefined;
+  const ti = P.tin, to = P.tout;
+  if (t < ti.dur && ti.type !== 'cut') {
+    const e = ti.type === 'iris' ? OUT(clamp01(t / ti.dur)) : OUT(clamp01(t / ti.dur));
+    if (ti.type === 'iris') clip = `circle(${lerp(0, 2250, e)}px at ${ti.cx ?? 540}px ${ti.cy ?? 960}px)`;
+    else if (ti.type === 'slide') { const dx = ti.dir === 'right' ? -W : ti.dir === 'up' ? 0 : W, dy = ti.dir === 'up' ? H : 0; tf += `translate(${dx * (1 - e)}px, ${dy * (1 - e)}px) `; blur += 14 * (1 - e); }
+    else if (ti.type === 'zoomin') { tf += `scale(${lerp(1.35, 1, e)}) `; blur += 10 * (1 - e); }
+    else if (ti.type === 'fade') o *= clamp01(t / ti.dur);
+    else if (ti.type === 'wipe') clip = `inset(0 ${(1 - e) * 100}% 0 0)`;
+  }
+  const te = P.dur - to.dur;
+  if (to.type !== 'cut' && t > te) {
+    const q = IN(clamp01((t - te) / to.dur));
+    if (to.type === 'zoom') { tf = `translate(${to.cx ?? 540}px, ${to.cy ?? 960}px) scale(${lerp(1, P.p.out_zoom ?? 3, q)}) translate(${-(to.cx ?? 540)}px, ${-(to.cy ?? 960)}px) ` + tf; blur += 8 * q; }
+    else if (to.type === 'squash') { tf = `translate(540px, 960px) scale(1, ${lerp(1, 0.7, q)}) translate(-540px, -960px) ` + tf; blur += 10 * q; o *= 1 - q; }
+    else if (to.type === 'slide') { const dx = to.dir === 'right' ? W : to.dir === 'up' ? 0 : -W, dy = to.dir === 'up' ? -H : 0; tf = `translate(${dx * q}px, ${dy * q}px) ` + tf; blur += 12 * q; }
+  }
+  if (t > P.dur && to.type === 'zoom') return null;
+  // всё поле плана плывёт (реф 1, 4): сдвиг 60 px вбок и 30 px вверх, масштаб 1 → 1,04 — направление через план; "float": false — стоит
+  const u = clamp01(t / Math.max(0.3, P.dur)), sd = P.i % 2 ? 1 : -1, fl = P.p.float === false ? 0 : 1;
+  const z0 = P.bleed ? 1.06 : 1;   // картинка под обрез: запас масштаба, чтобы сдвиг не открыл край бумаги
+  const base = fl ? `translate(540px, 960px) translate(${sd * 60 * (u - 0.5)}px, ${-30 * u}px) scale(${z0 + 0.04 * u}) translate(-540px, -960px)` : '';
+  return (
+    <div style={{ position: 'absolute', inset: 0, transform: tf || undefined, transformOrigin: '0 0', opacity: o, filter: blur > 0.3 ? `blur(${blur}px)` : undefined, clipPath: clip, overflow: 'hidden' }}>
+      {P.lane ? <Lane P={P} t={t} /> : null}
+      <div style={{ position: 'absolute', inset: 0, transform: base || undefined, transformOrigin: '0 0' }}>
+        {K ? <K P={P} t={t} /> : null}
+        <Decor P={P} t={t} />
+      </div>
+    </div>
+  );
+};
+
+/** Размытие движения на пролётах: план рисуется N раз в моменты внутри кадра (затвор 360°) с прозрачностью 1/(k+1) — честное среднее. */
+export const PlanView: React.FC<{ P: PlanP; T: number; fps: number }> = ({ P, T, fps }) => {
+  const t = T - P.at;
+  if (t < 0 || T > P.vis) return null;
+  const on = P.blur.some(([a, b]) => t >= a && t <= b);
+  if (!on) return <Body P={P} t={t} />;
+  const N = 6, span = 1 / fps;
+  return (
+    <>
+      {Array.from({ length: N }, (_, k) => (
+        <div key={k} style={{ position: 'absolute', inset: 0, opacity: 1 / (k + 1) }}>
+          <Body P={P} t={t - span + (span * k) / (N - 1)} />
+        </div>
+      ))}
+    </>
+  );
+};
