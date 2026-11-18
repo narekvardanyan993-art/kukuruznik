@@ -32,6 +32,45 @@ const BLEED = [0, 0, W, H];
 // Под обрез (box "bleed") и картинка фоном у slam / gather — запрещены (проверка R16).
 export const MAT = 16, MAT_RADIUS = 22;
 
+// ---------- v3c (18.11, отзыв Нарека на v3b): смысл приёма, проезд вбок, край в рамке, звук на каждом событии ----------
+// why — «<смысл>: <причина>» у каждого плана (R22). Приём ставится только ради смысла: смысл → какие приёмы ему служат.
+// Проезд вбок (картинка или карточка едет влево-вправо) — только у смысла «панорама», ≤ 1 на 10 с и не подряд (R20).
+export const SENSE = {
+  'вопрос':      { keys: ['slam', 'push', 'iris', 'gather'], what: 'загадка-крючок: глаз ищет ответ' },
+  'целое':       { keys: ['push', 'iris', 'cutout'], what: 'показать предмет целиком: «вот он»' },
+  'деталь':      { keys: ['loupe', 'push', 'split'], what: 'материал, надпись, окно — часть крупно' },
+  'части':       { keys: ['split'], what: 'из чего состоит: две части, у каждой подпись' },
+  'до-после':    { keys: ['compare', 'match', 'cutout'], what: 'было и стало на одном месте' },
+  'превращение': { keys: ['match'], what: 'тот же предмет в другом виде (фото → рисунок)' },
+  'дата':        { keys: ['count', 'slam'], what: 'год или число — цифры' },
+  'время':       { keys: ['panels'], what: 'день / ночь / снег одного рисунка' },
+  'событие':     { keys: ['stack'], what: 'несколько снимков одного события' },
+  'документ':    { keys: ['tilt3d'], what: 'марка, газета, бумага лежит на столе' },
+  'место':       { keys: ['iris', 'loupe', 'screen'], what: 'где это: точка на рисунке или сайте (карта — только листом Gemini)' },
+  'люди':        { keys: ['inline', 'loupe'], what: 'кто: толпа, герой — кружок в строке, лупа' },
+  'слово':       { keys: ['slam', 'gather', 'ticker', 'type'], what: 'ключевая мысль словами, без картинки' },
+  'сайт':        { keys: ['screen', 'type'], what: 'где посмотреть сейчас: запись chka.am, адрес' },
+  'музей':       { keys: ['orbit'], what: 'несколько зданий музея' },
+  'панорама':    { keys: ['tilt3d', 'push', 'iris', 'screen'], what: 'широкий предмет (площадь, улица, фасад) — единственный смысл для проезда вбок' },
+};
+export const parseWhy = (why) => {
+  const m = /^\s*([^:：]+?)\s*[:：]\s*(.+?)\s*$/.exec(String(why ?? ''));
+  return m ? { sense: m[1].toLowerCase(), reason: m[2] } : null;
+};
+// Звуковая схема v3c: у каждого появления, исчезновения и движения камеры — свой мягкий звук (R19); свист/whoosh — нельзя (R23).
+// Тип = начало имени файла в content/sfx/ (с расширением — ровно этот файл). Под голосом каждый звук ещё на VO_DUCK dB тише.
+export const SND = {
+  in: ['pop_soft', 'pop_drop-2'],          // появление: мягкий поп / капля
+  inner: ['tick_2', 'tick_1'],             // смена внутри плана (цифра, полоса, карточка, подпись)
+  move: ['paper_'],                        // движение камеры, шторка, превращение: шелест бумаги
+  out: ['out_pop.mp3'],                    // исчезновение
+  key: ['key_1'], enter: ['key_enter'], tap: ['click_tap'], accent: ['stamp_1'],
+};
+export const SND_GAIN = { in: -24, inner: -26, move: -27, out: -26, key: -28, enter: -26, tap: -25, accent: -14 };
+export const VO_DUCK = 3;
+// поле плана плывёт (Plans.tsx, Body): только вверх и наезд — вбок не плывёт (18.11, отзыв на v3b: «проезд почти в каждом кадре»)
+export const FLOAT = { dx: 0, dy: -30, zoom: 0.04 };
+
 // значения по умолчанию из §4 (вход / уход / где картинка / какой режим слов)
 export const KEYS = {
   slam:    { tin: 'cut', tout: 'squash', box: null, mode: 'slam', big: true, need: ['text'] },
@@ -57,8 +96,101 @@ export const KEY_NAMES = Object.keys(KEYS);
 const TIN = { iris: 0.4, slide: 0.3, zoomin: 0.25, fade: 0.2, wipe: 0.3, cut: 0 };
 const TOUT = { squash: 0.12, zoom: 0.3, slide: 0.15, cut: 0 };
 
-// звуки: тихие (−22…−28 dB), один глухой акцент; тип = начало имени файла в content/sfx/
-const G = { whoosh: -24, pop: -23, click: -25, tick: -25, key: -28, stamp: -14 };
+
+// ---------- геометрия движения (повторяет Plans.tsx) — для R20 «проезд вбок» и R21 «край картинки в рамке» ----------
+const lerp = (a, b, u) => a + (b - a) * u;
+const cl01 = (x) => Math.max(0, Math.min(1, x));
+const OUTc = (x) => 1 - Math.pow(1 - x, 3);
+const INOUTc = (x) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
+// камера по ключам: линейная оценка между ключами (для замера хватает — смотрим размах, а не кривую)
+export const camAtT = (keys, t) => {
+  if (!keys?.length) return { cx: 0.5, cy: 0.5, z: 1 };
+  const K = keys.map((k) => ({ t: +k[0], cx: +k[1], cy: +k[2], z: +k[3] }));
+  if (t <= K[0].t) return K[0];
+  for (let j = 1; j < K.length; j++) if (t <= K[j].t) { const u = (t - K[j - 1].t) / Math.max(1e-6, K[j].t - K[j - 1].t); return { cx: lerp(K[j - 1].cx, K[j].cx, u), cy: lerp(K[j - 1].cy, K[j].cy, u), z: lerp(K[j - 1].z, K[j].z, u) }; }
+  return K[K.length - 1];
+};
+// где на картинке центр окна (доля ширины картинки) — как Pic (cover, сдвиг зажат краями картинки)
+const viewX = (im, win, c) => {
+  const bw = win[2] - win[0], bh = win[3] - win[1];
+  if (!im?.w) return { u: c.cx, dw: bw * c.z };
+  const s0 = Math.max(bw / im.w, bh / im.h), dw = im.w * s0 * c.z;
+  const left = Math.min(0, Math.max(bw - dw, bw / 2 - c.cx * dw));
+  return { u: (bw / 2 - left) / dw, dw };
+};
+// углы прямоугольника после «поле плана плывёт» (Body): (p − центр) × z + центр + (dx, dy)
+const floatRect = (r, u, bleed) => {
+  const z = (bleed ? 1.06 : 1) + FLOAT.zoom * u, dx = FLOAT.dx * (u - 0.5), dy = FLOAT.dy * u;
+  const f = (x, y) => [(x - 540) * z + 540 + dx, (y - 960) * z + 960 + dy];
+  const [a, b] = f(r[0], r[1]), [c, d] = f(r[2], r[3]);
+  return [a, b, c, d];
+};
+// наклонная плоскость (Tilt3dK): rotateX(rx) rotateY(ry) translateX(s) translateZ(z), перспектива 1600 — рамка проекции
+const tiltRect = (box, p, t, dur) => {
+  const rx = ((p.rx ?? 28) * Math.PI) / 180, ry = ((p.ry ?? -12) * Math.PI) / 180, slide = p.slide ?? 0, u = cl01(t / dur);
+  const s = lerp(slide / 2, -slide / 2, INOUTc(u)), tz = lerp(-60, 40, u);
+  const [x0, y0, x1, y1] = box, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, ox = 540, oy = cy - 200, d = 1600;
+  const pts = [[x0, y0], [x1, y0], [x0, y1], [x1, y1]].map(([X, Y]) => {
+    let x = X - cx + s, y = Y - cy, z = tz;
+    [x, z] = [x * Math.cos(ry) + z * Math.sin(ry), -x * Math.sin(ry) + z * Math.cos(ry)];
+    [y, z] = [y * Math.cos(rx) - z * Math.sin(rx), y * Math.sin(rx) + z * Math.cos(rx)];
+    const k = d / (d - z);
+    return [ox + (cx + x - ox) * k, oy + (cy + y - oy) * k];
+  });
+  return [Math.min(...pts.map((q) => q[0])), Math.min(...pts.map((q) => q[1])), Math.max(...pts.map((q) => q[0])), Math.max(...pts.map((q) => q[1]))];
+};
+/** Прямоугольники картинок плана (с рамкой) в момент t — то, что не должно уходить за край видимого кадра. */
+export const picRects = (P, t) => {
+  const q = P.p, box = P.box, R = [];
+  switch (P.key) {
+    case 'slam': case 'gather': case 'type': case 'count': case 'inline': return R;
+    case 'tilt3d': R.push(tiltRect(box, q, t, P.dur)); break;
+    case 'split': {
+      const at = q.split_at ?? 0.15, gap = q.gap ?? 90, e = OUTc(cl01((t - at) / 0.3));
+      const g = gap * e + 40 * cl01((t - at - 0.3) / Math.max(0.3, P.dur - at - 0.3));
+      const yc = box[1] + (box[3] - box[1]) * (q.cut_y ?? 0.5);
+      R.push([box[0], box[1] - g, box[2], yc - g], [box[0], yc + g, box[2], box[3] + g]); break;
+    }
+    case 'stack': {
+      const S = (P.srcs ?? []).slice(0, 4), step = q.step ?? 0.6, bw = box[2] - box[0], bh = box[3] - box[1];
+      S.forEach((_, k) => {
+        const u = t - k * step; if (u < 0) return;
+        const e = OUTc(cl01(u / 0.25)), above = S.filter((_, j) => j > k && t - j * step > 0).length;
+        const sc = Math.pow(0.94, above) * lerp(1.12, 1, e), rot = (Math.abs([-3, 2.4, -1.6, 3][k]) * lerp(3, 1, e) + 0.4) * Math.PI / 180;
+        const from = STACK_FROM[k % 2], dx = lerp(from[0], [-24, 22, -12, 16][k] - above * 8, e), dy = lerp(from[1], [-18, 12, 20, -8][k] - above * 26, e);
+        const hw = (bw / 2) * sc, hh = (bh / 2) * sc, ex = hw * Math.cos(rot) + hh * Math.sin(rot), ey = hw * Math.sin(rot) + hh * Math.cos(rot);
+        const cx = box[0] + bw / 2 + dx, cy = box[1] + bh / 2 + dy;
+        R.push([cx - ex, cy - ey, cx + ex, cy + ey]);
+      });
+      break;
+    }
+    case 'orbit': {
+      const S = (P.srcs ?? []).slice(0, 6), [cx, cy] = q.center ?? [540, 1000], r = q.radius ?? 300, d = (q.size ?? 190) / 2 + 6;
+      R.push([cx - r - d, cy - r * 0.78 - d, cx + r + d, cy + r * 0.78 + d]);
+      if (P.cut) R.push(box);
+      break;
+    }
+    case 'loupe': {
+      R.push(box);
+      const [fx, fy] = q.point ?? [0.5, 0.4], dd = (q.size ?? 330) * 1.12 / 2 + 16, m = P.frame?.mat ?? 16;
+      const ib = [box[0] + m, box[1] + m, box[2] - m, box[3] - m], c = camAtT(P.cam, t), im = P.src;
+      const bw = ib[2] - ib[0], bh = ib[3] - ib[1], s0 = im?.w ? Math.max(bw / im.w, bh / im.h) : 1, dw = (im?.w ?? bw) * s0 * c.z, dh = (im?.h ?? bh) * s0 * c.z;
+      const left = Math.min(0, Math.max(bw - dw, bw / 2 - c.cx * dw)), top = Math.min(0, Math.max(bh - dh, bh / 2 - c.cy * dh));
+      const X = ib[0] + left + fx * dw, Y = ib[1] + top + fy * dh;
+      R.push([X - dd, Y - dd, X + dd, Y + dd]); break;
+    }
+    case 'match': {
+      R.push(box);
+      const d = q.match_dur ?? 0.5, e = INOUTc(cl01(t / d)), [ax, ay] = q.a_at ?? [540, 960], [bx, by] = q.b_at ?? [540, 960], s = lerp(1, q.a_scale ?? 0.16, e);
+      if (e < 0.999) { const f = (x, y) => [(x - ax) * s + ax + (bx - ax) * e, (y - ay) * s + ay + (by - ay) * e]; const [a, b] = f(box[0], box[1]), [c, dd] = f(box[2], box[3]); R.push([a, b, c, dd]); }
+      break;
+    }
+    default: R.push(box);
+  }
+  return R.map((r) => floatRect(r, cl01(t / Math.max(0.3, P.dur)), P.bleed));
+};
+// вход карточек стопки (StackK): снизу и чуть вбок — край не уходит за кадр (было ±520 px вбок)
+export const STACK_FROM = [[-60, 420], [60, 380]];
 
 const words = (text) => String(text ?? '').split(/\s+/).filter(Boolean);
 const accentsOf = (text) => (String(text ?? '').match(/\*[^*]+\*/g) ?? []).length;
@@ -140,8 +272,12 @@ export const compilePlans = (S, ctx) => {
     if (!cam && (q.from || q.to)) cam = [[0, ...(q.from ?? [0.5, 0.5, 1])], [q.dur, ...(q.to ?? [0.5, 0.5, 1.08]), 'lin']];
     // по умолчанию камера СКОЛЬЗИТ (реф 1: «всё поле плывёт по диагонали»): ×1,10 → ×1,20 и проезд вбок, направление через план.
     // Замер v3-test 18.11: при зуме 1,00 → 1,08 удержание плана давало разницу кадров ≈ 0,5 (R9 «мёртвые полсекунды»).
-    if (!cam) { const s = i % 2 ? -1 : 1; cam = [[0, 0.5 - 0.1 * s, 0.47, 1.1], [q.dur, 0.5 + 0.1 * s, 0.53, 1.2, 'lin']]; }   // это НЕ «движение плана» для R5
+    // 18.11 v3c (отзыв на v3b: «проезд влево-вправо почти в каждом кадре»): по умолчанию — медленный наезд по центру, вбок не едет
+    if (!cam) cam = [[0, 0.5, 0.5, 1.04], [q.dur, 0.5, 0.48, 1.12, 'lin']];   // это НЕ «движение плана» для R5
     P.cam = cam;
+    const why = parseWhy(q.why);
+    // наклонная плоскость едет вбок только у панорамы; иначе стоит и медленно приближается
+    if (q.key === 'tilt3d') P.p.slide = q.slide ?? (why?.sense === 'панорама' ? 320 : 0);
     // переходы
     const tr = (v, def, table) => {
       const o = typeof v === 'string' ? { type: v } : { ...(v ?? {}) };
@@ -180,8 +316,9 @@ export const compilePlans = (S, ctx) => {
     // лента огромного слова за текстовым планом (реф 2: «SKILL» едет линейно под всем): у slam / gather — слово-акцент,
     // у count — последний год; у остальных — только если дан "lane": "слово". "lane": false — убрать.
     const accWord = txt?.words.filter((w) => w.acc).map((w) => w.s).join(' ');
+    // 18.11 v3c: лента — только по просьбе сценария ("lane": "слово" или true = слово-акцент), не по умолчанию («эффект по кайфу»)
     const laneDef = q.key === 'slam' || q.key === 'gather' ? accWord : q.key === 'count' ? String((q.years ?? []).slice(-1)[0] ?? '') : '';
-    const laneWord = q.lane === false ? '' : typeof q.lane === 'string' ? q.lane : laneDef;
+    const laneWord = typeof q.lane === 'string' ? q.lane : q.lane === true ? laneDef : '';
     if (laneWord) P.lane = { word: laneWord, y: q.lane_y ?? (q.key === 'count' ? 1330 : 1250), size: q.lane_size ?? 340, speed: q.lane_speed ?? 330, o: q.lane_o ?? 0.13, dir: i % 2 ? 1 : -1 };
     if (q.key === 'type') zoneItems.push({ kind: 'caption', id: `${P.id}-field`, at: q.at, text: q.typed, box: q.field ?? [150, 860, 930, 1000] });
     if (q.key === 'count') zoneItems.push({ kind: 'caption', id: `${P.id}-year`, at: q.at, text: String(q.years), box: q.box_year ?? [123, 820, 827, 1180] });
@@ -202,32 +339,51 @@ export const compilePlans = (S, ctx) => {
       if (up > 1.15) ctx.warn(`${name}: ${f} ${I.w}×${I.h} растянут ×${up.toFixed(2)} — мыло (картинку меньше, приближение слабее или источник крупнее)`);
     }
 
-    // ---------- звуки плана (секунды плана) ----------
-    const ev = [];
-    const at = (dt, type, what, gain) => ev.push({ dt, type, what, gain });
-    switch (q.key) {
-      case 'slam': at(0, 'whoosh_thin', 'удар слова', G.whoosh); if (txt) { const a = txt.words.find((w) => w.acc); if (a && a.at > 0.15) at(a.at, 'pop_soft', `слово «${a.s}»`, G.pop - 2); } break;
-      case 'gather': at(0, 'whoosh_simple', 'слова слетаются', G.whoosh); at(0.32, 'pop_soft', 'строка собралась', G.pop - 3); break;
-      case 'ticker': at(0, 'whoosh_page', 'лента слова', G.whoosh); break;
-      case 'cutout': at(0, 'pop_drop', 'окно', G.pop); at(0.3, 'pop_soft', 'вырезка встала', G.pop - 3); break;
-      case 'iris': at(0, 'pop_drop', 'круговая шторка', G.pop); break;
-      case 'push': at((q.dir ?? 'out') === 'in' ? 0 : 0, 'whoosh_thin', 'пролёт', G.whoosh); if ((q.dir ?? 'out') === 'in') at(q.dur - P.tout.dur, 'whoosh_thin', 'влёт в деталь', G.whoosh); break;
-      case 'match': at(0, 'whoosh_simple', 'превращение', G.whoosh); break;
-      case 'panels': (q.srcs ?? []).forEach((_, k) => at(k * innerStep, 'click_tap', `полоса ${k + 1}`, G.click)); break;
-      case 'stack': (q.srcs ?? []).slice(0, 4).forEach((_, k) => at(k * innerStep, k % 2 ? 'click_tap' : 'pop_drop', `карточка ${k + 1}`, k % 2 ? G.click : G.pop)); break;
-      case 'tilt3d': at(0, 'whoosh_page', 'плоскость', G.whoosh); break;
-      case 'screen': at(0, 'whoosh_page', 'сайт', G.whoosh); if (q.tap) at(q.tap[0], 'click_tap', 'тап', G.click + 4); break;
-      case 'type': { const s = String(q.typed ?? ''), per = q.per ?? 0.05, t0 = q.type_at ?? 0.12; at(0, 'pop_soft', 'поле', G.pop - 2); for (let k = 1; k < s.length; k += 3) at(t0 + k * per, 'key_1', `буква ${k + 1}`, G.key); at(t0 + s.length * per + 0.12, 'key_enter', 'нажатие', G.key + 2); break; }
-      case 'inline': at(0, 'whoosh_thin', 'фраза', G.whoosh); { const w = txt?.words.find((x) => x.img); if (w) at(w.at, 'pop_drop', 'картинка в строке', G.pop); } break;
-      case 'count': { const ys = q.years ?? []; at(0, 'tick', 'год', G.tick); for (let k = 1; k < ys.length; k++) at((q.count_at ?? 0.05) + k * innerStep, 'tick', `год ${ys[k]}`, G.tick); break; }
-      case 'split': at(0, 'click_tap', 'разрез', G.click); at((q.split_at ?? 0.15) + 0.3, 'tick', 'части разъехались', G.tick); break;
-      case 'compare': at(0, 'tick', 'шторка: старт', G.tick); at((q.wipe_at ?? 0.1) + (q.wipe ?? 0.6), 'tick', 'шторка: финиш', G.tick); break;
-      case 'loupe': at(0, 'whoosh_page', 'рисунок', G.whoosh); at(q.loupe_at ?? 0.12, 'pop_drop', 'лупа', G.pop); break;
-      case 'orbit': (q.srcs ?? []).slice(0, 6).forEach((_, k) => k % 2 === 0 && at(k * 0.09, 'pop_soft', `кружок ${k + 1}`, G.pop - 2)); break;
+    // ---------- события картинки и их звуки (секунды плана) — v3c, R19 ----------
+    // vis — что глаз видит: появление (in), смена внутри (inner), движение камеры/шторка/превращение (move), исчезновение (out),
+    // буква/нажатие/тап. На каждое — мягкий звук своей роли (SND); события ближе 0,12 с друг к другу — один звук.
+    const vis = [];
+    const V = (dt, role, what) => { if (dt >= -1e-6 && dt < q.dur - 0.02) vis.push({ dt: +Math.max(0, dt).toFixed(3), role, what }); };
+    V(0, 'in', 'появление плана');
+    for (let j = 1; j < cam.length; j++) {
+      const a = cam[j - 1], b = cam[j];
+      const big = Math.abs(+b[3] / +a[3] - 1) >= 0.05 || Math.abs(+b[1] - +a[1]) >= 0.05 || Math.abs(+b[2] - +a[2]) >= 0.05;
+      if (big && b[4] !== 'lin') V(+a[0], 'move', `камера ${j}: ×${+a[3]} → ×${+b[3]}`);
     }
-    const list = q.sfx === 'none' ? [] : Array.isArray(q.sfx) ? q.sfx.map((e) => ({ dt: e.at ?? 0, type: e.type, what: e.what ?? `звук ${e.type}`, gain: e.gain ?? -24 })) : ev;
-    for (const e of list) if (e.dt < q.dur + 1e-6) events.push({ t: +(q.at + e.dt).toFixed(3), type: e.type, what: `${name}: ${e.what}`, gain_db: e.gain, plan: i + 1 });
-    if (q.accent) events.push({ t: +(q.at + (q.accent_at ?? 0)).toFixed(3), type: 'stamp_1', what: `${name}: глухой акцент`, gain_db: G.stamp, plan: i + 1, accent: true });
+    if (P.tout.type !== 'cut') V(q.dur - P.tout.dur, P.tout.type === 'zoom' ? 'move' : 'out', `уход «${P.tout.type}»`);
+    switch (q.key) {
+      case 'slam': if (txt) { const a = txt.words.find((w) => w.acc); if (a && a.at > 0.15) V(a.at, 'inner', `слово «${a.s}»`); } break;
+      case 'gather': V(0.32, 'inner', 'строка собралась'); break;
+      case 'cutout': if (q.cut_out !== undefined) V(q.cut_out, 'out', 'вырезка уходит'); break;
+      case 'match': V(0, 'move', 'превращение'); V((q.match_dur ?? 0.5) * 0.45, 'in', 'кадр B раскрывается'); break;
+      case 'panels': (q.srcs ?? []).forEach((_, k) => k && V(k * innerStep, 'inner', `полоса ${k + 1}`)); break;
+      case 'stack': (q.srcs ?? []).slice(0, 4).forEach((_, k) => k && V(k * innerStep, 'in', `карточка ${k + 1}`)); break;
+      case 'screen': if (q.tap) V(q.tap[0], 'tap', 'тап'); break;
+      case 'type': { const s = String(q.typed ?? ''), per = q.per ?? 0.05, t0 = q.type_at ?? 0.12; for (let k = 1; k < s.length; k += 3) V(t0 + k * per, 'key', `буква ${k + 1}`); V(t0 + s.length * per + 0.12, 'enter', 'нажатие'); break; }
+      case 'inline': { const w = txt?.words.find((x) => x.img); if (w) V(w.at, 'in', 'картинка в строке'); } break;
+      case 'count': { const ys = q.years ?? []; for (let k = 1; k < ys.length; k++) V((q.count_at ?? 0.05) + k * innerStep, 'inner', `год ${ys[k]}`); break; }
+      case 'split': V(q.split_at ?? 0.15, 'move', 'части разъезжаются'); if (q.labels) V((q.split_at ?? 0.15) + 0.2, 'inner', 'подписи частей'); if (q.close_at !== undefined) V(q.close_at, 'move', 'части съехались'); break;
+      case 'compare': V(q.wipe_at ?? 0.1, 'move', 'шторка поехала'); V((q.wipe_at ?? 0.1) + (q.wipe ?? 0.6), 'inner', 'шторка встала'); break;
+      case 'loupe': V(q.loupe_at ?? 0.12, 'in', 'лупа'); break;
+      case 'orbit': (q.srcs ?? []).slice(0, 6).forEach((_, k) => k && k % 2 === 0 && V(k * 0.09, 'in', `кружок ${k + 1}`)); break;
+    }
+    vis.sort((a, b) => a.dt - b.dt);
+    const PRI = ['in', 'out', 'enter', 'tap', 'move', 'inner', 'key'];
+    const snd = [];
+    for (const v of vis) {
+      const near = snd.find((x) => Math.abs(x.dt - v.dt) <= 0.12);
+      if (near) { if (PRI.indexOf(v.role) < PRI.indexOf(near.role)) near.role = v.role; near.what += ` + ${v.what}`; continue; }
+      snd.push({ dt: v.dt, role: v.role, what: v.what });
+    }
+    const pick = (role, k) => { const L = SND[role] ?? SND.in; return L[k % L.length]; };
+    const ev = snd.map((x, k) => ({ dt: x.dt, role: x.role, type: pick(x.role, i + k), what: x.what, gain: SND_GAIN[x.role] ?? -26 }));
+    const list = q.sfx === 'none' ? [] : Array.isArray(q.sfx) ? q.sfx.map((e) => ({ dt: e.at ?? 0, role: e.role, type: e.type, what: e.what ?? `звук ${e.type}`, gain: e.gain ?? -24 })) : ev;
+    const underVoice = (t) => (ctx.speech ?? []).some(([a, b]) => t >= a - 0.05 && t <= b + 0.05);
+    for (const e of list) if (e.dt < q.dur + 1e-6) {
+      const t = +(q.at + e.dt).toFixed(3), uv = underVoice(t);
+      events.push({ t, type: e.type, role: e.role, what: `${name}: ${e.what}`, gain_db: +(e.gain - (uv ? VO_DUCK : 0)).toFixed(1), under_voice: uv, plan: i + 1, v3: true });
+    }
+    if (q.accent) events.push({ t: +(q.at + (q.accent_at ?? 0)).toFixed(3), type: SND.accent[0], role: 'accent', what: `${name}: глухой акцент`, gain_db: SND_GAIN.accent, plan: i + 1, accent: true, v3: true });
 
     // ---------- факты для проверок (rhythm.mjs) ----------
     const zs = cam.map((k) => +k[3]), cxs = cam.map((k) => +k[1]), cys = cam.map((k) => +k[2]);
@@ -259,7 +415,31 @@ export const compilePlans = (S, ctx) => {
     const nIn = q.key === 'panels' ? (q.srcs?.length ?? 0) : q.key === 'stack' ? Math.min(4, q.srcs?.length ?? 0) : q.key === 'count' ? (q.years?.length ?? 0) : 0;
     const inner = Array.from({ length: Math.max(0, nIn - 1) }, (_, k) => +((k + 1) * innerStep).toFixed(3));
     if (q.key === 'match') inner.push(+(q.match_dur ?? 0.5).toFixed(3));
+    // ---------- R20 проезд вбок, R21 край картинки (тело плана: после входа и до ухода — переходы не считаются) ----------
+    const b0 = P.tin.type === 'cut' ? 0 : P.tin.dur, b1 = q.dur - (P.tout.type === 'cut' ? 0 : P.tout.dur);
+    const ts = Array.from({ length: 31 }, (_, k) => b0 + ((b1 - b0) * k) / 30);
+    const NOCAM = new Set(['slam', 'gather', 'type', 'count', 'inline', 'orbit', 'stack']);
+    const camIm = q.key === 'match' ? P.src2 : q.key === 'panels' ? P.srcs?.[0] : q.key === 'cutout' ? P.src : P.src;
+    const m = P.frame.mat, win = q.key === 'screen' ? [box[0] + 22, box[1] + 22, box[2] - 22, box[3] - 22] : [box[0] + m, box[1] + m, box[2] - m, box[3] - m];
+    let panPx = 0, cardPx = 0, zmin = Infinity;
+    if (!NOCAM.has(q.key) && camIm) {
+      const us = ts.map((t) => viewX(camIm, win, camAtT(cam, t)));
+      panPx = (Math.max(...us.map((v) => v.u)) - Math.min(...us.map((v) => v.u))) * (us.reduce((a, v) => a + v.dw, 0) / us.length);
+      zmin = Math.min(...cam.map((k) => +k[3]));
+    }
+    const rectsT = ts.map((t) => ({ t, r: picRects(P, t) }));
+    const cxs0 = rectsT.filter((x) => x.r.length).map((x) => (x.r[0][0] + x.r[0][2]) / 2);
+    if (cxs0.length && q.key !== 'stack' && q.key !== 'match') cardPx = Math.max(...cxs0) - Math.min(...cxs0);
+    const crop = ctx.crop ?? [0, W];
+    let edge = null;
+    for (const { t, r } of rectsT) for (const x of r) {
+      const side = x[0] < crop[0] - 0.5 ? `слева x ${Math.round(x[0])} < ${crop[0]}` : x[2] > crop[1] + 0.5 ? `справа x ${Math.round(x[2])} > ${crop[1]}` : x[1] < -0.5 ? `сверху y ${Math.round(x[1])}` : x[3] > H + 0.5 ? `снизу y ${Math.round(x[3])} > ${H}` : null;
+      if (side && !edge) edge = { t: +t.toFixed(2), side };
+    }
+    const panW = win[2] - win[0];
+    const panFact = { px: +panPx.toFixed(0), card: +cardPx.toFixed(0), on: panPx >= 0.05 * panW || cardPx >= 30 };
     facts.push({
+      v3: true, why: q.why ?? null, whyP: why, pan: panFact, edge, zmin: Number.isFinite(zmin) ? zmin : null, vis: vis.map((v) => ({ ...v, t: +(q.at + v.dt).toFixed(3) })),
       i, key: q.key, at: q.at, dur: q.dur, end: q.at + q.dur, tin: P.tin, tout: P.tout, tod: !!q.tod, layers, static: staticCenter,
       pics, framed: pics === 0 || (!P.bleed && !picOnBg && P.frame.mat >= MAT), bleed: P.bleed && pics > 0, picOnBg, moves, inner,
       screenCam: q.key === 'screen' && pan + zoomRange > 0.02,

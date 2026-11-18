@@ -4,6 +4,7 @@
 //          320 px, 30 к/с, серое); R12 — по -vo.json; R13 — по -events.json (+ речь из -vo.json).
 // Пороги — ровно из §5; не ослаблять под результат (CLAUDE.md §4). Невыполнимый порог — писать в отчёт.
 import { spawnSync } from 'node:child_process';
+import { SENSE } from './plans.mjs';
 
 // 18.11 отзыв Нарека на lenin-story-02 v3 («слишком быстро: кадр меняется почти под каждым словом»): темп — по kuk-story-01
 // (7000+ просмотров): 9 картинок за 31,7 с (2,84 на 10 с), медиана 3,6 с, самая короткая 2,55 с; картинка меняется на паузе
@@ -33,12 +34,21 @@ export const R = {
   R16: { mat: 16 },
   R17: { moves: 1, innerGap: 0.5, innerMax: 3 },
   R18: { overlap: 0.02, echo: 0.6, echoLag: 0.06 },
+  // v3c (18.11, отзыв Нарека на v3b «уже получше»): звук на каждом событии, проездов вбок мало, край картинки в кадре,
+  // у каждого приёма — смысл, звуки мягкие (без свиста / whoosh)
+  R19: { tol: 0.12 },                                   // событие картинки ↔ звук не дальше 0,12 с
+  R20: { perSec: 10, minN: 1 },                          // проездов вбок ≤ max(1, round(длина / 10 с)), не в соседних планах
+  R21: { zmin: 1.0 },                                    // рамка картинки целиком в видимом кадре (TikTok: x 97–983), картинка не меньше окна
+  R22: { reasonWords: 3 },                               // why: «<смысл>: <причина ≥ 3 слов>»
+  // R23 attack 0,15 с: замер sfx_check.py — капли/попы/щелчки 0–0,07 с, whoosh_thin 0,18, paper_card-2 (шуршит-свистит) 0,25
+  R23: { gain: -22, gainVoice: -25, attack: 0.15, hiss: 0.5, hissLen: 0.3, ban: /whoosh|swoosh|swish|whistle|свист/i },
 };
 export const RULE_NAMES = {
   R1: 'длина плана', R2: 'планов на 10 с', R3: 'разных приёмов', R4: 'приём подряд', R5: 'одна статичная картинка по центру', R6: 'слои',
   R7: 'переходы (растворения)', R8: 'средняя разница кадров', R9: 'живые / мёртвые полсекунды', R10: 'стоп-кадр', R11: 'крючок',
   R12: 'паузы голоса', R13: 'звук', R14: 'текст', R15: 'стык на границе фразы', R16: 'рамка и тень у картинки', R17: 'одно движение в плане',
-  R18: 'голос не звучит сам с собой',
+  R18: 'голос не звучит сам с собой', R19: 'звук на каждом появлении, исчезновении и движении', R20: 'проезд вбок',
+  R21: 'край картинки в кадре', R22: 'смысл приёма (why)', R23: 'мягкий звук (без свиста)',
 };
 
 /** Фразы голоса по шагам сюжета: граница шага = пауза между кусками речи рядом с step.at. */
@@ -121,7 +131,9 @@ export const checkPlanRules = ({ facts, dur, events = [], voice = null, steps = 
   if (per10 > R.R2.per10max + 1e-6) add('R2', `${f2(per10)} плана на 10 с > ${f2(R.R2.per10max)} — слишком часто (${n} планов за ${f2(dur)} с; kuk-story-01 — 2,84)`);
   // R3
   const keys = [...new Set(P.map((p) => p.key))];
-  if (keys.length < R.R3.keys) add('R3', `приёмов ${keys.length} (${keys.join(', ')}) < ${R.R3.keys}`);
+  // порог ≥ 7 — для роликов 20–30 с; короче 20 с (по R1 там ≤ 9 планов) — каждый план своим приёмом
+  const need3 = dur < 20 ? Math.min(R.R3.keys, n) : R.R3.keys;
+  if (keys.length < need3) add('R3', `приёмов ${keys.length} (${keys.join(', ')}) < ${need3}${dur < 20 ? ' (ролик короче 20 с: каждый план — свой приём)' : ''}`);
   // R4
   for (let k = 1; k < n; k++) if (P[k].key === P[k - 1].key) add('R4', `планы ${k} и ${k + 1} — один приём «${P[k].key}» подряд`);
   const cnt = {}; for (const p of P) cnt[p.key] = (cnt[p.key] ?? 0) + 1;
@@ -204,6 +216,66 @@ export const checkPlanRules = ({ facts, dur, events = [], voice = null, steps = 
     const t = [0, ...(p.inner ?? [])];
     for (let k = 1; k < t.length; k++) if (t[k] - t[k - 1] < R.R17.innerGap - 1e-6) { add('R17', `план ${p.i + 1} (${p.key}): смена картинки внутри через ${f2(t[k] - t[k - 1])} с < ${f2(R.R17.innerGap)} с`); break; }
     if ((p.inner ?? []).length > R.R17.innerMax) add('R17', `план ${p.i + 1} (${p.key}): смен картинки внутри ${p.inner.length} > ${R.R17.innerMax}`);
+  }
+  // ---------- v3c ----------
+  const V3 = P.filter((p) => p.v3);
+  if (V3.length) {
+    // R20: проезд вбок — редко (≈ 1 на 10 с) и не в соседних планах; только у смысла «панорама» (R22)
+    const pans = V3.filter((p) => p.pan?.on);
+    const N = Math.max(R.R20.minN, Math.round(dur / R.R20.perSec));
+    const desc = (p) => `${p.i + 1} (${p.key}${p.pan.px ? `, картинка едет ${p.pan.px} px` : ''}${p.pan.card >= 30 ? `, карточка ${p.pan.card} px` : ''})`;
+    if (pans.length > N) add('R20', `проездов вбок ${pans.length} > ${N} (≈ 1 на ${R.R20.perSec} с ролика ${f2(dur)} с): планы ${pans.map(desc).join(', ')}`);
+    for (let k = 1; k < pans.length; k++) if (pans[k].i === pans[k - 1].i + 1) add('R20', `проезд вбок в соседних планах ${pans[k - 1].i + 1} и ${pans[k].i + 1}`);
+    // R21: рамка картинки целиком в видимом кадре при любом движении; картинка в окне не меньше окна (иначе пусто у края)
+    for (const p of V3) {
+      if (p.edge) add('R21', `план ${p.i + 1} (${p.key}): на ${f2(p.edge.t)} с плана картинка с рамкой уходит за край кадра — ${p.edge.side}`);
+      if (p.zmin !== null && p.zmin < R.R21.zmin - 1e-6) add('R21', `план ${p.i + 1} (${p.key}): камера ×${f2(p.zmin)} < ×1 — картинка меньше своего окна, край виден`);
+    }
+    // R22: у каждого плана — смысл из таблицы MOTION-V3 §9, приём служит этому смыслу; проезд — только у «панорамы»
+    for (const p of V3) {
+      const nm = `план ${p.i + 1} (${p.key})`;
+      if (!p.why) { add('R22', `${nm}: нет "why" — зачем этот приём («<смысл>: <причина>»)`); continue; }
+      if (!p.whyP) { add('R22', `${nm}: why «${p.why}» — нужно «<смысл>: <причина>»`); continue; }
+      const S = SENSE[p.whyP.sense];
+      if (!S) { add('R22', `${nm}: смысл «${p.whyP.sense}» не из таблицы (${Object.keys(SENSE).join(', ')})`); continue; }
+      if (!S.keys.includes(p.key)) add('R22', `${nm}: приём не служит смыслу «${p.whyP.sense}» — ему подходят ${S.keys.join(', ')}`);
+      if (p.whyP.reason.split(/\s+/).filter(Boolean).length < R.R22.reasonWords) add('R22', `${nm}: причина «${p.whyP.reason}» — меньше ${R.R22.reasonWords} слов`);
+      if (p.pan?.on && p.whyP.sense !== 'панорама') add('R22', `${nm}: проезд вбок без смысла «панорама» (смысл «${p.whyP.sense}»)`);
+    }
+  }
+  return e;
+};
+
+// ---------- R19: у каждого события картинки (появление, исчезновение, движение, смена внутри) — свой звук ----------
+export const checkSoundScheme = (facts, events) => {
+  const e = [];
+  const add = (m) => e.push({ r: 'R19', m: `R19 ${RULE_NAMES.R19}: ${m}` });
+  const ev = (events ?? []).filter((x) => x.file);
+  for (const p of facts.filter((q) => q.v3)) for (const v of p.vis ?? []) {
+    if (!ev.some((x) => Math.abs(x.t - v.t) <= R.R19.tol + 1e-6)) add(`план ${p.i + 1} (${p.key}): ${v.what} на ${f2(v.t)} с — без звука${(events ?? []).some((x) => Math.abs(x.t - v.t) <= R.R19.tol && !x.file) ? ' (файла звука этого типа нет в content/sfx/)' : ''}`);
+  }
+  return e;
+};
+
+// ---------- R23: звуки мягкие — без свиста/whoosh (по имени и по звуку), тихие, под голосом ещё тише ----------
+// probe — ответ sfx_check.py: {файл: {attack, hiss, loud}}
+export const checkSoftSounds = (events, probe) => {
+  const e = [];
+  const add = (m) => e.push({ r: 'R23', m: `R23 ${RULE_NAMES.R23}: ${m}` });
+  const ev = (events ?? []).filter((x) => x.v3 && x.file);
+  const seen = new Set();
+  for (const x of ev) {
+    const nm = `${f2(x.t)} с «${x.what}» (${x.file})`;
+    if (R.R23.ban.test(String(x.type)) || R.R23.ban.test(String(x.file))) add(`${nm}: свист/whoosh запрещён — мягкий звук своей роли (капля, поп, щелчок, шелест бумаги)`);
+    if (!x.accent && x.gain_db > R.R23.gain + 1e-6) add(`${nm}: громкость ${x.gain_db} dB > ${R.R23.gain} dB`);
+    if (!x.accent && x.under_voice && x.gain_db > R.R23.gainVoice + 1e-6) add(`${nm}: под голосом ${x.gain_db} dB > ${R.R23.gainVoice} dB`);
+    if (seen.has(x.file)) continue;
+    seen.add(x.file);
+    const pr = probe?.[x.file];
+    if (!probe) { add('замер звуков не запустился (python3 + numpy, content/remotion/sfx_check.py)'); return e; }
+    if (!pr) { add(`${x.file}: нет замера`); continue; }
+    if (pr.attack > R.R23.attack + 1e-6) add(`${x.file}: нарастает ${f2(pr.attack)} с до пика (> ${f2(R.R23.attack)} с) — это свист/whoosh или звук опаздывает от события`);
+    if (pr.hiss > R.R23.hiss && pr.loud > R.R23.hissLen) add(`${x.file}: шипит/свистит — выше 4 кГц ${Math.round(pr.hiss * 100)} % звука ${f2(pr.loud)} с`);
   }
   return e;
 };

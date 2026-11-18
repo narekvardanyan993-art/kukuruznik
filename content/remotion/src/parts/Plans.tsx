@@ -314,7 +314,7 @@ const StackK: React.FC<KP> = ({ P, t }) => {
         const above = S.filter((_, j) => j > k && t - j * step > 0).length;
         const sc = Math.pow(0.94, above) * lerp(1.12, 1, e);
         const rot = [-3, 2.4, -1.6, 3][k] + 0.4 * Math.sin(t * 1.6 + k);
-        const from = k % 2 ? [520, 260] : [-520, 340];
+        const from = k % 2 ? [60, 380] : [-60, 420];   // v3c: снизу и чуть вбок (было ±520 px — половина карточки за кадром); = STACK_FROM в plans.mjs
         const dx = [-24, 22, -12, 16][k] - above * 8, dy = [-18, 12, 20, -8][k] - above * 26;
         return (
           <div key={k} style={{ position: 'absolute', left: x0, top: y0, width: bw, height: bh, transform: `translate(${lerp(from[0], dx, e)}px, ${lerp(from[1], dy, e)}px) rotate(${lerp(rot * 3, rot, e)}deg) scale(${sc})`,
@@ -333,7 +333,7 @@ const StackK: React.FC<KP> = ({ P, t }) => {
 
 /** Наклонная плоскость: карточка в перспективе rx 20–35°, ry ±15°, камера скользит вдоль 300–500 px; уходит по своей оси. */
 const Tilt3dK: React.FC<KP> = ({ P, t }) => {
-  const rx = P.p.rx ?? 28, ry = P.p.ry ?? -12, slide = P.p.slide ?? 400;
+  const rx = P.p.rx ?? 28, ry = P.p.ry ?? -12, slide = P.p.slide ?? 0;   // v3c: вбок едет только «панорама» (plans.mjs ставит slide)
   const u = clamp01(t / P.dur);
   const [x0, y0, x1, y1] = P.box;
   return (
@@ -604,10 +604,11 @@ const Body: React.FC<KP> = ({ P, t }) => {
     else if (to.type === 'slide') { const dx = to.dir === 'right' ? W : to.dir === 'up' ? 0 : -W, dy = to.dir === 'up' ? -H : 0; tf = `translate(${dx * q}px, ${dy * q}px) ` + tf; blur += 12 * q; }
   }
   if (t > P.dur && to.type === 'zoom') return null;
-  // всё поле плана плывёт (реф 1, 4): сдвиг 60 px вбок и 30 px вверх, масштаб 1 → 1,04 — направление через план; "float": false — стоит
-  const u = clamp01(t / Math.max(0.3, P.dur)), sd = P.i % 2 ? 1 : -1, fl = P.p.float === false ? 0 : 1;
+  // всё поле плана плывёт: 30 px вверх, масштаб 1 → 1,04; "float": false — стоит.
+  // 18.11 v3c (отзыв на v3b: «проезд влево-вправо почти в каждом кадре»): вбок поле больше не плывёт — FLOAT в plans.mjs (dx 0), числа те же
+  const u = clamp01(t / Math.max(0.3, P.dur)), fl = P.p.float === false ? 0 : 1;
   const z0 = P.bleed ? 1.06 : 1;   // картинка под обрез: запас масштаба, чтобы сдвиг не открыл край бумаги
-  const base = fl ? `translate(540px, 960px) translate(${sd * 60 * (u - 0.5)}px, ${-30 * u}px) scale(${z0 + 0.04 * u}) translate(-540px, -960px)` : '';
+  const base = fl ? `translate(540px, 960px) translate(0px, ${-30 * u}px) scale(${z0 + 0.04 * u}) translate(-540px, -960px)` : '';
   return (
     <div style={{ position: 'absolute', inset: 0, transform: tf || undefined, transformOrigin: '0 0', opacity: o, filter: blur > 0.3 ? `blur(${blur}px)` : undefined, clipPath: clip, overflow: 'hidden' }}>
       {P.lane ? <Lane P={P} t={t} /> : null}

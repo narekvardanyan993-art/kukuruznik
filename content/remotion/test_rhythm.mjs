@@ -1,16 +1,17 @@
 #!/usr/bin/env node
-// Самопроверка монтажа v3 (plans.mjs) и проверок R1–R18 (rhythm.mjs, docs/MOTION-V3.md §5):
-// эталон lenin-story-02 v3b зелёный; прошлый lenin-story-02 v3a (18.11 утро, «слишком быстро») краснеет по темпу R1/R2/R15;
+// Самопроверка монтажа v3 (plans.mjs) и проверок R1–R23 (rhythm.mjs, docs/MOTION-V3.md §5, §9):
+// эталон v3c-test зелёный (18.11 v3c); lenin-story-02 v3b — красный по R20 «проездов вбок» (контроль, отзыв Нарека на v3b); прошлый lenin-story-02 v3a (18.11 утро, «слишком быстро») краснеет по темпу R1/R2/R15;
 // плохие случаи краснеют своим R; kuk-story-03 красный по R5 и R8; --draft не валит сборку.
 //   node content/remotion/test_rhythm.mjs           (нужны node, python3 + numpy и ffmpeg в PATH — как у build_video.py)
 // Плохие сценарии — в памяти, сборщику через stdin (--check --stdin): файлов не создаёт, ролики не режет.
 // 18.11 (отзыв Нарека): эталон зелёного — lenin-story-02 (v3-test собран под старый быстрый темп и по новым R красный).
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { compilePlans } from './plans.mjs';
-import { checkMotionRules, checkPlanRules, checkSoundRules, checkVoiceEcho, checkVoiceRules, motionStats, phrasesOf, R } from './rhythm.mjs';
+import { checkMotionRules, checkPlanRules, checkSoftSounds, checkSoundRules, checkSoundScheme, checkVoiceEcho, checkVoiceRules, motionStats, phrasesOf, R } from './rhythm.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)), REPO = path.resolve(HERE, '../..');
 const env = { ...process.env, PATH: `${path.join(REPO, '_bin')}${path.delimiter}/opt/homebrew/bin:/usr/local/bin:${process.env.PATH}` };
@@ -21,6 +22,7 @@ const build = (S, ...flags) => {
   return { code: r.status, out: (r.stdout ?? '') + (r.stderr ?? '') };
 };
 const edit = (fn) => { const S = load('lenin-story-02'); fn(S); return S; };
+const editC = (fn) => { const S = load('v3c-test'); fn(S); return S; };   // эталон v3c
 const plan = (S, k) => S.plans[k - 1];
 const move = (S, k, dt) => { plan(S, k).dur += dt; plan(S, k + 1).dur -= dt; };   // сдвинуть стык k → k+1
 
@@ -30,7 +32,22 @@ const say = (ok, what, line = '') => { n++; if (!ok) bad++; console.log(`${ok ? 
 // ---------- 1. сборщик: --check по разметке планов ----------
 // [что, сценарий, какое правило должно краснеть (null — зелёная), доп. флаги]
 const cases = [
-  ['эталон lenin-story-02 v3b как есть', load('lenin-story-02'), null],
+  ['эталон v3c-test как есть', load('v3c-test'), null],
+  ['lenin-story-02 v3b: проездов вбок 5 на 31 с, подряд (R20, отзыв на v3b)', load('lenin-story-02'), 'R20'],
+  ['lenin-story-02 v3b: у планов нет "why" (R22)', load('lenin-story-02'), 'R22'],
+  ['lenin-story-02 v3b: whoosh_page на записи сайта (R23)', load('lenin-story-02'), 'R23'],
+  ['v3c: план без звуков — уход вырезки и наезд молчат (R19)', editC((S) => { plan(S, 4).sfx = 'none'; }), 'R19'],
+  ['v3c: проезд вбок в двух соседних планах (R20)', editC((S) => { plan(S, 1).cam = [[0, 0.3, 0.5, 1.3], [plan(S, 1).dur, 0.7, 0.5, 1.3, 'lin']]; plan(S, 2).cam = [[0, 0.3, 0.5, 1.3], [plan(S, 2).dur, 0.7, 0.5, 1.3, 'lin']]; plan(S, 1).why = 'панорама: фасад целиком — едем вдоль стены'; plan(S, 2).why = 'панорама: стена длинная — едем вдоль кладки'; }), 'R20'],
+  ['v3c: один проезд «панорама» на 13 с — можно', editC((S) => { plan(S, 1).cam = [[0, 0.3, 0.5, 1.3], [plan(S, 1).dur, 0.7, 0.5, 1.3, 'lin']]; plan(S, 1).why = 'панорама: фасад целиком — едем вдоль стены'; }), null],
+  ['v3c: проезд вбок без смысла «панорама» (R22)', editC((S) => { plan(S, 1).cam = [[0, 0.3, 0.5, 1.3], [plan(S, 1).dur, 0.7, 0.5, 1.3, 'lin']]; }), 'R22'],
+  ['v3c: стопка 700 px — карточка влетает с наклоном и уходит за край кадра (R21)', editC((S) => { plan(S, 3).box = [190, 700, 890, 1170]; }), 'R21'],
+  ['v3c: камера ×0,9 — картинка меньше окна (R21)', editC((S) => { plan(S, 1).cam = [[0, 0.5, 0.5, 0.9], [plan(S, 1).dur, 0.5, 0.5, 0.95, 'lin']]; }), 'R21'],
+  ['v3c: план без why (R22)', editC((S) => { delete plan(S, 2).why; }), 'R22'],
+  ['v3c: смысл не служит приёму — «дата» у лупы (R22)', editC((S) => { plan(S, 2).why = 'дата: тысяча девятьсот тридцатый год'; }), 'R22'],
+  ['v3c: смысл не из таблицы (R22)', editC((S) => { plan(S, 2).why = 'красиво: так эффектнее и больше движения'; }), 'R22'],
+  ['v3c: причина из одного слова (R22)', editC((S) => { plan(S, 2).why = 'деталь: кладка'; }), 'R22'],
+  ['v3c: свист whoosh на смене (R23)', editC((S) => { plan(S, 3).sfx = [{ at: 0, type: 'whoosh_thin', role: 'in', gain: -26 }]; }), 'R23'],
+  ['v3c: звук громче −22 dB (R23)', editC((S) => { plan(S, 3).sfx = [{ at: 0, type: 'pop_soft', role: 'in', gain: -12 }]; }), 'R23'],
   ['прошлый lenin-story-02 v3a: 22 плана по 0,8–1,8 с (R1)', JSON.parse(fs.readFileSync(OLD, 'utf8')), 'R1'],
   ['прошлый lenin-story-02 v3a: 6,9 плана на 10 с (R2)', JSON.parse(fs.readFileSync(OLD, 'utf8')), 'R2'],
   ['прошлый lenin-story-02 v3a: резы посреди слова (R15)', JSON.parse(fs.readFileSync(OLD, 'utf8')), 'R15'],
@@ -39,7 +56,7 @@ const cases = [
   ['два одинаковых приёма подряд (R4)', edit((S) => { Object.assign(plan(S, 2), { key: 'push', dir: 'out' }); }), 'R4'],
   ['«картинка в центре + зум» 2,5 с (R5)', edit((S) => { delete plan(S, 8).text; plan(S, 8).cam = [[0, 0.5, 0.5, 1], [2.5, 0.5, 0.5, 1.1, 'lin']]; }), 'R5'],
   ['растворение 0,7 с (R7)', edit((S) => { plan(S, 4).in = { type: 'fade', dur: 0.7 }; }), 'R7'],
-  ['растворение 0,7 с при смене времени суток — можно', edit((S) => { plan(S, 4).in = { type: 'fade', dur: 0.7 }; plan(S, 4).tod = true; }), null],
+  ['растворение 0,7 с при смене времени суток — можно', editC((S) => { plan(S, 4).in = { type: 'fade', dur: 0.7 }; plan(S, 4).tod = true; }), null],
   ['первый текст на 0,6 с (R11)', edit((S) => { plan(S, 1).text_at = 0.6; }), 'R11'],
   ['два слова-акцента в плане (R14)', edit((S) => { plan(S, 3).text = '*Պղինձ* և *գրանիտ*'; }), 'R14'],
   ['три приёма на весь ролик (R3)', edit((S) => { const ks = ['push', 'iris', 'tilt3d', 'iris', 'push', 'iris', 'tilt3d', 'iris', 'push']; S.plans.forEach((p, k) => { Object.assign(p, { key: ks[k], src: typeof p.src === 'string' ? p.src : 'repo:tests/lenin/frames/lenin_1.webp', text: p.text ?? 'բառ *մեկ*' }); for (const f of ['srcs', 'typed', 'src2', 'dir']) delete p[f]; }); }), 'R3'],
@@ -53,7 +70,7 @@ const cases = [
 for (const [what, S, want, flags = []] of cases) {
   const r = build(S, ...flags);
   let ok, line;
-  if (want === null) { ok = r.code === 0 && !r.out.includes('ОШИБКА СБОРКИ'); line = r.out.split('\n').find((l) => l.includes('ритм R1–R18')) ?? r.out.split('\n').slice(-4).join(' / '); }
+  if (want === null) { ok = r.code === 0 && !r.out.includes('ОШИБКА СБОРКИ'); line = r.out.split('\n').find((l) => l.includes('ритм R1–R23')) ?? r.out.split('\n').slice(-4).join(' / '); }
   else if (want === 'draft') { ok = r.code === 0 && /ВНИМАНИЕ[^\n]*R7/.test(r.out); line = r.out.split('\n').find((l) => l.includes('R7')); }
   else { ok = r.code === 1 && r.out.includes('ОШИБКА СБОРКИ') && (want.startsWith('R') ? new RegExp(`^- ${want} |\\(${want}\\)`, 'm').test(r.out) : r.out.includes(want)); line = r.out.split('\n').find((l) => l.startsWith(`- ${want} `) || l.includes(`(${want})`) || (!want.startsWith('R') && l.includes(want))); }
   say(ok, `${want === null ? 'зелёная ' : want === 'draft' ? 'черновик' : `краснеет ${want}`} | ${what}`, ok ? line : r.out.split('\n').slice(-6).join(' / '));
@@ -71,10 +88,19 @@ const rhythm = (scene, mp4) => {
   else { const r = rhythm(path.join(REPO, 'content/scenes/kuk-story-03.json')); say(r.code === 1 && /\bR5\b/.test(r.named) && /\bR8\b/.test(r.named), 'краснеет R5 и R8 | kuk-story-03 «картинка в центре + зум» (--rhythm)', `названы: ${r.named}`); }
   const old = path.join(REPO, 'content/out/lenin-story-02_v3a/lenin-story-02.mp4');
   if (!fs.existsSync(old)) say(false, 'lenin-story-02 v3a: нет content/out/lenin-story-02_v3a/lenin-story-02.mp4');
-  else { const r = rhythm(OLD, old); say(r.code === 1 && ['R1', 'R2', 'R15'].every((x) => new RegExp(`\\b${x}\\b`).test(r.named)) && !/\bR18\b/.test(r.named), 'краснеет R1, R2, R15 (темп), R18 зелёный | прошлый lenin-story-02 v3a (--rhythm --mp4)', `названы: ${r.named}`); }
+  else { const tmpOld = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'v3a-')), 'lenin-story-02.mp4'); fs.copyFileSync(old, tmpOld); const r = rhythm(OLD, tmpOld);   // копия: -rhythm.json не пишется в content/out/lenin-story-02_v3a/
+    say(r.code === 1 && ['R1', 'R2', 'R15'].every((x) => new RegExp(`\\b${x}\\b`).test(r.named)) && !/\bR18\b/.test(r.named), 'краснеет R1, R2, R15 (темп), R18 зелёный | прошлый lenin-story-02 v3a (--rhythm --mp4)', `названы: ${r.named}`); }
+  // lenin-story-02 v3b выложен — его файлы не трогаем: --rhythm --mp4 пишет -rhythm.json рядом с mp4 → проверяем копию во временной папке
   const cur = path.join(REPO, 'content/out/lenin-story-02.mp4');
   if (!fs.existsSync(cur)) say(false, 'lenin-story-02 v3b: нет content/out/lenin-story-02.mp4');
-  else { const r = rhythm(path.join(REPO, 'content/scenes/lenin-story-02.json')); say(r.code === 0, 'зелёная R1–R18 | эталон lenin-story-02 v3b по готовому mp4 (--rhythm)', r.named || (r.out.split('\n').find((l) => l.includes('R18')) ?? '')); }
+  else {
+    const tmp = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'v3c-')), 'lenin-story-02.mp4'); fs.copyFileSync(cur, tmp);
+    const r = rhythm(path.join(REPO, 'content/scenes/lenin-story-02.json'), tmp);
+    say(r.code === 1 && /\bR20\b/.test(r.named) && !/\bR(1|2|8|9|15|16|17|18)\b/.test(r.named), 'краснеет R20 (проезды), темп/рамка/голос зелёные | lenin-story-02 v3b по готовому mp4 (--rhythm --mp4 копии)', `названы: ${r.named}`);
+  }
+  const c3 = path.join(REPO, 'content/out/v3c-test.mp4');
+  if (!fs.existsSync(c3)) say(false, 'v3c-test: нет content/out/v3c-test.mp4');
+  else { const r = rhythm(path.join(REPO, 'content/scenes/v3c-test.json')); say(r.code === 0, 'зелёная R1–R23 | эталон v3c-test по готовому mp4 (--rhythm)', r.named || (r.out.split('\n').find((l) => l.includes('R1–R23')) ?? '')); }
 }
 
 // ---------- 3. функции напрямую (без ffmpeg) ----------
@@ -107,6 +133,17 @@ const rhythm = (scene, mp4) => {
   say(e13.some((e) => e.m.includes('событий')) && e13.some((e) => e.m.includes('тишина')), 'краснеет R13 | 4 звука на 12 с, дыры по 3 с', e13.map((e) => e.m).join(' / '));
   const dense = { events: Array.from({ length: 24 }, (_, k) => ({ t: k * 0.5, type: k === 5 ? 'stamp_1' : 'pop', file: 'f.wav' })) };
   say(checkSoundRules(dense, null, 12).length === 0, 'зелёная R13 | 2 звука в секунду, один акцент', checkSoundRules(dense, null, 12).map((e) => e.m).join(' / '));
+}
+// R19, R23 напрямую
+{
+  const facts = [{ v3: true, i: 0, key: 'iris', vis: [{ t: 0, role: 'in', what: 'появление плана' }, { t: 1.2, role: 'move', what: 'камера 1' }] }];
+  say(checkSoundScheme(facts, [{ t: 0.02, file: 'a.mp3' }, { t: 1.25, file: 'b.mp3' }]).length === 0, 'зелёная R19 | звук у появления и у движения (±0,12 с)', '');
+  say(checkSoundScheme(facts, [{ t: 0.02, file: 'a.mp3' }, { t: 1.25, file: null }]).some((e) => e.m.includes('файла звука')), 'краснеет R19 | тип звука есть, файла в content/sfx/ нет', '');
+  const ev = [{ t: 1, v3: true, file: 'content/sfx/x.mp3', type: 'x', what: 'w', gain_db: -26 }];
+  say(checkSoftSounds(ev, { 'content/sfx/x.mp3': { attack: 0.3, hiss: 0.1, loud: 0.4 } }).length === 1, 'краснеет R23 | звук нарастает 0,3 с (свист по звуку, не по имени)', checkSoftSounds(ev, { 'content/sfx/x.mp3': { attack: 0.3, hiss: 0.1, loud: 0.4 } })[0]?.m);
+  say(checkSoftSounds(ev, { 'content/sfx/x.mp3': { attack: 0.02, hiss: 0.8, loud: 0.5 } }).length === 1, 'краснеет R23 | шипит выше 4 кГц полсекунды', '');
+  say(checkSoftSounds(ev, null).length === 1, 'краснеет R23 | замер звуков не запустился — не молчит', '');
+  say(checkSoftSounds(ev, { 'content/sfx/x.mp3': { attack: 0.03, hiss: 0.1, loud: 0.1 } }).length === 0, 'зелёная R23 | капля: 0,03 с до пика, без шипения', '');
 }
 // R15: фразы по шагам и паузам голоса
 {
