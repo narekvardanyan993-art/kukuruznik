@@ -31,7 +31,7 @@ E2.Insc = (function () {
   };
 })();
 // «Оставить надпись» → витрина (sale.url, /buy/). С e2.0.13 — пункт меню (как у e1.62, секция #pSale в page.html), в углу экрана её больше нет (отзыв Нарека на e2.0.11):
-// на экране только ‹ меню ›. Пункт заметный — красная охра акварели, карандашная рамка, перо, глагол, счётчик мест, зона ≥ 52 px. Нет мест, личная ссылка ?n= (зритель
+// на экране только ‹ меню ›. С e2.0.20 — компактная бумажная бирка с пером, как кнопка B на главной (.p-tag в page.html, зона 44 px). Нет мест, личная ссылка ?n= (зритель
 // уже купил) или нет настроек продажи — секция остаётся скрытой.
 E2.Sale = (function () {
   var T = {
@@ -43,7 +43,10 @@ E2.Sale = (function () {
   function fill() {   // подписи — на языке страницы (зритель мог сменить язык в меню)
     if (!a || !S) return;
     var l = E2.lang();
-    a.innerHTML = PEN + '<span class="sale-t"><b>' + (T.go[l] || T.go.en) + '</b><small>' + (T.left[l] || T.left.en).replace('{n}', S.left).replace('{t}', S.total) + '</small></span>';
+    // e2.0.20: компактная бирка как кнопка B на главной (без счётчика на самой бирке — он в подсказке title/aria)
+    var left = (T.left[l] || T.left.en).replace('{n}', S.left).replace('{t}', S.total);
+    a.innerHTML = PEN + '<span>' + (T.go[l] || T.go.en) + '</span>';
+    a.title = left; a.setAttribute('aria-label', (T.go[l] || T.go.en) + ' · ' + left);
   }
   return {
     init: function (cfg, personal) {

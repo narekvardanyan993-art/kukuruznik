@@ -177,7 +177,13 @@ E2.Stage = (function () {
       E2.Perf.onChange(function () { resize(true); });
       E2.Clock.start(step);
     },
-    go: function (i) { var n = E2.Frames.count(); i = ((i % n) + n) % n; if (fade || i === frameIndex || !E2.Frames.get(i)) return false; fade = { from: frameIndex, to: i, t0: null }; return true; },
+    go: function (i) {
+      var n = E2.Frames.count(); i = ((i % n) + n) % n;
+      if (fade || i === frameIndex || !E2.Frames.get(i)) return false;
+      var from = frameIndex;
+      fx.forEach(function (e) { if (e.leave) E2.safe(e.name + '.leave', function () { e.leave(from, i); }); });   // уходим с кадра: шоу гаснет сразу (fx/show.js)
+      fade = { from: from, to: i, t0: null }; return true;
+    },
     tilt: function (x, y) { ret = null; targetX = curX = x; targetY = curY = y; },   // для проверок: наклон сразу, без сглаживания
     frame: function () { return frameIndex; },
     fading: function () { return !!fade; },

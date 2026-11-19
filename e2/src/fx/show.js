@@ -133,7 +133,9 @@ E2.effect({
       for (y = 0; y < h; y++) for (var x = 0; x < w; x++) { var o = (y0 + y) * W + x0 + x, q = (y * w + x) * 3, ab = pm[o * 4 + 3] / 255; for (var c = 0; c < 3; c++) ref[q + c] = pm[o * 4 + c] + gs[o * gc + c] * (1 - ab); }
       if (!S.keep) { gref = new Uint8Array(w * h * 3); for (y = 0; y < h; y++) for (x = 0; x < w; x++) { o = (y0 + y) * W + x0 + x; q = (y * w + x) * 3; for (c = 0; c < 3; c++) gref[q + c] = gs[o * gc + c]; } }
     }
-    var st = { cfg: S, sh: sh, x0: x0, y0: y0, w: w, h: h, base: base, ref: ref, gref: gref, dlo: S.diff ? S.diff[0] : 0, dk: S.diff ? 1 / Math.max(1, S.diff[1] - S.diff[0]) : 0,
+    var D = new Uint8Array(w * h * 3), gd = new Uint8Array(w * h * 3);     // день в рамке (здание поверх земли) и земля — для тона в закатный и ночной рисунок (e2.0.20)
+    for (y = 0; y < h; y++) for (x = 0; x < w; x++) { o = (y0 + y) * W + x0 + x; q = (y * w + x) * 3; ab = pm[o * 4 + 3] / 255; for (c = 0; c < 3; c++) { gd[q + c] = gs[o * gc + c]; D[q + c] = Math.min(255, pm[o * 4 + c] + gs[o * gc + c] * (1 - ab)); } }
+    var st = { cfg: S, sh: sh, x0: x0, y0: y0, w: w, h: h, W: W, base: base, ref: ref, gref: gref, D: D, gd: gd, versions: {}, dlo: S.diff ? S.diff[0] : 0, dk: S.diff ? 1 / Math.max(1, S.diff[1] - S.diff[0]) : 0,
       out: new Uint8Array(w * h * 4), vis: 0, vT: -1, vdata: null, idx: null, al: null, dirty: false, active: false, want: -1, pending: false,
       eraseRow: S.eraseV == null ? 1e9 : Math.round(S.eraseV * H) - y0 };
     var A = (entry.cfg.effects.actors || {}).list || [];
@@ -153,6 +155,25 @@ E2.effect({
     mi.src = entry.cfg.files[S.mask];
     st.files = entry.cfg.files;
     entry.show = st;
+  },
+  // Шоу ночью и на закате (e2.0.20, отзыв Нарека 19.11: «шоу должно идти в текущем времени суток»). Ролик шоу снят из дневного рисунка и пишется
+  // в дневной слой здания — в закатный и ночной рисунок он ложится ТОНОМ, как герои (fx/actors.js): версия + (день после ролика − день) × (версия / день,
+  // размыто). Снос (стирание здания) ночью виден сам: альфа слоя здания падает, шейдер берёт ночную землю.
+  onState: function (G, entry, kind, r) {
+    var st = entry.show, A = E2.fxGet('actors');
+    if (!st || !A || (kind !== 'sunset' && kind !== 'night')) return;
+    var src = kind === 'night' ? (r.full4 || r.full) : r.full, ch = (kind === 'night' && r.full4) ? 4 : 3, w = st.w, h = st.h, n = w * h, W = st.W;
+    if (!src) return;
+    var base = new Uint8Array(n * ch), ver = new Float32Array(n * 3), day = new Float32Array(n * 3);
+    for (var y = 0; y < h; y++) for (var x = 0; x < w; x++) {
+      var o = ((st.y0 + y) * W + st.x0 + x) * ch, q = y * w + x;
+      for (var c = 0; c < ch; c++) base[q * ch + c] = src[o + c];
+      for (c = 0; c < 3; c++) { ver[q * 3 + c] = src[o + c]; day[q * 3 + c] = st.D[q * 3 + c]; }
+    }
+    var R = new Float32Array(n * 3), bv = A.blur(ver, w, h, A.C.toneBlurPx), bd = A.blur(day, w, h, A.C.toneBlurPx);
+    for (var i = 0; i < n * 3; i++) R[i] = E2.clamp(bv[i] / Math.max(bd[i], 8), 0, 1.6);
+    st.versions[kind] = { base: base, ch: ch, R: R, out: new Uint8Array(n * ch), on: false };
+    st.dirty = true;
   },
   // вторая программа сцены (с кодом шоу fx): нужна, пока идёт обработка шоу; компилируется заранее, когда зритель встал на кадр с шоу fx
   needsFx: function () { return !!this.shade; },
@@ -211,6 +232,24 @@ E2.effect({
     this.run = { fr: i, t0: E2.Clock.now(), abort: 0, fix: null, len: sh.dur };
     return true;
   },
+  // Смена кадра во время шоу (e2.0.20, отзыв Нарека 19.11: «при листании шоу продолжается где-то на фоне»): раньше шоу жило до конца смены кадра,
+  // ролик старого кадра не ставился на паузу, а его кусок оставался в слое здания (вернёшься — шоу «застыло»). Теперь core/stage.js на go()
+  // зовёт leave(): шоу гаснет сразу и целиком — ролик на паузе, кусок слоя и закат/ночь чистые, герои снова видны, внизу снова «‹ Меню ›».
+  leave: function () { if (!E2.brk('show-leave')) this.halt(); },
+  halt: function () {
+    var R = this.run, self = this;
+    if (!R) return false;
+    this.run = null; this.shade = null; this.cam.k = 0;
+    var f = E2.Frames.get(R.fr), st = f && f.show;
+    if (st) E2.safe('show.halt', function () {
+      if (st.vid && !st.vid.paused) { try { st.vid.pause(); } catch (e) {} }
+      st.vdata = null; st.vT = -1; st.want = -1; st.vis = 0; st.pending = false;
+      self.compose(f, st);
+    });
+    if (f && f.actors && f.actors.showMute) { f.actors.showMute = 0; f.actors.dirty = true; }
+    Array.prototype.forEach.call(document.querySelectorAll('[data-show]'), function (b) { b.classList.remove('on'); });
+    return true;
+  },
   stop: function () { if (this.run && !this.run.abort) { this.run.abort = E2.Clock.now(); return true; } return false; },
   freeze: function (sec) { if (this.run) this.run.fix = sec == null ? null : sec * 1000; return !!this.run; },   // секунда показа; null — снова по часам
   clock: function (now) {
@@ -226,7 +265,7 @@ E2.effect({
     var shf = ck && !E2.off('show') ? this.B.frames[ck.fr].effects.show : null;
     if (shf && shf.type === 'fx' && shf.grade) { var w = this.win(shf.grade, ck, shf.dur); if (w) this.shade = { fr: ck.fr, v: [this.KIND[shf.grade.kind], w.tt, w.len, w.a] }; }
     [S.fa, S.fb].forEach(function (f) { if (f && f.show) E2.safe('show.video', function () { self.video(f, ck, now); }); });
-    // кнопка «Шоу» доступна только на кадре с шоу
+    // кнопка «Ожить» (шоу) доступна только на кадре с шоу
     var on = this.has(E2.Stage.frame()) && !E2.Stage.fading();
     if (on !== this.btnOn) { this.btnOn = on; Array.prototype.forEach.call(document.querySelectorAll('[data-show]'), function (b) { b.disabled = !on; }); }
     Array.prototype.forEach.call(document.querySelectorAll('[data-show]'), function (b) { var a = !!self.run; if (b.classList.contains('on') !== a) b.classList.toggle('on', a); });
@@ -234,13 +273,17 @@ E2.effect({
   stepTod: function (ck, S) {   // шоу ведёт время суток (show.tod [[с, p], …]: 0 день, 1 закат, 2.1667 ночь); после показа — плавно назад
     var tod = E2.fxGet('tod'), st = this.stod;
     if (!tod) return;
-    var K = ck && ck.fr === E2.Stage.frame() && !E2.Stage.fading() ? (S.fa.cfg.effects.show || {}).tod : null;
+    var SH = ck && ck.fr === E2.Stage.frame() && !E2.Stage.fading() ? (S.fa.cfg.effects.show || {}) : null, K = SH ? SH.tod : null;
     var T = S.cfg.effects.tod, toT = function (p) { return p <= 1 ? T.daySunsetS * p : T.daySunsetS + T.sunsetNightS * (p - 1); };
     if (K && K.length) {
       if (!st.on) { st.on = true; st.base = tod.state.anim ? tod.state.anim.p1 : tod.state.p; }
       if (tod.state.anim) { st.base = tod.state.anim.p1; tod.state.anim = null; }
       var w = E2.clamp(ck.t / 1.0, 0, 1) * (1 - ck.kill);
-      tod.apply(st.base + (this.keyAt(K, ck.t) - st.base) * w);
+      // e2.0.20: шоу идёт в текущем времени суток — ключ времени не отматывает назад (ночью A–C не включают день), только продвигает вперёд
+      // (D: день → вечер; ночью D остаётся ночью). Ключ «как есть» — только с причиной needDay. ?break=show-day — старое (шоу делает день).
+      var key = this.keyAt(K, ck.t);
+      if (!SH.needDay && !E2.brk('show-day')) key = Math.max(key, st.base);
+      tod.apply(st.base + (key - st.base) * w);
     } else if (st.on) {
       st.on = false;
       if (Math.abs(tod.state.p - st.base) > 0.002) tod.state.anim = { t0: null, T0: toT(tod.state.p), T1: toT(st.base), p1: st.base };
@@ -337,6 +380,23 @@ E2.effect({
     gl.activeTexture(gl.TEXTURE0); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
     gl.bindTexture(gl.TEXTURE_2D, f.bld);
     gl.texSubImage2D(gl.TEXTURE_2D, 0, st.x0, st.y0, st.w, st.h, gl.RGBA, gl.UNSIGNED_BYTE, o);
+    // закатный и ночной рисунок: тон «день после ролика − день» по маске шоу; когда шоу погасло — один раз чистый кусок (e2.0.20)
+    var tod = E2.fxGet('tod'), D = st.D, G = st.gd;
+    ['sunset', 'night'].forEach(function (kd) {
+      var Q = st.versions[kd], tex = kd === 'night' ? f.nb : f.sb;
+      if (!Q || !tex) return;
+      var seen = !!tod && (kd === 'night' ? tod.state.night : tod.state.sun) > 0.002, on = vis > 0 && seen && !E2.brk('show-day-only');
+      if (!on && !Q.on) return;
+      var O = Q.out, B = Q.base, ch = Q.ch, R = Q.R;
+      O.set(B);
+      if (on) for (k = 0, n = idx.length; k < n; k++) {
+        var p = idx[k], p4 = p * 4, p3 = p * 3, ia = 1 - o[p4 + 3] / 255;
+        for (var c = 0; c < 3; c++) { var dn = o[p4 + c] + G[p3 + c] * ia; O[p * ch + c] = Math.max(0, Math.min(255, B[p * ch + c] + (dn - D[p3 + c]) * R[p3 + c])); }
+      }
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, st.x0, st.y0, st.w, st.h, ch === 4 ? gl.RGBA : gl.RGB, gl.UNSIGNED_BYTE, O);
+      Q.on = on;
+    });
     var was = st.active; st.active = vis > 0;
     if (was && !st.active && f.actors) f.actors.dirty = true;     // шоу кончилось: герои снова пишут свой кусок
   },

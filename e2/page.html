@@ -47,8 +47,11 @@
   body.panel-open #panelScrim { opacity: 1; pointer-events: auto; transition: opacity 300ms var(--ease); }
   #panel { position: fixed; z-index: 11; left: 50%; bottom: calc(env(safe-area-inset-bottom, 0px) + 78px); width: min(calc(100vw - 16px), 460px); box-sizing: border-box; color: var(--ink); font: 16px/1.4 var(--font);
     height: min(68vh, calc(100vh - 78px - env(safe-area-inset-bottom, 0px) - env(safe-area-inset-top, 0px) - 16px)); height: min(68dvh, calc(100dvh - 78px - env(safe-area-inset-bottom, 0px) - env(safe-area-inset-top, 0px) - 16px));
-    opacity: 0; visibility: hidden; pointer-events: none; transform: translate(-50%, 14px); will-change: transform, opacity; transition: none; }   /* закрытие — сразу (шторка не ждёт кадров), открытие — короткий подъём ниже */
-  body.panel-open #panel { opacity: 1; visibility: visible; pointer-events: auto; transform: translate(-50%, 0); transition: transform 140ms var(--ios); }   /* появляется сразу, поднимается на 14 px за 140 мс (только transform — на GPU, без ожидания кадров) */
+    opacity: 0; visibility: hidden; pointer-events: none; transform: translate(-50%, 22px); transform-origin: 50% 100%; will-change: transform, opacity; transition: none; }   /* закрытие — сразу (шторка не ждёт кадров), открытие — подъём ниже */
+  /* Открытие (e2.0.20, отзыв Нарека 19.11 «просто появляется»): бумага выезжает из-под бирки меню — подъём 22 px за 280 мс по кривой шторок iOS (было 14 px за 140 мс),
+     пункты проявляются лесенкой (ниже). Только transform — на GPU. Проявление шторки (opacity) и расправление (scale 0,965) пробовались: G12 ×4 — 439–491 и 300–309 мс
+     (непрозрачность группы и новый масштаб растра стоят кадров); только подъём — 171–217 мс (e2.0.19 — 228). */
+  body.panel-open #panel { opacity: 1; visibility: visible; pointer-events: auto; transform: translate(-50%, 0) scale(1); transition: transform 280ms var(--ios); }
   /* Прогрев: один раз вскоре после первого кадра шторка на 0,4 с «рисуется» почти прозрачной на своём месте (core/ui.js) — первое настоящее открытие не ждёт растеризации (G12) */
   body.panel-warm #panelScrim { opacity: 0.01; transition: none; }
   body.panel-warm #panel { visibility: visible; opacity: 0.01; transform: translate(-50%, 0); pointer-events: none; transition: none; }
@@ -115,22 +118,23 @@
   body.panel-settled .sh-star { animation: shTwinkle 5200ms var(--spring) infinite; }
   body.panel-settled .sh-sp1, body.panel-settled .sh-sp2 { animation: shTwinkle 5200ms var(--spring) 260ms infinite; }
   @keyframes shTwinkle { 0%, 84%, 100% { transform: scale(1) rotate(0); } 89% { transform: scale(1.32) rotate(18deg); } 94% { transform: scale(0.9) rotate(-6deg); } }
-  /* шоу «до и после» — пункт меню (раньше — отдельный флаг на экране): нажали → шторка закрывается → начинается показ; во время показа бирка меню = «Стоп» */
-  .act-show { width: 100%; min-height: 64px; flex-direction: row; gap: 12px; }
-  .act-show svg { width: 34px; height: 34px; }
-  .act-show span { font-size: 16px; font-weight: 700; white-space: normal; }
+  /* «Ожить» (шоу кадра) и «Оставить надпись» — компактные бумажные бирки, как кнопка B на главной (assets/hub-museum.css .card-sale, решение Нарека 18.11;
+     отзыв 19.11: оба пункта в одном стиле). Нажали «Ожить» → шторка закрывается → начинается показ; во время показа бирка меню = «Стоп» */
+  .p-tag { position: relative; display: flex; align-items: center; gap: 8px; box-sizing: border-box; width: fit-content; max-width: 100%; min-height: 44px; margin: 0 auto; padding: 0 16px 0 12px;
+    font: 600 16px/1.2 var(--font); white-space: nowrap; text-decoration: none; color: var(--ink); background: #fbf6ea; border: 1px solid rgba(42, 36, 32, 0.42); border-radius: 3px;
+    box-shadow: 0 1px 0 rgba(255, 255, 255, 0.7) inset, 0 2px 4px rgba(42, 36, 32, 0.18); cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+    transition: transform 160ms var(--spring), box-shadow 160ms var(--spring); }
+  .p-tag::before { content: ""; position: absolute; inset: 3px; border: 1px dashed rgba(42, 36, 32, 0.22); border-radius: 2px; pointer-events: none; }
+  .p-tag:active { transform: translateY(1px); box-shadow: 0 1px 0 rgba(255, 255, 255, 0.7) inset, 0 1px 2px rgba(42, 36, 32, 0.18); }
+  .p-tag svg { width: 20px; height: 20px; flex: none; overflow: visible; color: #8a2c33; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .p-tag:disabled { opacity: 0.4; cursor: not-allowed; filter: grayscale(1); }
+  html[data-textsize="normal"] .p-tag { font-size: 15px; min-height: 42px; }
   .p-btn { display: flex; align-items: center; justify-content: center; box-sizing: border-box; width: 100%; min-height: 48px; padding: var(--s1) var(--s2); cursor: pointer; border: 2px solid var(--ink); border-radius: 12px 6px 12px 6px / 6px 12px 6px 12px;
     background: transparent; color: var(--ink); text-align: center; text-decoration: none; font: 700 var(--fs-body)/1.15 var(--font); touch-action: manipulation; -webkit-tap-highlight-color: transparent; transition: background-color 200ms var(--spring), color 200ms var(--spring); }
   .p-btn:active { background-color: rgba(47, 42, 37, 0.08); }
   .p-btn.p-history { background: var(--ink); color: var(--paper); }
   .p-btn.p-history:active { background-color: #443c35; }
   .p-sale[hidden] { display: none; }
-  #saleBtn.sale-btn { justify-content: flex-start; gap: 12px; min-height: 56px; padding: 8px 14px 8px 12px; background: #b3402a; color: #fff7e4; box-shadow: 2px 2px 0 var(--ink); }
-  #saleBtn.sale-btn:active { background-color: #9a3522; }
-  #saleBtn svg { width: 30px; height: 30px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
-  .sale-t { display: flex; flex-direction: column; line-height: 1.2; text-align: left; }
-  .sale-t b { font-size: 17px; }
-  .sale-t small { opacity: 0.9; font-size: 0.78em; }
   .p-about p { margin: 0 0 var(--s1); font-size: var(--fs-small); line-height: 1.35; }
   #thumbs { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--s1); }
   #thumbs button { position: relative; padding: 0; border: 1.5px solid rgba(47, 42, 37, 0.25); border-radius: 12px; overflow: hidden; cursor: pointer; background: var(--paper); aspect-ratio: 4 / 5; box-shadow: 0 1px 0 rgba(47, 42, 37, 0.12);
@@ -302,8 +306,8 @@
         <button type="button" class="chip" data-wx="snow"><svg viewBox="0 0 32 32" aria-hidden="true"><g class="i-flake"><path d="M16 5.5v21M6.9 10.75l18.2 10.5M6.9 21.25l18.2-10.5M13.2 7.3L16 9.6l2.8-2.3M13.2 24.7L16 22.4l2.8 2.3M7.6 14.6l3.5-.6-1.3-3.3M24.4 17.4l-3.5.6 1.3 3.3M7.6 17.4l3.5.6-1.3 3.3M24.4 14.6l-3.5-.6 1.3-3.3"/></g></svg><span data-i18n="wxSnow">Снег</span></button>
         </div>
       </section>
-      <section class="p-sec p-acts solo" id="pnShow">
-        <div class="act"><button type="button" class="chip chip-act act-show" data-show><svg class="sh-ic" viewBox="0 0 32 32" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><g class="sh-play"><path d="M5.6 27 L18.9 13.4" stroke-width="3.3"/><path d="M6.9 27.9 L19.9 14.6" stroke-width="0.8" opacity=".5"/><path d="M15.2 15.5 L17.7 18" stroke-width="1.3" opacity=".7"/><path class="sh-star" d="M23.4 3 Q24.2 7.6 28.8 8.6 Q24.2 9.6 23.4 14.2 Q22.6 9.6 18 8.6 Q22.6 7.6 23.4 3Z" fill="currentColor" fill-opacity=".2" stroke-width="1.8"/><path class="sh-sp1" d="M27.6 17 Q27.9 18.5 29.4 18.8 Q27.9 19.1 27.6 20.6 Q27.3 19.1 25.8 18.8 Q27.3 18.5 27.6 17Z" stroke-width="1.1"/><path class="sh-sp2" d="M10.6 5.4 Q10.8 6.6 12 6.8 Q10.8 7 10.6 8.2 Q10.4 7 9.2 6.8 Q10.4 6.6 10.6 5.4Z" stroke-width="1"/><path d="M15.4 3.6 h.01 M29.6 12.8 h.01" stroke-width="2"/></g></g></svg><span data-i18n="show">До и после</span></button></div>
+      <section class="p-sec" id="pnShow">
+        <button type="button" class="p-tag" data-show><svg class="sh-ic" viewBox="0 0 32 32" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><g class="sh-play"><path d="M5.6 27 L18.9 13.4" stroke-width="3.3"/><path d="M15.2 15.5 L17.7 18" stroke-width="1.3" opacity=".7"/><path class="sh-star" d="M23.4 3 Q24.2 7.6 28.8 8.6 Q24.2 9.6 23.4 14.2 Q22.6 9.6 18 8.6 Q22.6 7.6 23.4 3Z" fill="currentColor" fill-opacity=".2" stroke-width="1.8"/><path class="sh-sp1" d="M27.6 17 Q27.9 18.5 29.4 18.8 Q27.9 19.1 27.6 20.6 Q27.3 19.1 25.8 18.8 Q27.3 18.5 27.6 17Z" stroke-width="1.1"/><path class="sh-sp2" d="M10.6 5.4 Q10.8 6.6 12 6.8 Q10.8 7 10.6 8.2 Q10.4 7 9.2 6.8 Q10.4 6.6 10.6 5.4Z" stroke-width="1"/></g></g></svg><span data-i18n="show">Ожить</span></button>
       </section>
       <section class="p-sec">
         <h3 data-i18n="frames">Кадры</h3>
@@ -314,7 +318,7 @@
         <div class="act act-card" id="pnCard"></div>
       </section>
       <section class="p-sec p-sale" id="pSale" hidden>
-        <a id="saleBtn" class="p-btn sale-btn" href="#" target="_blank" rel="noopener"></a>
+        <a id="saleBtn" class="p-tag" href="#" target="_blank" rel="noopener"></a>
       </section>
       <section class="p-sec p-grp p-size">
         <div class="grp-h"><h3 data-i18n="textSize">Размер текста</h3>

@@ -82,6 +82,18 @@ def test_panel_timings():
     assert c.group(1) == 'none' or int(c.group(2)) <= 0.6 * o + 1, 'закрытие должно быть ≤ 60 % открытия'
 
 
+def test_panel_open_anim():
+    """e2.0.20 (отзыв Нарека 19.11): шторка не «просто появляется» — заметный подъём ≤ 300 мс, только transform (opacity шторки стоила G12 ×4 до 491 мс)."""
+    m = re.search(r'body\.panel-open #panel \{[^}]*transition: ([^;]+);', PAGE)
+    assert m, 'не нашли переход открытия панели'
+    parts = dict((p.split()[0], int(p.split()[1][:-2])) for p in m.group(1).split(','))
+    assert set(parts) == {'transform'}, 'открытие шторки — только transform: %s' % parts
+    assert 200 <= parts['transform'] <= 300, 'подъём должен быть заметным и ≤ 300 мс: %s' % parts
+    rest = re.search(r'\n  #panel \{[^}]*\}', PAGE).group(0)
+    d = re.search(r'translate\(-50%, (\d+)px\)', rest)
+    assert d and int(d.group(1)) >= 18, 'в закрытом виде шторка должна стоять ниже (откуда выезжает) на ≥ 18 px'
+
+
 def test_timing_red():
     m = re.search(r'(body\.panel-open #panel \{[^}]*transition: transform )(\d+)ms', PAGE)
     assert m, 'в тесте не нашли, что замедлять'
