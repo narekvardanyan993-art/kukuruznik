@@ -1,7 +1,7 @@
-/* chka.am — движок e2 e2.0.20. СОБРАННЫЙ ФАЙЛ: не править. Исходники — e2/src/, сборка — tools/build_engine.py. */
+/* chka.am — движок e2 e2.0.23. СОБРАННЫЙ ФАЙЛ: не править. Исходники — e2/src/, сборка — tools/build_engine.py. */
 (function () {
 'use strict';
-var E2 = { version: 'e2.0.20', fx: [], effect: function (e) { E2.fx.push(e); return e; } };
+var E2 = { version: 'e2.0.23', fx: [], effect: function (e) { E2.fx.push(e); return e; } };
 window.E2 = E2;
 
 // ===== core/util.js =====
@@ -395,6 +395,7 @@ E2.Stage = (function () {
   var cfg, fx, G, gl, canvas, stageEl, scene = null, sceneFx = null, post = null, quad = null, layout = null, lost = false;
   var S = { t: 0, dt: 16.667, tiltX: 0, tiltY: 0, shiftX: 0, shiftY: 0, zoom: 0, mix: 0, fa: null, fb: null, tier: 'full', still: false, cfg: null };
   var targetX = 0, targetY = 0, curX = 0, curY = 0, ret = null, pointer = false, dragId = null, dsx = 0, dsy = 0, dbx = 0, dby = 0;
+  var gx = 0, gy = 0, b0 = null, g0 = null, gyroOn = false;
   var frameIndex = 0, fade = null, zoomA = 1, zoomB = 1, lastT = null, natW = 768, natH = 1365;
   var cover = { w: 1, h: 1, x: 0, y: 0 }, base = { w: 1, h: 1, x: 0, y: 0 }, lastW = 0, lastH = 0, drawn = 0;
 
@@ -544,14 +545,24 @@ E2.Stage = (function () {
     });
     function up(e) { if (!pointer || e.pointerId !== dragId) return; pointer = false; targetX = gx; targetY = gy; ret = { t0: null, fx: curX, fy: curY }; }
     stageEl.addEventListener('pointerup', up); stageEl.addEventListener('pointercancel', up);
-    var gx = 0, gy = 0, b0 = null, g0 = null, deg = cfg.effects.parallax.maxTiltDeg;
-    window.addEventListener('deviceorientation', function (e) {   // на iPhone нужен жест и разрешение — запрос делает интерфейс (П5)
-      if (e.beta === null || e.gamma === null || e.beta === undefined) return;
+    // Наклон телефона (e2.0.23, отзыв Нарека 19.11: системное окно «разрешить» при первом касании пугает — люди закрывают сайт). По умолчанию
+    // датчик НЕ слушается и разрешение НЕ спрашивается: параллакс — от пальца (протяжка) и мягкое «дыхание» камеры (fx/parallax.js).
+    // Датчик включает только пункт меню «Наклон» (core/ui.js) — там же, по нажатию, единственный вызов запроса разрешения на iPhone.
+    window.addEventListener('deviceorientation', function (e) {
+      if (!gyroOn || e.beta === null || e.gamma === null || e.beta === undefined) return;
       if (b0 === null) { b0 = e.beta; g0 = e.gamma; }
       gx = E2.clamp((e.gamma - g0) / deg, -1, 1); gy = E2.clamp((e.beta - b0) / deg, -1, 1);
       if (!pointer) { targetX = gx; targetY = gy; }
     });
     window.addEventListener('resize', function () { resize(true); });
+    deg = cfg.effects.parallax.maxTiltDeg;
+  }
+  var deg = 20;
+  // датчик наклона вкл/выкл (только из пункта меню «Наклон»); выключили — сцена плавно возвращается к центру, ноль датчика берётся заново
+  function gyro(on) {
+    gyroOn = !!on; b0 = null; g0 = null; gx = 0; gy = 0;
+    if (!gyroOn && !pointer) { targetX = 0; targetY = 0; ret = { t0: null, fx: curX, fy: curY }; }
+    return gyroOn;
   }
   return {
     init: function (c, effects, el) {
@@ -575,6 +586,7 @@ E2.Stage = (function () {
       fx.forEach(function (e) { if (e.leave) E2.safe(e.name + '.leave', function () { e.leave(from, i); }); });   // уходим с кадра: шоу гаснет сразу (fx/show.js)
       fade = { from: from, to: i, t0: null }; return true;
     },
+    gyro: function (on) { return on === undefined ? gyroOn : gyro(on); },
     tilt: function (x, y) { ret = null; targetX = curX = x; targetY = curY = y; },   // для проверок: наклон сразу, без сглаживания
     frame: function () { return frameIndex; },
     fading: function () { return !!fade; },
@@ -620,7 +632,7 @@ E2.UI = {
     // ---------- язык подписей ----------
     var TX = {
       day: { hy: 'Ցերեկ', ru: 'День', en: 'Day' }, sunset: { hy: 'Մայրամուտ', ru: 'Закат', en: 'Sunset' }, night: { hy: 'Գիշեր', ru: 'Ночь', en: 'Night' },
-      snow: { hy: 'Ձյուն', ru: 'Снег', en: 'Snow' }, rain: { hy: 'Անձրև', ru: 'Дождь', en: 'Rain' }, show: { hy: 'Կենդանանալ', ru: 'Ожить', en: 'Bring to life' },   // e2.0.20: было «До и после» (Нарек 19.11); hy — вычитать
+      snow: { hy: 'Ձյուն', ru: 'Снег', en: 'Snow' }, rain: { hy: 'Անձրև', ru: 'Дождь', en: 'Rain' }, show: { hy: 'Կենդանացնել', ru: 'Ожить', en: 'Bring to life' },   // e2.0.20: было «До и после»; hy — e2.0.23 (Нарек 19.11)
       menu: { hy: 'Ընտրացանկ', ru: 'Меню', en: 'Menu' }, stop: { hy: 'Կանգնեցնել', ru: 'Остановить', en: 'Stop' },
       prev: { hy: 'Նախորդ կադր', ru: 'Предыдущий кадр', en: 'Previous frame' }, next: { hy: 'Հաջորդ կադր', ru: 'Следующий кадр', en: 'Next frame' },
       wMenu: { hy: 'Մենյու', ru: 'Меню', en: 'Menu' }, wStop: { hy: 'Կանգ', ru: 'Стоп', en: 'Stop' }, wClose: { hy: 'Փակել', ru: 'Закрыть', en: 'Close' },
@@ -631,7 +643,8 @@ E2.UI = {
       textSize: { hy: 'Տառերի չափը', ru: 'Размер текста', en: 'Text size' }, sizeLarge: { hy: 'Մեծ', ru: 'Крупный', en: 'Large' }, sizeNormal: { hy: 'Սովորական', ru: 'Обычный', en: 'Normal' },
       language: { hy: 'Լեզու', ru: 'Язык', en: 'Language' }, about: { hy: 'Շենքի մասին', ru: 'О здании', en: 'About the building' },
       history: { hy: 'Շենքի պատմությունը ›', ru: 'История здания ›', en: 'Building history ›' }, home: { hy: 'Գլխավոր էջ', ru: 'На главную', en: 'Home' },
-      exit: { hy: 'Դուրս գալ', ru: 'Выйти', en: 'Exit' }
+      exit: { hy: 'Դուրս գալ', ru: 'Выйти', en: 'Exit' },
+      tilt: { hy: 'Թեքում', ru: 'Наклон', en: 'Tilt' }, tiltOff: { hy: 'Անջատված', ru: 'Выкл', en: 'Off' }, tiltOn: { hy: 'Միացված', ru: 'Вкл', en: 'On' }   // e2.0.23; hy — вычитать
     };
     function lg() { return E2.lang(); }
     function tx(k) { return TX[k][lg()] || TX[k].en; }
@@ -814,6 +827,28 @@ E2.UI = {
       });
     });
     setTextSize(lsGet('chka-textsize'));
+    // ---------- «Наклон» (e2.0.23): датчик наклона — только по желанию человека. Системное окно «разрешить» на iPhone вызывается ТОЛЬКО здесь,
+    // по нажатию «Вкл» (в e1.62 оно выскакивало при первом касании страницы — люди пугались и закрывали сайт). По умолчанию — палец и «дыхание».
+    // Пункт есть только там, где датчик бывает (сенсорный экран + DeviceOrientationEvent); ?tiltui=1 — показать и на ПК (проверки).
+    var DOE = window.DeviceOrientationEvent, coarse = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+    var tiltSec = null, tiltAsk = !!DOE && typeof DOE.requestPermission === 'function';
+    if ((DOE && coarse && window.isSecureContext !== false) || E2.query('tiltui') === '1') {
+      tiltSec = document.createElement('section'); tiltSec.className = 'p-sec p-grp p-size'; tiltSec.id = 'pnTilt';
+      tiltSec.innerHTML = '<div class="grp-h"><h3 data-i18n="tilt"></h3><div class="chips chips-one size-mini" id="tiltSeg" role="group" style="grid-auto-columns:auto">' +
+        '<button type="button" class="chip on" data-tilt="off" style="padding:0 12px"><span data-i18n="tiltOff"></span></button>' +
+        '<button type="button" class="chip" data-tilt="on" style="padding:0 12px"><span data-i18n="tiltOn"></span></button></div></div>';
+      var sizeSec = $('sizeSeg').closest('section'); sizeSec.parentNode.insertBefore(tiltSec, sizeSec);
+      var setTilt = function (on) { E2.Stage.gyro(on); mark('tiltSeg', 'data-tilt', on ? 'on' : 'off'); lsSet('chka-tilt', on ? 'on' : 'off'); };
+      each('#tiltSeg button', function (b) {
+        b.addEventListener('click', function () {
+          if (b.getAttribute('data-tilt') === 'off') { setTilt(false); return; }
+          if (!tiltAsk) { setTilt(true); return; }
+          DOE.requestPermission().then(function (s) { setTilt(s === 'granted'); }).catch(function () { setTilt(false); });   // отказ — остаётся палец
+        });
+      });
+      if (lsGet('chka-tilt') === 'on' && !tiltAsk) setTilt(true);   // Android: разрешения нет — выбор человека помнится; iPhone — только новым нажатием
+      each('.panel-scroll > *', function (el, i) { el.style.setProperty('--n', Math.min(i, 10)); });   // лесенка — с новым пунктом
+    }
     // ---------- плашка ----------
     var plate = $('plate'), tag = $('plateTag'), plateFr = -1, plateUntil = 0, plateOn = false;
     function meta() { var t = cfg.meta && cfg.meta.title; var s = loc(t); return s.split('|')[0].trim(); }
@@ -987,7 +1022,7 @@ E2.UI = {
       pending: function () { var n = 0; fx.forEach(function (e) { if (e.pendingNow) n += e.pendingNow(); }); return n; },   // ролики, которые ещё не встали на свой кадр (проверки ждут 0)
       show: function (i, sec) {   // проверки: шоу кадра i, стоп-кадр на секунде sec (null — идёт по часам); i = -1 — остановить
         if (!show) return false;
-        if (i < 0) { show.run = null; return true; }
+        if (i < 0) { if (!show.halt()) show.run = null; return true; }   // e2.0.23: гасить как настоящий уход с шоу (halt), а не обрывом run — иначе закат/ночь могли остаться с «чистым» куском без героев
         if (!show.run && !show.start(i)) return false;
         return show.freeze(sec === undefined ? null : sec);
       },
@@ -1272,9 +1307,12 @@ E2.effect({
     if (tf >= 1) { this.apply(a.p1); st.anim = null; }
   },
   busy: function () { return !!this.state.anim; },
-  uniforms: function (gl, U) { gl.uniform1f(U.uSunset, this.state.s); gl.uniform1f(U.uSunMix, this.state.sun); gl.uniform1f(U.uNightMix, this.state.night); gl.uniform2f(U.uNightGS, this.state.gnd, this.state.sky); },
+  // __e2.off('tod', true) — только проверки (G17): шейдер показывает ДНЕВНЫЕ текстуры того же мига (тот же ролик героя и шоу, тот же его кадр),
+  // а состояние времени суток (слот героя, версии) не меняется — так снимок «днём» и снимок «ночью» одного мига сравнимы по непрозрачности слоя
+  look: function () { var st = this.state; return E2.off('tod') ? { s: 0, sun: 0, night: 0, gnd: 0, sky: 0 } : st; },
+  uniforms: function (gl, U) { var st = this.look(); gl.uniform1f(U.uSunset, st.s); gl.uniform1f(U.uSunMix, st.sun); gl.uniform1f(U.uNightMix, st.night); gl.uniform2f(U.uNightGS, st.gnd, st.sky); },
   // второй проход нужен только на закате у кадров без закатного рисунка
-  postAmount: function (S) { return (S.fa && S.fa.sg && (!S.fb || S.fb.sg)) ? 0 : this.state.s; },
+  postAmount: function (S) { return (S.fa && S.fa.sg && (!S.fb || S.fb.sg)) ? 0 : this.look().s; },
   needsPost: function (S) { return this.postAmount(S) > 0.001; },
   postUniforms: function (gl, U, S) { gl.uniform1f(U.uSunsetPost, this.postAmount(S)); }
 });
@@ -2171,6 +2209,8 @@ E2.effect({
   frameUniforms: [['vec4', 'shw']],     // шоу fx кадра: вид обработки (2 candles, 4 doorlight, 5 cinema), секунда окна, длина окна, проявление
   KIND: { candles: 2, doorlight: 4, cinema: 5 },
   PIXK: { flame: 5, halo: 7 },
+  // закат/ночь (e2.0.23): «ролик ≠ рисунку» — по картинкам, размытым на blur px (дрожь штриха Veo не в счёт), доля «пиксель ролика» — плавно по lim
+  RELIGHT_LP: { blur: 3, lim: [14, 36] },
   KEYS: { all: 0, water: 1, white: 2, warm: 3, dark: 4 },
   init: function (cfg) { this.B = cfg; this.C = cfg.effects.show; this.run = null; this.stod = { on: false, base: 0 }; this.cam = { k: 0, C: null, fr: -1 }; this.btnOn = null; this.shade = null; },
   // сколько огней pix держит шейдер (наибольшее у кадров с шоу fx); нет ни одной обработки — шейдер шоу не нужен вовсе
@@ -2530,18 +2570,59 @@ E2.effect({
     gl.activeTexture(gl.TEXTURE0); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
     gl.bindTexture(gl.TEXTURE_2D, f.bld);
     gl.texSubImage2D(gl.TEXTURE_2D, 0, st.x0, st.y0, st.w, st.h, gl.RGBA, gl.UNSIGNED_BYTE, o);
-    // закатный и ночной рисунок: тон «день после ролика − день» по маске шоу; когда шоу погасло — один раз чистый кусок (e2.0.20)
-    var tod = E2.fxGet('tod'), D = st.D, G = st.gd;
-    ['sunset', 'night'].forEach(function (kd) {
-      var Q = st.versions[kd], tex = kd === 'night' ? f.nb : f.sb;
+    // Закатный и ночной рисунок (e2.0.23, отзыв Нарека 19.11 на e2.0.20: «ночью жмёшь „Ожить“ — собака снова прозрачная и с тенью, объекты
+    // будто прозрачные, не адаптировано на ночь»). В e2.0.20 ролик шоу клался в версию только ОТЛИЧИЕМ: версия + (день после ролика − день) ×
+    // (версия / день). Версия держит рисунок в его позе: всё, что в ролике пришло или сдвинулось (собака, фаэтон, люди, новое здание), ночью
+    // = ночной фон + разность — «прозрачное»; где ушло — разность < 0 — тёмный след («тень»). Теперь — как у героев (fx/actors.js, e2.0.20):
+    // где день после ролика заметно отличается от дневного рисунка, берётся сам пиксель в тоне версии: (день после ролика) × (версия / день,
+    // размыто) — слой непрозрачен ночью так же, как днём; где ролик = рисунку — прежняя формула (ошибка 0 — ровно рисунок версии: ночной штрих,
+    // свет фонаря, БЕЗ дневных теней — они есть и в ролике, и в дневном рисунке и в разности сокращаются). «Отличается» — по РАЗМЫТЫМ картинкам
+    // (RELIGHT_LP: размытие, порог; потом наибольшее в 3×3): ролик Veo «дрожит» штрихом по всему кадру, и попиксельное отличие (как у героев)
+    // переосвещало всю стену — ночью на ней проступали дневные косые солнечные тени и пропадал свет фонаря (G17, «тёмный след» 7,5 %).
+    // Новое (здание, собака, фаэтон) отличается и после размытия. Когда шоу погасло — один раз чистый кусок.
+    // ?break=show-nightdiff — старое «отличие» e2.0.20 (красный случай G17: прозрачно); ?break=show-relight-px — попиксельное отличие (тени).
+    var tod = E2.fxGet('tod'), D = st.D, G = st.gd, AC = E2.fxGet('actors'), px1 = E2.brk('show-relight-px');
+    var RL = px1 ? (AC ? AC.RELIGHT : [24, 64]) : this.RELIGHT_LP.lim, rk = 1 / (RL[1] - RL[0]), LPR = this.RELIGHT_LP.blur;
+    var relight = !E2.brk('show-nightdiff'), dn3 = null, kd3 = null;
+    ['sunset', 'night'].forEach(function (kv) {
+      var Q = st.versions[kv], tex = kv === 'night' ? f.nb : f.sb;
       if (!Q || !tex) return;
-      var seen = !!tod && (kd === 'night' ? tod.state.night : tod.state.sun) > 0.002, on = vis > 0 && seen && !E2.brk('show-day-only');
+      var seen = !!tod && (kv === 'night' ? tod.state.night : tod.state.sun) > 0.002, on = vis > 0 && seen && !E2.brk('show-day-only');
       if (!on && !Q.on) return;
-      var O = Q.out, B = Q.base, ch = Q.ch, R = Q.R;
+      var O = Q.out, B = Q.base, ch = Q.ch, R = Q.R, p, p3, c;
       O.set(B);
+      if (on && !dn3) {     // день после ролика по маске шоу и доля «пиксель ролика» — один раз на обе версии
+        var w = st.w, hh = st.h, nn = w * hh, dd = st.dd || (st.dd = new Uint8Array(nn)), dl = st.dl || (st.dl = new Uint8Array(nn));
+        dn3 = st.dn3 || (st.dn3 = new Float32Array(nn * 3)); kd3 = st.kd3 || (st.kd3 = new Float32Array(nn));
+        dd.fill(0); dl.fill(0);
+        var lp = !px1 && !!AC;
+        if (lp) dn3.set(D);      // вне маски шоу день после ролика = дневной рисунок (размытие у края маски не тянет чужое)
+        for (k = 0, n = idx.length; k < n; k++) {
+          p = idx[k]; p3 = p * 3; var p4 = p * 4, ia = 1 - o[p4 + 3] / 255, mx = 0;
+          for (c = 0; c < 3; c++) { var v = o[p4 + c] + G[p3 + c] * ia; dn3[p3 + c] = v; mx = Math.max(mx, Math.abs(v - D[p3 + c])); }
+          dd[p] = Math.min(255, mx);
+        }
+        if (lp) {
+          var bD = st.Dlp || (st.Dlp = AC.blur(D, w, hh, LPR)), bN = AC.blur(dn3, w, hh, LPR);
+          for (k = 0; k < n; k++) { p = idx[k]; p3 = p * 3; dd[p] = Math.min(255, Math.max(Math.abs(bN[p3] - bD[p3]), Math.abs(bN[p3 + 1] - bD[p3 + 1]), Math.abs(bN[p3 + 2] - bD[p3 + 2]))); }
+        }
+        if (relight) {
+          for (k = 0; k < n; k++) { p = idx[k]; var x = p % w, m1 = dd[p]; if (x > 0 && dd[p - 1] > m1) m1 = dd[p - 1]; if (x < w - 1 && dd[p + 1] > m1) m1 = dd[p + 1]; dl[p] = m1; }
+          for (k = 0; k < n; k++) {
+            p = idx[k]; var m2 = dl[p];
+            if (p >= w && dl[p - w] > m2) m2 = dl[p - w];
+            if (p + w < nn && dl[p + w] > m2) m2 = dl[p + w];
+            var q = E2.clamp((m2 - RL[0]) * rk, 0, 1); kd3[p] = q * q * (3 - 2 * q);
+          }
+        } else for (k = 0; k < n; k++) kd3[idx[k]] = 0;
+      }
       if (on) for (k = 0, n = idx.length; k < n; k++) {
-        var p = idx[k], p4 = p * 4, p3 = p * 3, ia = 1 - o[p4 + 3] / 255;
-        for (var c = 0; c < 3; c++) { var dn = o[p4 + c] + G[p3 + c] * ia; O[p * ch + c] = Math.max(0, Math.min(255, B[p * ch + c] + (dn - D[p3 + c]) * R[p3 + c])); }
+        p = idx[k]; p3 = p * 3; var kk = kd3[p];
+        for (c = 0; c < 3; c++) {
+          var dv = dn3[p3 + c], rq = R[p3 + c], tg = B[p * ch + c] + (dv - D[p3 + c]) * rq;
+          if (kk > 0) tg += (dv * rq - tg) * kk;
+          O[p * ch + c] = Math.max(0, Math.min(255, tg));
+        }
       }
       gl.bindTexture(gl.TEXTURE_2D, tex);
       gl.texSubImage2D(gl.TEXTURE_2D, 0, st.x0, st.y0, st.w, st.h, ch === 4 ? gl.RGBA : gl.RGB, gl.UNSIGNED_BYTE, O);

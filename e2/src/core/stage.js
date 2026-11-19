@@ -4,6 +4,7 @@ E2.Stage = (function () {
   var cfg, fx, G, gl, canvas, stageEl, scene = null, sceneFx = null, post = null, quad = null, layout = null, lost = false;
   var S = { t: 0, dt: 16.667, tiltX: 0, tiltY: 0, shiftX: 0, shiftY: 0, zoom: 0, mix: 0, fa: null, fb: null, tier: 'full', still: false, cfg: null };
   var targetX = 0, targetY = 0, curX = 0, curY = 0, ret = null, pointer = false, dragId = null, dsx = 0, dsy = 0, dbx = 0, dby = 0;
+  var gx = 0, gy = 0, b0 = null, g0 = null, gyroOn = false;
   var frameIndex = 0, fade = null, zoomA = 1, zoomB = 1, lastT = null, natW = 768, natH = 1365;
   var cover = { w: 1, h: 1, x: 0, y: 0 }, base = { w: 1, h: 1, x: 0, y: 0 }, lastW = 0, lastH = 0, drawn = 0;
 
@@ -153,14 +154,24 @@ E2.Stage = (function () {
     });
     function up(e) { if (!pointer || e.pointerId !== dragId) return; pointer = false; targetX = gx; targetY = gy; ret = { t0: null, fx: curX, fy: curY }; }
     stageEl.addEventListener('pointerup', up); stageEl.addEventListener('pointercancel', up);
-    var gx = 0, gy = 0, b0 = null, g0 = null, deg = cfg.effects.parallax.maxTiltDeg;
-    window.addEventListener('deviceorientation', function (e) {   // на iPhone нужен жест и разрешение — запрос делает интерфейс (П5)
-      if (e.beta === null || e.gamma === null || e.beta === undefined) return;
+    // Наклон телефона (e2.0.23, отзыв Нарека 19.11: системное окно «разрешить» при первом касании пугает — люди закрывают сайт). По умолчанию
+    // датчик НЕ слушается и разрешение НЕ спрашивается: параллакс — от пальца (протяжка) и мягкое «дыхание» камеры (fx/parallax.js).
+    // Датчик включает только пункт меню «Наклон» (core/ui.js) — там же, по нажатию, единственный вызов запроса разрешения на iPhone.
+    window.addEventListener('deviceorientation', function (e) {
+      if (!gyroOn || e.beta === null || e.gamma === null || e.beta === undefined) return;
       if (b0 === null) { b0 = e.beta; g0 = e.gamma; }
       gx = E2.clamp((e.gamma - g0) / deg, -1, 1); gy = E2.clamp((e.beta - b0) / deg, -1, 1);
       if (!pointer) { targetX = gx; targetY = gy; }
     });
     window.addEventListener('resize', function () { resize(true); });
+    deg = cfg.effects.parallax.maxTiltDeg;
+  }
+  var deg = 20;
+  // датчик наклона вкл/выкл (только из пункта меню «Наклон»); выключили — сцена плавно возвращается к центру, ноль датчика берётся заново
+  function gyro(on) {
+    gyroOn = !!on; b0 = null; g0 = null; gx = 0; gy = 0;
+    if (!gyroOn && !pointer) { targetX = 0; targetY = 0; ret = { t0: null, fx: curX, fy: curY }; }
+    return gyroOn;
   }
   return {
     init: function (c, effects, el) {
@@ -184,6 +195,7 @@ E2.Stage = (function () {
       fx.forEach(function (e) { if (e.leave) E2.safe(e.name + '.leave', function () { e.leave(from, i); }); });   // уходим с кадра: шоу гаснет сразу (fx/show.js)
       fade = { from: from, to: i, t0: null }; return true;
     },
+    gyro: function (on) { return on === undefined ? gyroOn : gyro(on); },
     tilt: function (x, y) { ret = null; targetX = curX = x; targetY = curY = y; },   // для проверок: наклон сразу, без сглаживания
     frame: function () { return frameIndex; },
     fading: function () { return !!fade; },

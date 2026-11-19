@@ -21,6 +21,8 @@ E2.effect({
   frameUniforms: [['vec4', 'shw']],     // шоу fx кадра: вид обработки (2 candles, 4 doorlight, 5 cinema), секунда окна, длина окна, проявление
   KIND: { candles: 2, doorlight: 4, cinema: 5 },
   PIXK: { flame: 5, halo: 7 },
+  // закат/ночь (e2.0.23): «ролик ≠ рисунку» — по картинкам, размытым на blur px (дрожь штриха Veo не в счёт), доля «пиксель ролика» — плавно по lim
+  RELIGHT_LP: { blur: 3, lim: [14, 36] },
   KEYS: { all: 0, water: 1, white: 2, warm: 3, dark: 4 },
   init: function (cfg) { this.B = cfg; this.C = cfg.effects.show; this.run = null; this.stod = { on: false, base: 0 }; this.cam = { k: 0, C: null, fr: -1 }; this.btnOn = null; this.shade = null; },
   // сколько огней pix держит шейдер (наибольшее у кадров с шоу fx); нет ни одной обработки — шейдер шоу не нужен вовсе
@@ -380,18 +382,59 @@ E2.effect({
     gl.activeTexture(gl.TEXTURE0); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
     gl.bindTexture(gl.TEXTURE_2D, f.bld);
     gl.texSubImage2D(gl.TEXTURE_2D, 0, st.x0, st.y0, st.w, st.h, gl.RGBA, gl.UNSIGNED_BYTE, o);
-    // закатный и ночной рисунок: тон «день после ролика − день» по маске шоу; когда шоу погасло — один раз чистый кусок (e2.0.20)
-    var tod = E2.fxGet('tod'), D = st.D, G = st.gd;
-    ['sunset', 'night'].forEach(function (kd) {
-      var Q = st.versions[kd], tex = kd === 'night' ? f.nb : f.sb;
+    // Закатный и ночной рисунок (e2.0.23, отзыв Нарека 19.11 на e2.0.20: «ночью жмёшь „Ожить“ — собака снова прозрачная и с тенью, объекты
+    // будто прозрачные, не адаптировано на ночь»). В e2.0.20 ролик шоу клался в версию только ОТЛИЧИЕМ: версия + (день после ролика − день) ×
+    // (версия / день). Версия держит рисунок в его позе: всё, что в ролике пришло или сдвинулось (собака, фаэтон, люди, новое здание), ночью
+    // = ночной фон + разность — «прозрачное»; где ушло — разность < 0 — тёмный след («тень»). Теперь — как у героев (fx/actors.js, e2.0.20):
+    // где день после ролика заметно отличается от дневного рисунка, берётся сам пиксель в тоне версии: (день после ролика) × (версия / день,
+    // размыто) — слой непрозрачен ночью так же, как днём; где ролик = рисунку — прежняя формула (ошибка 0 — ровно рисунок версии: ночной штрих,
+    // свет фонаря, БЕЗ дневных теней — они есть и в ролике, и в дневном рисунке и в разности сокращаются). «Отличается» — по РАЗМЫТЫМ картинкам
+    // (RELIGHT_LP: размытие, порог; потом наибольшее в 3×3): ролик Veo «дрожит» штрихом по всему кадру, и попиксельное отличие (как у героев)
+    // переосвещало всю стену — ночью на ней проступали дневные косые солнечные тени и пропадал свет фонаря (G17, «тёмный след» 7,5 %).
+    // Новое (здание, собака, фаэтон) отличается и после размытия. Когда шоу погасло — один раз чистый кусок.
+    // ?break=show-nightdiff — старое «отличие» e2.0.20 (красный случай G17: прозрачно); ?break=show-relight-px — попиксельное отличие (тени).
+    var tod = E2.fxGet('tod'), D = st.D, G = st.gd, AC = E2.fxGet('actors'), px1 = E2.brk('show-relight-px');
+    var RL = px1 ? (AC ? AC.RELIGHT : [24, 64]) : this.RELIGHT_LP.lim, rk = 1 / (RL[1] - RL[0]), LPR = this.RELIGHT_LP.blur;
+    var relight = !E2.brk('show-nightdiff'), dn3 = null, kd3 = null;
+    ['sunset', 'night'].forEach(function (kv) {
+      var Q = st.versions[kv], tex = kv === 'night' ? f.nb : f.sb;
       if (!Q || !tex) return;
-      var seen = !!tod && (kd === 'night' ? tod.state.night : tod.state.sun) > 0.002, on = vis > 0 && seen && !E2.brk('show-day-only');
+      var seen = !!tod && (kv === 'night' ? tod.state.night : tod.state.sun) > 0.002, on = vis > 0 && seen && !E2.brk('show-day-only');
       if (!on && !Q.on) return;
-      var O = Q.out, B = Q.base, ch = Q.ch, R = Q.R;
+      var O = Q.out, B = Q.base, ch = Q.ch, R = Q.R, p, p3, c;
       O.set(B);
+      if (on && !dn3) {     // день после ролика по маске шоу и доля «пиксель ролика» — один раз на обе версии
+        var w = st.w, hh = st.h, nn = w * hh, dd = st.dd || (st.dd = new Uint8Array(nn)), dl = st.dl || (st.dl = new Uint8Array(nn));
+        dn3 = st.dn3 || (st.dn3 = new Float32Array(nn * 3)); kd3 = st.kd3 || (st.kd3 = new Float32Array(nn));
+        dd.fill(0); dl.fill(0);
+        var lp = !px1 && !!AC;
+        if (lp) dn3.set(D);      // вне маски шоу день после ролика = дневной рисунок (размытие у края маски не тянет чужое)
+        for (k = 0, n = idx.length; k < n; k++) {
+          p = idx[k]; p3 = p * 3; var p4 = p * 4, ia = 1 - o[p4 + 3] / 255, mx = 0;
+          for (c = 0; c < 3; c++) { var v = o[p4 + c] + G[p3 + c] * ia; dn3[p3 + c] = v; mx = Math.max(mx, Math.abs(v - D[p3 + c])); }
+          dd[p] = Math.min(255, mx);
+        }
+        if (lp) {
+          var bD = st.Dlp || (st.Dlp = AC.blur(D, w, hh, LPR)), bN = AC.blur(dn3, w, hh, LPR);
+          for (k = 0; k < n; k++) { p = idx[k]; p3 = p * 3; dd[p] = Math.min(255, Math.max(Math.abs(bN[p3] - bD[p3]), Math.abs(bN[p3 + 1] - bD[p3 + 1]), Math.abs(bN[p3 + 2] - bD[p3 + 2]))); }
+        }
+        if (relight) {
+          for (k = 0; k < n; k++) { p = idx[k]; var x = p % w, m1 = dd[p]; if (x > 0 && dd[p - 1] > m1) m1 = dd[p - 1]; if (x < w - 1 && dd[p + 1] > m1) m1 = dd[p + 1]; dl[p] = m1; }
+          for (k = 0; k < n; k++) {
+            p = idx[k]; var m2 = dl[p];
+            if (p >= w && dl[p - w] > m2) m2 = dl[p - w];
+            if (p + w < nn && dl[p + w] > m2) m2 = dl[p + w];
+            var q = E2.clamp((m2 - RL[0]) * rk, 0, 1); kd3[p] = q * q * (3 - 2 * q);
+          }
+        } else for (k = 0; k < n; k++) kd3[idx[k]] = 0;
+      }
       if (on) for (k = 0, n = idx.length; k < n; k++) {
-        var p = idx[k], p4 = p * 4, p3 = p * 3, ia = 1 - o[p4 + 3] / 255;
-        for (var c = 0; c < 3; c++) { var dn = o[p4 + c] + G[p3 + c] * ia; O[p * ch + c] = Math.max(0, Math.min(255, B[p * ch + c] + (dn - D[p3 + c]) * R[p3 + c])); }
+        p = idx[k]; p3 = p * 3; var kk = kd3[p];
+        for (c = 0; c < 3; c++) {
+          var dv = dn3[p3 + c], rq = R[p3 + c], tg = B[p * ch + c] + (dv - D[p3 + c]) * rq;
+          if (kk > 0) tg += (dv * rq - tg) * kk;
+          O[p * ch + c] = Math.max(0, Math.min(255, tg));
+        }
       }
       gl.bindTexture(gl.TEXTURE_2D, tex);
       gl.texSubImage2D(gl.TEXTURE_2D, 0, st.x0, st.y0, st.w, st.h, ch === 4 ? gl.RGBA : gl.RGB, gl.UNSIGNED_BYTE, O);

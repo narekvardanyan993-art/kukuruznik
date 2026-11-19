@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Станок chka.am — конвейер и гейты движка e2 (docs/STANOK.md). Путь здания: пакет → init → intake → layers → insert → build → check → бета.
-Гейты G1, G2, G3, G5, G6, G7, G8, G9, G10, G12, G13, G14, G15, G16 + гейт пакета, паритет, сверка шоу.
+Гейты G1, G2, G3, G5, G6, G7, G8, G9, G10, G12, G13, G14, G15, G16, G17 + гейт пакета, паритет, сверка шоу.
 
   python3 tools/stanok.py check   --story surb-nikolay [--selftest]   # гейт пакета buildings-next/<slug>/ (tools/stanok_pack.py)
   python3 tools/stanok.py init    surb-nikolay [--spare] [--force]    # пакет → tests/<slug>/building.e2.json (заготовка), zones.json, work/<slug>/
@@ -35,7 +35,9 @@
         продажа, данные страницы (meta, facts, live, card…); чего в e2 ещё нет — в notYet. Повторный прогон — те же байты (кроме source)
   G15 (check, по файлам) — переезд: inscriptions и sale e2 = v1 (доставка надписи пишет в v1; stanok insert --inscription переносит сам),
         точки, их тексты, кадр надписи (?n=), открытка и продажа на странице e2 = CONFIG e1.62 из того же building.json v1
-  --chrome none — гейты только по файлам (в службе B-runner Chrome виснет): G1, G6б, G7, G10, G12, G16 и рендер G3 — ПРОПУЩЕНО
+  G17 (check, Chrome) — герои и шоу «Ожить» в закат/ночь непрозрачны, как днём (по альфе снимка: со слоем и без × тон вкл/выкл), без тени,
+        которой нет днём (tools/stanok_g17.mjs); красные случаи ?break=show-nightdiff (e2.0.20), ?break=actors-nightclip (e2.0.19)
+  --chrome none — гейты только по файлам (в службе B-runner Chrome виснет): G1, G6б, G7, G10, G12, G16, G17 и рендер G3 — ПРОПУЩЕНО
   Сторож Chrome: каждый запуск node + Chrome ≤ --run-timeout / STANOK_RUN_TIMEOUT (900 с), весь гейт ≤ --gate-timeout / STANOK_GATE_TIMEOUT (2400 с; самопроверка гейта —
         свой бюджет); по таймауту Chrome закрывается (tools/stanok_guard.mjs), гейт КРАСНЫЙ «ТАЙМАУТ …», а не висит
   python3 tools/stanok.py reap   # погасить сирот прошлых прогонов (headless Chrome puppeteer и tools/stanok_*.mjs без родителя); check о них предупреждает
@@ -1100,6 +1102,65 @@ def selftest_g16(bdir, site, page, chrome):
     return res
 
 
+G17_RUN_CAP_S = int(os.environ.get('STANOK_G17_CAP', '300'))   # один запуск Chrome гейта G17 (один кадр, все времена суток) — не дольше 5 мин
+
+
+def show_video_frames(bdir):
+    """Кадры с шоу-роликом (effects.show.type == video)."""
+    b = read_building(bdir)[0]
+    return [i for i, f in enumerate(b['frames']) if ((f.get('effects', {}).get('show') or {}).get('type') == 'video')]
+
+
+def g17_run(site, page, chrome, out, frames=None, query=None, tods=None, parts=None, bdir=None):
+    """Прогон tools/stanok_g17.mjs (герои и шоу «Ожить» в закат/ночь непрозрачны, как днём, и без тени, которой нет днём). Возвращает список проблем.
+    Кадр — свой запуск Chrome с потолком G17_RUN_CAP_S; frames не задан — кадры с героями или шоу-роликом."""
+    out = Path(out)
+    if frames:
+        fl = [x for x in str(frames).split(',') if x != '']
+    elif bdir:
+        fl = [str(i) for i in sorted(set(actor_frames(bdir)) | set(show_video_frames(bdir)))]
+    else:
+        fl = [None]
+    probs = []
+    for fr in fl:
+        o = out / ('f%s' % fr) if fr is not None and len(fl) > 1 else out
+        args = ['node', str(ROOT / 'tools' / 'stanok_g17.mjs'), '--site', str(site), '--page', page, '--out', str(o), '--chrome', chrome]
+        for k, v in (('frames', fr), ('query', query), ('tods', tods), ('parts', parts)):
+            if v:
+                args += ['--' + k, str(v)]
+        r = run_node(args, 'G17' + (' кадр ' + str(int(fr) + 1) if fr is not None else '') + (' ?' + query if query else ''), cap=G17_RUN_CAP_S)
+        if r.returncode == 124:
+            probs.append(r.stdout.strip().split('\n')[0])
+            continue
+        jp = o / 'g17.json'
+        if not jp.is_file():
+            probs.append('прогон G17 не дал отчёта: ' + (r.stdout + r.stderr).strip()[-300:])
+            continue
+        probs += json.loads(jp.read_text(encoding='utf-8'))['problems']
+    return probs
+
+
+# красные случаи G17 (отзыв Нарека 19.11 на e2.0.20: «ночью жмёшь „Ожить“ — собака снова прозрачная и с тенью, объекты будто прозрачные»):
+# шоу и герой пишутся в закатный и ночной рисунок только «отличием» от дня — всё, что в ролике пришло или сдвинулось, просвечивает
+G17_CASES = [('break=show-nightdiff', 'day,sunset,night', 'show', 'прозрачный', '?break=show-nightdiff — шоу «Ожить» в закат/ночь «отличием» (e2.0.20)'),
+             ('break=actors-nightclip', 'day,sunset,night', 'actors', 'прозрачный', '?break=actors-nightclip — герой в закат/ночь «отличием» (e2.0.19)')]
+
+
+def selftest_g17(bdir, site, page, chrome):
+    if not chrome:
+        return [('G17', 'поломки в браузере ПРОПУЩЕНЫ: нет Chrome', None)]
+    sf, af = show_video_frames(bdir), actor_frames(bdir)
+    res = []
+    for query, tods, parts, expect, title in G17_CASES:
+        fl = sf if parts == 'show' else af
+        if not fl:
+            res.append(('G17', title + ' — у здания нет таких слоёв, ПРОПУЩЕНО', None))
+            continue
+        probs = g17_run(site, page, chrome, tempfile.mkdtemp(prefix='stanok-g17-self-'), str(fl[1] if len(fl) > 1 else fl[0]), query, tods, parts)
+        res.append(('G17', title, any(expect in p for p in probs)))
+    return res
+
+
 def g12_run(site, page, chrome, out, query=None, cpu=4):
     """Прогон tools/stanok_g12.mjs (панель и плашка, П6; время настоящее, процессор ×cpu). Возвращает список проблем (пустой — зелёный)."""
     out = Path(out)
@@ -1389,6 +1450,9 @@ def selftest(bdir, gates, chrome, e1site=None):
     if 'G16' in gates:
         gate_clock('G16 самопроверка')
         res += selftest_g16(bdir, site, page, chrome)
+    if 'G17' in gates:
+        gate_clock('G17 самопроверка')
+        res += selftest_g17(bdir, site, page, chrome)
     if 'G12' in gates:
         gate_clock('G12 самопроверка')
         res += selftest_g12(bdir, site, page, chrome)
@@ -1564,6 +1628,14 @@ def check(bdir, gates, chrome, do_selftest, frames=None, out=None, e1site=None):
             show('G16', g16_run(site, page, chrome, g16out, frames, bdir=bdir),' (кадры: %s; сочетания время × погода, лист и числа: %s)' % (frames or 'с героями', g16out))
         else:
             print('G16 ПРОПУЩЕНО: нет Chrome (слои в сочетаниях состояний проверяются только в браузере)')
+    if 'G17' in gates:
+        gate_clock('G17')
+        if chrome:
+            g17out = (Path(out) / 'g17') if out else Path(tempfile.mkdtemp(prefix='stanok-g17-'))
+            show('G17', g17_run(site, page, chrome, g17out, frames, bdir=bdir),
+                 ' (кадры: %s; герои и шоу «Ожить» в закат/ночь непрозрачны, как днём, без тени; листы и числа: %s)' % (frames or 'с героями и шоу', g17out))
+        else:
+            print('G17 ПРОПУЩЕНО: нет Chrome (непрозрачность слоёв проверяется только в браузере)')
     if 'G12' in gates:
         gate_clock('G12')
         if chrome:
@@ -2059,7 +2131,7 @@ def main(argv):
     elif cmd == 'live':
         return publish_live_e2(bdir, dry=bool(opt.get('dry-run')), message=opt.get('message'))
     elif cmd == 'check':
-        gates = opt.get('gate', 'G1,G2,G3,G5,G6,G7,G8,G9,G10,G12,G13,G14,G15,G16').split(',')
+        gates = opt.get('gate', 'G1,G2,G3,G5,G6,G7,G8,G9,G10,G12,G13,G14,G15,G16,G17').split(',')
         return check(bdir, gates, chrome, bool(opt.get('selftest')), opt.get('frames'), opt.get('out'), opt.get('e1site'))
     elif cmd == 'parity':
         return parity(bdir, opt.get('out', tempfile.mkdtemp(prefix='stanok-parity-')), chrome, opt.get('frames'), opt.get('states', 'day,sunset,night,rain,snow'),
