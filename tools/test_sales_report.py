@@ -10,11 +10,40 @@ def t_demo_block():
     v, o, p, b = sr.demo_data()
     out = sr.render(sr.summarize(v, o, p, b), dt.date(2026, 11, 16))
     assert out.startswith('НЕДЕЛЯ 47 (16–22.11)'), out
-    assert 'Сайт: 944 заходов (/t 140, /i 55, /f 80, прочее 669)' in out, out
-    assert 'Витрина /buy: 190 -> /pay 31 -> /thanks 3' in out, out
-    assert 'Polar: 3 заказ(ов), $45, на руки ≈ $40,56; баланс $40,5 ' in out, out
-    assert 'витрина -> оплата 16,32 %' in out, out
+    assert 'ВИЗИТОВ 198' in out and 'ПРОСМОТРОВ 956' in out, out
+    assert '  пн 16.11    20 /  180 / 0' in out and '  пт 20.11    15 /  221 / 2' in out, out
+    assert 'tiktok 60' in out and 'прямые 55' in out and 'instagram 38' in out, out
+    assert '/pogos-petros' in out and '(здание)' in out and '/w ' in out, out
+    assert 'Витрина (просмотры): /buy 190 -> /pay 31 -> /thanks 3' in out, out
+    assert 'Надпись: 2 зак., $30' in out and 'Обои: 1 зак., $3,' in out, out
+    assert 'Polar итого: 3 заказ(ов), $33, на руки ≈ $29,34; баланс $40,5 ' in out, out
+    assert 'пост -> сайт (визиты) 0,05 %' in out and 'оплату надписи' not in out and 'оплата надписи 1,05 %' in out, out
     assert 'ВЕРДИКТ: Т1 = да' in out
+
+def t_visits_not_views():
+    s = sr.summarize([{'path': '/', 'referer': '', 'date': '2026-11-16', 'views': 10, 'visits': 2}], [])
+    assert s['visits'] == 2 and s['views'] == 10
+    s = sr.summarize([{'path': '/', 'referer': '', 'count': 7}], [])  # старый формат: count = просмотры
+    assert s['views'] == 7 and s['visits'] == 0
+
+def t_sources():
+    for h, w in (('', 'прямые'), ('com.tiktok', 'прочее'), ('www.tiktok.com', 'tiktok'), ('l.instagram.com', 'instagram'),
+                 ('l.facebook.com', 'facebook'), ('chka.am', 'внутренние'), ('www.google.com', 'поиск')):
+        if w != 'прочее': assert sr.source_of(h) == w, (h, sr.source_of(h))
+
+def t_classify():
+    assert sr.classify_order({'product_id': 'W1'}, {'W1'}) == 'wallpapers'
+    assert sr.classify_order({'product_name': 'Обои chka.am 01'}) == 'wallpapers'
+    assert sr.classify_order({'product_name': 'Надпись в камне'}) == 'inscription'
+    assert sr.classify_order({'product_name': 'X', 'custom': {'spot': 'A1'}}) == 'inscription'
+    assert sr.classify_order({'product_name': 'X'}) == 'other'
+
+def t_refund_and_zero_days():
+    o = [{'amount': 300, 'net': 230, 'kind': 'wallpapers', 'status': 'refunded'}]
+    s = sr.summarize([], o)
+    assert s['orders'] == 0 and s['refunded'] == 1
+    out = sr.render(s, dt.date(2026, 11, 16))
+    assert '  вс 22.11' in out and 'возвратов 1' in out, out
 
 def t_norm():
     assert sr.norm_path('/buy/?utm=1') == '/buy' and sr.norm_path('/t/index.html') == '/t' and sr.norm_path('') == '/'
