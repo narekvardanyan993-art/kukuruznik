@@ -101,3 +101,22 @@ Intake красный «контуры не совпадают» → Gemini пе
 
 ## Счёт лимита
 Pro: 5 дней + 5 ночей + 4 подложки + 5 зим + 1 «стало» = 20 → 3 окна × 2 аккаунта (≈ 7 на окно). Flash: 6 состояний героев. Veo: 10 роликов + брак ≈ 4 окна.
+
+## Что осталось до беты — статус 19.11 (заход «станок без Gemini/Veo»)
+Станок без новых рисунков дошёл до упора. Проверено 19.11: `check --story` — зелёный; `config check` — схема зелёная, одно замечание (героев с `emotion: true` 0, нужно ≥ 2); `layers` a, b, d, e — готовы (G2/G9 зелёные по прошлому заходу); `check tests/surb-nikolay` и `beta --dry-run` — КРАСНЫЕ одной причиной: «кадр 3 (nikolay_c) — нет файла nikolay_c.webp» (`layers` у c пропускается: нет `masters/nikolay_c/bg.png`; шага «close без подложки» в станке нет — отметка для советника ниже). Актёров и шоу станок сделать не мог: `actor` и `show` принимают только mp4 Veo, у героев ★ пока 9 PNG (`work/surb-nikolay/heroes/`).
+
+### Надо дорисовать (кадр — что — где)
+| № | Кадр | Что | Где / чем | Открывает |
+|---|---|---|---|---|
+| 1 | a | Veo: фаэтонщик, день (петля, первый = последний кадр) | вход `heroes/a-coachman_day.png`; потом `actor … --id a-coachman --slot day --emotion true` | S5 (герой 1 из 2), G8 |
+| 2 | e | Veo: фотограф, день (лицо под накидкой не показывать) | вход `heroes/e-photographer_day.png`; `actor … --id e-photographer --slot day --emotion true` | S5 (герой 2 из 2), G8 |
+| 3 | a | Veo: шоу «до/после» (весь кадр 9:16; первый `masters/nikolay_a/day.png`, последний `masters/nikolay_a/bg.png`) | `prompts.md` §8; `show … --raw --after veo/nikolay_a_after.png` | шоу кадра a |
+| 4 | a | Gemini Pro: картинка «стало» (памятник 1939) | `prompts.md` §5, вложения P3, P2, `masters/nikolay_a/day.png` → `work/surb-nikolay/veo/nikolay_a_after.png` | пункт 3 |
+| 5 | a, e | Veo: фаэтонщик и фотограф в дождь и снег | входы `heroes/*_rain.png`, `*_snow.png` (у фотографа земля светлее дня — смотреть глазами) | слоты rain/snow, G7 на 5 кнопках |
+| 6 | b | Veo: караван (день, дождь, снег) | входы `heroes/b-caravan_*.png` | герой кадра b (самый рискованный) |
+| 7 | c | Кадр c (портал, `kind: close`) — слоёв нет: станок строит слои только при `bg.png` | решение: либо шаг станка «close без подложки» (советник добавляет в tools/stanok_layers.py — мне tools/ править нельзя), либо подложка c от Gemini (`prompts.md` §3) | `nikolay_c.webp` и ещё 6 файлов → снимается красный G8/check и `beta` |
+| 8 | c | День/ночь/зима c приняты в masters, но в `frames/` их нет — появятся после п. 7 (`layers nikolay_c`) | — | — |
+| 9 | — | Нареку: глазами листы `day/sheet-day.jpg`, `night/sheet-night.jpg`, `winter/sheet-winter.jpg`; hy-тексты; решение по `sale` | — | live (цель 16.12) |
+| 10 | a, d, e | Запас (§9 п.11–19): тап лошади, пёс, кошка, лавочник… | после п. 1–7 | необязательно |
+
+После п. 1–7: `stanok check tests/surb-nikolay --selftest` на Маке → `stanok beta tests/surb-nikolay --dry-run` → бета (советник) → iPhone.

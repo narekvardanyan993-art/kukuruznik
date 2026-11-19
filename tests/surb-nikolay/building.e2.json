@@ -59,11 +59,34 @@
    },
    "effects": {
     "tod": {
-     "sky": {},
-     "sun": null
+     "sky": {
+      "end": 0.659,
+      "ref": 0.753
+     },
+     "sun": {
+      "day": [
+       0.18,
+       0.06
+      ],
+      "sunset": [
+       0.82,
+       0.3
+      ],
+      "moon": [
+       0.78,
+       0.1
+      ]
+     },
+     "sunsetPicture": false
     },
     "wind": {
-     "on": true
+     "on": true,
+     "box": [
+      0.0,
+      0.22,
+      0.27,
+      0.58
+     ]
     }
    }
   },
@@ -77,8 +100,25 @@
    },
    "effects": {
     "tod": {
-     "sky": {},
-     "sun": null
+     "sky": {
+      "end": 0.492,
+      "ref": 0.832
+     },
+     "sun": {
+      "day": [
+       0.2,
+       0.08
+      ],
+      "sunset": [
+       0.3,
+       0.25
+      ],
+      "moon": [
+       0.25,
+       0.12
+      ]
+     },
+     "sunsetPicture": false
     }
    }
   },
@@ -92,7 +132,9 @@
    },
    "effects": {
     "tod": {
-     "sky": {},
+     "sky": {
+      "end": 0.02
+     },
      "sun": null
     }
    }
@@ -107,11 +149,34 @@
    },
    "effects": {
     "tod": {
-     "sky": {},
-     "sun": null
+     "sky": {
+      "end": 0.85,
+      "ref": 0.749
+     },
+     "sun": {
+      "day": [
+       0.8,
+       0.1
+      ],
+      "sunset": [
+       0.12,
+       0.3
+      ],
+      "moon": [
+       0.7,
+       0.1
+      ]
+     },
+     "sunsetPicture": false
     },
     "wind": {
-     "on": true
+     "on": true,
+     "box": [
+      0.0,
+      0.5,
+      0.28,
+      0.7
+     ]
     }
    }
   },
@@ -125,11 +190,34 @@
    },
    "effects": {
     "tod": {
-     "sky": {},
-     "sun": null
+     "sky": {
+      "end": 0.538,
+      "ref": 0.767
+     },
+     "sun": {
+      "day": [
+       0.8,
+       0.08
+      ],
+      "sunset": [
+       0.62,
+       0.2
+      ],
+      "moon": [
+       0.85,
+       0.1
+      ]
+     },
+     "sunsetPicture": false
     },
     "wind": {
-     "on": true
+     "on": true,
+     "box": [
+      0.27,
+      0.3,
+      0.78,
+      0.6
+     ]
     }
    }
   }
