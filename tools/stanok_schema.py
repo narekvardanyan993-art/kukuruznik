@@ -324,7 +324,7 @@ def _postcard(v, where):
     out['no'] = no
     out['fact'] = _value(v['fact'], {'type': 'i18n'}, where + '.fact') if v.get('fact') is not None else None
     if v.get('show') is not None:
-        out['show'] = v['show']       # момент праздника e1.62 — в e2 пока не читается (notYet)
+        out['show'] = v['show']       # момент праздника e1.62 ({frame, t, night?, frames: {"<кадр>": {t, night}}}) — «Во время праздника» (fx/postcard.js)
     return out
 
 
@@ -484,6 +484,9 @@ def resolve(b, frames_dir=None, schema=None):
             shv['webm'] = shv.get('webm') or shv['video'][:-4] + '.webm'
             for fn in (shv['video'], shv['webm'], shv['mask']):
                 g['files'][fn] = fn
+        shf = g['effects'].get('show') or {}
+        for fn in ([shf['letters'][k] for k in ('groove', 'light', 'time')] if shf.get('letters') else []) + ([shf['image']['src']] if shf.get('image') else []):
+            g['files'][fn] = fn     # атласы надписи и картинка шоу fx: ключ — само имя файла
         if fdir is not None:
             for key, fn in g['files'].items():
                 if not (fdir / fn).is_file():
@@ -586,7 +589,42 @@ def _frame_rules(g, tag):
             fail('%s, effects.show.cam.t = %r — наезд и отъезд по порядку и внутри длины шоу %r' % (tag, c['t'], sh['dur']))
         if sh['tod'] is not None and (not isinstance(sh['tod'], list) or any(not isinstance(q, list) or len(q) != 2 or not all(_is_num(x) for x in q) or not 0 <= q[1] <= 2.1667 for q in sh['tod'])):
             fail('%s, effects.show.tod — нужен список [[секунда, p], …], p от 0 (день) до 2.1667 (ночь)' % tag)
-    elif sh is not None and (sh['video'] or sh['cam']):
+    elif sh is not None and sh['type'] == 'fx':
+        if sh['video']:
+            fail('%s, effects.show — тип fx, а ролик (video) задан: ролик — тип video' % tag)
+        if not (sh['grade'] or sh['letters'] or sh['image']):
+            fail('%s, effects.show — тип fx, а ни grade, ни letters, ни image нет' % tag)
+        for k in ('grade', 'letters', 'image'):
+            q = sh[k]
+            if q and q.get('t') is not None and not (q['t'][0] < q['t'][1] <= sh['dur'] + 1e-6):
+                fail('%s, effects.show.%s.t = %r — окно [с0 < с1] внутри длины шоу dur = %r' % (tag, k, q['t'], sh['dur']))
+        c = sh['cam']
+        if c and not (c['t'][0] <= c['t'][1] <= c['t'][2] <= c['t'][3] <= sh['dur'] + 1e-6):
+            fail('%s, effects.show.cam.t = %r — наезд и отъезд по порядку и внутри длины шоу %r' % (tag, c['t'], sh['dur']))
+        if sh['tod'] is not None and (not isinstance(sh['tod'], list) or any(not isinstance(q, list) or len(q) != 2 or not all(_is_num(x) for x in q) or not 0 <= q[1] <= 2.1667 for q in sh['tod'])):
+            fail('%s, effects.show.tod — нужен список [[секунда, p], …], p от 0 (день) до 2.1667 (ночь)' % tag)
+        px = sh['pix']
+        if not isinstance(px, list) or len(px) > 12:
+            fail('%s, effects.show.pix — нужен список огней (не больше 12)' % tag)
+        if px and not (sh['grade'] and sh['grade']['kind'] in ('candles', 'doorlight')):
+            fail('%s, effects.show.pix — огни живут только в обработке candles или doorlight (grade)' % tag)
+        for j, q in enumerate(px):
+            w = '%s, effects.show.pix[%d]' % (tag, j)
+            if not isinstance(q, dict):
+                fail('%s — нужен блок {kind, box, key, lo, hi, p}' % w)
+            _check_keys(q, dict.fromkeys(('kind', 'box', 'key', 'lo', 'hi', 'p')), w)
+            _value(q.get('kind'), {'type': 'enum', 'values': ['flame', 'halo']}, w + '.kind')
+            _value(q.get('box'), {'type': 'rect'}, w + '.box')
+            _value(q.get('key', 'all'), {'type': 'enum', 'values': ['all', 'water', 'white', 'warm', 'dark']}, w + '.key')
+            for k in ('lo', 'hi'):
+                if k in q:
+                    _value(q[k], {'type': 'number', 'min': 0, 'max': 1}, w + '.' + k)
+            p = q.get('p')
+            if not isinstance(p, list) or not 1 <= len(p) <= 4 or not all(_is_num(x) for x in p):
+                fail('%s.p — нужен список из 1–4 чисел' % w)
+    if sh is not None and sh['type'] != 'fx' and (sh['grade'] or sh['letters'] or sh['image'] or sh['pix']):
+        fail('%s, effects.show — grade, pix, letters, image — только у типа fx' % tag)
+    if sh is not None and sh['type'] == 'none' and (sh['video'] or sh['cam']):
         fail('%s, effects.show — ролик или камера есть, а type: none' % tag)
     sk = g['effects'].get('sky')
     if sk is not None and g['kind'] == 'interior' and (sk['shadow'] or sk['drift']):

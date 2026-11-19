@@ -1,7 +1,7 @@
 // core/stage.js — сцена: холст, размер («cover»), ввод (мышь, палец, гироскоп), наклон, смена кадров, цикл рисования.
 // Время — только из E2.Clock. Эффекты получают общее состояние S и сами считают свои числа (step → uniforms).
 E2.Stage = (function () {
-  var cfg, fx, G, gl, canvas, stageEl, scene = null, post = null, quad = null, layout = null, lost = false;
+  var cfg, fx, G, gl, canvas, stageEl, scene = null, sceneFx = null, post = null, quad = null, layout = null, lost = false;
   var S = { t: 0, dt: 16.667, tiltX: 0, tiltY: 0, shiftX: 0, shiftY: 0, zoom: 0, mix: 0, fa: null, fb: null, tier: 'full', still: false, cfg: null };
   var targetX = 0, targetY = 0, curX = 0, curY = 0, ret = null, pointer = false, dragId = null, dsx = 0, dsy = 0, dbx = 0, dby = 0;
   var frameIndex = 0, fade = null, zoomA = 1, zoomB = 1, lastT = null, natW = 768, natH = 1365;
@@ -21,31 +21,45 @@ E2.Stage = (function () {
     var src = G.compose(fx, cfg);
     layout = src;
     scene = G.program(src.vert, src.frag);
+    sceneFx = null;
     post = src.post ? G.program(src.vert, src.post) : null;
     quad = G.quad();
-    gl.useProgram(scene.prg);
-    src.samplers.forEach(function (s, i) {
-      var n = 'u' + s.charAt(0).toUpperCase() + s.slice(1);
-      gl.uniform1i(scene.U[n + 'A'], i); gl.uniform1i(scene.U[n + 'B'], src.samplers.length + i);
-    });
+    units(scene, src);
     if (post) { gl.useProgram(post.prg); gl.uniform1i(post.U.uScene, 0); }
   }
-  function bindFrame(f, slot, unit0) {
+  function units(p, src) {
+    gl.useProgram(p.prg);
+    src.samplers.forEach(function (s, i) {
+      var n = 'u' + s.charAt(0).toUpperCase() + s.slice(1);
+      gl.uniform1i(p.U[n + 'A'], i); gl.uniform1i(p.U[n + 'B'], src.samplers.length + i);
+    });
+  }
+  // вариант сцены с кодом шоу fx (fx/show.js): один раз, когда понадобился; текстуры — те же юниты, что у основной (у шоу fx своих нет)
+  function buildFx() {
+    if (sceneFx !== null) return;
+    sceneFx = false;
+    var src = G.compose(fx, cfg, { fx: true });
+    if (src.frag === layout.frag || src.samplers.length !== layout.samplers.length) return;
+    sceneFx = G.program(src.vert, src.frag);
+    units(sceneFx, src);
+  }
+  function bindFrame(f, slot, unit0, U) {
     var u = unit0;
     fx.forEach(function (e) {
       var tex = e.textures ? e.textures(f) : (e.frameSamplers || []).map(function (s) { return f[s]; });
       tex.forEach(function (t) { gl.activeTexture(gl.TEXTURE0 + u++); gl.bindTexture(gl.TEXTURE_2D, t); });
-      if (e.bind) e.bind(gl, scene.U, f, slot);
+      if (e.bind) e.bind(gl, U, f, slot);
     });
   }
   function draw() {
-    var fa = S.fa, fb = S.fb, U = scene.U, P = cfg.effects.parallax;
+    var useFx = !!sceneFx && fx.some(function (e) { return e.needsFx && e.needsFx(S); }), prg = useFx ? sceneFx : scene;
+    var fa = S.fa, fb = S.fb, U = prg.U, P = cfg.effects.parallax;
     var needPost = !!post && fx.some(function (e) { return e.needsPost && e.needsPost(S); });
     gl.viewport(0, 0, canvas.width, canvas.height);
     gl.bindFramebuffer(gl.FRAMEBUFFER, needPost ? G.ensureFbo(canvas.width, canvas.height) : null);
-    gl.useProgram(scene.prg);
-    bindFrame(fa, 'A', 0);
-    if (fb) bindFrame(fb, 'B', layout.samplers.length);
+    gl.useProgram(prg.prg);
+    bindFrame(fa, 'A', 0, U);
+    if (fb) bindFrame(fb, 'B', layout.samplers.length, U);
     gl.uniform2f(U.uCoverScale, cover.w, cover.h); gl.uniform2f(U.uCoverOffset, cover.x, cover.y);
     gl.uniform1f(U.uScale, P.baseScale); gl.uniform2f(U.uFadeZoom, zoomA, zoomB);
     gl.uniform1f(U.uMix, S.mix); gl.uniform1f(U.uAspect, canvas.width / canvas.height);
@@ -101,6 +115,7 @@ E2.Stage = (function () {
     S.fb = fade ? E2.Frames.get(fade.to) : null;
     if (!S.fa || (fade && !S.fb) || lost) return;
     fx.forEach(function (ef) { if (ef.step) E2.safe(ef.name + '.step', function () { ef.step(S); }); });
+    if (sceneFx === null && !fade && fx.some(function (e) { return e.warmFx && e.warmFx(S); })) E2.safe('stage.fx', buildFx);
     camera();
     draw();
     fx.forEach(function (ef) { if (ef.after) E2.safe(ef.name + '.after', function () { ef.after(S, view); }); });   // интерфейс поверх сцены (точки) — после кадра и камеры

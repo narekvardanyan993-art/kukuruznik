@@ -42,6 +42,7 @@
   python3 tools/stanok.py build   tests/pogos-petros --site DIR # страница e2: DIR/beta/e2/<id>/ + движок DIR/e/<версия>/ + manifest + штамп
   python3 tools/stanok.py build   tests/pogos-petros --site DIR --beta   # страница беты: DIR/beta/tests/<slug>-e2/ + движок DIR/beta/e/<версия>/
   python3 tools/stanok.py beta    tests/pogos-petros [--dry-run]  # ТОЛЬКО советник: бета e2 в main (worktree от origin/main, коммит только этих папок, пуш)
+  python3 tools/stanok.py live    tests/pogos-petros [--dry-run] [--message "…"]  # ТОЛЬКО советник после «да» Нарека: живое здание на e2 (бета == живое, шапка прежняя)
   python3 tools/stanok.py perf    tests/pogos-petros [--frame 0] [--wx snow] [--cpu 4,6]   # замер скорости (Мак, Chrome с GPU) → tests/<slug>/report/perf_a_snow.md
   python3 tools/stanok.py check   tests/pogos-petros [--gate G1,G5,G7,G10,G12] [--frames 0,1] [--selftest] [--out DIR] [--e1site DIR] [--chrome PATH]
         G7 (кнопки), G10 (живость и изюминки), G16 (ни один слой не пропадает в сочетаниях время × погода), G1 (ветер) и G6(б) идут в Chrome; --frames — только эти кадры (в облачной VM весь дом — дольше 20 мин); --out — куда положить листы G7;
@@ -111,13 +112,13 @@ def read_building(bdir):
 BETA_PAGE = 'beta/tests/%s-e2/'     # страница e2 в бете (рядом с бетой e1.62 beta/tests/<slug>/, её не трогает); движок — beta/e/<версия>/
 
 
-def build(bdir, site, page=None, e2=E2, building=None, quiet=False, eng_root=''):
+def build(bdir, site, page=None, e2=E2, building=None, quiet=False, eng_root='', stamp_raw=None):
     """Собирает страницу здания на e2. Возвращает папку страницы (от корня сайта). Сначала ВСЕ проверки, потом запись.
     eng_root — где на сайте лежат версии движка e/<версия>/ ('' — корень сайта; 'beta/' — внутри беты: публикация беты коммитит только beta/)."""
     if building is None:
         b, raw, bpath = read_building(bdir)
     else:
-        b, raw, bpath = building, json.dumps(building, ensure_ascii=False, sort_keys=True).encode('utf-8'), None
+        b, raw, bpath = building, stamp_raw or json.dumps(building, ensure_ascii=False, sort_keys=True).encode('utf-8'), None   # stamp_raw — файл настроек, из которого сделан building (шаг live)
     src = (bpath.parent if bpath else (ROOT / bdir if not Path(bdir).is_absolute() else Path(bdir)))
     fdir_name = b.get('framesDir', 'frames/') if isinstance(b, dict) else 'frames/'
     cfg, files = stanok_schema.resolve(b, src / fdir_name)
@@ -313,10 +314,53 @@ def frame_actors(f, kind, wx):
     return out
 
 
+SHOW_GRADES = ('candles', 'doorlight', 'cinema')     # fx.items e1.62 — обработка пикселей сцены (details.js SHK → viewer.js showGrade)
+
+
+def show_items_left(f):
+    """Детали fx.items кадра v1, которых шоу e2 (type fx) не умеет: их кадр остаётся в notYet целиком (шоу не переносится)."""
+    left, grades = [], 0
+    for it in (f.get('fx') or {}).get('items') or []:
+        k = it.get('kind')
+        if k in SHOW_GRADES:
+            grades += 1
+            ok = grades == 1
+        elif k == 'letters':
+            ok = bool((it.get('carve') or {}).get('time'))      # резьба штрихами по карте времени (e1.52); старые клетки букв — нет
+        elif k == 'image':
+            ok = not any(it.get(q) for q in ('rect', 'blend', 'hole'))
+        else:
+            ok = False
+        if not ok:
+            left.append(k)
+    return left
+
+
 def frame_show(f):
-    """Шоу кадра v1 (showVideo e1.50 + fx.cam e1.43 + fx.tod e1.45, кнопка парада со стилем fx) → effects.show кадра.
-    Детали шоу кодом (fx.items: буквы, свечи, «кино», призрак) в e2 не переезжают этим шагом — они остаются в notYet."""
+    """Шоу кадра v1 (кнопка парада со стилем fx) → effects.show кадра: showVideo e1.50 + fx.cam e1.43 + fx.tod e1.45 → type video;
+    fx.items без ролика (обработка candles / doorlight / cinema + огни pix flame/halo, буквы-резьба letters, картинка image) → type fx;
+    showCaption → caption. Кадр с деталями, которых e2 не умеет (show_items_left), — без шоу, fx остаётся в notYet."""
     sv, fx = f.get('showVideo'), f.get('fx') or {}
+    items = fx.get('items') or []
+    if not sv and items and not show_items_left(f):
+        out = {'type': 'fx', 'dur': fx.get('dur', 16), 'tod': fx.get('tod')}     # 16 — FX_DUR e1.62
+        if fx.get('cam'):
+            out['cam'] = {k: fx['cam'][k] for k in ('at', 'zoom', 'to', 't') if k in fx['cam']}
+        for it in items:
+            k = it['kind']
+            if k in SHOW_GRADES:
+                out['grade'] = dict({'kind': k}, **{q: it[q] for q in ('t', 'fade') if q in it})
+            elif k == 'letters':
+                C = it['carve']
+                out['letters'] = dict({'rect': [round(x, 6) for x in it['rect']], 'groove': C['groove'], 'light': C['light'], 'time': C['time']},
+                                      **{q: it[q] for q in ('t', 'fade', 'lightK', 'write', 'blaze') if q in it})
+            elif k == 'image':
+                out['image'] = {q: it[q] for q in ('src', 't', 'fade', 'alpha', 'rise', 'ease', 'steady', 'glow') if q in it}
+        if out.get('grade') and out['grade']['kind'] in ('candles', 'doorlight'):     # огни, которыми живёт обработка; порядок — как в pix (номер огня = фаза)
+            out['pix'] = [{q: p[q] for q in ('kind', 'box', 'key', 'lo', 'hi', 'p') if q in p} for p in f.get('pix') or [] if p.get('kind') in ('flame', 'halo')]
+        if f.get('showCaption'):
+            out['caption'] = f['showCaption']
+        return out
     if not sv:
         return {'type': 'none'}
     v = {k: sv[k] for k in ('rect', 'video', 'mask', 't', 'fade', 'diff', 'keep', 'eraseV') if sv.get(k) is not None}
@@ -411,14 +455,15 @@ def migrate(bdir):
         g['effects']['tod'].setdefault('sky', {})['end'] = end
         frames.append(g)
         not_yet |= {k for k, v in f.items() if k not in moved and v not in (None, [], {}, False, 0)
-                    and not (k == 'fx' and 'show' in FX and not (v or {}).get('items'))}     # fx без деталей кодом = камера и время суток шоу — перенесены
+                    and not (k == 'fx' and 'show' in FX and not (v or {}).get('items'))      # fx без деталей кодом = камера и время суток шоу — перенесены
+                    and not (k in ('fx', 'showCaption') and 'show' in FX and fe['show']['type'] == 'fx')}     # шоу из рисунка (type fx) и его подпись — перенесены
     top_s = stanok_schema.load_schema()['top']
     top = {k: v1[k] for k in TOP_MOVED if k in v1 and k in top_s}
     if v1.get('framesDir', 'frames/') != 'frames/':
         top['framesDir'] = v1['framesDir']
     not_top = sorted('top.' + k for k in v1 if k not in top and k not in ('format', 'id', 'text', 'look', 'tuning', 'frames', 'framesDir'))
-    not_top += ['look.captions'] if look.get('captions') else []                       # подписи кадров и шоу на экране — плашка (П6)
-    not_top += ['postcard.show'] if (top.get('postcard') or {}).get('show') else []   # «Во время праздника» на открытке e2 пока нет
+    # look.captions — подписи кадров (плашка П6) и подпись шоу на пике показа (e2.0.19, core/ui.js): перенесены, не notYet
+    # postcard.show — «Во время праздника» на открытке: с e2.0.19 читает fx/postcard.js (не notYet)
     out = {'format': 2, 'id': v1['id'], 'source': '%s/building.json (v1, движок e1.62)' % bdir,
            'notYet': sorted('frames[].' + k for k in not_yet) + sorted('tuning.' + k for k in tun if k not in tun_moved) + not_top}
     out.update(top)
@@ -439,13 +484,18 @@ def build_ref(bdir, site, sky=False, show=False):
     import build_pages
     v1 = json.loads((ROOT / bdir / 'building.json').read_text(encoding='utf-8'))
     for f in v1['frames']:
-        keep = ('showVideo', 'fx') if show and f.get('showVideo') and not (f.get('fx') or {}).get('items') else ()     # сверка шоу: видео-шоу, камера, время суток остаются
+        items = (f.get('fx') or {}).get('items')
+        keep = ('showVideo', 'fx') if show and f.get('showVideo') and not items else ()     # сверка шоу: видео-шоу, камера, время суток остаются
+        if show and not f.get('showVideo') and items and not show_items_left(f):
+            keep = ('fx',)      # шоу из рисунка (e2 type fx): детали fx и огни pix flame/halo, которыми живёт обработка
         for k in ('poses', 'leafFly', 'showVideo', 'fx', 'showCaption'):
             if k not in keep:
                 f.pop(k, None)
-        drift = [q for q in f.pop('pix', None) or [] if q.get('kind') == 'drift'][:1]     # облака рисунка плывут — эффект sky (П2)
-        if drift:
-            f['pix'] = drift
+        pix = f.pop('pix', None) or []
+        drift = [q for q in pix if q.get('kind') == 'drift'][:1]     # облака рисунка плывут — эффект sky (П2)
+        fire = [q for q in pix if q.get('kind') in ('flame', 'halo')] if keep == ('fx',) else []
+        if drift or fire:
+            f['pix'] = fire + drift     # огни первыми: номер огня в шейдере e1.62 = его фаза мерцания (у e2 — тот же порядок, effects.show.pix)
         f['parade'] = 'fx' if keep else False
         if not sky:
             f['cloudShadow'] = 1e-9     # 0 движок e1.62 читает как «нет значения» и ставит 0,12
@@ -1646,8 +1696,165 @@ def publish_beta_e2(bdir, dry=False):
         print('%sвременный worktree удалён' % tag)
 
 
-COMMANDS = 'init, status, intake, layers, crop, insert, replay, clip, actor, show, vcmp, config, channel, migrate, build, sheet, perf, check, beta, parity, showcmp, ref'
-SHOW_SECS = {0: [2, 5, 8, 10.5], 1: [3, 8, 14, 20, 26], 2: [2.5, 5, 8, 10.5]}     # секунды сверки шоу A, B, C Погоса: наезд, середина, развязка, угасание
+# ---------------------------------------------------------------- шаг «e2 → live» (19.11): живое здание на e2
+LIVE_HEAD_IGNORE = re.compile(r'name="(?:engine-version|build-stamp)"|rel="preload"')   # не шапка для соцсетей и поиска: версия движка и предзагрузка файлов e1
+
+
+def live_head_tags(html):
+    """Теги шапки, которые видят соцсети, поиск и iPhone (meta, link, title + язык html), без версии движка и предзагрузок."""
+    m = re.search(r'<head[^>]*>(.*?)</head>', html, re.S)
+    tags = re.findall(r'<(?:meta|link|title)\b[^>]*>(?:[^<]*</title>)?', m.group(1) if m else '')
+    lang = re.search(r'<html[^>]*\blang="([^"]*)"', html)
+    return [t for t in tags if not LIVE_HEAD_IGNORE.search(t)], (lang.group(1) if lang else '')
+
+
+def live_page_html(e2_html, old_html, analytics=''):
+    """Страница e2 (как на бете) + шапка живой страницы e1: описание, canonical, иконки, manifest, og/twitter, viewport, заголовок, язык html —
+    ровно как были на сайте; убираются служебные теги беты (noindex, свой viewport, заголовок «· e2»). analytics — счётчик посещений (как на e1)."""
+    tags, lang = live_head_tags(old_html)
+    if not tags or not any(t.startswith('<title') for t in tags):
+        raise SystemExit('СТОП live: у живой страницы на сайте не нашлась шапка (title/meta) — переносить нечего')
+    h = e2_html
+    for pat in (r'^<meta name="viewport"[^>]*>\n', r'^<meta name="robots"[^>]*>\n', r'^<title>[^<]*</title>\n'):
+        h, n = re.subn(pat, '', h, count=1, flags=re.M)
+        if n != 1:
+            raise SystemExit('СТОП live: в e2/page.html не нашлось %s — шаблон изменился, шаг live надо поправить' % pat)
+    keep = [t for t in tags if 'charset=' not in t]
+    assert h.count('<meta charset="utf-8">\n') == 1
+    h = h.replace('<meta charset="utf-8">\n', '<meta charset="utf-8">\n' + ''.join(t + '\n' for t in keep), 1)
+    h = re.sub(r'<html lang="[^"]*">', '<html lang="%s">' % lang, h, count=1)
+    if analytics:
+        assert h.count('</head>') == 1
+        h = h.replace('</head>', analytics + '\n</head>', 1)
+    return h
+
+
+def live_e2_paths(slug, ver):
+    """Что шаг live имеет право менять в main: страница здания, её кадры и штамп, движок e/<версия>/. Остальное (about, history, gallery, og,
+    manifest.json, главная, витрина, e1 engine/) — не трогается."""
+    return lambda p: (p in ('%s/index.html' % slug, '%s/build.json' % slug) or p.startswith('%s/frames/' % slug) or p.startswith('%s/_prev-frames/' % slug)
+                      or p.startswith('e/%s/' % ver))
+
+
+def publish_live_e2(bdir, dry=False, message=None):
+    """ЖИВОЕ здание на e2 (только советник после «да» Нарека; агент из промпта — только --dry-run). Временный worktree от origin/main →
+    страница <live.slug>/ на e2 + движок e/<версия>/ → проверки → коммит ТОЛЬКО этих файлов → обычный пуш в main. Откат — git revert коммита.
+    Защиты (как у publish_engine): 1) на бете уже стоит ЭТА версия e2 (beta/e/<версия>/ == e2/ побайтно) и страница беты собрана из ЭТИХ
+    настроек (CONFIG беты == CONFIG живой, кроме адреса движка и ссылки «на главную» — блок live) — на живой идёт ровно то, что Нарек видел на iPhone;
+    2) шапка живой страницы (соцсети, поиск, иконки, язык) прежняя; 3) G5 и G13 на собранном; 4) в коммите только <slug>/index.html, build.json,
+    frames/ и e/<версия>/. После шага tools/publish_engine.py и build_pages.build_live страницу этого здания больше не пересобирают (она на e2)."""
+    import publish_beta as pb
+    tag = '[dry-run] ' if dry else ''
+    ver = build_engine.version(E2)
+    pb.git(ROOT, 'fetch', pb.REMOTE, pb.BRANCH)
+    base = pb.git(ROOT, 'rev-parse', '%s/%s' % (pb.REMOTE, pb.BRANCH))
+    tmp = Path(tempfile.mkdtemp(prefix='chka-live-e2-'))
+    print('%sвременный worktree: %s (от %s/%s = %s)' % (tag, tmp, pb.REMOTE, pb.BRANCH, base[:7]))
+    try:
+        pb.git(ROOT, 'worktree', 'add', '--detach', str(tmp), base)
+        slug, probs = live_e2_build(bdir, tmp)
+        if probs:
+            raise SystemExit('%sпубликация остановлена:\n  • %s' % (tag, '\n  • '.join(probs[:8])))
+        pb.git(tmp, 'add', '-A', slug, 'e/%s' % ver)
+        staged = pb.git(tmp, 'diff', '--cached', '--name-status', '-M').splitlines()
+        bad = live_e2_staged_problems(staged, slug, ver)
+        if bad:
+            raise SystemExit('%sв коммит попало лишнее или удаление: %s — стоп' % (tag, bad[:5]))
+        if not staged:
+            print('%sизменений нет — публиковать нечего' % tag)
+            return 0
+        kinds = {'A': 'добавлено', 'M': 'изменено'}
+        print('%sфайлы коммита (%d): %s' % (tag, len(staged), ', '.join('%s %d' % (v, sum(1 for l in staged if l[0] == k)) for k, v in kinds.items())))
+        for l in staged:
+            print('%s  %s' % (tag, l))
+        print('%sбета == живое (движок %s, настройки), шапка прежняя, G5 и G13 зелёные' % (tag, ver))
+        msg = message or 'live: %s на движке %s (шаг станка e2 → live)' % (slug, ver)
+        if dry:
+            print('[dry-run] СДЕЛАЛ БЫ: git commit -m "%s" && git push %s HEAD:%s (обычный пуш); ничего не отправлено' % (msg, pb.REMOTE, pb.BRANCH))
+            print('[dry-run] после публикации: https://chka.am/%s/?v=%s' % (slug, ver))
+            return 0
+        pb.git(tmp, 'commit', '-m', msg)
+        head = pb.git(tmp, 'rev-parse', 'HEAD')
+        pb.git(tmp, 'push', pb.REMOTE, 'HEAD:%s' % pb.BRANCH)
+        print('запушено в %s/%s: %s — https://chka.am/%s/?v=%s' % (pb.REMOTE, pb.BRANCH, head[:7], slug, ver))
+        print('откат одним коммитом: git revert %s (из временного worktree main, затем пуш)' % head[:7])
+        return 0
+    finally:
+        pb.remove_worktree(tmp)
+        print('%sвременный worktree удалён' % tag)
+
+
+def live_e2_staged_problems(staged, slug, ver):
+    """Строки `git diff --cached --name-status`, которых шагу live нельзя: вне разрешённых путей или удаление файла."""
+    ok = live_e2_paths(slug, ver)
+    return [l for l in staged if l.startswith('D') or not all(ok(x) for x in l.split('\t')[1:])]   # R100\tстарый\tновый — оба пути разрешены
+
+
+def live_e2_build(bdir, site, e2=E2):
+    """Сборка живой страницы e2 в копии сайта site (от main) + все проверки. Возвращает (slug, проблемы); проблемы есть — в main не идёт."""
+    import build_pages as bp
+    site = Path(site)
+    b, raw, _ = read_building(bdir)
+    live = b.get('live') or {}
+    slug = live.get('slug')
+    if not slug:
+        return None, ['в %s/%s нет live.slug — здание не живое' % (bdir, CFG_NAME)]
+    probs = ['движок e2 не собран из исходников: %s' % p for p in build_engine.check(e2)]
+    if probs:
+        return slug, probs
+    ver = build_engine.version(e2)
+    beta_page = BETA_PAGE % str(bdir).rstrip('/').split('/')[-1]
+    beng = site / 'beta' / 'e' / ver
+    for n in ('viewer.js', 'prep.js'):
+        if not (beng / n).is_file():
+            probs.append('на бете нет движка %s (beta/e/%s/%s): сначала stanok.py beta и iPhone Нарека' % (ver, ver, n))
+        elif (beng / n).read_bytes() != (e2 / n).read_bytes():
+            probs.append('beta/e/%s/%s не равен e2/%s — на бете другой движок той же версии' % (ver, n, n))
+    if not (site / beta_page / 'index.html').is_file():
+        probs.append('на сайте нет беты %s' % beta_page)
+    old_p = site / slug / 'index.html'
+    if not old_p.is_file():
+        probs.append('на сайте нет живой страницы %s/index.html — шаг для уже живого здания (новое — publish_building)' % slug)
+    if probs:
+        return slug, probs
+    old_html = old_p.read_text(encoding='utf-8')
+    # кадры прошлой сборки (e1 или прошлая e2) — не стираются и не перемешиваются с новыми: целиком переезжают в <slug>/_prev-frames/<версия>/
+    # (откат git revert вернёт их на место); новая папка frames/ — только файлы e2 (G13: лишних файлов в кадрах нет)
+    ov = re.search(r'<meta name="engine-version" content="([^"]+)"', old_html)
+    fd = site / slug / 'frames'
+    if fd.is_dir():
+        keep = site / slug / '_prev-frames' / (ov.group(1) if ov else 'old')
+        if keep.exists():
+            return slug, ['%s уже есть — прошлые кадры этой версии уже отложены, разобраться руками' % keep.relative_to(site)]
+        keep.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(fd), str(keep))
+    bl = json.loads(raw.decode('utf-8'))
+    bp.deep_merge(bl, {k: v for k, v in live.items() if k not in bp.LIVE_ONLY_KEYS})   # адреса живой страницы (ссылка «на главную» и т. п.)
+    page = build(bdir, site, slug + '/', e2=e2, building=bl, quiet=True, stamp_raw=raw)
+    cfg_live, e2_html = page_config(site, page)
+    cfg_beta, _ = page_config(site, beta_page)
+    drop = lambda c: {k: v for k, v in c.items() if k not in ('engine', 'links', 'live', 'meta')}   # адрес движка и адреса страницы — разные по смыслу
+    if drop(cfg_live) != drop(cfg_beta):
+        d = _diff(drop(cfg_beta), drop(cfg_live))
+        probs.append('настройки живой страницы не равны бете %s (первые отличия: %s) — сначала stanok.py beta и iPhone' % (beta_page, '; '.join(d[:4]) or 'порядок/типы'))
+    html = live_page_html(e2_html, old_html, bp.analytics_snippet())
+    (site / page / 'index.html').write_text(html, encoding='utf-8')
+    ot, ol = live_head_tags(old_html)
+    nt, nl = live_head_tags(html)
+    hc = ['было: %s' % t for t in ot if t not in nt] + ['стало: %s' % t for t in nt if t not in ot] + (['язык: %s → %s' % (ol, nl)] if ol != nl else [])
+    if hc:
+        probs.append('шапка живой страницы изменилась: %s' % '; '.join(hc[:4]))
+    if 'name="robots"' in html:
+        probs.append('на живой странице остался noindex')
+    probs += gate_g5(site, page, bdir, e2=e2) + gate_g13(site, page)
+    return slug, probs
+
+
+COMMANDS = 'init, status, intake, layers, crop, insert, replay, clip, actor, show, vcmp, config, channel, migrate, build, sheet, perf, check, beta, live, parity, showcmp, ref'
+SHOW_SECS = {0: [2, 5, 8, 10.5], 1: [3, 8, 14, 20, 26], 2: [2.5, 5, 8, 10.5],     # секунды сверки шоу A, B, C Погоса: наезд, середина, развязка, угасание
+             3: [3, 6, 10, 16, 23],      # D: свет из двери растёт, ночь легла, надпись пишется, буквы горят, гаснут
+             4: [3, 6, 10, 15, 21],      # E: сумрак и ч/б, свечи по очереди, фрески светятся, цвет вернулся, выход
+             5: [1.5, 4, 8, 12, 16]}     # F: кино темнеет, призрак проявляется, держится, тает, цвет возвращается
 
 
 def show_parity(bdir, out, chrome, frames=None):
@@ -1849,6 +2056,8 @@ def main(argv):
             build(bdir, opt['site'], opt.get('page'))
     elif cmd == 'beta':
         return publish_beta_e2(bdir, dry=bool(opt.get('dry-run')))
+    elif cmd == 'live':
+        return publish_live_e2(bdir, dry=bool(opt.get('dry-run')), message=opt.get('message'))
     elif cmd == 'check':
         gates = opt.get('gate', 'G1,G2,G3,G5,G6,G7,G8,G9,G10,G12,G13,G14,G15,G16').split(',')
         return check(bdir, gates, chrome, bool(opt.get('selftest')), opt.get('frames'), opt.get('out'), opt.get('e1site'))

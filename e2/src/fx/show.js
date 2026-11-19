@@ -5,12 +5,122 @@
 // Герои, чей прямоугольник под шоу, плавно гаснут (собака не «телепортируется»): шоу смешивает свой кусок поверх того, что сейчас
 // показывают герои. Время показа — от часов движка; __e2.show(i, sec) в проверках ставит показ на секунду (ролик встаёт на свой кадр).
 // Перенесено из e1.62 (showVideo e1.50–e1.57, камера e1.43, SHOW_TOD e1.45) без изменения формул — сверка: tools/stanok_show.mjs.
+//
+// Тип fx — шоу из самого рисунка (fx.items e1.37–e1.53, кадры D, E, F Погоса). Кодом ничего не рисуется:
+//   grade — обработка пикселей сцены в шейдере (viewer.js showGrade e1.40–e1.43: candles, doorlight, cinema) + огни рисунка pix (flame,
+//           halo — pixFx e1.40–e1.43: меняются яркость и выборка пикселей Gemini в рамке огня). Формулы — без изменений. Шейдер ветвится
+//           по числу кадра shw.x: не идёт шоу — ни одной лишней выборки (кода нет и у зданий без шоу fx).
+//   letters — резьба надписи из атласов Gemini (details.js fxWrite e1.52 + fxBlaze e1.53: те же операции холста — маска по карте времени,
+//           шум огня с постоянным зерном, ореол — уменьшенная копия); у e1.62 слои клались CSS-смешиванием поверх WebGL, здесь — тем же
+//           смешиванием в той же сцене (проход over, как радуга): groove — multiply, light / огонь / ореол — screen. Холсты слоёв — вдвое мельче атласа (атлас ×3 к кадру).
+//   image — картинка Gemini во весь кадр (призрак F, fxImageDraw e1.42–e1.46) проявляется поверх сцены; glow — та же картинка «экраном»; ночью — в тон ночи.
+// Время огней pix — время неба (sky.state.t: у e1.62 и облака рисунка, и огни шли от одних часов pixT; паритет ставит его снаружи).
 E2.effect({
   name: 'show',
   low: 'on',
-  init: function (cfg) { this.B = cfg; this.C = cfg.effects.show; this.run = null; this.stod = { on: false, base: 0 }; this.cam = { k: 0, C: null, fr: -1 }; this.btnOn = null; },
+  frameUniforms: [['vec4', 'shw']],     // шоу fx кадра: вид обработки (2 candles, 4 doorlight, 5 cinema), секунда окна, длина окна, проявление
+  KIND: { candles: 2, doorlight: 4, cinema: 5 },
+  PIXK: { flame: 5, halo: 7 },
+  KEYS: { all: 0, water: 1, white: 2, warm: 3, dark: 4 },
+  init: function (cfg) { this.B = cfg; this.C = cfg.effects.show; this.run = null; this.stod = { on: false, base: 0 }; this.cam = { k: 0, C: null, fr: -1 }; this.btnOn = null; this.shade = null; },
+  // сколько огней pix держит шейдер (наибольшее у кадров с шоу fx); нет ни одной обработки — шейдер шоу не нужен вовсе
+  pn: function (cfg) {
+    var n = 0, any = false;
+    cfg.frames.forEach(function (f) { var s = f.effects.show; if (s && s.type === 'fx' && s.grade) { any = true; n = Math.max(n, (s.pix || []).length); } });
+    return any ? n : -1;
+  },
+  glsl: function (cfg, opts) {
+    var N = this.pn(cfg), glf = E2.glf;
+    if (N < 0 || !(opts && opts.fx)) return null;     // код шоу fx — только во второй программе сцены (core/stage.js, вариант fx)
+    var FW = cfg.look.frameSize[0], FH = cfg.look.frameSize[1];
+    var funcs = [];
+    if (N > 0) funcs.push([
+      'uniform vec4 uShPix[' + (3 * N) + '];',
+      'uniform vec2 uShPixNT;',     // число огней кадра шоу, время огней (с)
+      'float showKey(float kk, float lo, float hi, vec3 c) {',   // маска из цвета самого рисунка (pixKey e1.40)
+      '  float lum = dot(c, vec3(0.299, 0.587, 0.114));',
+      '  if (kk < 0.5) return 1.0;',
+      '  if (kk < 1.5) return smoothstep(lo, hi, c.b - c.r) * smoothstep(0.30, 0.45, lum);',
+      '  if (kk < 2.5) return smoothstep(lo, hi, lum) * (1.0 - smoothstep(0.10, 0.24, max(max(c.r, c.g), c.b) - min(min(c.r, c.g), c.b)));',
+      '  if (kk < 3.5) return smoothstep(lo, hi, lum) * smoothstep(0.08, 0.18, c.r - c.b);',
+      '  return 1.0 - smoothstep(lo, hi, lum);',
+      '}',
+      // pixFx e1.40–e1.43, виды flame и halo: сдвиг выборки (px кадра), множитель яркости, тёплый свет вокруг огней; q — точка кадра, c — цвет рисунка в ней
+      'vec4 showPix(vec2 q, vec3 c, vec4 show) {',
+      '  vec2 off = vec2(0.0); float gain = 1.0, warm = 0.0, t = uShPixNT.y;',
+      '  vec2 W = vec2(' + glf(FW) + ', ' + glf(FH) + '), qp = q * W;',
+      '  for (int i = 0; i < ' + N + '; i++) {',
+      '    if (float(i) >= uShPixNT.x) break;',
+      '    vec4 G = uShPix[3 * i];',
+      '    vec4 K = uShPix[3 * i + 1];',
+      '    vec4 P = uShPix[3 * i + 2];',
+      '    vec2 bs = (G.zw - G.xy) * W, bp = (qp - G.xy * W) / bs;',
+      '    float inb = step(0.0, bp.x) * step(bp.x, 1.0) * step(0.0, bp.y) * step(bp.y, 1.0) * smoothstep(0.0, 4.0, min(min(bp.x, 1.0 - bp.x) * bs.x, min(bp.y, 1.0 - bp.y) * bs.y));',
+      '    if (K.x > 4.5 && K.x < 5.5) {',   // flame: мерцание огня P.x, частота P.y; P.z — радиус тёплого света (px), P.w — очередь
+      '      float on = 1.0, sk = 0.0;',
+      '      float grow = 1.0; vec2 ell = vec2(1.0);',
+      '      if (show.x > 1.5 && show.x < 2.5) { sk = show.w; on = smoothstep(1.4 + 0.85 * P.w, 2.1 + 0.85 * P.w, show.y); }',
+      '      if (show.x > 3.5 && show.x < 4.5) { sk = show.w; on = smoothstep(0.8 + 0.6 * P.w, 2.0 + 0.6 * P.w, show.y); grow = mix(0.25, 1.0, smoothstep(0.08, 0.55, show.y / max(show.z, 0.1))); ell = vec2(1.0, 0.62); }',
+      '      vec2 cc = (G.xy + G.zw) * 0.5 * W; vec2 dd = (qp - cc) * ell / (P.z * grow);',
+      '      warm += sk * on * exp(-dot(dd, dd) * 1.6) * 0.75;',
+      '      if (inb < 0.002) continue;',
+      '      float m = inb * showKey(K.y, K.z, K.w, c), fi = float(i);',
+      '      float fl = sin(t * P.y * 6.3 + fi * 1.7) * 0.6 + sin(t * P.y * 10.7 + fi * 3.1) * 0.4;',
+      '      off.x += m * 0.6 * sin(t * P.y * 4.1 + fi + bp.y * 3.0) * (1.0 - bp.y);',
+      '      gain *= 1.0 + m * (P.x * fl + sk * (mix(-0.55, 0.9, on)));',
+      '      continue;',
+      '    }',
+      '    if (K.x > 6.5 && K.x < 7.5) {',   // halo: фреска мягко светится в шоу candles (P.x сила, P.y радиус свечения px, P.z с — когда загорается)
+      '      float on = 0.0;',
+      '      if (show.x > 1.5 && show.x < 2.5) on = show.w * smoothstep(P.z, P.z + 2.2, show.y) * (1.0 - smoothstep(show.z - 3.5, show.z - 1.0, show.y));',
+      '      if (on < 0.002) continue;',
+      '      vec2 dq = max(max(G.xy * W - qp, qp - G.zw * W), 0.0); float hl = exp(-dot(dq, dq) / (P.y * P.y));',
+      '      float pul = 1.0 + 0.06 * sin(t * 1.3 + float(i) * 2.0);',
+      '      gain *= 1.0 + on * P.x * pul * (0.45 * inb + 0.3 * hl);',
+      '      warm += on * P.x * hl * 0.10;',
+      '      continue;',
+      '    }',
+      '  }',
+      '  return vec4(off / W, gain, warm);',
+      '}'
+    ].join('\n'));
+    funcs.push([   // showGrade e1.40–e1.43 (виды 2 candles, 4 doorlight, 5 cinema); wl — тёплый свет огней в точке
+      'vec3 showGrade(vec3 c, vec2 q, vec4 show, float wl) {',
+      '  float k = show.y / max(show.z, 0.1), e = show.w, lum = dot(c, vec3(0.299, 0.587, 0.114));',
+      '  if (show.x > 3.5 && show.x < 4.5) {',   // doorlight (D): чуть темнеет к вечеру, свет свечей из двери заливает снег
+      '    c *= 1.0 - 0.32 * e * smoothstep(0.03, 0.35, k) * (1.0 - smoothstep(0.85, 1.0, k));',
+      '    c *= 1.0 + vec3(1.05, 0.58, 0.18) * wl * 1.9;',
+      '  } else if (show.x > 4.5 && show.x < 5.5) {',   // cinema (F): кадр темнеет и выцветает (виньетка как в кино); на выходе цвет возвращается
+      '    c = mix(c, vec3(lum) * vec3(0.95, 1.0, 1.07), 0.85 * e);',
+      '    vec2 vq = q - 0.5;',
+      '    c *= (1.0 - 0.5 * e) * (1.0 - 0.55 * e * smoothstep(0.06, 0.42, dot(vq, vq)));',
+      '  } else {',   // candles (E): сумрак и серость, свечи загораются, стены теплеют, фрески наливаются цветом; длинное шоу (> 20 с) — цвет раньше
+      '    float lk = show.z > 20.0 ? 1.0 : 0.0;',
+      '    float col = mix(smoothstep(0.42, 0.85, k), smoothstep(0.24, 0.46, k), lk), dark = e * (1.0 - mix(smoothstep(0.50, 0.90, k), smoothstep(0.28, 0.50, k), lk));',
+      '    c = mix(c, vec3(lum) * vec3(1.03, 1.0, 0.95), e * (1.0 - col));',
+      '    c *= 1.0 - 0.55 * dark;',
+      '    c *= 1.0 + vec3(0.95, 0.55, 0.18) * wl;',
+      '  }',
+      '  return c;',
+      '}'
+    ].join('\n'));
+    var g = { funcs: funcs.join('\n'), night: '  if (shw.x > 0.5) c = showGrade(c, uv, shw, ' + (N > 0 ? 'mix(spx.w, spxb.w, b.a)' : '0.0') + ');' };   // после ночного рисунка, до погоды — как у e1.62
+    if (N > 0) {
+      g.uv = [   // огни: сдвиг выборки земли и слоя здания (после наклона и ветра — как у e1.62)
+        '  vec4 spx = vec4(0.0, 0.0, 1.0, 0.0), spxb = vec4(0.0, 0.0, 1.0, 0.0);',
+        '  if (shw.x > 0.5) {',
+        '    spx = showPix(pc, bgT(bg, atl, pc).rgb, shw); pc = clamp(pc + spx.xy, 0.0, 1.0);',
+        '    vec4 shb0 = texture2D(bld, pb); if (shb0.a > 0.02) { spxb = showPix(pb, shb0.rgb / shb0.a, shw); pb += spxb.xy; }',
+        '  }'
+      ].join('\n');
+      g.base = '  if (shw.x > 0.5) { c = b.rgb * spxb.z + (c - b.rgb) * spx.z; b.rgb *= spxb.z; }';   // = земля × яркость огней земли, здание × своих (e1.62: до смешения)
+      g.tod = '  if (shw.x > 0.5 && nk > 0.001) cn = texture2D(nb, pb).rgb * spxb.z * bn + texture2D(ng, pc).rgb * spx.z * (1.0 - bn);';   // ночной рисунок — с той же яркостью огней
+    }
+    return g;
+  },
   upload: function (G, entry, r) {
     var sh = entry.cfg.effects.show;
+    if (sh && sh.type === 'fx') { this.uploadFx(entry, sh); return; }
     if (!sh || sh.type !== 'video' || !sh.video) return;
     var S = sh.video, W = r.w, H = r.h;
     var x0 = Math.max(0, Math.floor(S.rect[0] * W)), y0 = Math.max(0, Math.floor(S.rect[1] * H)), x1 = Math.min(W, Math.ceil(S.rect[2] * W)), y1 = Math.min(H, Math.ceil(S.rect[3] * H));
@@ -44,8 +154,57 @@ E2.effect({
     st.files = entry.cfg.files;
     entry.show = st;
   },
+  // вторая программа сцены (с кодом шоу fx): нужна, пока идёт обработка шоу; компилируется заранее, когда зритель встал на кадр с шоу fx
+  needsFx: function () { return !!this.shade; },
+  warmFx: function (S) { var sh = S.fa && S.fa.cfg.effects.show; return !!(sh && sh.type === 'fx' && sh.grade); },
   has: function (i) { var f = this.B.frames[i]; return !!(f && f.effects.show && f.effects.show.type !== 'none'); },
-  pendingNow: function () { var f = E2.Frames.get(E2.Stage.frame()); return f && f.show && f.show.pending ? 1 : 0; },
+  pendingNow: function () {
+    var f = E2.Frames.get(E2.Stage.frame()), X = f && f.showFx;
+    if (X && this.run && this.run.fr === f.idx && !X.bad && X.got < X.need) return 1;     // картинки шоу fx ещё грузятся
+    return f && f.show && f.show.pending ? 1 : 0;
+  },
+  // ---------- тип fx: подготовка кадра ----------
+  uploadFx: function (entry, sh) {
+    var self = this, PN = Math.max(0, this.pn(this.B)), X = { n: 0, pix: null, need: 0, got: 0, bad: false, L: null, img: null, tex: null };
+    if (PN > 0) {     // огни: на огонь 3 vec4 — рамка, вид/маска (вид, ключ, порог от, до), числа вида (как PIX_BUF e1.62)
+      X.pix = new Float32Array(12 * PN);
+      (sh.pix || []).slice(0, PN).forEach(function (it, j) {
+        var g = it.box, pp = (it.p || []).concat([0, 0, 0, 0]).slice(0, 4);
+        X.pix.set([g[0], g[1], g[2], g[3], self.PIXK[it.kind] || 0, self.KEYS[it.key || 'all'] || 0, it.lo == null ? 0 : it.lo, it.hi == null ? 1 : it.hi, pp[0], pp[1], pp[2], pp[3]], 12 * j);
+      });
+      X.n = Math.min((sh.pix || []).length, PN);
+    }
+    var load = function (name, cb) {
+      X.need++;
+      var im = new Image(); im.crossOrigin = 'anonymous';
+      im.onload = function () { E2.safe('show ' + name, function () { cb(im); }); X.got++; };
+      im.onerror = function () { E2.err('show', name + ' не загрузилась'); X.bad = true; };
+      im.src = entry.cfg.files[name];
+    };
+    if (sh.letters) { X.L = { im: {}, S: null }; ['groove', 'light', 'time'].forEach(function (k) { load(sh.letters[k], function (im) { X.L.im[k] = im; }); }); }
+    if (sh.image) load(sh.image.src, function (im) { X.img = im; });
+    entry.showFx = X;
+  },
+  // окно детали внутри показа (как stepFx e1.62): t [с0, с1] (нет — весь показ), fade [вход, выход]; null — детали сейчас нет
+  win: function (it, ck, dur) {
+    var tw = it.t || [0, dur], tt = ck.t - tw[0], len = tw[1] - tw[0], fd = it.fade || [0.6, 0.9];
+    if (tt < 0 || tt > len) return null;
+    var a = E2.clamp(Math.min(tt / fd[0], (len - tt) / fd[1]), 0, 1) * (1 - ck.kill);
+    return a > 0 ? { tt: tt, len: len, a: a } : null;
+  },
+  bind: function (gl, U, f, s) {
+    var u = U['uShw' + s];
+    if (!u) return;
+    var v = this.shade && f && this.shade.fr === f.idx ? this.shade.v : null;
+    gl.uniform4f(u, v ? v[0] : 0, v ? v[1] : 0, v ? v[2] : 1, v ? v[3] : 0);
+  },
+  uniforms: function (gl, U, S) {
+    if (!U.uShPix) return;
+    var f = this.shade ? E2.Frames.get(this.shade.fr) : null, X = f && f.showFx;
+    if (X && X.pix) gl.uniform4fv(U.uShPix, X.pix);
+    var sky = E2.fxGet('sky');
+    gl.uniform2f(U.uShPixNT, X ? X.n : 0, sky ? sky.state.t : (S.still ? 0 : S.t / 1000));
+  },
   start: function (i) {
     if (this.run || E2.Stage.fading() || !E2.Frames.get(i) || !this.has(i)) return false;
     var sh = E2.Frames.get(i).cfg.effects.show;
@@ -63,6 +222,9 @@ E2.effect({
     var self = this, now = S.t, ck = this.clock(now);
     if (ck && (ck.fr !== E2.Stage.frame() || (!ck.frozen && ck.t >= ck.len) || ck.kill >= 1)) { this.run = null; ck = null; }
     E2.safe('show.tod', function () { self.stepTod(ck, S); });
+    this.shade = null;     // шоу fx: обработка пикселей сцены сейчас (вид, секунда окна, длина окна, проявление) — для шейдера
+    var shf = ck && !E2.off('show') ? this.B.frames[ck.fr].effects.show : null;
+    if (shf && shf.type === 'fx' && shf.grade) { var w = this.win(shf.grade, ck, shf.dur); if (w) this.shade = { fr: ck.fr, v: [this.KIND[shf.grade.kind], w.tt, w.len, w.a] }; }
     [S.fa, S.fb].forEach(function (f) { if (f && f.show) E2.safe('show.video', function () { self.video(f, ck, now); }); });
     // кнопка «Шоу» доступна только на кадре с шоу
     var on = this.has(E2.Stage.frame()) && !E2.Stage.fading();
@@ -178,8 +340,161 @@ E2.effect({
     var was = st.active; st.active = vis > 0;
     if (was && !st.active && f.actors) f.actors.dirty = true;     // шоу кончилось: герои снова пишут свой кусок
   },
+  // подпись под шоу (showCaption e1.54): на пике показа (доли 0,3…0,8) — {hy, ru, en}, иначе null. Показывает интерфейс
+  caption: function () {
+    var ck = this.clock(E2.Clock.now());
+    if (!ck || ck.fr !== E2.Stage.frame()) return null;
+    var c = this.B.frames[ck.fr].effects.show.caption, p = ck.t / Math.max(0.01, ck.len);
+    return c && p >= 0.3 && p <= 0.8 ? c : null;
+  },
+  // ---------- тип fx: слои поверх сцены (надпись, призрак) — смешиванием в той же сцене ----------
+  VS: 'attribute vec2 aPos; attribute vec2 aTex; varying vec2 vT; void main() { vT = aTex; gl_Position = vec4(aPos, 0.0, 1.0); }',
+  // uMA.x: 0 — картинка поверх (цвет умножен на альфу; uTint — тон ночи), 1 — «экран», 2 — multiply (белое — без изменений); uMA.y — сила слоя
+  FS: 'precision mediump float; varying vec2 vT; uniform sampler2D uTex; uniform vec4 uTint; uniform vec2 uMA; void main() { vec4 t = texture2D(uTex, vT); if (uMA.x > 1.5) { float a = t.a * uMA.y; gl_FragColor = vec4(vec3(1.0 - a) + t.rgb * a, 1.0); } else gl_FragColor = vec4(mix(t.rgb, uTint.rgb * t.a, uTint.a), t.a) * uMA.y; }',
+  cvs: function (w, h) { var c = document.createElement('canvas'); c.width = w; c.height = h; return { c: c, x: c.getContext('2d', { willReadFrequently: true }) }; },
+  tex: function (gl, src, premul, old) {
+    var t = old || E2.GL.texture();
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, !!premul);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    return t;
+  },
+  layer: function (gl, tex, a, b, mode, A, tint) {   // a, b — углы на экране (доли 0..1, y вниз)
+    if (!(A > 0.002)) return;
+    var P = this.ogl, x0 = a[0] * 2 - 1, x1 = b[0] * 2 - 1, y0 = 1 - a[1] * 2, y1 = 1 - b[1] * 2;
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([x0, y0, 0, 0, x1, y0, 1, 0, x0, y1, 0, 1, x1, y1, 1, 1]), gl.DYNAMIC_DRAW);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.uniform2f(P.U.uMA, mode, E2.clamp(A, 0, 1));
+    gl.uniform4f(P.U.uTint, tint ? tint[0] : 0, tint ? tint[1] : 0, tint ? tint[2] : 0, tint ? tint[3] : 0);
+    if (mode === 2) gl.blendFunc(gl.DST_COLOR, gl.ZERO);
+    else if (mode === 1) gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_COLOR);
+    else gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  },
+  over: function (gl, S, view) {
+    var ck = this.clock(S.t), f = S.fa, sh = f && f.cfg.effects.show, X = f && f.showFx;
+    if (!ck || !X || S.fb || ck.fr !== f.idx || X.bad || E2.off('show')) return false;
+    var L = sh.letters && X.L && X.L.im.time && X.L.im.groove && X.L.im.light ? this.win(sh.letters, ck, sh.dur) : null;
+    var I = sh.image && X.img ? this.win(sh.image, ck, sh.dur) : null;
+    if (!L && !I) return false;
+    if (!this.ogl) { this.ogl = E2.GL.program(this.VS, this.FS); this.ogl.vbo = gl.createBuffer(); this.ogl.aTex = gl.getAttribLocation(this.ogl.prg, 'aTex'); }
+    var P = this.ogl, self = this, drew = false;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.useProgram(P.prg); gl.uniform1i(P.U.uTex, 0);
+    gl.enable(gl.BLEND);
+    gl.bindBuffer(gl.ARRAY_BUFFER, P.vbo);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 16, 0);
+    gl.enableVertexAttribArray(P.aTex); gl.vertexAttribPointer(P.aTex, 2, gl.FLOAT, false, 16, 8);
+    if (I) E2.safe('show.image', function () { self.image(gl, f, sh.image, X, I, view); drew = true; });
+    if (L) E2.safe('show.letters', function () { drew = self.letters(gl, f, sh.letters, X.L, L, view) || drew; });
+    gl.disableVertexAttribArray(P.aTex);
+    return true;
+  },
+  // призрак (fxImageDraw e1.42–e1.46): во весь кадр на дальнем плане, rise — уходит вверх; ночью — холоднее и темнее (source-atop rgba(28,38,72, 0.62·ночь))
+  image: function (gl, f, it, X, w, view) {
+    if (!X.tex) X.tex = this.tex(gl, X.img, true);
+    var tod = E2.fxGet('tod'), nn = tod ? tod.state.night : 0, k = w.tt / w.len, dy = -(it.rise || 0) * k;
+    var a0 = view.project(0, dy, 0), a1 = view.project(1, 1 + dy, 0), ae = it.ease ? w.a * w.a * (3 - 2 * w.a) : w.a;
+    var tint = nn > 0.02 ? [28 / 255, 38 / 255, 72 / 255, 0.62 * nn] : null;
+    this.layer(gl, X.tex, a0, a1, 0, ae * it.alpha * (it.steady ? 1 : 0.9 + 0.1 * Math.sin(w.tt * 2.1)) * (1 - 0.25 * nn), tint);
+    if (it.glow) this.layer(gl, X.tex, a0, a1, 1, ae * it.glow, tint);
+  },
+  // надпись-резьба (fxWrite e1.52 + fxBlaze e1.53): холсты слоёв считаются на секунду показа; слои — на рамку надписи на плане здания
+  letters: function (gl, f, it, L, w, view) {
+    var S = L.S || (L.S = this.lettersInit(L.im)), Wr = it.write, tt = w.tt, a = w.a;
+    var dur = Wr.dur, soft = Wr.soft, p = (tt - Wr.t0) / dur, pq = Math.round(p * 600) / 600;
+    if (pq !== S.p && !(S.p > 1 + soft * 6 && p > 1 + soft * 6)) {   // карта открытия меняется только пока идёт письмо
+      S.p = pq; var T2 = S.T, md = S.mi.data, fd = S.fi.data, sf = 1 / soft, ff = 1 / (soft * 5);
+      for (var k = 0, n = T2.length; k < n; k++) {
+        var tv = T2[k], r = 0, fq = 0;
+        if (tv < 255) { var e = pq - tv / 254; r = e <= 0 ? 0 : (e >= soft ? 1 : e * sf); fq = e <= 0 ? 0 : Math.max(0, 1 - e * ff) * r; }
+        md[k * 4 + 3] = r * 255; fd[k * 4 + 3] = fq * 255;
+      }
+      S.mk.x.putImageData(S.mi, 0, 0); S.fk.x.putImageData(S.fi, 0, 0);
+      [[S.o1, S.gr, S.mk], [S.o2, S.li, S.mk], [S.o3, S.li, S.fk]].forEach(function (Q) {
+        var o = Q[0].x; o.globalCompositeOperation = 'source-over'; o.clearRect(0, 0, S.hw, S.hh); o.drawImage(Q[1].c, 0, 0);
+        o.globalCompositeOperation = 'destination-in'; o.imageSmoothingEnabled = true; o.drawImage(Q[2].c, 0, 0, S.hw, S.hh); o.globalCompositeOperation = 'source-over';
+      });
+      S.texM = this.tex(gl, S.o1.c, false, S.texM);
+    }
+    if (p <= 0) return false;
+    var key = tt + ':' + a;
+    if (key !== S.key) {     // слой «экран»: светлая кромка, свежий скол, огонь букв, ореол (операция lighter — как у e1.62)
+      S.key = key;
+      var o = S.sc.x;
+      o.save(); o.globalCompositeOperation = 'source-over'; o.globalAlpha = 1; o.clearRect(0, 0, S.sc.c.width, S.sc.c.height);
+      o.globalCompositeOperation = 'lighter';
+      o.globalAlpha = E2.clamp(a * it.lightK, 0, 1); o.drawImage(S.o2.c, S.px, S.py);
+      o.globalAlpha = E2.clamp(a * Wr.front, 0, 1); o.drawImage(S.o3.c, S.px, S.py);
+      if (it.blaze) this.blaze(it.blaze, S, tt, a, o);
+      o.restore();
+      S.texS = this.tex(gl, S.sc.c, true, S.texS);
+    }
+    var R = it.rect, dB = f.kd[1], a0 = view.project(R[0], R[1], dB), a1 = view.project(R[2], R[3], dB);
+    var ex = (a1[0] - a0[0]) / S.hw * S.px, ey = (a1[1] - a0[1]) / S.hh * S.py;
+    this.layer(gl, S.texS, [a0[0] - ex, a0[1] - ey], [a1[0] + ex, a1[1] + ey], 1, 1);     // у e1.62 слой screen лежал под multiply
+    this.layer(gl, S.texM, a0, a1, 2, a);
+    return true;
+  },
+  lettersInit: function (im) {
+    var tm = im.time, w = tm.width, h = tm.height, hw = Math.max(1, Math.round(w / 2)), hh = Math.max(1, Math.round(h / 2)), q;
+    var tc = this.cvs(hw, hh); tc.x.imageSmoothingEnabled = false; tc.x.drawImage(tm, 0, 0, hw, hh);   // без сглаживания: время у края буквы не смешивается с «пусто»
+    var td = tc.x.getImageData(0, 0, hw, hh).data, T = new Uint8Array(hw * hh);
+    for (q = 0; q < T.length; q++) T[q] = td[q * 4];
+    var S = { T: T, w: w, h: h, hw: hw, hh: hh, mk: this.cvs(hw, hh), fk: this.cvs(hw, hh), o1: this.cvs(hw, hh), o2: this.cvs(hw, hh), o3: this.cvs(hw, hh), gr: this.cvs(hw, hh), li: this.cvs(hw, hh), p: -9, key: null };
+    S.gr.x.imageSmoothingEnabled = true; S.gr.x.drawImage(im.groove, 0, 0, hw, hh);
+    S.li.x.imageSmoothingEnabled = true; S.li.x.drawImage(im.light, 0, 0, hw, hh);
+    S.mi = S.mk.x.createImageData(hw, hh); S.fi = S.fk.x.createImageData(hw, hh);
+    for (q = 0; q < T.length; q++) { S.mi.data[q * 4] = S.mi.data[q * 4 + 1] = S.mi.data[q * 4 + 2] = 255; S.fi.data[q * 4] = S.fi.data[q * 4 + 1] = S.fi.data[q * 4 + 2] = 255; }
+    // ореол огня (e1.53): уменьшенная копия свечения с полем вокруг — слой «экран» шире рамки надписи на это поле
+    S.hcw = Math.max(2, Math.round(w / 8)); S.hch = Math.max(2, Math.round(h / 8)); S.hp = Math.round(S.hcw * 0.12) + 2;
+    S.px = Math.ceil(S.hp * hw / S.hcw); S.py = Math.ceil(S.hp * hh / S.hch);
+    S.sc = this.cvs(hw + 2 * S.px, hh + 2 * S.py);
+    return S;
+  },
+  blaze: function (Z, S, tt, a, bs) {   // fxBlaze e1.53: буквы разгораются по карте времени письма (rise с), горят (hold), гаснут (out)
+    var ri = Z.rise, ho = Z.hold, ou = Z.out, e = tt - Z.t0, q;
+    if (e <= 0) return;
+    var bz = function (x) { x = E2.clamp(x, 0, 1); return x * x * (3 - 2 * x); };
+    var lv = e > ri + ho ? 1 - bz((e - ri - ho) / ou) : 1; if (lv <= 0.002) return;
+    var w = S.hw, h = S.hh;
+    if (!S.bz) {
+      var gc = this.cvs(w, h); gc.x.drawImage(S.gr.c, 0, 0); var gd = gc.x.getImageData(0, 0, w, h), dd = gd.data;
+      for (q = 0; q < w * h; q++) {
+        var Lm = (dd[q * 4] * 0.3 + dd[q * 4 + 1] * 0.59 + dd[q * 4 + 2] * 0.11) / 255, m = E2.clamp((0.94 - Lm) * 2.2, 0, 1), m2 = m * m;
+        dd[q * 4] = 255 * m; dd[q * 4 + 1] = (70 + 120 * m2 * m2) * m; dd[q * 4 + 2] = (12 + 45 * m2 * m2) * m; dd[q * 4 + 3] = 255;   // глубже — желтее, края — оранжевые
+      }
+      gc.x.putImageData(gd, 0, 0);
+      var nw = 48, nh = 36, nc = this.cvs(nw, nh), nd = nc.x.createImageData(nw, nh), sd = 1234567;   // шум с постоянным зерном (урок s27) — тот же огонь, что у e1.62
+      for (q = 0; q < nw * nh; q++) { sd = (sd * 1103515245 + 12345) % 2147483648; var nv = 115 + sd / 2147483648 * 140; nd.data[q * 4] = nd.data[q * 4 + 1] = nd.data[q * 4 + 2] = nv; nd.data[q * 4 + 3] = 255; }
+      nc.x.putImageData(nd, 0, 0);
+      var n2 = this.cvs(nw, nh * 2); n2.x.drawImage(nc.c, 0, 0); n2.x.drawImage(nc.c, 0, nh);   // по вертикали без шва: едет вверх по кругу
+      var hs = this.cvs(Math.max(2, Math.round(S.w / 48)), Math.max(2, Math.round(S.h / 48))); hs.x.imageSmoothingEnabled = true; hs.x.drawImage(gc.c, 0, 0, hs.c.width, hs.c.height);
+      var hc = this.cvs(S.hcw + 2 * S.hp, S.hch + 2 * S.hp); hc.x.imageSmoothingEnabled = true; hc.x.drawImage(hs.c, S.hp, S.hp, S.hcw, S.hch);
+      S.bz = { fc: gc, n2: n2, hc: hc, ig: this.cvs(w, h), o4: this.cvs(w, h), p: -9 };
+      S.bz.igd = S.bz.ig.x.createImageData(w, h);
+      for (q = 0; q < w * h; q++) { S.bz.igd.data[q * 4] = S.bz.igd.data[q * 4 + 1] = S.bz.igd.data[q * 4 + 2] = 255; }
+    }
+    var B = S.bz, fp = e / ri, fq = Math.round(fp * 240) / 240;
+    if (fq !== B.p && !(B.p > 1.2 && fq > 1.2)) {   // огонь бежит по надписи в том же порядке, в каком её резали
+      B.p = fq; var T = S.T, g2 = B.igd.data, wd = 0.12;
+      for (var k = 0, n = T.length; k < n; k++) { var tv = T[k], rr = 0; if (tv < 255) { var ee = (fq * (1 + wd) - tv / 254) / wd; rr = ee <= 0 ? 0 : (ee >= 1 ? 1 : ee * ee * (3 - 2 * ee)); } g2[k * 4 + 3] = rr * 255; }
+      B.ig.x.putImageData(B.igd, 0, 0);
+    }
+    var o = B.o4.x, fl = 0.84 + 0.09 * Math.sin(tt * 2.3) + 0.07 * Math.sin(tt * 3.9 + 1.3), f1 = (tt * 0.22) % 1, f2 = (tt * 0.13 + 0.5) % 1;
+    o.save(); o.globalCompositeOperation = 'source-over'; o.globalAlpha = 1; o.clearRect(0, 0, w, h); o.drawImage(B.fc.c, 0, 0);
+    o.imageSmoothingEnabled = true; o.globalCompositeOperation = 'multiply';
+    o.globalAlpha = 0.85; o.drawImage(B.n2.c, 0, -f1 * h, w, 2 * h);
+    o.globalAlpha = 0.6; o.drawImage(B.n2.c, -0.15 * w, -f2 * h * 1.3, 1.3 * w, 2.6 * h);
+    o.globalCompositeOperation = 'destination-in'; o.globalAlpha = 1; o.drawImage(B.ig.c, 0, 0, w, h); o.restore();
+    var sx = w / S.hcw, sy = h / S.hch, kk = a * lv * fl * Z.k, kh = a * lv * fl * Z.halo * E2.clamp(fp, 0, 1);
+    for (; kk > 0.002; kk -= 1) { bs.globalAlpha = Math.min(1, kk); bs.drawImage(B.o4.c, S.px, S.py, w, h); }   // k > 1 — ярче: слой ещё раз (lighter складывает)
+    for (; kh > 0.002; kh -= 1) { bs.globalAlpha = Math.min(1, kh); bs.drawImage(B.hc.c, S.px - S.hp * sx, S.py - S.hp * sy, (S.hcw + 2 * S.hp) * sx, (S.hch + 2 * S.hp) * sy); }
+  },
   debug: function (f) {
-    var st = f && f.show, ck = this.clock(E2.Clock.now());
-    return { has: !!st, run: ck, vis: st ? st.vis : 0, pending: st ? !!st.pending : false, cam: +this.cam.k.toFixed(4), vT: st ? st.vT : null };
+    var st = f && f.show, ck = this.clock(E2.Clock.now()), X = f && f.showFx;
+    return { has: !!(st || X), run: ck, vis: st ? st.vis : 0, pending: st ? !!st.pending : false, cam: +this.cam.k.toFixed(4), vT: st ? st.vT : null,
+      shade: this.shade ? this.shade.v.map(function (x) { return +x.toFixed(4); }) : null, fx: X ? { loaded: X.got + '/' + X.need, bad: X.bad, pix: X.n } : null, caption: this.caption() };
   }
 });

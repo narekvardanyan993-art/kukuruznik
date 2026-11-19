@@ -67,19 +67,26 @@ def test_plate_rules():
     assert 'busy()' in UI and 'show0.run' in UI, 'плашка должна прятаться во время шоу'
 
 
+def panel_open_ms(page):
+    """Длительность открытия шторки меню (мс). С e2.0.17: появляется сразу, поднимается только transform-ом; закрытие — без перехода."""
+    m = re.search(r'body\.panel-open #panel \{[^}]*transition: transform (\d+)ms', page)
+    return int(m.group(1)) if m else None
+
+
 def test_panel_timings():
-    m = re.search(r'body\.panel-open #panel \{[^}]*transition: opacity (\d+)ms linear, transform (\d+)ms', PAGE)
-    assert m, 'не нашли переход открытия панели'
-    assert int(m.group(1)) <= 250 and int(m.group(2)) <= 450, 'панель открывается дольше бюджета (§5.4: содержимое ≤ 250 мс, вся анимация ≤ 450 мс)'
-    c = re.search(r'\n  #panel \{[^}]*transition: opacity (\d+)ms linear, transform (\d+)ms', PAGE)
-    assert c and int(c.group(2)) <= 0.6 * int(m.group(2)) + 1, 'закрытие должно быть ≤ 60 % открытия'
+    o = panel_open_ms(PAGE)
+    assert o is not None, 'не нашли переход открытия панели'
+    assert o <= 450, 'панель открывается дольше бюджета (§5.4: вся анимация ≤ 450 мс)'
+    c = re.search(r'\n  #panel \{[^}]*?transition: (none|transform (\d+)ms)', PAGE)
+    assert c, 'не нашли переход закрытия панели'
+    assert c.group(1) == 'none' or int(c.group(2)) <= 0.6 * o + 1, 'закрытие должно быть ≤ 60 % открытия'
 
 
 def test_timing_red():
-    slow = PAGE.replace('transform 300ms var(--ios), visibility 0s; }', 'transform 900ms var(--ios), visibility 0s; }', 1)   # e2.0.13: шторка меню — 300 мс по кривой --ios
-    assert slow != PAGE, 'в тесте не нашли, что замедлять'
-    m = re.search(r'body\.panel-open #panel \{[^}]*transition: opacity (\d+)ms linear, transform (\d+)ms', slow)
-    assert m and int(m.group(2)) > 450, 'медленная панель не распознана'
+    m = re.search(r'(body\.panel-open #panel \{[^}]*transition: transform )(\d+)ms', PAGE)
+    assert m, 'в тесте не нашли, что замедлять'
+    slow = PAGE[:m.start(2)] + '900' + PAGE[m.end(2):]
+    assert panel_open_ms(slow) == 900 and panel_open_ms(slow) > 450, 'медленная панель не распознана'
 
 
 def test_preload_matches_engine():

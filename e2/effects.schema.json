@@ -65,7 +65,7 @@
     "postcard": {
       "type": "postcard",
       "optional": true,
-      "about": "открытка «в сторис» (эффект postcard): табличка name и years, адрес url, номер экспоната no, факт для оборота fact; show — момент праздника e1.62 (в e2 пока не читается)"
+      "about": "открытка «в сторис» (эффект postcard): табличка name и years, адрес url, номер экспоната no, факт для оборота fact; show — момент праздника e1.62: «Во время праздника» — шоу текущего кадра стоп-кадром на секунде frames[<кадр>].t (ночью .night)"
     },
     "live": {
       "type": "any",
@@ -1109,10 +1109,11 @@
           "type": "enum",
           "values": [
             "none",
-            "video"
+            "video",
+            "fx"
           ],
           "default": "none",
-          "about": "none — шоу нет; video — ролик Veo (+ камера и время суток). Парад с флагом — второй вид шоу (STANOK §4.5) — в схеме появится с первым зданием, где он уместен"
+          "about": "none — шоу нет; video — ролик Veo (+ камера и время суток); fx — шоу из самого рисунка (перенос fx.items e1.62): обработка пикселей сцены (grade + pix), резьба букв из атласов Gemini (letters), картинка Gemini (image). Парад с флагом — второй вид шоу (STANOK §4.5) — в схеме появится с первым зданием, где он уместен"
         },
         "dur": {
           "type": "number",
@@ -1240,6 +1241,100 @@
           "type": "any",
           "default": null,
           "about": "время суток по ходу шоу [[с, p], …] (p: 0 день, 1 закат, 2.1667 ночь); null — шоу не трогает время суток"
+        },
+        "grade": {
+          "type": "object",
+          "orFalse": true,
+          "default": false,
+          "about": "только type fx: обработка пикселей сцены по ходу шоу (формулы e1.62 showGrade, ничего не рисуется): candles — сумрак и ч/б → свечи по очереди → цвет фресок; doorlight — чуть темнеет, свет из двери заливает снег; cinema — кадр темнеет и выцветает (виньетка), на выходе цвет возвращается",
+          "keys": {
+            "kind": {
+              "type": "enum",
+              "values": ["candles", "doorlight", "cinema"],
+              "about": "вид обработки"
+            },
+            "t": {
+              "type": "vec",
+              "n": 2,
+              "min": 0,
+              "max": 120,
+              "optional": true,
+              "about": "окно [с0, с1] внутри шоу; нет — весь показ"
+            },
+            "fade": {
+              "type": "vec",
+              "n": 2,
+              "min": 0,
+              "max": 10,
+              "default": [0.6, 0.9],
+              "about": "проявление и угасание, секунд"
+            }
+          }
+        },
+        "pix": {
+          "type": "any",
+          "default": [],
+          "about": "только type fx с grade candles/doorlight: огни рисунка, которыми живёт обработка (pix e1.62, порядок тот же): [{kind: flame | halo, box [x0, y0, x1, y1], key all|water|white|warm|dark, lo, hi, p [4 числа]}]. flame — огонь мерцает и загорается по очереди (p: мерцание, частота, радиус тёплого света px, очередь), halo — фреска светлеет (p: сила, радиус px, секунда). Меняется только яркость и выборка пикселей рисунка"
+        },
+        "letters": {
+          "type": "object",
+          "orFalse": true,
+          "default": false,
+          "about": "только type fx: надпись-резьба пишется штрихами и разгорается (перенос e1.52–e1.53 write + blaze): атласы Gemini groove (multiply), light (screen), time (когда пиксель вырезан) кладутся на сцену режимами смешивания — код не рисует",
+          "keys": {
+            "rect": { "type": "rect", "about": "рамка надписи в долях кадра (на плане слоя здания)" },
+            "groove": { "type": "string", "about": "атлас желобка (белый фон, multiply)" },
+            "light": { "type": "string", "about": "атлас светлой кромки (чёрный фон, screen)" },
+            "time": { "type": "string", "about": "карта времени письма: 0…254 — доля времени, 255 — пусто" },
+            "t": { "type": "vec", "n": 2, "min": 0, "max": 120, "optional": true, "about": "окно [с0, с1] внутри шоу; нет — весь показ" },
+            "fade": { "type": "vec", "n": 2, "min": 0, "max": 10, "default": [0.6, 0.9], "about": "проявление и угасание, секунд" },
+            "lightK": { "type": "number", "min": 0, "max": 4, "default": 1, "about": "сила светлой кромки" },
+            "write": {
+              "type": "object",
+              "about": "письмо штрихами",
+              "keys": {
+                "t0": { "type": "number", "min": 0, "max": 120, "default": 0, "about": "начало письма, с от начала окна" },
+                "dur": { "type": "number", "min": 0.1, "max": 120, "default": 7, "about": "длина письма, с" },
+                "soft": { "type": "number", "min": 0.001, "max": 0.5, "default": 0.025, "about": "мягкость кромки резца (доля времени письма)" },
+                "front": { "type": "number", "min": 0, "max": 2, "default": 0.9, "about": "яркость свежего скола на острие" }
+              }
+            },
+            "blaze": {
+              "type": "object",
+              "orFalse": true,
+              "default": false,
+              "about": "после резьбы буквы разгораются огнём по порядку письма, горят и гаснут (свечение изнутри желобка — из атласа groove)",
+              "keys": {
+                "t0": { "type": "number", "min": 0, "max": 120, "default": 0, "about": "начало, с от начала окна" },
+                "rise": { "type": "number", "min": 0.1, "max": 30, "default": 2, "about": "огонь бежит по надписи, с" },
+                "hold": { "type": "number", "min": 0, "max": 60, "default": 5, "about": "горят, с" },
+                "out": { "type": "number", "min": 0.1, "max": 30, "default": 2.5, "about": "гаснут, с" },
+                "k": { "type": "number", "min": 0, "max": 4, "default": 1, "about": "яркость огня" },
+                "halo": { "type": "number", "min": 0, "max": 4, "default": 0.5, "about": "ореол" }
+              }
+            }
+          }
+        },
+        "image": {
+          "type": "object",
+          "orFalse": true,
+          "default": false,
+          "about": "только type fx: картинка Gemini во весь кадр (призрак) проявляется и тает поверх сцены (перенос fx image e1.42–e1.46); ночью — в тон ночи",
+          "keys": {
+            "src": { "type": "string", "about": "картинка RGBA во весь кадр (папка кадров)" },
+            "t": { "type": "vec", "n": 2, "min": 0, "max": 120, "optional": true, "about": "окно [с0, с1] внутри шоу; до с0 картинки нет" },
+            "fade": { "type": "vec", "n": 2, "min": 0, "max": 10, "default": [0.6, 0.9], "about": "проявление и угасание, секунд" },
+            "alpha": { "type": "number", "min": 0, "max": 1, "default": 0.8, "about": "непрозрачность" },
+            "rise": { "type": "number", "min": -1, "max": 1, "default": 0, "about": "уходит вверх на эту долю кадра за окно" },
+            "ease": { "type": "bool", "default": false, "about": "плавный вход и выход (нулевой наклон у краёв)" },
+            "steady": { "type": "bool", "default": false, "about": "без «дыхания» непрозрачности" },
+            "glow": { "type": "number", "min": 0, "max": 2, "default": 0, "about": "тот же рисунок вторым слоем «экраном» — светлее, без новых пикселей" }
+          }
+        },
+        "caption": {
+          "type": "i18n",
+          "optional": true,
+          "about": "подпись под шоу (showCaption e1.54): на пике показа (доли 0,3…0,8) вместо подписи кадра; показывает интерфейс (E2.fxGet('show').caption())"
         }
       }
     },

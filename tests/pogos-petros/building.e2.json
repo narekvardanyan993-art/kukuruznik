@@ -3,19 +3,15 @@
  "id": "pogos-petros",
  "source": "tests/pogos-petros/building.json (v1, движок e1.62)",
  "notYet": [
-  "frames[].fx",
   "frames[].leafFly",
   "frames[].life",
   "frames[].pix",
-  "frames[].showCaption",
   "frames[].wind",
   "tuning.DRAWN_ONLY",
   "tuning.LOOK",
   "tuning.NO_SWAY",
   "tuning.SWAY_SOFT",
-  "tuning.WIND_AMP_PX",
-  "look.captions",
-  "postcard.show"
+  "tuning.WIND_AMP_PX"
  ],
  "meta": {
   "url": "https://chka.am/beta/tests/pogos-petros/",
@@ -900,7 +896,86 @@
      "shadow": 0.15
     },
     "actors": {},
-    "show": {},
+    "show": {
+     "type": "fx",
+     "dur": 25.0,
+     "tod": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       0
+      ],
+      [
+       4.5,
+       2.1667
+      ]
+     ],
+     "grade": {
+      "kind": "doorlight",
+      "t": [
+       2,
+       24.5
+      ],
+      "fade": [
+       1.0,
+       1.6
+      ]
+     },
+     "letters": {
+      "rect": [
+       0.20833,
+       0.38022,
+       0.54036,
+       0.44762
+      ],
+      "groove": "show_insc_d_wgroove.webp",
+      "light": "show_insc_d_wlight.webp",
+      "time": "show_insc_d_wtime.webp",
+      "t": [
+       5.0,
+       24.5
+      ],
+      "fade": [
+       0.4,
+       1.5
+      ],
+      "write": {
+       "t0": 0.3,
+       "dur": 7.5
+      },
+      "blaze": {
+       "t0": 8.0,
+       "rise": 2.2,
+       "hold": 6.0,
+       "out": 3.0,
+       "k": 1.7,
+       "halo": 1.1
+      }
+     },
+     "pix": [
+      {
+       "kind": "flame",
+       "box": [
+        0.42,
+        0.61,
+        0.46,
+        0.68
+       ],
+       "key": "warm",
+       "lo": 0.8,
+       "hi": 0.92,
+       "p": [
+        0.3,
+        1.2,
+        340,
+        0
+       ]
+      }
+     ]
+    },
     "hotspots": {
      "list": [
       {
@@ -946,7 +1021,192 @@
     "weather": {},
     "sky": {},
     "actors": {},
-    "show": {},
+    "show": {
+     "type": "fx",
+     "dur": 24,
+     "grade": {
+      "kind": "candles",
+      "fade": [
+       1.2,
+       1.6
+      ]
+     },
+     "pix": [
+      {
+       "kind": "flame",
+       "box": [
+        0.225,
+        0.5,
+        0.265,
+        0.535
+       ],
+       "key": "warm",
+       "lo": 0.83,
+       "hi": 0.92,
+       "p": [
+        0.35,
+        1.2,
+        70,
+        0
+       ]
+      },
+      {
+       "kind": "flame",
+       "box": [
+        0.235,
+        0.615,
+        0.275,
+        0.65
+       ],
+       "key": "warm",
+       "lo": 0.83,
+       "hi": 0.92,
+       "p": [
+        0.35,
+        1.2,
+        70,
+        1
+       ]
+      },
+      {
+       "kind": "flame",
+       "box": [
+        0.8,
+        0.5,
+        0.845,
+        0.535
+       ],
+       "key": "warm",
+       "lo": 0.83,
+       "hi": 0.92,
+       "p": [
+        0.35,
+        1.2,
+        70,
+        2
+       ]
+      },
+      {
+       "kind": "flame",
+       "box": [
+        0.8,
+        0.625,
+        0.84,
+        0.66
+       ],
+       "key": "warm",
+       "lo": 0.83,
+       "hi": 0.92,
+       "p": [
+        0.35,
+        1.2,
+        70,
+        3
+       ]
+      },
+      {
+       "kind": "flame",
+       "box": [
+        0.74,
+        0.76,
+        0.86,
+        0.82
+       ],
+       "key": "warm",
+       "lo": 0.83,
+       "hi": 0.92,
+       "p": [
+        0.35,
+        1.2,
+        90,
+        4
+       ]
+      },
+      {
+       "kind": "flame",
+       "box": [
+        0.84,
+        0.8,
+        0.96,
+        0.885
+       ],
+       "key": "warm",
+       "lo": 0.83,
+       "hi": 0.92,
+       "p": [
+        0.35,
+        1.2,
+        90,
+        5
+       ]
+      },
+      {
+       "kind": "halo",
+       "box": [
+        0.43,
+        0.5,
+        0.57,
+        0.585
+       ],
+       "key": "all",
+       "p": [
+        0.8,
+        40,
+        7.5
+       ]
+      },
+      {
+       "kind": "halo",
+       "box": [
+        0.29,
+        0.38,
+        0.66,
+        0.63
+       ],
+       "key": "all",
+       "p": [
+        0.35,
+        30,
+        8.5
+       ]
+      },
+      {
+       "kind": "halo",
+       "box": [
+        0.0,
+        0.4,
+        0.09,
+        0.61
+       ],
+       "key": "all",
+       "p": [
+        0.3,
+        25,
+        9.5
+       ]
+      },
+      {
+       "kind": "halo",
+       "box": [
+        0.92,
+        0.4,
+        1.0,
+        0.61
+       ],
+       "key": "all",
+       "p": [
+        0.3,
+        25,
+        9.5
+       ]
+      }
+     ],
+     "caption": {
+      "hy": "Եկեղեցու որմնանկարները հանվել են քանդման ժամանակ, և այժմ դրանք Երևանի թանգարաններում են",
+      "ru": "Фрески церкви сняли во время сноса — теперь они в музеях Еревана",
+      "en": "The church’s frescoes were removed during the demolition and are now in Yerevan museums"
+     }
+    },
     "hotspots": {
      "list": [
       {
@@ -1101,7 +1361,35 @@
       }
      ]
     },
-    "show": {},
+    "show": {
+     "type": "fx",
+     "dur": 18,
+     "grade": {
+      "kind": "cinema",
+      "t": [
+       0,
+       17.5
+      ],
+      "fade": [
+       2.5,
+       3.5
+      ]
+     },
+     "image": {
+      "src": "show_ghost_f.webp",
+      "t": [
+       2,
+       15
+      ],
+      "fade": [
+       3.5,
+       3.5
+      ],
+      "alpha": 1.0,
+      "ease": true,
+      "glow": 0.35
+     }
+    },
     "hotspots": {
      "list": [
       {

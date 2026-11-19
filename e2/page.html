@@ -263,7 +263,9 @@
   #cardCfg .cc-prev { grid-column: 1 / -1; display: flex; gap: 10px; justify-content: center; }
   #cardCfg canvas { width: 90px; height: 160px; border: 1px solid var(--ink); background: #fff; }
   #cardCfg button { min-height: 48px; font: inherit; color: var(--ink); background: transparent; border: 1px solid var(--ink); border-radius: 3px; }
-  #cardBack[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+  #cardBack[aria-pressed="true"], #cardFest[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+  #cardFest[hidden] { display: none; }
+  #cardGo:disabled { opacity: 0.55; }
   #cardGo { grid-column: 1 / -1; background: var(--ink) !important; color: var(--paper) !important; }
   #cardCfgClose { grid-column: 1 / -1; }
   #cardToast { grid-column: 1 / -1; display: none; padding: 12px; text-align: center; border: 2px dashed var(--ink); }

@@ -780,6 +780,13 @@ def live_buildings(root=None, site=None):
     return sorted(out)
 
 
+def e2_live(site, slug):
+    """Живая страница здания уже на движке e2 (шаг станка `stanok.py live`): её собирает станок, а не этот сборщик — build_live её не
+    пересобирает на e1, place_live_files не кладёт поверх кадры e1. Признак — <meta name="engine-version" content="e2.…"> на сайте."""
+    p = Path(site) / slug / 'index.html'
+    return p.is_file() and bool(re.search(r'<meta name="engine-version" content="e2\.', p.read_text(encoding='utf-8')))
+
+
 def test_live_slugs(root=None):
     """{адрес на сайте: папка исходника} для тестовых зданий с блоком "live" (tests/lenin -> lenin)."""
     root = Path(root or ROOT)
@@ -868,6 +875,9 @@ def build_live(site, bdirs=None, engine_from=None, root=None):
                 dst.write_bytes(data)
                 written.append(str(dst.relative_to(site)))
     for bd in bdirs:
+        if e2_live(site, bd):   # страница на e2 (stanok.py live) — e1 её не трогает
+            print('%s/ — на движке e2 (stanok.py live): страница e1 не собирается' % bd)
+            continue
         b = load_live(bd, root)[1]
         page_dir = '%s/' % bd
         edir = engine_name(bd)   # 'engine' или замороженная папка
@@ -894,6 +904,8 @@ def place_live_files(site, slug, root=None):
     if slug not in tl:
         raise SystemExit('СТОП: нет тестового здания с live.slug = %s (tests/*/building.json с блоком "live")' % slug)
     src = tl[slug]
+    if e2_live(site, slug):
+        raise SystemExit('СТОП: %s/ на сайте уже на движке e2 (stanok.py live) — папку здания e1-сборщиком не перезаписывать; обновление — stanok.py beta → live' % slug)
     raw = load_building(src, root)
     b = load_live(slug, root)[1]
     out = Path(site) / slug

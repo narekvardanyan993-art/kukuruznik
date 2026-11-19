@@ -5,7 +5,9 @@
 // Поток — как у e1.62 (уроки §11): нажатие «Открытка» → снимок, обе стороны собраны и закодированы СРАЗУ (до нажатия «Сохранить»);
 // «Сохранить» на телефоне — один share с двумя файлами (лицо, оборот) или с одним лицом; share с двумя отклонён → плашка «Открытка готова»
 // → лицо, потом «Сохранить оборот». Компьютер — скачивание лица и через 0,4 с оборота. Время — только E2.Clock. Без шейдера, cost 0.
-// Ещё нет (как у e1.62): «Момент» (время суток и погода на открытке), «Мой год», своя строка и «Кому», «Во время праздника» (postcard.show).
+// «Во время праздника» (e1.31/e1.35, postcard.show): шоу ТЕКУЩЕГО кадра встаёт стоп-кадром на замеренной секунде (postcard.show.frames[<кадр>].t,
+// ночью — .night), снимок, шоу обрывается; штемпель и табличка обходят то, что шоу изменило в кадре (карта keep — как showMaskOf e1.62).
+// Ещё нет (как у e1.62): «Момент» (ползунок суток и погоды — на e2 открытка берёт время и погоду сцены из меню), «Мой год», своя строка и «Кому».
 E2.Card = (function () {
   var cfg = null, P = null, lib = 'idle', fontsDone = false, paper = { front: null, back: null, p: null }, bld = {}, cur = null, step2 = false, toastF = null;
   var FONT = '"Chka Serif", "Noto Serif", serif', W = 1080, H = 1920;
@@ -14,7 +16,8 @@ E2.Card = (function () {
     btn: { hy: 'Բացիկ', ru: 'Открытка', en: 'Postcard' }, save: { hy: 'Պահպանել բացիկը', ru: 'Сохранить открытку', en: 'Save postcard' },
     saveBack: { hy: 'Պահպանել հետնակողմը', ru: 'Сохранить оборот', en: 'Save the back side' }, back: { hy: 'Ավելացնել հետնակողմը', ru: 'Добавить оборот', en: 'Add the back side' },
     ready: { hy: 'Բացիկը պատրաստ է․ սեղմեք՝ պահպանելու համար', ru: 'Открытка готова — нажмите, чтобы сохранить', en: 'Postcard ready — tap to save' },
-    close: { hy: 'Փակել', ru: 'Закрыть', en: 'Close' }, exhibit: { hy: 'Ցուցանմուշ', ru: 'Экспонат', en: 'Exhibit' }, rare: { hy: 'Հազվագյուտ', ru: 'Редкая', en: 'Rare' }
+    close: { hy: 'Փակել', ru: 'Закрыть', en: 'Close' }, exhibit: { hy: 'Ցուցանմուշ', ru: 'Экспонат', en: 'Exhibit' }, rare: { hy: 'Հազվագյուտ', ru: 'Редкая', en: 'Rare' },
+    fest: { hy: 'Տոնի ժամանակ', ru: 'Во время праздника', en: 'During the celebration' }
   };
   var IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   var TOUCH = IOS || /Android/i.test(navigator.userAgent) || (window.matchMedia && window.matchMedia('(pointer: coarse)').matches && navigator.maxTouchPoints > 0);
@@ -75,6 +78,31 @@ E2.Card = (function () {
     var td = E2.fxGet('tod'), wx = E2.fxGet('weather'), n = td && td.state ? td.state.name : 'day', k = wx && wx.state ? wx.state.kind : 'none';
     return { time: { day: '13:00', sunset: '19:20', night: '23:30' }[n] || '13:00', special: n !== 'day' && (k === 'snow' || k === 'rain') };
   }
+  // секунда праздника для текущего кадра (как cardShowCfg e1.35) или null — у здания нет праздника, у кадра нет шоу, «уменьшить движение»
+  var SHOW_T_DEFAULT = 15;
+  function festT() {
+    var S = P && P.show, sh = E2.fxGet('show'), i = E2.Stage.frame(), td = E2.fxGet('tod');
+    if (!S || !sh || !sh.has(i) || E2.off('show') || (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)) return null;
+    var night = !!(td && td.state && td.state.p > 1.6), m = S.frames && S.frames[String(i)], t = null;
+    if (m) t = night && m.night != null ? m.night : m.t;
+    else if (S.frame === i) t = night && S.night && S.night.frame === i ? S.night.t : S.t;
+    var dur = sh.B.frames[i].effects.show.dur;
+    return Math.min(t != null ? t : SHOW_T_DEFAULT, dur - 0.5);
+  }
+  function festOn() { var b = $('cardFest'); return !!b && !b.hidden && b.getAttribute('aria-pressed') === 'true'; }
+  function keepOf(a, b) {   // что шоу изменило в кадре (снимок с шоу минус без него), 108×192, края +1 ячейка — табличка и штемпель туда не ложатся
+    var MW = 108, MH = 192, ca = document.createElement('canvas'), cb = document.createElement('canvas'); ca.width = cb.width = MW; ca.height = cb.height = MH;
+    var xa = ca.getContext('2d', { willReadFrequently: true }), xb = cb.getContext('2d', { willReadFrequently: true });
+    xa.drawImage(a, 0, 0, MW, MH); xb.drawImage(b, 0, 0, MW, MH);
+    var A = xa.getImageData(0, 0, MW, MH).data, B = xb.getImageData(0, 0, MW, MH).data, m = new Uint8Array(MW * MH), out = new Uint8Array(MW * MH), i, x, y, dx, dy;
+    for (i = 0; i < m.length; i++) if (Math.abs(A[i * 4] - B[i * 4]) + Math.abs(A[i * 4 + 1] - B[i * 4 + 1]) + Math.abs(A[i * 4 + 2] - B[i * 4 + 2]) > 45) m[i] = 1;
+    for (y = 0; y < MH; y++) for (x = 0; x < MW; x++) {
+      if (!m[y * MW + x]) continue;
+      for (dy = -1; dy <= 1; dy++) for (dx = -1; dx <= 1; dx++) { var xx = x + dx, yy = y + dy; if (xx >= 0 && yy >= 0 && xx < MW && yy < MH) out[yy * MW + xx] = 255; }
+    }
+    free(ca); free(cb);
+    return out;
+  }
   function fileOf(cv, back) {   // синхронно (toDataURL): между нажатием и share не должно быть ожиданий (iOS, уроки §11); цель ≤ ~1 МБ
     var q = 0.9, u = cv.toDataURL('image/jpeg', q);
     while (u.length * 0.75 > 1024 * 1024 && q > 0.6) { q -= 0.1; u = cv.toDataURL('image/jpeg', q); }
@@ -83,25 +111,60 @@ E2.Card = (function () {
     var nm = String(cfg.postcardFile || cfg.id + '.png').replace(/\.png$/i, '') + (back ? '-back' : '-front') + '.jpg';   // как e1.62 cardName: у каждой стороны своё имя (e1.36)
     return new File([b], nm, { type: 'image/jpeg' });
   }
-  function make() {   // снимок → лицо и оборот (холсты + файлы) — всё сразу
+  function make(src, keep) {   // снимок → лицо и оборот (холсты + файлы) — всё сразу; src, keep — снимок праздника и его карта (иначе — снимок сцены сейчас)
     if (lib !== 'ok') return null;
-    var src = E2.Stage.snap(W, H);
+    var fest = !!src;
+    src = src || E2.Stage.snap(W, H);
     if (!src) return null;
     var C = window.ChkaPostcard, lang = E2.lang(), seed = C.seed(), mo = moment(), no = Math.round(+P.no || 0);
     var o = { lang: lang, name: tx(P.name), years: tx(P.years), url: P.url || 'chka.am', line: '', to: '', film: false, paper: paper.front, paperBack: paper.back, font: FONT,
-      mask: mask(), keep: null, no: no > 0 ? (no < 10 ? '00' : no < 100 ? '0' : '') + no : '', noLabel: tr('exhibit'), rare: mo.special || C.luck(seed), rareLabel: tr('rare'),
+      mask: mask(), keep: keep || null, no: no > 0 ? (no < 10 ? '00' : no < 100 ? '0' : '') + no : '', noLabel: tr('exhibit'), rare: mo.special || fest || C.luck(seed), rareLabel: tr('rare'),
       year: null, seed: seed, code: C.code(seed), time: mo.time, fact: P.fact || null };
     var front = C.compose(src, o), back = C.composeBack(src, o);
     free(src);
     return { front: front, back: back, f: fileOf(front, false), b: fileOf(back, true) };
   }
   function preview(id, c) { var p = $(id), dp = Math.min(2, window.devicePixelRatio || 1); p.width = Math.round(180 * dp); p.height = Math.round(320 * dp); p.getContext('2d').drawImage(c, 0, 0, p.width, p.height); }
-  function openCard() {
+  function put(c) {
     if (cur) { free(cur.front); free(cur.back); }
-    cur = make();
-    if (!cur) return false;
+    cur = c;
     preview('cardPrev', cur.front); preview('cardPrevB', cur.back);
     step2 = false; toastF = null; $('cardGo').classList.remove('cc-go2'); $('cardGo').textContent = tr('save'); $('cardToast').classList.remove('on');
+  }
+  // праздник: шоу кадра стоп-кадром на секунде t → ждём, пока ролик встанет на кадр и картинки шоу загрузятся (pending = 0, не меньше 4 тиков,
+  // не дольше 6 с) → снимок → шоу обрывается (время суток плавно возвращается само). Пока снимается — «Сохранить» недоступна.
+  var festBusy = false;
+  function festMake(done) {
+    var sh = E2.fxGet('show'), i = E2.Stage.frame(), t = festT(), go = $('cardGo');
+    if (t == null || festBusy) { done(null); return; }
+    var plain = E2.Stage.snap(W, H);
+    if (!plain) { done(null); return; }
+    festBusy = true; go.disabled = true;
+    sh.run = null;
+    if (!sh.start(i)) { festBusy = false; go.disabled = false; free(plain); done(null); return; }
+    sh.freeze(t);
+    var n = 0, U = window.__e2;
+    (function wait() {
+      n++;
+      if (n < 4 || (n < 60 && U && U.pending && U.pending() > 0)) { E2.Clock.after(100, wait); return; }
+      var src = sh.run && sh.run.fr === i && E2.Stage.frame() === i ? E2.Stage.snap(W, H) : null, c = null;
+      if (src) c = make(src, keepOf(plain, src));
+      sh.run = null; free(plain);
+      festBusy = false; go.disabled = false;
+      done(c);
+    })();
+  }
+  function openCard() {
+    var fb = $('cardFest'), can = festT() != null;
+    fb.hidden = !can;
+    if (can && festOn()) {
+      document.body.classList.add('card-open');
+      festMake(function (c) { c = c || make(); if (c) put(c); });
+      return true;
+    }
+    var c = make();
+    if (!c) return false;
+    put(c);
     document.body.classList.add('card-open');
     return true;
   }
@@ -113,6 +176,7 @@ E2.Card = (function () {
     if (!cur) return;
     var share = !!(navigator.share && navigator.canShare) && TOUCH, gb = $('cardGo');
     if (!share) { dl(cur.f, 'card-front.jpg'); if (withBack()) { var b = cur.b; E2.Clock.after(400, function () { dl(b, 'card-back.jpg'); }); } return; }
+    if (festBusy) return;
     if (step2) { step2 = false; gb.classList.remove('cc-go2'); gb.textContent = tr('save'); navigator.share({ files: [cur.b] }).catch(function () {}); return; }
     if (withBack()) {
       var f = cur.f;
@@ -130,10 +194,15 @@ E2.Card = (function () {
     document.body.appendChild(b);
     var s = document.createElement('div'); s.id = 'cardCfg';
     s.innerHTML = '<div class="cc-prev"><canvas id="cardPrev" width="1" height="1"></canvas><canvas id="cardPrevB" width="1" height="1"></canvas></div>' +
-      '<button type="button" id="cardBack" aria-pressed="false"></button><button type="button" id="cardGo"></button>' +
+      '<button type="button" id="cardBack" aria-pressed="false"></button><button type="button" id="cardFest" aria-pressed="false" hidden></button><button type="button" id="cardGo"></button>' +
       '<button type="button" id="cardCfgClose"></button><div id="cardToast"><span></span></div>';
     document.body.appendChild(s);
-    $('cardBack').textContent = tr('back'); $('cardGo').textContent = tr('save'); $('cardCfgClose').textContent = tr('close'); $('cardToast').firstChild.textContent = tr('ready');
+    $('cardBack').textContent = tr('back'); $('cardFest').textContent = tr('fest'); $('cardGo').textContent = tr('save'); $('cardCfgClose').textContent = tr('close'); $('cardToast').firstChild.textContent = tr('ready');
+    $('cardFest').addEventListener('click', function () {   // праздник вкл/выкл — открытка пересобирается сразу
+      if (festBusy) return;
+      var on = !festOn(); this.setAttribute('aria-pressed', on ? 'true' : 'false');
+      if (on) festMake(function (c) { if (c) put(c); }); else { var c = make(); if (c) put(c); }
+    });
     $('cardBack').addEventListener('click', function () { this.setAttribute('aria-pressed', withBack() ? 'false' : 'true'); });
     $('cardGo').addEventListener('click', go);
     $('cardCfgClose').addEventListener('click', closeCard);
@@ -153,13 +222,15 @@ E2.Card = (function () {
           cfg.frames.forEach(function (f, i) { bldLoad(i); });
           return new Promise(function (res) { (function w(n) { if (n > 100 || E2.Clock.virtual || !Object.keys(bld).some(function (k) { return bld[k] === 'loading'; })) res(); else E2.Clock.after(100, function () { w(n + 1); }); })(0); });
         },
-        lib: function () { return lib; }, make: function () { return openCard(); }, mask: function () { return mask(); } };
+        lib: function () { return lib; }, make: function () { return openCard(); }, mask: function () { return mask(); },
+        festT: function () { return festT(); }, fest: function (on) { var b = $('cardFest'); if (b) b.setAttribute('aria-pressed', on ? 'true' : 'false'); return !!b && !b.hidden; },   // проверки: праздник на открытке
+        state: function () { return { open: document.body.classList.contains('card-open'), fest: festOn(), festHidden: !$('cardFest') || $('cardFest').hidden, busy: festBusy, ready: !!cur }; } };
     },
     label: function () { return P ? tr('btn') : ''; },   // подпись кнопки в меню (core/ui.js ставит её внутрь значка)
     relang: function () {   // зритель сменил язык в меню: подписи кнопки и окна открытки — на новом
       if (!P) return;
       var b = $('cardBtn'), sp = b && b.querySelector('span'); if (sp) sp.textContent = tr('btn'); else if (b) b.textContent = tr('btn');
-      $('cardBack').textContent = tr('back'); $('cardCfgClose').textContent = tr('close'); $('cardToast').firstChild.textContent = tr('ready');
+      $('cardBack').textContent = tr('back'); $('cardFest').textContent = tr('fest'); $('cardCfgClose').textContent = tr('close'); $('cardToast').firstChild.textContent = tr('ready');
       $('cardGo').textContent = tr(step2 ? 'saveBack' : 'save');
     },
     after: function () { if (P && lib === 'idle' && document.documentElement.getAttribute('data-e2') === 'all') loadAll(); }

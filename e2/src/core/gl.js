@@ -72,10 +72,12 @@ E2.GL = (function () {
   function texRGBA(w, h, data) { var t = texture(); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, data); return t; }
 
   // Собирает оба шейдера сцены из кусков включённых эффектов. Возвращает исходники и раскладку текстур по юнитам.
-  function compose(effects, cfg) {
+  // opts.fx — вариант с кодом шоу fx (D, E, F): у show.glsl без него null. Основная программа его не несёт — на кадрах и в минуты без шоу
+  // пиксель не платит за ветки шоу (SwiftShader исполнял их и при выключенном шоу: G16 206 с против 150 с на кадр).
+  function compose(effects, cfg, opts) {
     var samplers = [], fUni = [], uni = [], funcs = [], hooks = { uv: [], base: [], tod: [], lights: [], night: [], weather: [], mix: [], post: [] }, postUni = [];
     effects.forEach(function (e) {
-      var g = e.glsl ? e.glsl(cfg) : null;
+      var g = e.glsl ? e.glsl(cfg, opts || {}) : null;
       if (!g) return;
       (e.frameSamplers || []).forEach(function (s) { samplers.push(s); });
       (e.frameUniforms || []).forEach(function (u) { fUni.push(u); });

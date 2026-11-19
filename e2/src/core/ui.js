@@ -45,7 +45,7 @@ E2.UI = {
       cardBtn.innerHTML = $('tplCardIc').innerHTML + '<span></span>'; cardBtn.querySelector('span').textContent = lbl;
       $('pnCard').appendChild(cardBtn);
     }
-    if (E2.brk('panel-slow')) panel.style.transitionDuration = '1200ms';
+    if (E2.brk('panel-slow')) panel.style.transition = 'opacity 1200ms linear, transform 1200ms linear';   // с e2.0.17 непрозрачность без перехода — поломка тянет и её
     function panelOn() { return body.classList.contains('panel-open'); }
     // перо: контур рамки шторки по её размеру (как у e1.62: два штриха, внутренний — тонкий карандаш)
     function penPath(w, h, i) {
@@ -101,7 +101,18 @@ E2.UI = {
       }
       return on;
     }
-    menu.addEventListener('click', function () { if (show0 && show0.run) { show0.stop(); return; } setPanel(!panelOn()); });
+    // Закрытие — на касании (pointerdown), а не на click: click приходит только после отпускания пальца и ждёт занятый кадр (ночь, ×4 —
+    // 180 мс). Шторка уходит сразу под пальцем; click этого же касания пропускается, чтобы она не открылась снова. Открытие — по click, как было.
+    var closedOnDown = false;
+    menu.addEventListener('pointerdown', function (e) {
+      closedOnDown = false;
+      if (e.button > 0 || !panelOn() || (show0 && show0.run)) return;
+      setPanel(false); closedOnDown = true;
+    });
+    menu.addEventListener('click', function () {
+      if (closedOnDown) { closedOnDown = false; return; }
+      if (show0 && show0.run) { show0.stop(); return; } setPanel(!panelOn());
+    });
     scrim.addEventListener('click', function () { setPanel(false); });
     $('sheetClose').addEventListener('click', function () { setPanel(false); });
     if (cardBtn) cardBtn.addEventListener('click', function () { setPanel(false); });
@@ -306,14 +317,21 @@ E2.UI = {
     })();
     if (histHref) { $('historyLink').href = histHref; $('pHist').hidden = false; }
     // ---------- 10 раз в секунду: плашка, бирка меню, отметки кнопок, ночь ----------
-    var wordNow = '', lastNight = null, lastFr = -1, lastWx = null, lastTod = null, warm = 0, warmAt = 0;
+    var showCapNow = '', wordNow = '', lastNight = null, lastFr = -1, lastWx = null, lastTod = null, warm = 0, warmAt = 0;
     function tick() {
       var st = html.getAttribute('data-e2'), ready = st === 'first' || st === 'all', fr = E2.Stage.frame(), fading = E2.Stage.fading();
       if (ready && !fading) {
         if (fr !== plateFr) { plateFr = fr; tag.textContent = tagText(fr); showPlate(fr); }
         if (plateOn && E2.Clock.now() >= plateUntil) plateOn = false;
       } else if (fading) plateOn = false;
-      var hide = !ready || fading || busy(), pOn = plateOn && !hide, tOn = ready && !plateOn && !hide;
+      // подпись шоу (showCaption e1.54): на пике показа плашка говорит, что происходит; до и после — ничего (плашка кадра во время шоу молчит)
+      var sc = ready && !fading && show0 && show0.run && show0.caption && !body.classList.contains('card-open') ? loc(show0.caption()) : '';
+      if (sc !== showCapNow) {
+        showCapNow = sc;
+        if (sc) { $('plateT').textContent = meta(); $('plateC').textContent = sc; plate.querySelector('span').style.display = ''; place(plate, ''); }
+        else if (plateFr >= 0) { $('plateC').textContent = cap(plateFr); plate.querySelector('span').style.display = cap(plateFr) ? '' : 'none'; }
+      }
+      var hide = !ready || fading || busy(), pOn = (plateOn && !hide) || !!sc, tOn = ready && !plateOn && !hide && !sc;
       if (pOn !== plate.classList.contains('on')) plate.classList.toggle('on', pOn);
       if (tOn !== tag.classList.contains('on')) { if (tOn) { place(tag, ''); tag.classList.add('on'); } else tag.classList.remove('on'); }
       if (ready && warm < 9 && !E2.Clock.virtual && !E2.brk('no-warm')) {   // прогрев шторки: через 1,2 с после первого кадра на 0,8 с она «открывается» почти прозрачной (см. body.panel-warm
