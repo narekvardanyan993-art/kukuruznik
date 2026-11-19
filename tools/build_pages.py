@@ -998,6 +998,32 @@ def card_markup(slug, image, eyebrow, title, meta, about, no=None, hall='I', bas
 
 
 SALE_WORD = {'hy': 'Թողնել քո անունը', 'ru': 'Оставить надпись', 'en': 'Leave your name'}   # бирка B без цены и остатка (18.11)
+# Лавка музея (19.11, решение Нарека: на главной новых кнопок нет — только маленькая ссылка в шапке). Стиль — здесь же, чтобы не трогать
+# общие hub*.css (их грузят и страницы зданий). Вписывает tools/build_sale_pages.py между метками; руками не править.
+SHOP_WORD = {'hy': 'Թանգարանի խանութ', 'ru': 'Лавка музея', 'en': 'Museum shop'}
+
+
+def shop_link():
+    return ('<!-- shop-link — лавка музея (build_pages.shop_link; вписывает tools/build_sale_pages.py), руками не править -->\n'
+            '  <style>.shop-link{margin-left:auto;display:inline-flex;align-items:center;min-height:44px;padding:0 4px;font:600 14px/1.2 var(--font);'
+            'color:var(--ink);text-decoration:none;white-space:nowrap}.shop-link>span{border-bottom:1px solid var(--accent);padding-bottom:2px}'
+            '@media (max-width:359px){.shop-link{font-size:13px}}</style>\n'
+            '  <a class="shop-link" href="/shop/"><span>%s</span></a>\n  <!-- /shop-link -->' % _i18n_spans(SHOP_WORD))
+
+
+def hub_with_shop_link(hub):
+    """Главная с маленькой ссылкой «Лавка музея» в шапке (между логотипом и языком). Метки <!-- shop-link --> есть — текст между ними
+    заменяется; меток нет — ссылка встаёт перед <div class="lang-switch-mount"; нет и его — стоп."""
+    a = hub.find('<!-- shop-link ')
+    endm = '<!-- /shop-link -->'
+    z = hub.find(endm)
+    if a >= 0 and z > a:
+        return hub[:a] + shop_link() + hub[z + len(endm):]
+    anchor = '<div class="lang-switch-mount"'
+    i = hub.find(anchor)
+    if i < 0 or hub.count(anchor) != 1:
+        raise SystemExit('СТОП: в index.html нет меток <!-- shop-link --> и одной <div class="lang-switch-mount"> — некуда ставить ссылку лавки')
+    return hub[:i] + shop_link() + '\n  ' + hub[i:]
 CARVE_ICON = '<svg class="carve-i" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.4 25.6 Q9.6 21.2 13.8 16.9"/><path d="M12.2 15.3 L19.6 7.8 Q21.4 6.2 23.4 7.4 Q25.2 9.1 23.8 11 L16.4 18.6 Z"/><path d="M6.2 28.2 Q15.8 27.6 26.6 28.3"/></svg>'
 HALL_WORD = {'hy': 'Սրահ %s', 'ru': 'Зал %s', 'en': 'Room %s'}   # s43: зал экспоната — на самой наклейке
 EXHIBIT_WORD = {'hy': 'Ցուցանմուշ № %03d', 'ru': 'Экспонат № %03d', 'en': 'Exhibit No. %03d'}   # этикетка марки (s39): номер = postcard.no

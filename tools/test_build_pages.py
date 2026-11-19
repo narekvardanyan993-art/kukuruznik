@@ -745,6 +745,22 @@ def check_sale_pages():
         all(v[0].strip() and re.search('[Ա-֏]', v[0]) for v in list(bs.STR.values()) + list(bs.FRAMES.values()) + list(bs.WHERE.values())))
     rec('sale: нет почты в страницах (адреса почты в репозиторий нельзя)', not any(re.search(r'[\w.+-]+@[\w-]+\.[\w.]+', pages[f]) for f in bs.PAGES))
     rec('sale: нет «Нарек из Еревана» и подобного (имя владельца в текстах)', not any(re.search(r'Нарек|Նարեկ|Narek\b', pages[f]) for f in bs.PAGES))
+    # Лавка музея (19.11, концепт A): /shop, /w, обе кассы через /pay, /thanks для обоих товаров, ссылка на главной
+    rec('shop: /shop ведёт на страницу надписи /buy/ и на обои /w/, цены $15 и $3, без кнопок оплаты',
+        'href="/buy/"' in pages['shop'] and 'href="/w/"' in pages['shop'] and '$%d' % bs.PRICE_USD in pages['shop'] and '$%d' % bs.WALL_USD in pages['shop'] and '/pay/' not in pages['shop'])
+    rec('shop: /w — одна кнопка -> /pay/?item=w&src=site, превью обоев есть на диске',
+        pages['w'].count('class="btn"') == 1 and 'href="/pay/?item=w&amp;src=site"' in pages['w'] and all((ROOT / f).is_file() for f in bs.shop_files()))
+    rec('shop: /pay знает обе кассы (надпись и обои), sale.js берёт кассу обоев только при item=w и тогда не шлёт место',
+        ('data-polar-w="%s"' % bs.POLAR_WALL) in pages['pay'] and bs.POLAR_WALL != bs.POLAR_URL and "box.getAttribute(wall ? 'data-polar-w' : 'data-polar')" in js
+        and "spot = !wall && ms" in js)
+    rec('shop: /thanks — текст надписи и текст обоев (по ?item=w или последнему выбору)', 'class="th-insc"' in pages['thanks'] and 'class="th-w" hidden' in pages['thanks'] and "p.item === 'w'" in js)
+    exs = re.findall(r'data-spot="([A-Z][0-9])" data-type="(\w+)"[^>]*data-n="(\d)" data-ex="([\w.-]+)" data-exn="(\d)"', pages['buy'])
+    rec('shop: у каждого места надписи есть пример художника; чужой пример — только того же типа и с подписью «с места № N»',
+        len(exs) == len(bs.WHERE) and all((ROOT / bs.SPOTS_DIR / ex).is_file() and ex == (bs.EX_NAME if ty == 'name' else bs.EX_COUPLE) for _, ty, _, ex, _ in exs)
+        and all((n == en) == (sid == bs.EX_OWN[ty]) for sid, ty, n, _, en in exs) and 'class="ex-from"' in pages['buy'])
+    hub = (ROOT / 'index.html').read_text(encoding='utf-8')
+    rec('shop: на главной маленькая ссылка «Лавка музея» == build_pages.shop_link (одна, в шапке), кнопка надписи у карточки на месте',
+        bp.hub_with_shop_link(hub) == hub and hub.count('class="shop-link"') == 1 and hub.index('class="shop-link"') < hub.index('lang-switch-mount') and 'class="card-sale"' in hub)
     return ok, out
 
 
