@@ -230,6 +230,10 @@ E2.UI = {
       each('.panel-scroll > *', function (el, i) { el.style.setProperty('--n', Math.min(i, 10)); });   // лесенка — с новым пунктом
     }
     // ---------- плашка ----------
+    // e2.0.25 (отзыв Нарека 20.11 «верхний текст — один раз за заход и уходит чуть раньше»): плашка сама приходит ОДИН раз за заход (первый кадр),
+    // держится PLATE_MS = 2,4 с (было 3 с и на каждой смене кадра). Дальше — бирка; тап по бирке показывает плашку снова (это просьба человека).
+    // ?break=plate-old — старое: на каждом кадре по 3 с (красный случай G12).
+    var plateOld = E2.brk('plate-old'), PLATE_MS = plateOld ? 3000 : 2400, plateOnce = false;
     var plate = $('plate'), tag = $('plateTag'), plateFr = -1, plateUntil = 0, plateOn = false;
     function meta() { var t = cfg.meta && cfg.meta.title; var s = loc(t); return s.split('|')[0].trim(); }
     function cap(i) { var c = cfg.frames[i] && cfg.frames[i].caption; return loc(c); }
@@ -265,7 +269,7 @@ E2.UI = {
       $('plateT').textContent = meta(); $('plateC').textContent = cap(fr);
       plate.querySelector('span').style.display = cap(fr) ? '' : 'none';
       place(plate, '');
-      plateOn = true; plateUntil = E2.Clock.now() + 3000;
+      plateOn = true; plateUntil = E2.Clock.now() + PLATE_MS;
     }
     // ---------- время суток, погода, шоу ----------
     var tod = fx.filter(function (e) { return e.name === 'tod'; })[0];
@@ -344,7 +348,11 @@ E2.UI = {
     function tick() {
       var st = html.getAttribute('data-e2'), ready = st === 'first' || st === 'all', fr = E2.Stage.frame(), fading = E2.Stage.fading();
       if (ready && !fading) {
-        if (fr !== plateFr) { plateFr = fr; tag.textContent = tagText(fr); showPlate(fr); }
+        if (fr !== plateFr) {
+          plateFr = fr; tag.textContent = tagText(fr);
+          if (!plateOnce || plateOld) { plateOnce = true; showPlate(fr); }
+          else if (plateOn) { $('plateC').textContent = cap(fr); plate.querySelector('span').style.display = cap(fr) ? '' : 'none'; }   // плашка ещё видна — подпись нового кадра
+        }
         if (plateOn && E2.Clock.now() >= plateUntil) plateOn = false;
       } else if (fading) plateOn = false;
       // подпись шоу (showCaption e1.54): на пике показа плашка говорит, что происходит; до и после — ничего (плашка кадра во время шоу молчит)

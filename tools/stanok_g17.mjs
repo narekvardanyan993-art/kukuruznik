@@ -28,6 +28,7 @@ import { PNG } from 'pngjs';
 const argv = process.argv.slice(2), opt = {};
 for (let i = 0; i < argv.length; i++) if (argv[i].startsWith('--')) { opt[argv[i].slice(2)] = argv[i + 1]; i++; }
 const site = path.resolve(opt.site), page_ = opt.page.replace(/^\/+|\/+$/g, ''), out = path.resolve(opt.out);
+const SUN_R = 7, SUN_K = 0.75, GLOW_K = 1.35, SUN_MAX = +(opt.sunmax || 0.10), GLOW_MAX = +(opt.glowmax || 0.03), SUN_AREA = 0.10;
 const KEEP = +(opt.keep || 0.75), MIN_PX = +(opt.minpx || 150), DIFF = +(opt.diff || 48), DARKR = 0.2, DARK_MAX = 0.03, BLUR = 3, LP = 3, LPD = 40, NV = 40, SEP = 24, AREA_K = 0.03;
 // BLUR — как тон движка (toneBlurPx 6 px кадра ≈ 3 px экрана 390); LPD — слой меняет содержимое (размыто на LP), а не дрожит штрихом и не стоит
 // почти в позе рисунка (там движок по замыслу берёт рисунок версии); NV — у рисунка этого времени своего (окна, фонарь, ночной штрих) хватает,
@@ -95,16 +96,19 @@ function blur3(d, w, h, x0, y0, x1, y1, rad) {   // скользящее сре�
   return a;
 }
 // непрозрачность слоя по снимку (см. шапку): α, тёмный след, точек меры; T — ожидаемая картинка (для листа)
-function opacity(Q, box, zoom = 1) {   // zoom — наезд камеры шоу: тон движка размыт в пикселях КАДРА, на экране — во столько раз шире
+function opacity(Q, box, zoom = 1, sun = false) {   // zoom — наезд камеры шоу: тон движка размыт в пикселях КАДРА, на экране — во столько раз шире
   const x0 = Math.max(0, Math.floor(box[0])), y0 = Math.max(0, Math.floor(box[1])), x1 = Math.min(W, Math.ceil(box[2])), y1 = Math.min(H, Math.ceil(box[3]));
-  if (x1 - x0 < 4 || y1 - y0 < 4) return { px: 0, alpha: null, dark: 0, T: null };
+  if (x1 - x0 < 4 || y1 - y0 < 4) return { px: 0, alpha: null, dark: 0, sunF: null, glowF: null, T: null };
   const BZ = Math.round(BLUR * zoom), bw = x1 - x0, bo = blur3(Q.off.d, W, H, x0, y0, x1, y1, BZ), bd = blur3(Q.doff.d, W, H, x0, y0, x1, y1, BZ);
   // мелко размытые (LP px) — «меняет ли слой содержимое» и «темнее ли»: дрожь штриха ролика Veo не в счёт
   const LZ = Math.round(LP * zoom);
   const sOn = blur3(Q.on.d, W, H, x0, y0, x1, y1, LZ), sOff = blur3(Q.off.d, W, H, x0, y0, x1, y1, LZ);
   const sDon = blur3(Q.don.d, W, H, x0, y0, x1, y1, LZ), sDoff = blur3(Q.doff.d, W, H, x0, y0, x1, y1, LZ);
   const T = Buffer.from(Q.on.d), ys = [], xt = [], xn = [], xd = [];
-  let px = 0, dark = 0, all = 0;
+  let px = 0, dark = 0, all = 0; const chg = [];
+  // общий тон этого времени по окну (медиана размытых «без слоя, это время / без слоя, день») — «тёмный след» меряется и от него: светлее него
+  // «без слоя» бывает только свет рисунка этого времени (фонарь, окна) — погасший вместе со снесённым, это не тень
+  const Rm = [0, 1, 2].map((c) => { const a = []; for (let k = c; k < bo.length; k += 3 * 13) a.push(bo[k] / Math.max(bd[k], 8)); a.sort((u, v) => u - v); return Math.min(1.6, a[a.length >> 1] || 1); });
   const lj = (a, j) => 0.299 * a[j] + 0.587 * a[j + 1] + 0.114 * a[j + 2];
   for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
     const i = (y * W + x) * 4, j = ((y - y0) * bw + (x - x0)) * 3;
@@ -116,8 +120,9 @@ function opacity(Q, box, zoom = 1) {   // zoom — наезд камеры шо�
     // ночью есть (дневная солнечная тень ролика ночью, след «отличием», где что-то ушло). Доля — от всех точек слоя.
     all++;
     const lOff = lj(sOff, j), lDoff = lj(sDoff, j);
-    if (lj(sOn, j) < lOff * (1 - DARKR) - 3 && lj(sDon, j) > lDoff * (1 - DARKR / 2)) dark++;
-    if (lay <= DIFF || lps <= LPD) continue;        // слой днём здесь не меняет содержимое (или только дрожь штриха) — не мера прозрачности
+    if (lj(sOn, j) < lOff * (1 - DARKR) - 3 && lj(sDon, j) > lDoff * (1 - DARKR / 2) && lj(sOn, j) < (0.299 * sDon[j] * Rm[0] + 0.587 * sDon[j + 1] * Rm[1] + 0.114 * sDon[j + 2] * Rm[2]) * (1 - DARKR)) dark++;
+    if (lay <= DIFF || lps <= LPD) continue;
+    chg.push(j);        // слой днём здесь не меняет содержимое (или только дрожь штриха) — не мера прозрачности
     // непрозрачный слой в тоне этого времени (размыто) неотличим от рисунка этого времени без слоя (ночной рисунок сам держит героя в этой позе,
     // светлее под фонарём) — «прозрачен» он или нет, по снимку не сказать: не мера
     let sep = 0;
@@ -131,25 +136,37 @@ function opacity(Q, box, zoom = 1) {   // zoom — наезд камеры шо�
     }
   }
   dark = all ? dark / all : 0;
+  // e2.0.25 (отзыв Нарека 20.11 «в „Ожить“ ночью всё ещё тень»): дневная светотень ролика ночью. Старая мерка «темнее, а днём не темнее» эту тень
+  // не видит: солнечная тень ролика темнит и днём. Мера — по НОВОМУ (точки, где слой меняет содержимое): крупная яркость (размыто SUN_R px экрана)
+  // ниже средней по новому на долю 1 − SUN_K и днём, и в это время — тень дня осталась (тень портика, тёмная сторона у башни); выше средней
+  // в GLOW_K раз только в это время — чужой свет (фонарь и окна снесённого рисунка пятнами на новом). Доля от точек нового; только шоу, только ночь.
+  let sunF = null, glowF = null;
+  if (sun && chg.length >= Math.max(200, SUN_AREA * all)) {     // новое — крупный кусок (здание): тон мелкого нового — местный свет по праву
+    const RZ = Math.round(SUN_R * zoom), bOn = blur3(Q.on.d, W, H, x0, y0, x1, y1, RZ), bDon = blur3(Q.don.d, W, H, x0, y0, x1, y1, RZ);
+    let mOn = 0, mDon = 0; for (const j of chg) { mOn += lj(bOn, j); mDon += lj(bDon, j); } mOn /= chg.length; mDon /= chg.length;
+    let ns = 0, ng = 0;
+    for (const j of chg) { const a = lj(bOn, j) / mOn, d = lj(bDon, j) / mDon; if (a < SUN_K && d < SUN_K) ns++; if (a > GLOW_K && d < 1.1) ng++; }
+    sunF = ns / chg.length; glowF = ng / chg.length;
+  }
   // со слоем ≈ a·T + b·N + c·Dr + e: T — слой в тоне этого времени, Dr — дневной фон в этом тоне, N = (без слоя) − Dr — то, что есть только
   // в рисунке этого времени (окна, фонарь, ночной штрих). Непрозрачный слой: b = 0; «отличием» (прозрачный): b = 1 — фон этого времени
   // просвечивает сквозь слой. Непрозрачность α = 1 − b. Нет своего у рисунка этого времени (N ≈ 0) — просвечивать нечему, мерить нечего.
   const n = ys.length;
-  if (n < 30) return { px, alpha: null, dark, T: { d: T } };
+  if (n < 30) return { px, alpha: null, dark, sunF, glowF, T: { d: T } };
   const mean = (a) => a.reduce((s, v) => s + v, 0) / a.length, my = mean(ys), mt = mean(xt), mn = mean(xn), md = mean(xd);
   let stt = 0, snn = 0, sdd = 0, stn = 0, std = 0, snd = 0, sty = 0, sny = 0, sdy = 0;
   for (let k = 0; k < n; k++) {
     const a = xt[k] - mt, b = xn[k] - mn, c = xd[k] - md, yv = ys[k] - my;
     stt += a * a; snn += b * b; sdd += c * c; stn += a * b; std += a * c; snd += b * c; sty += a * yv; sny += b * yv; sdy += c * yv;
   }
-  if (snn / n < NV) return { px, alpha: null, nv: snn / n, dark, T: { d: T } };     // рисунок этого времени ≈ день в тоне: просвечивать нечему
+  if (snn / n < NV) return { px, alpha: null, nv: snn / n, dark, sunF, glowF, T: { d: T } };     // рисунок этого времени ≈ день в тоне: просвечивать нечему
   const M3 = [[stt, stn, std], [stn, snn, snd], [std, snd, sdd]], rhs = [sty, sny, sdy];
   const det = (m) => m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
   const D0 = det(M3);
-  if (!(Math.abs(D0) > 1e-9)) return { px, alpha: null, dark, T: { d: T } };
+  if (!(Math.abs(D0) > 1e-9)) return { px, alpha: null, dark, sunF, glowF, T: { d: T } };
   const col = (k) => M3.map((r, ri) => r.map((v, ci) => (ci === k ? rhs[ri] : v)));
   const bN = det(col(1)) / D0;
-  return { px, alpha: Math.max(0, Math.min(1, 1 - bN)), b: bN, a: det(col(0)) / D0, nv: snn / n, dark, T: { d: T } };
+  return { px, alpha: Math.max(0, Math.min(1, 1 - bN)), b: bN, a: det(col(0)) / D0, nv: snn / n, dark, sunF, glowF, T: { d: T } };
 }
 const RU = { day: '«День»', sunset: '«Закат»', night: '«Ночь»', none: 'ясно', rain: '«Дождь»', snow: '«Снег»' };
 const result = { page: page_, query: opt.query || '', keep: KEEP, darkMax: DARK_MAX, frames: [], problems: [] };
@@ -214,8 +231,8 @@ try {
             await adv(400);
             const C = S.cam, ss = (a, b, x) => { const q = Math.max(0, Math.min(1, (x - a) / Math.max(0.01, b - a))); return q * q * (3 - 2 * q); };
             const zk = C && C.t ? ss(C.t[0], C.t[1], sec) * (1 - ss(C.t[2], C.t[3], sec)) : 0, zoom = C ? 1 + ((C.zoom || 1) - 1) * zk : 1;
-            const Q = await quad('show'), o = opacity(Q, box, zoom);
-            F.m[key + ':show@' + sec] = { part: 'show', sec, own, px: o.px, alpha: o.alpha === null ? null : +o.alpha.toFixed(3), a: o.a === undefined ? null : +o.a.toFixed(3), nv: o.nv === undefined ? null : +o.nv.toFixed(1), dark: +o.dark.toFixed(4) };
+            const Q = await quad('show'), o = opacity(Q, box, zoom, t === 'night');
+            F.m[key + ':show@' + sec] = { part: 'show', sec, own, px: o.px, alpha: o.alpha === null ? null : +o.alpha.toFixed(3), a: o.a === undefined ? null : +o.a.toFixed(3), nv: o.nv === undefined ? null : +o.nv.toFixed(1), dark: +o.dark.toFixed(4), sun: o.sunF === null ? null : +o.sunF.toFixed(4), glow: o.glowF === null ? null : +o.glowF.toFixed(4) };
             if (own && o.px >= MIN_PX && o.alpha !== null) rows.push({ label: key + ' show@' + sec, box, Q, T: o.T });
           }
           await page.evaluate(() => window.__e2.show(-1)); await adv(400);
@@ -226,6 +243,8 @@ try {
       const [tw] = k.split(':'), [t, w] = tw.split('+'), what = q.part === 'show' ? 'шоу «Ожить» на ' + q.sec + ' с' : 'герой «' + q.id + '»';
       if (t === 'day') continue;
       if (q.dark > DARK_MAX) bad(RU[t] + ' + ' + RU[w] + ': ' + what + ' — лишняя тень / тёмный след ' + (100 * q.dark).toFixed(1) + ' % точек (днём её нет; нужно ≤ ' + (100 * DARK_MAX) + ' %)');
+      if (q.sun != null && q.sun > SUN_MAX) bad(RU[t] + ' + ' + RU[w] + ': ' + what + ' — дневная тень ролика ночью ' + (100 * q.sun).toFixed(1) + ' % нового (нужно ≤ ' + (100 * SUN_MAX) + ' %)');
+      if (q.glow != null && q.glow > GLOW_MAX) bad(RU[t] + ' + ' + RU[w] + ': ' + what + ' — чужой свет ночью на новом ' + (100 * q.glow).toFixed(1) + ' % (фонарь и окна снесённого рисунка; нужно ≤ ' + (100 * GLOW_MAX) + ' %)');
       if (q.own === false || q.px < (q.minPx || MIN_PX) || q.alpha === null) continue;
       if (q.alpha < KEEP) bad(RU[t] + ' + ' + RU[w] + ': ' + what + ' прозрачный — непрозрачность ' + q.alpha + ' (днём 1, нужно ≥ ' + KEEP + '; точек ' + q.px + ')');
     }

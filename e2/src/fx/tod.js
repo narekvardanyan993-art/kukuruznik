@@ -11,6 +11,8 @@ E2.effect({
   frameSamplers: ['em', 'sg', 'sb', 'ng', 'nb'],     // окна (маски), закат: земля и вся картинка, ночь: земля и вся картинка
   frameUniforms: [['vec2', 'skyRef'], ['float', 'hasS'], ['float', 'noonK'], ['float', 'hasN']],
   P: { day: 0, sunset: 1, night: 2.1667 },
+  // тушь полудня (e2.0.25): тёмное (яркость < inkLo) ×ink, к inkHi — без изменений; trim — общий множитель (снимает noon.bright 1,04)
+  NOON: { ink: 0.72, inkLo: 0.22, inkHi: 0.58, trim: 0.96 },
   state: { p: 0, s: 0, sun: 0, night: 0, sky: 0, gnd: 0, name: 'day', anim: null },
   glsl: function (cfg) {
     var T = cfg.effects.tod, D = T.day, N = T.noon, SP = T.sunsetProc, SH = T.sunsetShade, glf = E2.glf, v3 = E2.v3;
@@ -47,9 +49,9 @@ E2.effect({
       '    hv.x = mix(hv.x, GREEN_HUE, gw * GREEN_PULL);',
       '    hv.y = clamp(hv.y * (1.0 + gw * (GREEN_SAT - 1.0)) + gw * 0.05, 0.0, 1.0);',
       '    c = mix(c, hsv2rgb(hv), step(0.001, gw));',
-      '    c = mix(cOrig, c, DAY_MIX);',
+      '    c = mix(cOrig, c, DAY_MIX * uDayK);',
       N ? [
-        '    float nk = noonK * (1.0 - uSunset);',
+        '    float nk = noonK * (1.0 - uSunset) * uDayK;',
         '    if (nk > 0.001) {',
         '      float nl = dot(c, vec3(0.299, 0.587, 0.114));',
         '      vec3 cw = c * ' + v3(N.wb) + ';',
@@ -62,6 +64,14 @@ E2.effect({
         '      cw = clamp(cw * ' + glf(N.bright) + ', 0.0, 1.0);',
         '      float nsw = smoothstep(0.35, 0.85, sky) * smoothstep(0.55, 0.85, rel) * (1.0 - smoothstep(skyRef.y - 0.03, skyRef.y + 0.01, uv.y)) * ' + glf(N.sky) + ';',
         '      cw = mix(cw, skyCol * clamp(rel, 0.0, 1.06), nsw);',
+        // тушь полудня (e2.0.25, отзыв Нарека 20.11 на e2.0.23: «полдень слишком ярко и размазано, глаз режет; тон — как у других времён»):
+        // закат кладёт поверх рисунка углубление тёмного (второй проход, sunsetShade.dark), ночь — свой рисунок; день оставался голой светлой
+        // акварелью ×1,04 — рядом с ними бледно и «мыльно». Теперь полдень тоже углубляет штрих (тёмное ×ink, плавно по яркости) и не светлее
+        // рисунка (trim снимает подъём bright). ?break=noon-old — день e2.0.23 (красный случай G18).
+        E2.brk('noon-old') ? '' : [
+          '      float nl3 = dot(cw, vec3(0.299, 0.587, 0.114));',
+          '      cw *= mix(' + glf(this.NOON.ink) + ', 1.0, smoothstep(' + glf(this.NOON.inkLo) + ', ' + glf(this.NOON.inkHi) + ', nl3)) * ' + glf(this.NOON.trim) + ';'
+        ].join('\n'),
         '      c = mix(c, cw, nk);',
         '    }'
       ].join('\n') : '',
@@ -111,7 +121,7 @@ E2.effect({
       '  }'
     ].join('\n');
     return {
-      uniforms: ['uniform float uSunset; uniform float uSunMix; uniform float uNightMix; uniform vec2 uNightGS;'],     // uNightGS: ночь земли и неба 0..1 (для погоды и теней облаков)
+      uniforms: ['uniform float uSunset; uniform float uSunMix; uniform float uNightMix; uniform vec2 uNightGS; uniform float uDayK;'],     // uDayK: 0 — ?off=daylook (проверки G18: «день» = сам рисунок)     // uNightGS: ночь земли и неба 0..1 (для погоды и теней облаков)
       funcs: [
         'const vec3 DAY_SKY_TOP = ' + v3(D.skyTop) + ';',
         'const vec3 DAY_SKY_HOR = ' + v3(D.skyHor) + ';',
@@ -199,7 +209,7 @@ E2.effect({
   // __e2.off('tod', true) — только проверки (G17): шейдер показывает ДНЕВНЫЕ текстуры того же мига (тот же ролик героя и шоу, тот же его кадр),
   // а состояние времени суток (слот героя, версии) не меняется — так снимок «днём» и снимок «ночью» одного мига сравнимы по непрозрачности слоя
   look: function () { var st = this.state; return E2.off('tod') ? { s: 0, sun: 0, night: 0, gnd: 0, sky: 0 } : st; },
-  uniforms: function (gl, U) { var st = this.look(); gl.uniform1f(U.uSunset, st.s); gl.uniform1f(U.uSunMix, st.sun); gl.uniform1f(U.uNightMix, st.night); gl.uniform2f(U.uNightGS, st.gnd, st.sky); },
+  uniforms: function (gl, U) { var st = this.look(); gl.uniform1f(U.uSunset, st.s); gl.uniform1f(U.uSunMix, st.sun); gl.uniform1f(U.uNightMix, st.night); gl.uniform2f(U.uNightGS, st.gnd, st.sky); gl.uniform1f(U.uDayK, E2.off('daylook') ? 0 : 1); },
   // второй проход нужен только на закате у кадров без закатного рисунка
   postAmount: function (S) { return (S.fa && S.fa.sg && (!S.fb || S.fb.sg)) ? 0 : this.look().s; },
   needsPost: function (S) { return this.postAmount(S) > 0.001; },

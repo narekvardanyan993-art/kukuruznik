@@ -23,6 +23,10 @@ E2.effect({
   PIXK: { flame: 5, halo: 7 },
   // закат/ночь (e2.0.23): «ролик ≠ рисунку» — по картинкам, размытым на blur px (дрожь штриха Veo не в счёт), доля «пиксель ролика» — плавно по lim
   RELIGHT_LP: { blur: 3, lim: [14, 36] },
+  // ночь (e2.0.25, отзыв Нарека 20.11 на e2.0.23 «в „Ожить“ ночью всё ещё тень»): новое из ролика ночью — без дневной светотени ролика.
+  // blur — крупная яркость ролика (px кадра), по ней снимается солнце; k — сила (0 — как e2.0.23, 1 — ровный свет); cap — доля тона выше медианы
+  // fill, fillLim — сплошность нового: размытие доли «нового» (px кадра) и порог её
+  NIGHT_FLAT: { blur: 14, k: 1.0, lim: [0.5, 2.4], cap: 1.1, fill: 7, fillLim: [0.3, 0.6] },
   KEYS: { all: 0, water: 1, white: 2, warm: 3, dark: 4 },
   init: function (cfg) { this.B = cfg; this.C = cfg.effects.show; this.run = null; this.stod = { on: false, base: 0 }; this.cam = { k: 0, C: null, fr: -1 }; this.btnOn = null; this.shade = null; },
   // сколько огней pix держит шейдер (наибольшее у кадров с шоу fx); нет ни одной обработки — шейдер шоу не нужен вовсе
@@ -174,7 +178,9 @@ E2.effect({
     }
     var R = new Float32Array(n * 3), bv = A.blur(ver, w, h, A.C.toneBlurPx), bd = A.blur(day, w, h, A.C.toneBlurPx);
     for (var i = 0; i < n * 3; i++) R[i] = E2.clamp(bv[i] / Math.max(bd[i], 8), 0, 1.6);
-    st.versions[kind] = { base: base, ch: ch, R: R, out: new Uint8Array(n * ch), on: false };
+    // общий тон версии по куску (медиана по каналам) — им ночью освещается НОВОЕ из ролика (e2.0.25, см. compose: NIGHT_FLAT)
+    var Rg = [0, 1, 2].map(function (c) { var a = []; for (var j = c; j < n * 3; j += 3 * 7) a.push(R[j]); a.sort(function (u, v) { return u - v; }); return a.length ? a[a.length >> 1] : 1; });
+    st.versions[kind] = { base: base, ch: ch, R: R, Rg: Rg, out: new Uint8Array(n * ch), on: false };
     st.dirty = true;
   },
   // вторая программа сцены (с кодом шоу fx): нужна, пока идёт обработка шоу; компилируется заранее, когда зритель встал на кадр с шоу fx
@@ -393,7 +399,7 @@ E2.effect({
     // переосвещало всю стену — ночью на ней проступали дневные косые солнечные тени и пропадал свет фонаря (G17, «тёмный след» 7,5 %).
     // Новое (здание, собака, фаэтон) отличается и после размытия. Когда шоу погасло — один раз чистый кусок.
     // ?break=show-nightdiff — старое «отличие» e2.0.20 (красный случай G17: прозрачно); ?break=show-relight-px — попиксельное отличие (тени).
-    var tod = E2.fxGet('tod'), D = st.D, G = st.gd, AC = E2.fxGet('actors'), px1 = E2.brk('show-relight-px');
+    var tod = E2.fxGet('tod'), D = st.D, G = st.gd, AC = E2.fxGet('actors'), px1 = E2.brk('show-relight-px'), self = this;
     var RL = px1 ? (AC ? AC.RELIGHT : [24, 64]) : this.RELIGHT_LP.lim, rk = 1 / (RL[1] - RL[0]), LPR = this.RELIGHT_LP.blur;
     var relight = !E2.brk('show-nightdiff'), dn3 = null, kd3 = null;
     ['sunset', 'night'].forEach(function (kv) {
@@ -428,11 +434,30 @@ E2.effect({
           }
         } else for (k = 0; k < n; k++) kd3[idx[k]] = 0;
       }
+      // Ночь (e2.0.25, отзыв Нарека 20.11 на e2.0.23: «в „Ожить“ ночью всё ещё тень»). Пиксель ролика в тоне версии — dv × R — нёс в ночь
+      // ДНЕВНОЙ свет ролика: тень портика и колонн, тёмную сторону у башни (солнце Veo), а местный тон R — фонарь и окна снесённой церкви
+      // жёлтыми пятнами на колоннах нового здания. Теперь ночью новое = деталь ролика без его крупной светотени: dv × (средняя / крупная
+      // яркость ролика)^k (NIGHT_FLAT, размытие blur px кадра) × тон версии, не выше медианы тона куска × cap. Закат — с солнцем, как было.
+      // ?break=show-nightsun — e2.0.23 (красный случай G17 «дневная тень ночью»).
+      var flat = null, Rg = Q.Rg, NF = self.NIGHT_FLAT;
+      if (on && kv === 'night' && relight && !px1 && AC && Rg && !E2.brk('show-nightsun')) {
+        var nn2 = st.w * st.h, bL = AC.blur(dn3, st.w, st.h, NF.blur), sL = 0, cL = 0;
+        flat = st.flat || (st.flat = new Float32Array(nn2));
+        for (k = 0, n = idx.length; k < n; k++) { p = idx[k]; if (kd3[p] > 0.5) { p3 = p * 3; sL += 0.299 * bL[p3] + 0.587 * bL[p3 + 1] + 0.114 * bL[p3 + 2]; cL++; } }
+        var Lm = cL ? sL / cL : 0;
+        for (k = 0, n = idx.length; k < n; k++) { p = idx[k]; p3 = p * 3; var lb = 0.299 * bL[p3] + 0.587 * bL[p3 + 1] + 0.114 * bL[p3 + 2]; flat[p] = Lm > 0 ? E2.clamp(Math.pow(Lm / Math.max(lb, 4), NF.k), NF.lim[0], NF.lim[1]) : 1; }
+        // новое ночью — сплошным куском: где ролик случайно похож на старый рисунок (kd ≈ 0 посреди нового здания), иначе проступала ночная
+        // церковь лоскутами (контур её фонаря на колонне). Доля «нового» вокруг (размыто на fill px) ≥ fillLim — точка тоже новая.
+        var kb = st.kb || (st.kb = new Float32Array(nn2 * 3)); kb.fill(0);
+        for (k = 0, n = idx.length; k < n; k++) kb[idx[k] * 3] = kd3[idx[k]];
+        var kbb = AC.blur(kb, st.w, st.h, NF.fill), kn = st.kn || (st.kn = new Float32Array(nn2));
+        for (k = 0, n = idx.length; k < n; k++) { p = idx[k]; var fq = E2.clamp((kbb[p * 3] - NF.fillLim[0]) / (NF.fillLim[1] - NF.fillLim[0]), 0, 1); kn[p] = Math.max(kd3[p], fq * fq * (3 - 2 * fq)); }
+      }
       if (on) for (k = 0, n = idx.length; k < n; k++) {
-        p = idx[k]; p3 = p * 3; var kk = kd3[p];
+        p = idx[k]; p3 = p * 3; var kk = flat ? st.kn[p] : kd3[p];
         for (c = 0; c < 3; c++) {
           var dv = dn3[p3 + c], rq = R[p3 + c], tg = B[p * ch + c] + (dv - D[p3 + c]) * rq;
-          if (kk > 0) tg += (dv * rq - tg) * kk;
+          if (kk > 0) tg += ((flat ? dv * flat[p] * Math.min(rq, Rg[c] * NF.cap) : dv * rq) - tg) * kk;
           O[p * ch + c] = Math.max(0, Math.min(255, tg));
         }
       }

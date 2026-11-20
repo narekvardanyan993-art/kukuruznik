@@ -5,7 +5,8 @@
 // Состояние ставится движком (__e2.setTod / setWx; настоящие тапы по кнопкам проверяет G7). Проверки на каждом кадре × состоянии:
 //   кадр      — за 5 с виртуального времени изменилось ≥ 2 % экрана телефона (всё движение включено: камера, небо, ветер, огни, осадки, герои);
 //   изюминка  — (emotion: true) на телефоне не меньше minFigure высоты экрана (по маске героя); в своём слоте: день и закат — дневной ролик,
-//               ночь — ночной ролик или ночной рисунок (media.night: "drawing"), дождь и снег — свой вариант; слот с роликом — герой ЖИВОЙ:
+//               ночь — ночной ролик, нет его — дневной ролик в ночном тоне (e2.0.25; ночной рисунок "drawing" — только у героя без роликов),
+//               дождь и снег — свой вариант; слот с роликом — герой ЖИВОЙ:
 //               в его прямоугольнике за 5 с меняется ≥ 1,5 % точек (не замер, не пропал); «drawing» — на месте героя ровно ночной рисунок
 //               (без следов дневного ролика: та же картинка, что с ?off=actors) и он не пустой;
 //   тап       — у героя с hit: настоящий тап пальцем по месту → идёт ролик тапа.
@@ -133,7 +134,12 @@ try {
       for (const h of heroes) {
         const A = (dbg && dbg.actors || []).find((q) => q.id === h.id), HM = M.heroes[h.id] = {};
         if (!A) { bad(RU[st] + ': изюминки «' + h.id + '» нет в движке'); continue; }
-        const want = SLOT[st], media = h.media[want] !== undefined ? h.media[want] : (want === 'night' ? 'drawing' : (want === 'rain' || want === 'snow' ? h.media.day : undefined));
+        // ночь (e2.0.25, отзыв Нарека 20.11 «ночью замирают пара, фонтан, старик — днём живые»): у героя с дневным роликом и без своего ночного
+        // (media.night нет или "drawing") ночью идёт дневной ролик в ночном тоне — герой обязан ЖИТЬ; «drawing» как норма — только у героя без роликов
+        const want = SLOT[st];
+        let mw = h.media[want];
+        if (want === 'night' && (mw === undefined || mw === 'drawing') && Array.isArray(h.media.day) && h.media.day.length) mw = h.media.day;
+        const media = mw !== undefined ? mw : (want === 'night' ? 'drawing' : (want === 'rain' || want === 'snow' ? h.media.day : undefined));
         const rb = await project(A.rect), fb = A.figure ? await project(A.figure) : rb;
         boxes.push(rb);
         HM.slot = A.slot; HM.cur = A.cur; HM.kind = A.kind; HM.w = A.w; HM.figureH = r3((fb[3] - fb[1]) / H);

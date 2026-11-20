@@ -4,7 +4,8 @@
 // (закатный рисунок, ночной рисунок), герой пишется ТОНОМ: версия + (ролик − день) × (версия / день, размыто) — его видно во всех версиях.
 // Где ролик заметно отличается от рисунка (герой пришёл или ушёл) — сам пиксель ролика × (версия / день): герой непрозрачен и ночью (e2.0.20, compose).
 // Условие (слот): дождь или снег (если на кадре есть погода) → ночь (ночной рисунок лёг больше чем наполовину) → день; закат берёт дневные
-// ролики. Слот «drawing» — героя даёт сам рисунок версии (люди ночью неподвижны: дневной ролик через тон даёт призраков, lessons §4).
+// ролики. Ночь без своего ночного ролика (нет media.night или "drawing") — тот же дневной ролик в ночном тоне (e2.0.25: герой ночью живёт,
+// непрозрачно — compose); до e2.0.25 «drawing» значил «герой = ночной рисунок, неподвижен» (?break=actors-nightdrawing).
 // Несколько роликов в слоте — по концу ролика следующий (случайный по часам движка, другой); один — по кругу. Смена — мягкая (fadeS).
 // Время ролика — от часов движка: в проверках (?vt=1) ролик не играет сам, а ставится на свой момент (G6, G10); __e2.fx('actors').pending
 // говорит, сколько роликов ещё не встали на нужный кадр.
@@ -135,11 +136,16 @@ E2.effect({
   },
   poolOf: function (A, slot) {
     var m = A.cfg.media, p = m[slot];
-    if (slot === 'night' && p === undefined) p = 'drawing';
+    // Ночь без своего ночного ролика (media.night нет или "drawing"): e2.0.25, отзыв Нарека 20.11 «ночью замирают пара, фонтан, старик — днём живые».
+    // До e2.0.25 слот «drawing» отдавал героя самому ночному рисунку — неподвижным (дневной ролик «отличием» давал призраков, lessons §4).
+    // С e2.0.20 ролик пишется в ночной рисунок непрозрачно (пиксель ролика в тоне версии, compose) — призрака нет, и ночью идёт ТОТ ЖЕ дневной
+    // ролик в ночном тоне. ?break=actors-nightdrawing — старое (герой ночью замер; красный случай G10).
+    var fromDay = slot === 'night' && (p === undefined || p === 'drawing') && !E2.brk('actors-nightdrawing');
+    if (slot === 'night' && (p === undefined || p === 'drawing')) p = fromDay ? m.day : 'drawing';
     if ((slot === 'rain' || slot === 'snow') && p === undefined) p = m.day;     // погоды у героя нет — живёт как днём
     if (p === 'drawing' || !p) return [];
     p = p.map(function (v) { return A.vars[v.name]; }).filter(function (V) { return V && !V.bad; });
-    if (slot === 'day' || slot === 'sunset') {                                    // часы зрителя: утренний и дневной ролик (?vt=1 — 12:00)
+    if (slot === 'day' || slot === 'sunset' || fromDay) {                         // часы зрителя: утренний и дневной ролик (?vt=1 — 12:00)
       var hr = E2.Clock.hour(), inH = function (V) { var q = V.cfg.hours; return !q || (q[0] <= q[1] ? hr >= q[0] && hr < q[1] : hr >= q[0] || hr < q[1]); };
       var ok = p.filter(inH); if (ok.length) p = ok;
     }
@@ -340,7 +346,7 @@ E2.effect({
           for (var yy = 0; yy < L2[3]; yy += 6) for (var xx = 0; xx < L2[2]; xx += 6) if (L2[0][(yy * L2[2] + xx) * L2[4] + L2[5]] >= 128) pts.push([+((st.x0 + L2[1][0] + xx) / st.W).toFixed(4), +((st.y0 + L2[1][1] + yy) / st.H).toFixed(4)]);
         }
         return { id: c.id, emotion: c.emotion, rect: c.rect, hit: c.hit || null, figure: fig, pts: pts, slot: A.slot,
-          cur: A.cur ? A.cur.cfg.name : null, kind: A.cur ? (A.cur.cfg.video ? 'clip' : 'image') : (A.slot === 'night' && c.media.day && (c.media.night === undefined || c.media.night === 'drawing') ? 'drawing' : 'none'),
+          cur: A.cur ? A.cur.cfg.name : null, kind: A.cur ? (A.cur.cfg.video ? 'clip' : 'image') : (A.slot === 'night' && c.media.day && (c.media.night === undefined || c.media.night === 'drawing') && E2.brk('actors-nightdrawing') ? 'drawing' : 'none'),
           w: +(A.cw || 0).toFixed(3), vT: A.cur ? A.cur.vT : null, tap: !!A.tapOn, pool: A.pool.map(function (V) { return V.cfg.name; }) };
       })
     };

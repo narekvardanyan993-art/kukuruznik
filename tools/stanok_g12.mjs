@@ -3,11 +3,12 @@
 //   node tools/stanok_g12.mjs --site DIR --page PAGE --out DIR --chrome PATH [--cpu 4] [--query break=panel-slow]
 // Телефон 390×844, НАСТОЯЩЕЕ время (CSS-переходы идут по часам браузера, виртуальных часов тут нет), процессор замедлен ×--cpu (по умолчанию 4).
 // Проверки:
-//   плашка  — на 0,5 с после первого кадра она есть (название и подпись), на 4-й секунде её нет, а бирка есть; тап по бирке — плашка снова;
+//   плашка  — на 0,5 с после первого кадра она есть (название и подпись), на 2,95 с её уже нет (держится 2,4 с — e2.0.25), на 4-й секунде
+//             есть бирка; смена кадра плашку сама НЕ приводит (один раз за заход, e2.0.25); тап по бирке — плашка снова;
 //             плашка и бирка не ложатся на прямоугольники изюминок кадра (по карте экрана, как G7).
 //   панель  — тап по меню → первая строка («День») видна (непрозрачность ≥ 0,5) и под пальцем именно она ≤ 300 мс; закрытие ≤ 60 % времени открытия + 50 мс;
 //             тап по «Ночь» в панели меняет время суток (__e2.tod().name).
-// Красные случаи: ?break=panel-slow (панель открывается 1,2 с), ?break=plate-cover (плашка на герое).
+// Красные случаи: ?break=panel-slow (панель открывается 1,2 с), ?break=plate-cover (плашка на герое), ?break=plate-old (плашка e2.0.23: 3 с, на каждом кадре).
 // Итог: OUT/g12.json. Код выхода 0 — проблем нет, 1 — есть.
 import puppeteer from 'puppeteer-core';
 import { guard } from './stanok_guard.mjs';
@@ -19,6 +20,7 @@ const argv = process.argv.slice(2), opt = {};
 for (let i = 0; i < argv.length; i++) if (argv[i].startsWith('--')) { opt[argv[i].slice(2)] = argv[i + 1]; i++; }
 const site = path.resolve(opt.site), page_ = opt.page.replace(/^\/+|\/+$/g, ''), out = path.resolve(opt.out), CPU = +(opt.cpu || 4);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const PLATE_GONE_MS = +(opt.plateGone || 2950);
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json', '.webp': 'image/webp', '.png': 'image/png', '.jpg': 'image/jpeg', '.mp4': 'video/mp4', '.woff2': 'font/woff2' };
 const srv = http.createServer((q, r) => {
   const p = decodeURIComponent(q.url.split('?')[0]); let f = path.join(site, p);
@@ -57,10 +59,20 @@ try {
   const hit = (r, B) => B.some((b) => Math.min(r[2], b[2]) - Math.max(r[0], b[0]) > 2 && Math.min(r[3], b[3]) - Math.max(r[1], b[1]) > 2);
   const H = await heroes();
   if (u1.plate && hit(u1.plateRect, H)) bad('плашка лежит на изюминке кадра');
+  // e2.0.25 (отзыв Нарека 20.11): плашка уходит раньше — к 2,95 с её нет (держится 2,4 с; e2.0.23 — 3 с, красный)
+  await waitTo(PLATE_GONE_MS); const u3 = await UI(); result.m.plateGone = { on: u3.plate, at: Math.round(await sinceFirst()) };
+  if (u3.plate) bad('плашка ещё видна на ' + (PLATE_GONE_MS / 1000) + ' с после первого кадра (нужно: ушла раньше 3 с)');
   await waitTo(4200); const u4 = await UI(); result.m.plate4s = { on: u4.plate, tag: u4.tag, tagPos: u4.tagPos, at: Math.round(await sinceFirst()) };
   if (u4.plate) bad('плашка не ушла к 4-й секунде');
   if (!u4.tag) bad('после плашки нет бирки');
   else if (hit(u4.tagRect, H)) bad('бирка лежит на изюминке кадра');
+  // плашка приходит сама ОДИН раз за заход: следующий кадр — без неё (только бирка). e2.0.23 показывал её на каждой смене кадра (красный)
+  await page.evaluate(() => window.__e2.go(window.__e2.state().frame + 1));
+  let sawPlate = false;
+  for (let k = 0; k < 30; k++) { await sleep(100); if ((await UI()).plate) sawPlate = true; }
+  const u6 = await UI(); result.m.nextFrame = { frame: u6.frame, plate: sawPlate, tag: u6.tag };
+  if (sawPlate) bad('плашка пришла снова на смене кадра (нужно: сама — один раз за заход)');
+  if (!u6.tag) bad('на следующем кадре нет бирки');
   // тап по бирке — плашка снова
   const tb = await page.$('#plateTag'), bb = tb && (await tb.boundingBox());
   if (bb) { await page.touchscreen.tap(bb.x + bb.width / 2, bb.y + bb.height / 2); await sleep(600); const u5 = await UI(); result.m.tagTap = { plate: u5.plate }; if (!u5.plate) bad('тап по бирке не вернул плашку'); await sleep(3600 * 1.0); }
