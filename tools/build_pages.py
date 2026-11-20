@@ -193,6 +193,7 @@ def analytics_snippet():
     if not re.fullmatch(r'[0-9a-f]{32}', tok):
         return ''
     # «Метка хозяина»: ?me=1 ставит localStorage chka_owner=1 (+ подпись на 3 с), ?me=0 снимает; при метке beacon не грузится.
+    # Также не грузится под автоматикой (navigator.webdriver: puppeteer/playwright) и вне хоста chka.am (локальный сервер проверок, превью).
     # Всё в try/catch (приватный режим Safari). Без знака % — сниппет подставляется через %-форматирование.
     js = ("(function(){var m=(location.search.match(/[?&]me=([01])/)||[])[1],o=0;"
           "try{if(m==='1')localStorage.setItem('chka_owner','1');else if(m==='0')localStorage.removeItem('chka_owner');"
@@ -203,7 +204,7 @@ def analytics_snippet():
           "color:#fff;font:12px/1.3 sans-serif;padding:6px 12px;border-radius:14px;pointer-events:none';"
           "document.body.appendChild(d);setTimeout(function(){d.remove()},3000)};"
           "if(document.body)n();else document.addEventListener('DOMContentLoaded',n)}"
-          "if(o)return;var s=document.createElement('script');s.defer=true;"
+          "if(o||navigator.webdriver||!/(^|\\.)chka\\.am$/.test(location.hostname))return;var s=document.createElement('script');s.defer=true;"
           "s.src='https://static.cloudflareinsights.com/beacon.min.js';"
           "s.setAttribute('data-cf-beacon','{\"token\": \"" + tok + "\"}');document.head.appendChild(s)})();")
     return '<script>' + js + '</script>'
