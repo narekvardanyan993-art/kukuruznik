@@ -96,32 +96,71 @@ SPOT_NAME = {
     'F1': ('Շատրվանի եզրը', 'Край фонтана', 'Edge of the fountain'),
     'F2': ('Սալը շատրվանի մոտ', 'Плита у фонтана', 'Slab by the fountain'),
 }
-SPOT_MAT = {'C1': 'wood'}   # остальные — камень
+SPOT_MAT = {'C1': 'wood', 'C2': 'lock', 'F1': 'plate', 'F2': 'plate'}   # остальные — камень (C2: у мостика — замок влюблённых, рисунок rezba2)
+MATS = ('stone', 'wood', 'plate', 'lock')
+
+# Лавка V1 «Бумага и чернила» (выбор Нарека 20.11; макет work/shop-insc-v3/V1): примеры резьбы — рисунки Gemini (_private/g-out/rezba2, одобрены 20.11),
+# 1100×900 → assets/spots/ex2-<место>.webp (--import-examples). Фокус — где на рисунке надпись (px рисунка 1100×900, на глаз по листу
+# work/shop-v1-build/_look/focus.jpg), zoom — во сколько раз превью приближает место надписи (окно квадрата = 900/zoom px рисунка).
+EX2_SRC = {'A1': 'A1.png', 'A2': 'A2.png', 'B1': 'B1.png', 'C1': 'C1.png', 'C2': 'C2-lock.png', 'F1': 'F1.png', 'F2': 'F2.png'}
+EX2_FOCUS = {'A1': (460, 257, 1.6), 'A2': (471, 398, 1.75), 'B1': (199, 480, 1.5), 'C1': (100, 424, 1.7),
+             'C2': (402, 492, 1.75), 'F1': (614, 719, 1.5), 'F2': (542, 770, 1.6)}
+EX2_W, EX2_H = 1100, 900
+EX2_BORROW = {'B2': 'B1'}   # своего рисунка ещё нет (B2 у Gemini упал по квоте 20.11) — пример места № 3 с честной подписью «с места № 3»
+WELCOME_STACK = ('F2', 'C1', 'B1')   # открытки на столе приветствия (верхняя — последняя)
+
+
+def ex2_name(sid):
+    return 'ex2-%s.webp' % sid.lower()
+
+
+def ex2_of(sid):
+    """-> (файл примера, id места примера): свой рисунок или одолженный (EX2_BORROW)."""
+    own = EX2_BORROW.get(sid, sid)
+    return ex2_name(own), own
+
+
+def ex2_pos(sid, zoom=None):
+    """Окно превью (квадрат) вокруг надписи: CSS картинки внутри квадрата (left/top/width/height в %) +
+    начало «приближения» (--zx, --zy, --zk: из вида «весь рисунок» к окну). Конечный вид — обычные стили (без анимации — сразу он)."""
+    fx, fy, z = EX2_FOCUS[sid]
+    z = zoom or z
+    W, H = EX2_W, EX2_H
+    s = H / z
+    x0 = min(max(fx - s / 2, 0), W - s)
+    y0 = min(max(fy - s / 2, 0), H - s)
+    x00 = min(max(fx - H / 2, 0), W - H)
+    L, T, Wd, Hd = -x0 / s, -y0 / s, W / s, H / s
+    k = s / H
+    dx = (-x00 / H - L) / Wd
+    dy = (0 - T) / Hd
+    return 'left:%.2f%%;top:%.2f%%;width:%.2f%%;height:%.2f%%;--zx:%.2f%%;--zy:%.2f%%;--zk:%.4f' % (
+        100 * L, 100 * T, 100 * Wd, 100 * Hd, 100 * dx, 100 * dy, k)
 
 # (hy, ru, en). {…} подставляются шаблоном. Обращение на «ты», как в вычитанной витрине v2 и на главной («Թողնել քո անունը»). На вычитку — --hy-lines.
 STR = {
     'shop':      ('Թանգարանի խանութ', 'Лавка музея', 'Museum shop'),
-    'shop_k':    ('Խանութի կատալոգ · աշուն 2026', 'Каталог лавки · осень 2026', 'Shop catalogue · autumn 2026'),
-    'shop_sub':  ('Այստեղից ամեն իր օգնում է նկարել հաջորդ շենքը։', 'Каждая вещь отсюда помогает нарисовать следующее здание.', 'Everything here helps us draw the next building.'),
+    'shop_k':    ('Խանութի տեսականի · աշուն 2026', 'Каталог лавки · осень 2026', 'Shop catalogue · autumn 2026'),
+    'shop_sub':  ('Այստեղի յուրաքանչյուր գնում օգնում է նկարել հաջորդ շենքը։', 'Каждая вещь отсюда помогает нарисовать следующее здание.', 'Everything here helps us draw the next building.'),
     'desc_shop': ('Գրություն Պողոս-Պետրոսի նկարում և հին Երևանի պաստառներ։ «Չկա» թանգարանի խանութ։',
                   'Надпись в рисунке Погос-Петроса и обои старого Еревана. Лавка музея «Չկա».',
                   'A name in the drawing of Poghos-Petros and wallpapers of old Yerevan. The Չկա museum shop.'),
     'insc':      ('Գրություն քարի վրա', 'Надпись в камне', 'Your name in stone'),
-    'insc_d':    ('Քո անունը՝ ընդմիշտ Պողոս-Պետրոսի նկարում', 'Твоё имя — навсегда в рисунке Погос-Петроса', 'Your name, forever in the drawing of Poghos-Petros'),
+    'insc_d':    ('Քո անունը՝ հավերժ Պողոս-Պետրոսի նկարում', 'Твоё имя — навсегда в рисунке Погос-Петроса', 'Your name, forever in the drawing of Poghos-Petros'),
     'insc_meta': ('{total} տեղ · ազատ՝ {left}', '{total} мест · свободно {left}', '{total} spots · {left} free'),
-    'desc':      ('Նկարիչը քո անունը կփորագրի քանդված եկեղեցու նկարում՝ քարի վրա։ $15, մինչև 7 օր։',
+    'desc':      ('Նկարիչը քո անունը կփորագրի քանդված եկեղեցու նկարում՝ քարի վրա։ $15, 7 օրվա ընթացքում։',
                   'Художник вырежет твоё имя на камне в рисунке снесённой церкви. $15, до 7 дней.',
                   'An artist carves your name into a stone in the drawing of a demolished church. $15, within 7 days.'),
-    'wp':        ('Պաստառներ «Կորած Երևանը»', 'Обои «Потерянный Ереван»', 'Wallpapers “Lost Yerevan”'),
+    'wp':        ('Պաստառներ «Կորսված Երևանը»', 'Обои «Потерянный Ереван»', 'Wallpapers “Lost Yerevan”'),
     'wp_d':      ('16 նկար հեռախոսի համար՝ ցերեկ, գիշեր, ձյուն', '16 рисунков для телефона: день, ночь, снег', '16 drawings for your phone: day, night, snow'),
     'desc_w':    ('16 ձեռքով նկարված պաստառ Երևանի շենքերով, որոնք այլևս չկան։ iPhone և Android։',
                   '16 нарисованных вручную обоев со зданиями Еревана, которых больше нет. iPhone и Android.',
                   '16 hand-drawn phone wallpapers of Yerevan buildings that are gone. iPhone and Android.'),
     'soon_h':    ('Շուտով խանութում', 'Скоро в лавке', 'Coming to the shop'),
     'soon':      ('Շուտով', 'Скоро', 'Soon'),
-    's_nik':     ('Գրություններ Սուրբ Նիկողայոսում', 'Надписи в Никольском соборе', 'Names in St. Nicholas Cathedral'),
+    's_nik':     ('Գրություններ Սուրբ Նիկողայոս եկեղեցում', 'Надписи в Никольском соборе', 'Names in St. Nicholas Cathedral'),
     's_post':    ('Բացիկներ', 'Открытки', 'Postcards'),
-    'money':     ('Խանութի գումարը գնում է նոր շենքերի նկարներին։', 'Деньги лавки идут на рисунки новых зданий.', 'Shop money goes into drawing new buildings.'),
+    'money':     ('Խանութի հասույթն ուղղվում է նոր շենքեր նկարելուն։', 'Деньги лавки идут на рисунки новых зданий.', 'Shop money goes into drawing new buildings.'),
     'back':      ('Խանութ', 'Лавка', 'Shop'),
     'hall1':     ('Սրահ I · Պողոս-Պետրոս', 'Зал I · Погос-Петрос', 'Room I · Poghos-Petros'),
     'hall2':     ('Սրահ II · Երևանը հեռախոսում', 'Зал II · Ереван в телефоне', 'Room II · Yerevan on your phone'),
@@ -139,14 +178,14 @@ STR = {
     'need':      ('Գրիր անունը', 'Напиши имя', 'Write the name'),
     'need_two':  ('Գրիր երկու տառ', 'Напиши две буквы', 'Write two letters'),
     'ex_own':    ('նկարչի օրինակ', 'пример художника', 'artist’s example'),
-    'ex_from':   ('նկարչի օրինակ · № {n} տեղից', 'пример художника · с места № {n}', 'artist’s example · from spot No. {n}'),
+    'ex_from':   ('նկարչի օրինակ · {n}-րդ տեղից', 'пример художника · с места № {n}', 'artist’s example · from spot No. {n}'),
     'your_spot': ('քո տեղը', 'твоё место', 'your spot'),
     'your':      ('Քո գրությունը', 'Твоя надпись', 'Your inscription'),
     'days':      ('պատրաստ՝ {n} օրում', 'готово за {n} дней', 'ready in {n} days'),
     'stone':     ('քար', 'камень', 'stone'),
     'wood':      ('ծառ', 'дерево', 'tree'),
-    'cta':       ('Թողնել անունը · $15', 'Оставить надпись · $15', 'Leave your name · $15'),
-    'cta_note':  ('Վճարում քարտով՝ Polar-ի միջոցով։ Նկարիչը կփորագրի մինչև 7 օրում, հղումը կգա էլ. փոստով։ Եթե դուր չգա՝ անվճար կվերանկարենք։',
+    'cta':       ('Թողնել անունդ · $15', 'Оставить надпись · $15', 'Leave your name · $15'),
+    'cta_note':  ('Վճարում քարտով՝ Polar-ի միջոցով։ Նկարիչը կփորագրի 7 օրվա ընթացքում, հղումը կուղարկվի էլ. փոստին։ Եթե դուր չգա, անվճար նորից կնկարենք։',
                   'Оплата картой через Polar. Художник вырежет надпись до 7 дней, ссылка придёт на почту. Если не понравится — переделаем бесплатно.',
                   "Card payment via Polar. The artist carves it within 7 days, the link arrives by email. If you don't like it — we'll redo it for free."),
     'wp_l1':     ('16 նկար՝ առանց գրությունների և նշանների', '16 рисунков, без надписей и знаков', '16 drawings, no text or watermarks'),
@@ -179,7 +218,31 @@ STR = {
     'alt_w':     ('Պաստառ՝ հին Երևանի նկար', 'Обои: рисунок старого Еревана', 'Wallpaper: a drawing of old Yerevan'),
     'alt_lock':  ('Պաստառը հեռախոսի կողպված էկրանին', 'Обои на экране блокировки телефона', 'The wallpaper on a phone lock screen'),
     'ph_name':   ('ԱՆԻ', 'АНЯ', 'ANI'),
+    # --- лавка V1 «Бумага и чернила» (21.11; строки макета work/shop-insc-v3/common/data.js) — hy ВЫЧИТАТЬ (HY_NEW) ---
+    'title2':    ('Թող անունդ հին Երևանում', 'Оставь имя в старом Ереване', 'Leave your name in old Yerevan'),
+    'w_meta':    ('{total} տեղ Պողոս-Պետրոսի նկարում · ազատ՝ {left}', '{total} мест в рисунке Погос-Петроса · свободно {left}', '{total} spots in the drawing of Poghos-Petros · {left} free'),
+    'w_cta':     ('Ընտրել տեղը · $15', 'Выбрать место · $15', 'Choose a spot · $15'),
+    'soon_l':    ('Շուտով՝ բացիկներ, Սուրբ Նիկողայոս', 'Скоро: открытки, Никольский собор', 'Soon: postcards, St. Nicholas'),
+    'of':        ('տեղ {n} / {total}', 'место {n} из {total}', 'spot {n} of {total}'),
+    'plate':     ('սալ', 'плита', 'slab'),
+    'lock':      ('կողպեք', 'замок', 'lock'),
+    'm_stone':   ('փորագրված քարում', 'вырезано в камне', 'carved in stone'),
+    'm_wood':    ('փորագրված կեղևին', 'вырезано в коре', 'carved in the bark'),
+    'm_plate':   ('փորագրություն սալին', 'гравировка на плите', 'engraved in the slab'),
+    'm_lock':    ('փորագրություն կողպեքին', 'гравировка на замке', 'engraved on the lock'),
+    'lim2':      ('երկու տառ', 'две буквы', 'two letters'),
+    'pay_s':     ('Քարտով՝ Polar-ի միջոցով։ Դուր չգա՝ անվճար կվերափորագրենք։', 'Картой через Polar. Не понравится — переделаем бесплатно.', 'Card via Polar. Don’t like it — we redo it free.'),
+    'alt_ex':    ('Նկարչի օրինակ՝ {where}', 'Пример художника: {where}', 'Artist’s example: {where}'),
+    'paid':      ('Վճարումն անցավ', 'Оплата прошла', 'Payment received'),
+    'museum':    ('Չկա · Երևանի քանդված շենքերի թանգարան', 'Չկա · Музей снесённых зданий Еревана', 'Չկա · Museum of Yerevan’s demolished buildings'),
+    'cert':      ('Գրության վկայական', 'Свидетельство о надписи', 'Certificate of inscription'),
+    'lead':      ('կփորագրվի Պողոս-Պետրոսի նկարում', 'будет вырезано в рисунке Погос-Петроса', 'will be carved into the drawing of Poghos-Petros'),
+    'when':      ('Նկարիչը ձեռքով կփորագրի 7 օրում՝ մինչև {d}', 'Художник вырежет вручную за 7 дней — до {d}', 'The artist carves it by hand in 7 days — by {d}'),
+    'mail':      ('Պատրաստ գրության հղումը կգա նամակով։', 'Ссылка на готовую надпись придёт письмом.', 'The link to your finished inscription arrives by email.'),
+    'bonus':     ('Երբ գրությունը հայտնվի, նրա վրա երբեմն թիթեռ կնստի։', 'Когда надпись появится, на неё иногда будет садиться бабочка.', 'Once it appears, a butterfly will sometimes land on it.'),
 }
+HY_NEW = ('title2', 'w_meta', 'w_cta', 'soon_l', 'of', 'plate', 'lock', 'm_stone', 'm_wood', 'm_plate', 'm_lock', 'lim2', 'pay_s', 'alt_ex',
+          'paid', 'museum', 'cert', 'lead', 'when', 'mail', 'bonus')   # новые строки V1 — на вычитку (--hy-lines помечает «ВЫЧИТАТЬ»)
 
 
 def esc(s):
@@ -217,10 +280,10 @@ def shop_files():
 
 def spot_files():
     return ['%s/frame-%s.webp' % (SPOTS_DIR, f.lower()) for f in FRAMES] + ['%s/%s.webp' % (SPOTS_DIR, s) for s in WHERE] + \
-        ['%s/%s' % (SPOTS_DIR, n) for n, _, _ in EXAMPLES] + ['%s/%s' % (SPOTS_DIR, OG)]
+        ['%s/%s' % (SPOTS_DIR, n) for n, _, _ in EXAMPLES] + ['%s/%s' % (SPOTS_DIR, OG)] + ['%s/%s' % (SPOTS_DIR, ex2_name(s)) for s in EX2_SRC]
 
 
-ASSETS = ['assets/sale.css', 'assets/sale.js', 'assets/paper.webp', 'assets/sale-ex-1.webp', SPOTS_JSON] + spot_files() + shop_files()
+ASSETS = ['assets/sale.css', 'assets/sale-v1.css', 'assets/sale.js', 'assets/paper.webp', 'assets/sale-ex-1.webp', SPOTS_JSON] + spot_files() + shop_files()
 
 
 def sale_block(path=BUILDING):
@@ -307,7 +370,7 @@ def analytics(root=ROOT):
     raise SystemExit('СТОП: нет токена статистики (tools/analytics.json {"cloudflare_token": "32 hex"}) и в buy/index.html нет сниппета — страницы без счётчика не пишем')
 
 
-def head(title, desc, snippet, v, robots=True, og_img='%s/%s' % (SPOTS_DIR, OG), url=SHARE_URL):
+def head(title, desc, snippet, v, robots=True, og_img='%s/%s' % (SPOTS_DIR, OG), url=SHARE_URL, css='sale'):
     og = ('<meta property="og:type" content="website"><meta property="og:title" content="%s"><meta property="og:description" content="%s">'
           '<meta property="og:image" content="https://chka.am/%s"><meta property="og:url" content="%s">') % (esc(title), esc(desc), og_img, url)
     return (
@@ -318,9 +381,9 @@ def head(title, desc, snippet, v, robots=True, og_img='%s/%s' % (SPOTS_DIR, OG),
         '<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">\n'
         '<title>%s</title>\n<meta name="description" content="%s">\n<meta name="theme-color" content="#ebdfc4">\n%s\n'
         '<link rel="icon" href="../assets/favicon-32.png">\n<link rel="apple-touch-icon" href="../assets/icon-180.png">\n'
-        '<link rel="stylesheet" href="../assets/sale.css?v=%s">\n'
+        '<link rel="stylesheet" href="../assets/%s.css?v=%s">\n'
         '<!--chka-analytics-->%s<!--/chka-analytics--></head>\n'
-    ) % (esc(title), esc(desc), ('<meta name="robots" content="noindex">' if robots else '') + og, v['css'], snippet)
+    ) % (esc(title), esc(desc), ('<meta name="robots" content="noindex">' if robots else '') + og, css, v[css], snippet)
 
 
 ICO_BACK = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>'
@@ -371,88 +434,90 @@ def img(src, w, h, alt='', lazy=False, cls=''):
         (' class="%s"' % cls) if cls else '', src, w, h, esc(alt), ' loading="lazy"' if lazy else '')
 
 
-# ---------------- /shop ----------------
+# ---------------- лавка V1 «Бумага и чернила» (21.11): /shop — приветствие, /buy /t /i /f — место, /thanks — свидетельство ----------------
+def bar(back=True):
+    """Шапка V1: на приветствии и «Спасибо» — логотип (на главную), на месте — «‹ Лавка»; справа — язык."""
+    left = ('<a class="back" href="/shop/">‹ <span>%s</span></a>' % tr('back') if back else '<a class="logo" href="/" aria-label="chka.am">Չկա</a>')
+    return '<header class="bar">%s%s</header>\n' % (left, lang_switch())
+
+
+def ex_img(sid, cls='', lazy=False, alt=''):
+    """Пример художника для места sid: картинка внутри квадрата, окно приближено к надписи (ex2_pos)."""
+    f, own = ex2_of(sid)
+    return '<img%s src="../%s/%s" width="%d" height="%d" alt="%s" decoding="async"%s style="%s">' % (
+        (' class="%s"' % cls) if cls else '', SPOTS_DIR, f, EX2_W, EX2_H, esc(alt), ' loading="lazy"' if lazy else '', ex2_pos(own))
+
+
 def page_shop(sale, snippet, v):
     left, total = sale['left'], sale['total']
-    insc = ('<a class="item insc" href="/buy/">'
-            '<span class="print">%s</span>%s<span class="cap">%s</span></a>') % (
-        img('assets/sale-ex-1.webp', 640, 640, plain('alt_ba', 'hy')),
-        tag('<b>%s</b><small><span class="pr">$%d</span> · %s</small>' % (tr('insc'), PRICE_USD, tr('insc_meta', {'total': str(total), 'left': str(left)}))),
-        tr('insc_d'))
-    fan = ''.join('<span class="print p%d">%s</span>' % (k + 1, img(wall_name(i, 'm'), 480, 1040, plain('alt_w', 'hy'))) for k, i in enumerate(WALL_FAN_SHOP))
-    wall = ('<a class="item wp" href="/w/"><span class="fan">%s%s</span><span class="cap">%s</span></a>') % (
-        fan, tag('<b>%s</b><small><span class="pr">$%d</span> · 16 · iPhone · Android</small>' % (tr('wp'), WALL_USD)), tr('wp_d'))
-    soon = ('<div class="soonbox"><p class="kicker">%s</p><div class="soon">%s</div></div>') % (
-        tr('soon_h'), ''.join('<div class="env"><span class="kicker">%s</span><b>%s</b></div>' % (tr('soon'), tr(k)) for k in ('s_nik', 's_post')))
-    body = ('<body data-page="store">\n<div class="wrap">\n%s<main>\n<div class="shop-h"><div><p class="kicker">%s</p><h1>%s</h1></div><p class="sub">%s</p></div>\n'
-            '<div class="items">%s%s%s</div>\n<p class="money">%s<span>%s</span></p>\n</main>\n%s</div>\n') % (
-        top(back=False), tr('shop_k'), tr('shop'), tr('shop_sub'), insc, wall, soon, ICO_LEAF, tr('money'), foot())
-    return head('Չկա · %s' % plain('shop', 'hy'), plain('desc_shop', 'hy'), snippet, v, robots=False, url=SHARE_URL) + body + script(v)
-
-
-# ---------------- /buy /t /i /f: надпись на одном экране ----------------
-def ex_for(spot):
-    """Какой настоящий пример показать месту: свой (B1, C1) или ближайшего похожего места того же типа. -> (файл, id места примера)."""
-    own = EX_OWN[spot['type']]
-    return (EX_NAME if spot['type'] == 'name' else EX_COUPLE), own
+    cards = ''.join('<figure class="pc pc%d"><span class="pcw">%s</span>%s</figure>' % (
+        i, ex_img(sid, alt=plain('alt_ex', 'hy').replace('{where}', SPOT_NAME[sid][0])),
+        '<span class="pc-tag"><i></i><b class="nm">%s</b></span>' % tr('ph_name') if i == len(WELCOME_STACK) - 1 else '') for i, sid in enumerate(WELCOME_STACK))
+    body = ('<body data-page="store" class="v1">\n<div class="app">\n%s<main class="scr" id="welcome">'
+            '<div class="w-head"><p class="eyebrow">%s</p><h1 class="w-title" data-letters>%s</h1><p class="w-sub">%s</p></div>'
+            '<div class="w-hero"><div class="stack">%s</div></div>'
+            '<div class="w-prod"><h2>%s</h2><p class="w-meta">%s</p></div>'
+            '<a class="cta" href="/buy/">%s</a>'
+            '<p class="w-more"><a href="/w/">%s · $%d</a><span>%s</span></p>'
+            '</main>\n</div>\n') % (
+        bar(back=False), tr('shop_k'), tr('shop'), tr('shop_sub'), cards, tr('title2'),
+        tr('w_meta', {'total': str(total), 'left': str(left)}), tr('w_cta'), tr('wp'), WALL_USD, tr('soon_l'))
+    return head('Չկա · %s' % plain('shop', 'hy'), plain('desc_shop', 'hy'), snippet, v, robots=False, url=SHARE_URL, css='sale-v1') + body + script(v)
 
 
 def page_insc(folder, sale, snippet, v, spots, sold):
+    """Место: открытка с примером художника (приближено к надписи), бирка из крафта с именем (имя кодом на рисунок не пишем — решение Нарека),
+    листание ‹ › точки + свайп; точка = место (class="spot", data-*), проданное — disabled + штамп; одна кнопка → /pay/?src=<канал>&spot=&text=."""
     src = CHANNELS[folder]
     ids = [s['id'] for s in spots['spots']]
     num = {sid: i + 1 for i, sid in enumerate(ids)}
     free = [s for s in spots['spots'] if s['id'] not in sold]
     first = next((s for s in free if s['id'] == EX_OWN['name']), free[0] if free else spots['spots'][0])
-    ex_file, ex_id = ex_for(first)
-    vw = CROP_VW.get(first['id'], 1)
-    lim0 = tr('lim_two') if first['type'] == 'couple' else tr('lim', {'n': str(first['max_len'])})
-    pols, names = [], []
+    total = len(ids)
+    dots = []
     for s in spots['spots']:
         sid, is_sold = s['id'], s['id'] in sold
-        ef, eid = ex_for(s)
+        f, own = ex2_of(sid)
         aria = '%s · %s%s' % (plain('no', 'hy').replace('{n}', str(num[sid])), SPOT_NAME[sid][0], (' · ' + plain('sold', 'hy')) if is_sold else '')
-        pols.append(
-            '<button type="button" class="spot%s pol" data-spot="%s" data-type="%s" data-max="%d" data-n="%d" data-ex="%s" data-exn="%d" data-mat="%s"%s aria-pressed="%s" aria-label="%s"%s>'
-            '<span class="pic"><img src="../%s/%s.webp" width="%d" height="%d" alt="" loading="lazy" decoding="async"></span><span class="no">%s</span>%s</button>' % (
-                ' sold' if is_sold else '', sid, s['type'], s['max_len'], num[sid], ef, num[eid], SPOT_MAT.get(sid, 'stone'),
-                (' style="--vw:%s"' % CROP_VW[sid]) if sid in CROP_VW else '', 'true' if s is first and not is_sold else 'false', esc(aria),
-                ' disabled' if is_sold else '', SPOTS_DIR, sid, CROP_W, CROP_W, tr('no', {'n': str(num[sid])}), stamp_svg() if is_sold else ''))
-        names.append('<span data-name="%s">%s</span>' % (sid, tr(None, table=SPOT_NAME[sid])))
-    left, total = len(free), len(ids)
-    exmark = ('<span class="exmark"><span class="ex-own"%s>%s</span><span class="ex-from"%s>%s</span></span>') % (
-        '' if first['id'] == ex_id else ' hidden', tr('ex_own'), ' hidden' if first['id'] == ex_id else '', tr('ex_from', {'n': '<b class="exn">%d</b>' % num[ex_id]}))
-    mine = ('<span class="mine"%s><span class="pic" style="--vw:%s"><img class="mine-img" src="../%s/%s.webp" width="%d" height="%d" alt="" decoding="async"></span><small>%s</small></span>') % (
-        '' if first['id'] != ex_id else ' hidden', vw, SPOTS_DIR, first['id'], CROP_W, CROP_W, tr('your_spot'))
-    tg = tag('<small class="t-your" hidden>%s</small><b class="t-n">%s</b><i class="t-yours" hidden></i><small class="t-meta"><span class="t-lim">%s</span> · %s</small>' % (
-        tr('your'), tr(None, table=SPOT_NAME[first['id']]), lim0, tr('days', {'n': str(DAYS)})), ' t-stage')
-    stage = ('<div class="col-pic"><p class="kicker">%s</p><h1>%s</h1>'
-             '<div class="stage"><span class="print"><img class="ex-img" src="../%s/%s" width="640" height="640" alt="%s" decoding="async" fetchpriority="high"></span>%s%s%s</div></div>') % (
-        tr('hall1'), tr('insc'), SPOTS_DIR, ex_file, esc(plain('alt_ba' if first['type'] == 'name' else 'alt_pair', 'hy')), exmark, mine, tg)
-    name_one = ('<div class="namebox g-name"%s>%s<input id="n1" name="n1" type="text" maxlength="%d" autocomplete="off" autocapitalize="characters" spellcheck="false" '
-                'enterkeyhint="go" aria-labelledby="nl"><small class="cnt" aria-hidden="true"></small></div>') % (
-        ' hidden' if first['type'] == 'couple' else '', ICO_PEN, first['max_len'] if first['type'] == 'name' else NAME_MAX_LIMIT)
-    name_two = ('<div class="namebox g-couple"%s>%s<input id="na" name="na" type="text" maxlength="2" autocomplete="off" autocapitalize="characters" spellcheck="false" '
-                'enterkeyhint="next" aria-labelledby="nl" aria-describedby="hc"><span class="plus" aria-hidden="true">+</span>'
-                '<input id="nb" name="nb" type="text" maxlength="2" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go" aria-labelledby="nl" aria-describedby="hc">'
-                '<small id="hc" class="hc">%s</small></div>') % (' hidden' if first['type'] != 'couple' else '', ICO_PEN, tr('hint_couple'))
+        dots.append(
+            '<button type="button" class="spot%s" data-spot="%s" data-type="%s" data-max="%d" data-n="%d" data-ex="%s" data-exn="%d" data-mat="%s" data-pos="%s" aria-pressed="%s" aria-label="%s"%s>%s</button>' % (
+                ' sold' if is_sold else '', sid, s['type'], s['max_len'], num[sid], f, num[own], SPOT_MAT.get(sid, 'stone'), ex2_pos(own),
+                'true' if s is first and not is_sold else 'false', esc(aria), ' disabled' if is_sold else '', stamp_svg() if is_sold else ''))
+    mats = ''.join('<button type="button" data-mat="%s"%s>%s<small>%d</small></button>' % (
+        m, '' if any(SPOT_MAT.get(s['id'], 'stone') == m for s in free) else ' disabled', tr(m), sum(1 for s in spots['spots'] if SPOT_MAT.get(s['id'], 'stone') == m)) for m in MATS)
+    f0, own0 = ex2_of(first['id'])
+    card = ('<div class="stage"><article class="card">'
+            '<div class="ph"><img class="ex" src="../%s/%s" width="%d" height="%d" alt="%s" decoding="async" fetchpriority="high" style="%s"><span class="soldmark" hidden>%s</span></div>'
+            '<div class="band"><label class="tag"><i class="hole"></i><span class="tl"><span class="l-name">%s</span><span class="l-two" hidden>%s</span></span>'
+            '<input id="nm" class="nm" type="text" maxlength="%d" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go" aria-label="%s">'
+            '<span class="nmv nm" aria-hidden="true"></span><i class="fx"></i></label>'
+            '<p class="cap"><span class="ex-own">%s</span><span class="ex-from" hidden>%s</span></p></div>'
+            '</article></div>') % (
+        SPOTS_DIR, f0, EX2_W, EX2_H, esc(plain('alt_ex', 'hy').replace('{where}', SPOT_NAME[first['id']][0])), ex2_pos(own0), tr('sold'),
+        tr('name'), tr('letters'), first['max_len'] if first['type'] == 'name' else 2, esc(plain('name', 'hy')),
+        tr('ex_own'), tr('ex_from', {'n': '<b class="exn">%d</b>' % num[own0]}))
     ph = ' '.join('data-ph-%s="%s"' % (l, esc(plain('ph_name', l))) for l in LANGS)
-    side = ('<div class="col-side">'
-            '<div class="lbl"><span>%s</span><small class="free">%s</small></div>'
-            '<div class="strip" role="group" aria-label="%s">%s</div>'
-            '<form class="names" novalidate %s>'
-            '<div class="lbl"><span id="nl"><span class="l-name"%s>%s</span><span class="l-two"%s>%s</span></span><small class="lim">%s</small></div>%s%s'
-            '<p class="bad" hidden>%s</p><p class="need" hidden><span class="nd-name">%s</span><span class="nd-two" hidden>%s</span></p></form>'
-            '<div class="cta"><a class="btn" href="/pay/?src=%s">%s</a><p class="note">%s</p></div></div>') % (
-        tr('place'), tr('free', {'left': str(left), 'total': str(total)}) if left else tr('none_free'), esc(plain('place', 'hy')), ''.join(pols),
-        ph, ' hidden' if first['type'] == 'couple' else '', tr('name'), ' hidden' if first['type'] != 'couple' else '', tr('letters'), lim0,
-        name_one, name_two, tr('bad'), tr('need'), tr('need_two'), src, tr('cta'), tr('cta_note'))
-    dict_ = ('<div class="dict" hidden>%s<span data-k="lim">%s</span><span data-k="lim_two">%s</span>'
-             '<span data-k="stone">%s</span><span data-k="wood">%s</span><span data-k="alt_name">%s</span><span data-k="alt_pair">%s</span></div>') % (
-        ''.join(names), tr('lim', {'n': '#'}), tr('lim_two'), tr('stone'), tr('wood'), tr('alt_ba'), tr('alt_pair'))
-    body = ('<body data-page="insc" data-src="%s"%s>\n<div class="wrap">\n%s<main class="prod">%s%s</main>\n%s%s</div>\n') % (
-        src, ' data-soldout' if not free else '', top(), stage, side, dict_, foot())
+    sec = ('<main class="scr" id="spot" %s>'
+           '<div class="s-head"><p class="eyebrow"><span>%s</span><span class="of"></span></p>'
+           '<h1 class="s-title"><span class="no"></span> <span class="sn"></span></h1><div class="mats">%s</div></div>'
+           '%s'
+           '<div class="pager"><button type="button" class="arr prev" aria-label="‹">‹</button><div class="dots" role="group" aria-label="%s">%s</div>'
+           '<button type="button" class="arr next" aria-label="›">›</button></div>'
+           '<p class="s-meta"></p><p class="need" hidden><span class="nd-name">%s</span><span class="nd-two" hidden>%s</span></p><p class="bad" hidden>%s</p>'
+           '<a class="btn cta" href="/pay/?src=%s">%s</a>'
+           '<p class="fine"><small class="free">%s</small> · %s</p></main>') % (
+        ph, tr('hall1'), mats, card, esc(plain('place', 'hy')), ''.join(dots),
+        tr('need'), tr('need_two'), tr('bad'), src, tr('cta'),
+        tr('free', {'left': str(len(free)), 'total': str(total)}) if free else tr('none_free'), tr('pay_s'))
+    dict_ = ('<div class="dict" hidden>%s<span data-k="of">%s</span><span data-k="lim">%s</span><span data-k="lim2">%s</span><span data-k="days">%s</span>'
+             '<span data-k="alt_ex">%s</span>%s</div>') % (
+        ''.join('<span data-name="%s">%s</span>' % (sid, tr(None, table=SPOT_NAME[sid])) for sid in ids),
+        tr('of', {'n': '#', 'total': str(total)}), tr('lim', {'n': '#'}), tr('lim2'), tr('days', {'n': str(DAYS)}), tr('alt_ex', {'where': '#'}),
+        ''.join('<span data-k="m_%s">%s</span>' % (m, tr('m_' + m)) for m in MATS))
+    body = ('<body data-page="insc" class="v1" data-src="%s"%s>\n<div class="app">\n%s%s\n%s</div>\n') % (
+        src, ' data-soldout' if not free else '', bar(), sec, dict_)
     title = 'Չկա · %s' % plain('insc', 'hy')
-    return head(title, plain('desc', 'hy'), snippet, v, url='https://chka.am/buy') + body + script(v)
+    return head(title, plain('desc', 'hy'), snippet, v, url='https://chka.am/buy', css='sale-v1') + body + script(v)
 
 
 # ---------------- /w: обои ----------------
@@ -491,24 +556,35 @@ def pay(snippet, v, spots, sold):
 
 
 def thanks(snippet, v):
+    """«Спасибо» V1: свидетельство о надписи (имя пером — на бумаге свидетельства, не на рисунке), место, срок, сургуч; обои — свой текст (?item=w / последний выбор)."""
     title = 'Չկա · %s' % plain('th_h', 'hy')
     attrs = ' '.join('data-title-%s="%s" data-text-%s="%s"' % (l, esc(plain('share_t', l)), l, esc(plain('share_x', l))) for l in LANGS)
+    info = ''.join('<span data-spot="%s" data-ex="%s" data-pos="%s" data-mat="%s">%s</span>' % (
+        sid, ex2_of(sid)[0], ex2_pos(ex2_of(sid)[1]), SPOT_MAT.get(sid, 'stone'), tr(None, table=SPOT_NAME[sid])) for sid in WHERE)
+    mats = ''.join('<span data-k="m_%s">%s</span>' % (m, tr('m_' + m)) for m in MATS)
+    when = '<b class="when" data-days="%d">…</b>' % DAYS
     body = (
-        '<body data-page="thanks">\n<div class="wrap">\n%s<main class="center"><div class="paper-card">\n<h1>%s</h1>\n'
-        '<div class="th-insc"><p>%s</p>\n<p class="th-sel" hidden><span>%s</span> <b></b></p></div>\n'
-        '<div class="th-w" hidden><p>%s</p></div>\n'
-        '<div class="th-act"><button type="button" class="btn ghost" data-share data-url="%s" %s><span class="lbl">%s</span><span class="ok">%s</span></button>'
-        '<a class="more" href="/shop/">%s</a></div>\n</div></main>\n%s</div>\n'
-    ) % (top(back=False), tr('th_h'), tr('th_p', {'date': '<b class="when" data-days="%d">…</b>' % DAYS}), tr('th_sel'), tr('th_w'),
-         SHARE_URL, attrs, tr('share'), tr('copied'), tr('th_back'), foot())
-    return head(title, plain('th_h', 'hy'), snippet, v) + body + script(v)
+        '<body data-page="thanks" class="v1">\n<div class="app">\n%s<main class="scr" id="thanks">'
+        '<div class="t-head"><p class="eyebrow">%s</p><h1 class="t-title">%s</h1></div>'
+        '<article class="cert th-insc"><p class="c-museum">%s</p><p class="c-kind">%s</p>'
+        '<div class="c-name nm" hidden></div><p class="c-lead" hidden>%s</p>'
+        '<div class="c-place" hidden><span class="c-pic"><img class="c-img" alt="" decoding="async"><span class="c-ex">%s</span></span><div><b class="c-sn"></b><span class="c-mat"></span></div></div>'
+        '<p class="c-gen">%s</p><p class="c-when" hidden>%s</p><p class="c-mail">%s</p><i class="seal"><b>Չկա</b></i></article>'
+        '<div class="th-w cert" hidden><p class="c-museum">%s</p><p>%s</p></div>'
+        '<p class="bonus th-b">%s</p>'
+        '<div class="t-btns"><button type="button" class="cta" data-share data-url="%s" %s><span class="lbl">%s</span><span class="ok">%s</span></button>'
+        '<a class="t-back" href="/shop/">%s</a></div></main>\n'
+        '<div class="dict" hidden>%s%s</div>\n</div>\n'
+    ) % (bar(back=False), tr('paid'), tr('th_h'), tr('museum'), tr('cert'), tr('lead'), tr('ex_own'), tr('th_p', {'date': when}), tr('when', {'d': when}), tr('mail'),
+         tr('museum'), tr('th_w'), tr('bonus'), SHARE_URL, attrs, tr('share'), tr('copied'), tr('th_back'), info, mats)
+    return head(title, plain('th_h', 'hy'), snippet, v, css='sale-v1') + body + script(v)
 
 
 def build(sale, snippet, root=ROOT, sold=None, spots=None):
     """{папка: html} — все страницы лавки. sold — проданные места (по умолчанию из building.json), spots — из assets/spots/spots.json."""
     spots = spots or load_spots(root)
     sold = check_sold(sale, sold_from_building() if sold is None else sold, spots)
-    v = {'css': asset_v('assets/sale.css', root), 'js': asset_v('assets/sale.js', root)}
+    v = {'sale': asset_v('assets/sale.css', root), 'sale-v1': asset_v('assets/sale-v1.css', root), 'js': asset_v('assets/sale.js', root)}
     sale = dict(sale, left=len(spots['spots']) - len(sold))
     out = {'shop': page_shop(sale, snippet, v)}
     out.update({f: page_insc(f, sale, snippet, v, spots, sold) for f in CHANNELS})
@@ -519,7 +595,7 @@ def build(sale, snippet, root=ROOT, sold=None, spots=None):
 
 
 def hy_lines():
-    rows = ['%-12s %s\n%-12s ↳ %s' % (k, val[0], '', val[1]) for k, val in STR.items()]
+    rows = ['%-12s %s%s\n%-12s ↳ %s' % (k, val[0], '   [ВЫЧИТАТЬ — новое V1]' if k in HY_NEW else '', '', val[1]) for k, val in STR.items()]
     rows += ['spot %-7s %s\n%-12s ↳ %s' % (k, val[0], '', val[1]) for k, val in SPOT_NAME.items()]
     rows += ['frame %-6s %s\n%-12s ↳ %s' % (k, val[0], '', val[1]) for k, val in FRAMES.items()]
     return '\n'.join(rows)
@@ -557,6 +633,25 @@ def import_shop(root=ROOT):
     og.save(out / WALL_OG, 'JPEG', quality=82, optimize=True)
     for f in sorted(out.iterdir()):
         print('%-28s %6.1f КБ' % (f.relative_to(root), f.stat().st_size / 1024))
+
+
+def import_examples(src, root=ROOT):
+    """Один раз: примеры резьбы V1 (рисунки Gemini 1100×900, _private/g-out/rezba2) → assets/spots/ex2-<место>.webp в родном размере
+    (без увеличения и правок — только перекодирование), каждый ≤ 200 КБ (качество снижается, пока не влезет)."""
+    from PIL import Image
+    src = Path(src)
+    out = root / SPOTS_DIR
+    for sid, fn in EX2_SRC.items():
+        im = Image.open(src / fn).convert('RGB')
+        if im.size != (EX2_W, EX2_H):
+            raise SystemExit('СТОП: %s — %dx%d, ждём %dx%d (фокус EX2_FOCUS меряли на этом размере)' % (fn, im.width, im.height, EX2_W, EX2_H))
+        f, q = out / ex2_name(sid), 86
+        while True:
+            im.save(f, 'WEBP', quality=q, method=6)
+            if f.stat().st_size <= 190 * 1024 or q <= 50:
+                break
+            q -= 4
+        print('%-28s %6.1f КБ q=%d' % (f.relative_to(root), f.stat().st_size / 1024, q))
 
 
 def import_spots(src, root=ROOT):
@@ -669,6 +764,7 @@ def main():
     ap.add_argument('--hy-lines', metavar='FILE', help='выгрузить армянские строки на вычитку')
     ap.add_argument('--import-spots', metavar='DIR', help='картинки assets/spots/ из work/money/spots (один раз)')
     ap.add_argument('--import-shop', action='store_true', help='картинки обоев assets/shop/ из пака и превью товара (один раз)')
+    ap.add_argument('--import-examples', metavar='DIR', help='примеры резьбы V1 assets/spots/ex2-*.webp из рисунков Gemini (_private/g-out/rezba2; один раз)')
     ap.add_argument('--out', metavar='DIR', help='пробная сборка в DIR (только html и spots.json; главная не пишется)')
     ap.add_argument('--demo-sold', metavar='ID', action='append', default=[], help='с --out: отметить место проданным (только для снимков)')
     a = ap.parse_args()
@@ -681,6 +777,9 @@ def main():
         return
     if a.import_shop:
         import_shop()
+        return
+    if a.import_examples:
+        import_examples(a.import_examples)
         return
     if a.demo_sold and not a.out:
         raise SystemExit('СТОП: --demo-sold только вместе с --out (building.json не трогаем)')
