@@ -42,9 +42,10 @@ E2.Spots = (function () {
     var w = pop.offsetWidth, h = pop.offsetHeight;
     var by = Math.max(a.y + 11, r[0] - 16);   // под точкой, но не в вырезе (точка сама может стоять под Dynamic Island)
     var above = a.y - gap - h >= r[0], below = !above && by + 16 + h <= r[1], center = !above && !below;
-    var x = center ? cssW / 2 : a.x, left = x - w / 2, cl = E2.clamp(left, 8, Math.max(8, cssW - 8 - w));
+    var sx = document.getElementById('stage').getBoundingClientRect().left;   // e2.0.26: на ПК сцена — столбик по центру, точка — в её координатах
+    var x = center ? cssW / 2 : a.x + sx, left = x - w / 2, cl = E2.clamp(left, 8, Math.max(8, cssW - 8 - w));
     pop.classList.toggle('below', below); pop.classList.toggle('center', center);
-    pop.style.left = x + 'px'; pop.style.top = (center ? (r[0] + r[1]) / 2 : below ? by : a.y - 11) + 'px';
+    pop.style.left = x + 'px'; pop.style.top = (center ? (r[0] + r[1]) / 2 : below ? by : a.y - 11) + 'px';     // сцена от верха экрана: y — тот же
     pop.style.setProperty('--shift', (cl - left) + 'px');
   }
   function open(a) {

@@ -1,7 +1,7 @@
-/* chka.am — движок e2 e2.0.25. СОБРАННЫЙ ФАЙЛ: не править. Исходники — e2/src/, сборка — tools/build_engine.py. */
+/* chka.am — движок e2 e2.0.26. СОБРАННЫЙ ФАЙЛ: не править. Исходники — e2/src/, сборка — tools/build_engine.py. */
 (function () {
 'use strict';
-var E2 = { version: 'e2.0.25', fx: [], effect: function (e) { E2.fx.push(e); return e; } };
+var E2 = { version: 'e2.0.26', fx: [], effect: function (e) { E2.fx.push(e); return e; } };
 window.E2 = E2;
 
 // ===== core/util.js =====
@@ -280,24 +280,60 @@ E2.GL = (function () {
 // Замер fps идёт по НАСТОЯЩИМ часам (E2.Clock.real) и на картинку не влияет; под виртуальным временем (?vt=1) ступень не меняется.
 // Ступень задаёт плотность пикселей, «дыхание» камеры, число частиц осадков (fx/weather.js) и небо: на минимальной теней облаков нет (fx/sky.js).
 // Ветер и актёры встанут в этот порядок с их появлением (П3, П6).
+// e2.0.26 (отзыв Нарека 21.11 на e2.0.25: «полдень ужасный везде — размыто и ярко на всех кадрах»): fps окна считался СРЕДНИМ — разовые
+// подвисания (загрузка кадров и ночных рисунков, сборка куска ночного шоу 200 мс) давали «медленное окно», два таких — ступень вниз, и НАВСЕГДА:
+// на min холст в 1 точку на точку CSS (на iPhone ×3 — мыло) и без теней облаков (ярче). Теперь окно меряется МЕДИАНОЙ времени кадра
+// (подвисание — выброс, его не видно; медленно — только когда медленный каждый второй кадр), «медленно» — ниже min(45, 0,8 × лучшей частоты
+// этого устройства), и ступень возвращается вверх после WARM_UP быстрых окон подряд (≥ 0,85 лучшей частоты этого устройства; не чаще MAX_UP
+// раз за заход — без качелей). Замер начинается, когда загружено всё (data-e2="all"), и первые GRACE окон — разгон без решений: подготовка
+// шести кадров и их ночных рисунков — несколько секунд честно медленных кадров, и e2.0.25 уходил на min ещё до первого взгляда.
+// ?break=perf-mean — e2.0.25. Логика — make(): одна и та же для страницы (настоящие часы) и для гейта G19 (E2.Perf.sim — синтетические
+// времена кадров: живое время машины проверки гуляет 40–57 к/с и врёт в обе стороны).
 E2.Perf = (function () {
   var TIERS = { full: { dpr: 2 }, lite: { dpr: 1.5 }, min: { dpr: 1 } }, ORDER = ['full', 'lite', 'min'];
-  var forced = E2.query('tier'), tier = TIERS[forced] ? forced : 'full', auto = !TIERS[forced] && E2.query('perf') !== '0' && !E2.Clock.virtual;
-  var n = 0, t0 = 0, low = 0, best = 0, minFps = 45, onChange = null;
+  var forced = E2.query('tier'), auto = !TIERS[forced] && E2.query('perf') !== '0' && !E2.Clock.virtual;
+  function make(old, tier0, onSet) {   // old — алгоритм e2.0.25; onSet(tier) — ступень сменилась
+    var WARM_UP = 3, MAX_UP = 2, GRACE = 2, seen = 0, minFps = 45;
+    var tier = tier0, n = 0, t0 = 0, tl = 0, low = 0, high = 0, ups = 0, best = 0, dts = [], hist = [];
+    function set(t) { tier = t; low = 0; high = 0; if (onSet) onSet(tier); }
+    return {
+      tier: function () { return tier; },
+      // раз в кадр: t — настоящее время (мс), loaded — всё загружено; окно 2,5 с; два медленных окна подряд — ступень вниз
+      frame: function (t, loaded) {
+        if (!old && !loaded) { t0 = 0; return; }     // ещё грузится — не мерить
+        if (!t0) { t0 = t; tl = t; n = 0; dts.length = 0; return; }
+        n++; dts.push(t - tl); tl = t;
+        if (t - t0 < 2500) return;
+        var fps;
+        if (old) fps = n * 1000 / (t - t0);
+        else { dts.sort(function (a, b) { return a - b; }); fps = 1000 / Math.max(1, dts[dts.length >> 1]); }
+        t0 = t; n = 0; dts.length = 0;
+        if (fps > best) best = fps;
+        hist.push(Math.round(fps)); if (hist.length > 16) hist.shift();
+        if (!old && ++seen <= GRACE) return;
+        var floor = best < 35 ? 24 : (old ? minFps : Math.min(minFps, best * 0.8));   // iPhone в энергосбережении держит 30 — это норма
+        if (fps < floor) { high = 0; if (++low >= 2 && tier !== 'min') set(ORDER[ORDER.indexOf(tier) + 1]); }
+        else {
+          low = 0;
+          if (!old && tier !== 'full' && ups < MAX_UP && fps >= best * 0.85 && ++high >= WARM_UP) { ups++; set(ORDER[ORDER.indexOf(tier) - 1]); }
+        }
+      },
+      debug: function () { return { tier: tier, best: +best.toFixed(1), ups: ups, hist: hist.slice() }; }
+    };
+  }
+  var onChange = null, P = make(E2.brk('perf-mean'), TIERS[forced] ? forced : 'full', function (t) { if (onChange) onChange(t); });
   return {
-    tier: function () { return tier; },
-    dpr: function () { return Math.min(window.devicePixelRatio || 1, TIERS[tier].dpr); },
+    tier: function () { return P.tier(); },
+    dpr: function () { return Math.min(window.devicePixelRatio || 1, TIERS[P.tier()].dpr); },
     onChange: function (fn) { onChange = fn; },
-    frame: function () {                     // раз в кадр; окно 2,5 с; два медленных окна подряд — ступень вниз
-      if (!auto) return;
-      var t = E2.Clock.real();
-      if (!t0) { t0 = t; n = 0; return; }
-      n++;
-      if (t - t0 < 2500) return;
-      var fps = n * 1000 / (t - t0); t0 = t; n = 0;
-      if (fps > best) best = fps;
-      var floor = best < 35 ? 24 : minFps;   // iPhone в энергосбережении держит 30 — это норма, ступень не снижаем
-      if (fps < floor) { if (++low >= 2 && tier !== 'min') { low = 0; tier = ORDER[ORDER.indexOf(tier) + 1]; if (onChange) onChange(tier); } } else low = 0;
+    frame: function () { if (auto) P.frame(E2.Clock.real(), document.documentElement.getAttribute('data-e2') === 'all'); },
+    debug: function () { var d = P.debug(); d.auto = auto; return d; },
+    // проверки (G19 «ступень»): прогнать ту же логику по синтетическим временам кадров. seq — [[мс на кадр, сколько кадров, загружено?], …];
+    // ?break=perf-mean — алгоритм e2.0.25. Возвращает ступень в конце и её смены.
+    sim: function (seq) {
+      var ch = [], S = make(E2.brk('perf-mean'), 'full', function (t) { ch.push(t); }), t = 1000;
+      seq.forEach(function (q) { for (var i = 0; i < q[1]; i++) { t += q[0]; S.frame(t, q[2] !== false); } });
+      return { tier: S.tier(), changes: ch, debug: S.debug() };
     }
   };
 })();
@@ -568,6 +604,10 @@ E2.Stage = (function () {
     init: function (c, effects, el) {
       cfg = c; fx = effects; G = E2.GL; stageEl = el; S.cfg = cfg; S.still = E2.query('still') === '1';
       natW = cfg.look.frameSize[0]; natH = cfg.look.frameSize[1];
+      // e2.0.26: ширина сцены — не больше кадра, вписанного по высоте экрана (page.html, --e2-ar). ?break=fit-cover — e2.0.25: на ПК «cover»
+      // по ширине, кадр втрое выше экрана (красный случай G19 «экран»)
+      document.documentElement.style.setProperty('--e2-ar', (natW / natH).toFixed(4));
+      if (E2.brk('fit-cover')) document.body.classList.add('fit-old');
       canvas = document.createElement('canvas'); canvas.id = 'gl'; el.appendChild(canvas);
       gl = G.init(canvas);
       if (!gl) throw new Error('нет WebGL');
@@ -1969,8 +2009,30 @@ E2.effect({
     }
     var R = new Float32Array(n * 3), bv = this.blur(ver, w, h, this.C.toneBlurPx), bd = this.blur(day, w, h, this.C.toneBlurPx);
     for (var i = 0; i < n * 3; i++) R[i] = E2.clamp(bv[i] / Math.max(bd[i], 8), 0, 1.6);
-    st.versions[kind] = { base: base, ch: ch, R: R, out: new Uint8Array(n * ch), tex: kind === 'night' ? entry.nb : entry.sb };
+    var L = this.lin(day, ver, w, h, this.C.toneBlurPx, bd, bv);
+    st.versions[kind] = { base: base, ch: ch, R: R, Ga: L.a, Ga2: L.a2, Gb: L.b, out: new Uint8Array(n * ch), tex: kind === 'night' ? entry.nb : entry.sb };
     st.dirty = true;
+  },
+  // Местная линейная связь «дневной рисунок → рисунок версии» по каждому каналу (управляемый фильтр, окно rad): версия ≈ a·день + b.
+  // e2.0.26, отзыв Нарека 21.11 на e2.0.25: «ночью пара двигается, но как мёртвые — цвет кожи и одежды застыл». Было: движущийся пиксель
+  // героя = ролик × (размытая версия / размытый день) — одно отношение на окно, где мостовая перевешивает лицо и куртку: кожа и коричневая
+  // куртка ночью уходили в общий серо-синий. Связь a·x + b переносит в ночь каждый тон так, как его перевёл художник в ночном рисунке
+  // (кожа — в ночную кожу, мостовая — в мокрую ночную мостовую), а на неподвижном месте даёт сам ночной рисунок. EPS — шум штриха (0..255²).
+  // Два наклона: a — чистая связь (неподвижное: «рисунок версии + a·(ролик − день)» — дрожь штриха Veo не серит ночной рисунок героя);
+  // a2 (и b под него) — стянутая к отношению версия/день: на ровном окне чистая связь вырождается в константу, и сдвинувшееся (голова поверх
+  // стены) теряло бы контраст — «прозрачный» (G17). Только для героя, который ночью живёт на ДНЕВНОМ ролике (fromDay): дождь, снег, свой
+  // ночной ролик — прежний тон (с чистой связью будка и зонт в дождь гасли ночью, G16).
+  LIN_EPS: 100,
+  lin: function (I, P, w, h, rad, mI, mP) {
+    var n3 = I.length, II = new Float32Array(n3), IP = new Float32Array(n3), i;
+    for (i = 0; i < n3; i++) { II[i] = I[i] * I[i]; IP[i] = I[i] * P[i]; }
+    var mII = this.blur(II, w, h, rad), mIP = this.blur(IP, w, h, rad), a = new Float32Array(n3), a2 = new Float32Array(n3), b = new Float32Array(n3);
+    for (i = 0; i < n3; i++) {
+      var va = mII[i] - mI[i] * mI[i], cv = mIP[i] - mI[i] * mP[i], r0 = E2.clamp(mP[i] / Math.max(mI[i], 8), 0, 1.6);
+      var k = E2.clamp(cv / (va + this.LIN_EPS), 0, 1.6), k2 = E2.clamp((cv + this.LIN_EPS * r0) / (va + this.LIN_EPS), 0, 1.6);
+      a[i] = k; a2[i] = k2; b[i] = mP[i] - k2 * mI[i];
+    }
+    return { a: this.blur(a, w, h, rad), a2: this.blur(a2, w, h, rad), b: this.blur(b, w, h, rad) };
   },
   blur: function (a, w, h, rad) {   // два прохода скользящего среднего по строкам и столбцам (≈ гаусс), 3 канала
     var b = new Float32Array(a.length), t = new Float32Array(a.length), pass, x, y, c, k;
@@ -1997,6 +2059,7 @@ E2.effect({
     // С e2.0.20 ролик пишется в ночной рисунок непрозрачно (пиксель ролика в тоне версии, compose) — призрака нет, и ночью идёт ТОТ ЖЕ дневной
     // ролик в ночном тоне. ?break=actors-nightdrawing — старое (герой ночью замер; красный случай G10).
     var fromDay = slot === 'night' && (p === undefined || p === 'drawing') && !E2.brk('actors-nightdrawing');
+    A.fromDay = fromDay;
     if (slot === 'night' && (p === undefined || p === 'drawing')) p = fromDay ? m.day : 'drawing';
     if ((slot === 'rain' || slot === 'snow') && p === undefined) p = m.day;     // погоды у героя нет — живёт как днём
     if (p === 'drawing' || !p) return [];
@@ -2108,21 +2171,21 @@ E2.effect({
     o.set(st.base);
     var layers = [];
     if (!st.off) st.actors.forEach(function (A) {     // ?off=actors — рисунок как есть (замеры сравнивают один момент с героями и без: веса не трогаем)
-      if (A.prev && A.pw > 0.002) layers.push([A.prev, A.pw]);
-      if (A.cur && A.cw > 0.002) layers.push([A.cur, A.cw]);
+      if (A.prev && A.pw > 0.002) layers.push([A.prev, A.pw, A.fromDay]);
+      if (A.cur && A.cw > 0.002) layers.push([A.cur, A.cw, A.fromDay]);
     });
     var vers = [];
-    if (tod) { if (st.versions.sunset && tod.state.sun > 0.002 && f.sb) vers.push(st.versions.sunset); if (st.versions.night && tod.state.night > 0.002 && f.nb) vers.push(st.versions.night); }
+    if (tod) { if (st.versions.sunset && tod.state.sun * (1 - tod.state.night) > 0.002 && f.sb) vers.push(st.versions.sunset); if (st.versions.night && tod.state.night > 0.002 && f.nb) vers.push(st.versions.night); }
     if (E2.brk('actors-version')) vers = [];     // красный случай G16 (баг e1.62, будка Погоса 16.11): герой не пишется в закатный и ночной рисунок
     vers.forEach(function (Q) { Q.out.set(Q.base); });
-    var D = st.dfull, relight = !E2.brk('actors-nightclip'), RL = this.RELIGHT, rk = 1 / (RL[1] - RL[0]);
+    var D = st.dfull, relight = !E2.brk('actors-nightclip'), ratio = E2.brk('actors-ratio'), RL = this.RELIGHT, rk = 1 / (RL[1] - RL[0]);
     // Тон в закатный и ночной рисунок (e2.0.20, отзыв Нарека 19.11 «собака ночью: чёрная тень у головы, местами прозрачная»). Было только
     // «версия + (ролик − день) × (версия / день)»: оно переносит лишь ОТЛИЧИЕ, а ночной рисунок держит собаку в позе рисунка. Голова поднялась
     // над стеной → отличие «голова − стена» почти 0 → ночью голова = стена («прозрачная»); где лежала голова рисунка → «стена − собака» < 0 →
     // тёмный след («чёрная тень»). Теперь, где ролик заметно отличается от дневного рисунка (герой пришёл или ушёл), берётся сам пиксель ролика
     // в тоне версии: ролик × (версия / день, размыто) — герой непрозрачен по силуэту, а ушедший — открывает стену в ночном свете; где ролик = рисунку,
     // остаётся прежняя формула (ошибка 0 — ровно рисунок версии). Доля — плавно по отличию RELIGHT. ?break=actors-nightclip — старая формула (красный случай G16).
-    function lay(src, bx, bw, alpha, k) {   // один слой героя: src — RGBA своего прямоугольника, alpha(p) — непрозрачность точки 0..1
+    function lay(src, bx, bw, alpha, k, lin) {     // lin — тон местной связью (герой ночью на дневном ролике, e2.0.26)   // один слой героя: src — RGBA своего прямоугольника, alpha(p) — непрозрачность точки 0..1
       var ya = Math.max(0, bx[1]), yb = Math.min(st.h, bx[3]), xa = Math.max(0, bx[0]), xb = Math.min(w, bx[2]), rw = xb - xa, dm = null;
       if (vers.length && relight && rw > 0 && yb > ya) {
         // отличие «ролик − дневной рисунок» — наибольшее в окрестности 3×3: версия может стоять на 1 px в стороне от дня (G9 допускает 1 px),
@@ -2148,8 +2211,10 @@ E2.effect({
         for (var vi = 0; vi < vers.length; vi++) {
           var Q = vers[vi], ch = Q.ch, R = Q.R, B = Q.base, O = Q.out;
           for (c = 0; c < 3; c++) {
-            var rq = R[q * 3 + c], tg = B[q * ch + c] + (src[s4 + c] - D[q * 3 + c]) * rq;
-            if (kd > 0) tg += (src[s4 + c] * rq - tg) * kd;
+            // ?break=actors-ratio — e2.0.25 (ролик × размытое отношение: «мёртвый» серый цвет героя ночью, красный случай G19 «тон»)
+            // ?break=actors-ratio — везде e2.0.25 (ролик × размытое отношение: «мёртвый» серый цвет пары ночью, красный случай G19 «тон»)
+            var qc = q * 3 + c, L = lin && !ratio, rq = L ? Q.Ga[qc] : R[qc], tg = B[q * ch + c] + (src[s4 + c] - D[qc]) * rq;
+            if (kd > 0) tg += ((L ? src[s4 + c] * Q.Ga2[qc] + Q.Gb[qc] : src[s4 + c] * R[qc]) - tg) * kd;
             O[q * ch + c] = Math.max(0, Math.min(255, tg * a + O[q * ch + c] * b1));
           }
         }
@@ -2157,8 +2222,8 @@ E2.effect({
     }
     layers.forEach(function (L) {   // картинка героя (погода, поза), поверх неё — ролик по маске
       var V = L[0], k = L[1], img = V.img, vd = V.vdata, m = V.mask;
-      if (img) lay(img, V.ibox, V.iw, function (p) { return img[p * 4 + 3] / 255; }, k);
-      if (V.cfg.video && vd && m) lay(vd, V.box, V.bw, function (p) { return m[p] / 255; }, k);
+      if (img) lay(img, V.ibox, V.iw, function (p) { return img[p * 4 + 3] / 255; }, k, L[2]);
+      if (V.cfg.video && vd && m) lay(vd, V.box, V.bw, function (p) { return m[p] / 255; }, k, L[2]);
     });
     var gl = E2.GL.gl();
     gl.activeTexture(gl.TEXTURE0);
@@ -2239,7 +2304,42 @@ E2.effect({
   // blur — крупная яркость ролика (px кадра), по ней снимается солнце; k — сила (0 — как e2.0.23, 1 — ровный свет); cap — доля тона выше медианы
   // fill, fillLim — сплошность нового: размытие доли «нового» (px кадра) и порог её
   NIGHT_FLAT: { blur: 14, k: 1.0, lim: [0.5, 2.4], cap: 1.1, fill: 7, fillLim: [0.3, 0.6] },
+  ORAD: 32,     // e2.0.26: тон нового из ролика — по окружению вне старого здания, растянутый на столько точек кадра (onState, Ro)
   KEYS: { all: 0, water: 1, white: 2, warm: 3, dark: 4 },
+  // e2.0.26: размытие (как actors.blur: два прохода скользящего среднего) на сетке вдвое реже — ch каналов, радиус rad в точках кадра.
+  // Для крупных карт (тон, доля «нового»): вчетверо меньше точек; читается ближайшей точкой сетки (p → (y>>1, x>>1)).
+  // рамка маски шоу (+ поле BBM px кадра на размытия) и номер точки сетки lp2 внутри неё для каждой точки маски: ночные карты шоу считаются
+  // только в рамке (маска шоу A — колокольня — малая часть куска: размытия по всему куску делали ночь ×9 дня). Один раз на кадр.
+  BBM: 32,
+  ib: function (st) {
+    if (st.ibb && st.ibb.length === st.idx.length) return st.ibb;
+    var w = st.w, x0 = w, y0 = st.h, x1 = 0, y1 = 0, k, p, x, y;
+    for (k = 0; k < st.idx.length; k++) { p = st.idx[k]; x = p % w; y = p / w | 0; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    var M = this.BBM; st.bb = [Math.max(0, x0 - M), Math.max(0, y0 - M), Math.min(w, x1 + 1 + M), Math.min(st.h, y1 + 1 + M)];
+    var w2 = (st.bb[2] - st.bb[0] + 1) >> 1, r = new Int32Array(st.idx.length);
+    for (k = 0; k < r.length; k++) { p = st.idx[k]; r[k] = (((p / w | 0) - st.bb[1]) >> 1) * w2 + (((p % w) - st.bb[0]) >> 1); }
+    return (st.ibb = r);
+  },
+  i2: function (st) {   // для каждой точки маски шоу (st.idx) — номер точки сетки lp2 (вдвое реже); считается один раз
+    if (st.i2 && st.i2.length === st.idx.length) return st.i2;
+    var w = st.w, w2 = (w + 1) >> 1, r = new Int32Array(st.idx.length);
+    for (var k = 0; k < r.length; k++) { var p = st.idx[k]; r[k] = ((p / w | 0) >> 1) * w2 + ((p % w) >> 1); }
+    return (st.i2 = r);
+  },
+  lp2: function (a, W, H, ch, rad, bx) {     // bx — [x0, y0, x1, y1]: только эта рамка картинки W×H (нет — вся)
+    var X0 = bx ? bx[0] : 0, Y0 = bx ? bx[1] : 0, w = bx ? bx[2] - bx[0] : W, h = bx ? bx[3] - bx[1] : H;
+    var w2 = (w + 1) >> 1, h2 = (h + 1) >> 1, d = new Float32Array(w2 * h2 * ch), t = new Float32Array(w2 * h2 * ch), r = Math.max(1, Math.round(rad / 2)), x, y, c, k;
+    for (y = 0; y < h; y++) for (x = 0; x < w; x++) for (c = 0; c < ch; c++) d[((y >> 1) * w2 + (x >> 1)) * ch + c] += a[((Y0 + y) * W + X0 + x) * ch + c] * 0.25;
+    if (w & 1) for (y = 0; y < h2; y++) for (c = 0; c < ch; c++) d[(y * w2 + w2 - 1) * ch + c] *= 2;
+    if (h & 1) for (x = 0; x < w2; x++) for (c = 0; c < ch; c++) d[((h2 - 1) * w2 + x) * ch + c] *= 2;
+    for (var pass = 0; pass < 2; pass++) {
+      for (y = 0; y < h2; y++) for (c = 0; c < ch; c++) { var s = 0, n = 0; for (k = 0; k <= r && k < w2; k++) { s += d[(y * w2 + k) * ch + c]; n++; }
+        for (x = 0; x < w2; x++) { t[(y * w2 + x) * ch + c] = s / n; var ad = x + r + 1, rm = x - r; if (ad < w2) { s += d[(y * w2 + ad) * ch + c]; n++; } if (rm >= 0) { s -= d[(y * w2 + rm) * ch + c]; n--; } } }
+      for (x = 0; x < w2; x++) for (c = 0; c < ch; c++) { s = 0; n = 0; for (k = 0; k <= r && k < h2; k++) { s += t[(k * w2 + x) * ch + c]; n++; }
+        for (y = 0; y < h2; y++) { d[(y * w2 + x) * ch + c] = s / n; ad = y + r + 1; rm = y - r; if (ad < h2) { s += t[(ad * w2 + x) * ch + c]; n++; } if (rm >= 0) { s -= t[(rm * w2 + x) * ch + c]; n--; } } }
+    }
+    return { d: d, w: w2, h: h2 };
+  },
   init: function (cfg) { this.B = cfg; this.C = cfg.effects.show; this.run = null; this.stod = { on: false, base: 0 }; this.cam = { k: 0, C: null, fr: -1 }; this.btnOn = null; this.shade = null; },
   // сколько огней pix держит шейдер (наибольшее у кадров с шоу fx); нет ни одной обработки — шейдер шоу не нужен вовсе
   pn: function (cfg) {
@@ -2392,7 +2492,20 @@ E2.effect({
     for (var i = 0; i < n * 3; i++) R[i] = E2.clamp(bv[i] / Math.max(bd[i], 8), 0, 1.6);
     // общий тон версии по куску (медиана по каналам) — им ночью освещается НОВОЕ из ролика (e2.0.25, см. compose: NIGHT_FLAT)
     var Rg = [0, 1, 2].map(function (c) { var a = []; for (var j = c; j < n * 3; j += 3 * 7) a.push(R[j]); a.sort(function (u, v) { return u - v; }); return a.length ? a[a.length >> 1] : 1; });
-    st.versions[kind] = { base: base, ch: ch, R: R, Rg: Rg, out: new Uint8Array(n * ch), on: false };
+    // e2.0.26 (отзыв Нарека 21.11 на e2.0.25: «после „разрушения“ в шоу остаётся тень здания»): НОВОЕ из ролика (небо на месте снесённой
+    // церкви, новое здание) тонировалось местным R — отношением «версия / день» самой церкви (ночью она светлее неба: фонарь, подсветка),
+    // и на ночном небе проступал силуэт башен. Тон нового — Ro: то же отношение, но только по точкам вне старого здания (альфа слоя здания
+    // днём < 0,1), растянутое внутрь силуэта нормированным размытием (ORAD px кадра); где снаружи точек нет — общий тон Rg.
+    // ?break=show-ghost — e2.0.25 (красный случай G19 «тень снесённого»).
+    var m = new Float32Array(n), vm = new Float32Array(n * 3), dm = new Float32Array(n * 3);
+    for (i = 0; i < n; i++) { var mo = st.base[i * 4 + 3] < 26 ? 1 : 0; m[i] = mo; for (c = 0; c < 3; c++) { vm[i * 3 + c] = ver[i * 3 + c] * mo; dm[i * 3 + c] = day[i * 3 + c] * mo; } }
+    var hm = this.lp2(m, w, h, 1, this.ORAD), hv = this.lp2(vm, w, h, 3, this.ORAD), hdd = this.lp2(dm, w, h, 3, this.ORAD), Ro = new Float32Array(hm.w * hm.h * 3);
+    for (i = 0; i < hm.w * hm.h; i++) for (c = 0; c < 3; c++) Ro[i * 3 + c] = hm.d[i] > 0.03 && hdd.d[i * 3 + c] > 1 ? E2.clamp(hv.d[i * 3 + c] / hdd.d[i * 3 + c], 0, 1.6) : Rg[c];
+    // земля версии под куском (ночью у шейдера там, где шоу стёрло здание): дневная подложка, переведённая в версию одним тоном, — ночью
+    // светлее настоящего ночного неба вокруг; днём это прячет дневная обработка неба, ночью — нет: «тень снесённого». Шоу пишет её само (compose).
+    var gs = kind === 'night' ? (r.ground4 || r.ground) : r.ground, gch = (kind === 'night' && r.ground4) ? 4 : 3, gbase = null;
+    if (gs) { gbase = new Uint8Array(n * gch); for (y = 0; y < h; y++) for (x = 0; x < w; x++) { var go = ((st.y0 + y) * W + st.x0 + x) * gch, gq = (y * w + x) * gch; for (c = 0; c < gch; c++) gbase[gq + c] = gs[go + c]; } }
+    st.versions[kind] = { base: base, ch: ch, R: R, Rg: Rg, Ro: Ro, Rw: hm.w, out: new Uint8Array(n * ch), on: false, gbase: gbase, gch: gch, gout: gbase ? new Uint8ClampedArray(n * gch) : null, gon: false };
     st.dirty = true;
   },
   // вторая программа сцены (с кодом шоу fx): нужна, пока идёт обработка шоу; компилируется заранее, когда зритель встал на кадр с шоу fx
@@ -2613,28 +2726,43 @@ E2.effect({
     // ?break=show-nightdiff — старое «отличие» e2.0.20 (красный случай G17: прозрачно); ?break=show-relight-px — попиксельное отличие (тени).
     var tod = E2.fxGet('tod'), D = st.D, G = st.gd, AC = E2.fxGet('actors'), px1 = E2.brk('show-relight-px'), self = this;
     var RL = px1 ? (AC ? AC.RELIGHT : [24, 64]) : this.RELIGHT_LP.lim, rk = 1 / (RL[1] - RL[0]), LPR = this.RELIGHT_LP.blur;
-    var relight = !E2.brk('show-nightdiff'), dn3 = null, kd3 = null;
+    var relight = !E2.brk('show-nightdiff'), dn3 = null, kd3 = null, slow = E2.brk('show-slow');
     ['sunset', 'night'].forEach(function (kv) {
       var Q = st.versions[kv], tex = kv === 'night' ? f.nb : f.sb;
       if (!Q || !tex) return;
-      var seen = !!tod && (kv === 'night' ? tod.state.night : tod.state.sun) > 0.002, on = vis > 0 && seen && !E2.brk('show-day-only');
+      var seen = !!tod && (kv === 'night' ? tod.state.night : tod.state.sun * (slow ? 1 : 1 - tod.state.night)) > 0.002,     // e2.0.26: закат под полной ночью не виден — не считать
+          on = vis > 0 && seen && !E2.brk('show-day-only');
       if (!on && !Q.on) return;
       var O = Q.out, B = Q.base, ch = Q.ch, R = Q.R, p, p3, c;
       O.set(B);
+      // e2.0.26 (отзыв Нарека 21.11 на e2.0.25: «ночью „Ожить“ — у собаки падает FPS»): карты ниже (день после ролика, «ролик ≠ рисунку»,
+      // крупная яркость, сплошность нового) зависят только от кадра ролика и доли показа — считаются раз на кадр ролика (ключ mk), а не на
+      // каждый вызов (герои под шоу зовут сборку ~25 раз в секунду сами). Размытия — на сетке вдвое реже (lp2) и по одному каналу, где нужен
+      // один: замер e2.0.25 — 207 мс на сборку ночью против 16 мс днём. ?break=show-slow — e2.0.25 (красный случай G19 «шоу ночью»).
+      var mk = st.vT + '|' + vis + '|' + (PS ? PS.showMute : 0);
+      if (on && !dn3 && !slow && st.mk === mk && st.dn3) { dn3 = st.dn3; kd3 = st.kd3; }
       if (on && !dn3) {     // день после ролика по маске шоу и доля «пиксель ролика» — один раз на обе версии
+        st.mk = slow ? null : mk; st.flatK = null;
         var w = st.w, hh = st.h, nn = w * hh, dd = st.dd || (st.dd = new Uint8Array(nn)), dl = st.dl || (st.dl = new Uint8Array(nn));
         dn3 = st.dn3 || (st.dn3 = new Float32Array(nn * 3)); kd3 = st.kd3 || (st.kd3 = new Float32Array(nn));
         dd.fill(0); dl.fill(0);
         var lp = !px1 && !!AC;
-        if (lp) dn3.set(D);      // вне маски шоу день после ролика = дневной рисунок (размытие у края маски не тянет чужое)
+        var BB = self.ib(st) && st.bb, IB = st.ibb;
+        if (lp) dn3.set(slow ? D : D.subarray(BB[1] * w * 3, BB[3] * w * 3), slow ? 0 : BB[1] * w * 3);      // вне маски шоу день после ролика = дневной рисунок (размытие у края маски не тянет чужое); e2.0.26 — только строки рамки
         for (k = 0, n = idx.length; k < n; k++) {
           p = idx[k]; p3 = p * 3; var p4 = p * 4, ia = 1 - o[p4 + 3] / 255, mx = 0;
           for (c = 0; c < 3; c++) { var v = o[p4 + c] + G[p3 + c] * ia; dn3[p3 + c] = v; mx = Math.max(mx, Math.abs(v - D[p3 + c])); }
           dd[p] = Math.min(255, mx);
         }
-        if (lp) {
+        if (lp && slow) {
           var bD = st.Dlp || (st.Dlp = AC.blur(D, w, hh, LPR)), bN = AC.blur(dn3, w, hh, LPR);
           for (k = 0; k < n; k++) { p = idx[k]; p3 = p * 3; dd[p] = Math.min(255, Math.max(Math.abs(bN[p3] - bD[p3]), Math.abs(bN[p3 + 1] - bD[p3 + 1]), Math.abs(bN[p3 + 2] - bD[p3 + 2]))); }
+        } else if (lp) {
+          var hD = st.Dlp2 || (st.Dlp2 = self.lp2(D, w, hh, 3, LPR, BB)), hN = self.lp2(dn3, w, hh, 3, LPR, BB);
+          for (k = 0; k < n; k++) {
+            p = idx[k]; var j3 = IB[k] * 3;
+            dd[p] = Math.min(255, Math.max(Math.abs(hN.d[j3] - hD.d[j3]), Math.abs(hN.d[j3 + 1] - hD.d[j3 + 1]), Math.abs(hN.d[j3 + 2] - hD.d[j3 + 2])));
+          }
         }
         if (relight) {
           for (k = 0; k < n; k++) { p = idx[k]; var x = p % w, m1 = dd[p]; if (x > 0 && dd[p - 1] > m1) m1 = dd[p - 1]; if (x < w - 1 && dd[p + 1] > m1) m1 = dd[p + 1]; dl[p] = m1; }
@@ -2652,7 +2780,25 @@ E2.effect({
       // яркость ролика)^k (NIGHT_FLAT, размытие blur px кадра) × тон версии, не выше медианы тона куска × cap. Закат — с солнцем, как было.
       // ?break=show-nightsun — e2.0.23 (красный случай G17 «дневная тень ночью»).
       var flat = null, Rg = Q.Rg, NF = self.NIGHT_FLAT;
-      if (on && kv === 'night' && relight && !px1 && AC && Rg && !E2.brk('show-nightsun')) {
+      if (on && kv === 'night' && relight && !px1 && AC && Rg && !E2.brk('show-nightsun') && !slow && st.flatK === mk && st.flat) flat = st.flat;
+      else if (on && kv === 'night' && relight && !px1 && AC && Rg && !E2.brk('show-nightsun') && !slow) {   // e2.0.26: то же на сетке вдвое реже, яркость — один канал
+        var nq = st.w * st.h, lu = st.lu || (st.lu = new Float32Array(nq)), W2 = st.w;
+        var BX = st.bb;
+        for (k = BX[1] * W2; k < BX[3] * W2; k++) lu[k] = 0.299 * dn3[k * 3] + 0.587 * dn3[k * 3 + 1] + 0.114 * dn3[k * 3 + 2];
+        var hL = self.lp2(lu, st.w, st.h, 1, NF.blur, BX), sL2 = 0, cL2 = 0;
+        flat = st.flat || (st.flat = new Float32Array(nq));
+        var I2 = self.ib(st);     // номер точки редкой сетки (в рамке маски) для каждой точки маски (один раз на кадр)
+        for (k = 0, n = idx.length; k < n; k++) { p = idx[k]; if (kd3[p] > 0.5) { sL2 += hL.d[I2[k]]; cL2++; } }
+        var Lm2 = cL2 ? sL2 / cL2 : 0;
+        var fl2 = hL.d, nh2 = fl2.length;     // «ровный свет» — на той же редкой сетке (степень k — вчетверо реже), потом ближайшей точкой
+        for (k = 0; k < nh2; k++) { var qv = Lm2 > 0 ? Lm2 / Math.max(fl2[k], 4) : 1; fl2[k] = E2.clamp(NF.k === 1 ? qv : Math.pow(qv, NF.k), NF.lim[0], NF.lim[1]); }
+        for (k = 0, n = idx.length; k < n; k++) { p = idx[k]; flat[p] = fl2[I2[k]]; }
+        var kb1 = st.kb1 || (st.kb1 = new Float32Array(nq)); kb1.fill(0, BX[1] * W2, BX[3] * W2);
+        for (k = 0, n = idx.length; k < n; k++) kb1[idx[k]] = kd3[idx[k]];
+        var hK = self.lp2(kb1, st.w, st.h, 1, NF.fill, BX), kn2 = st.kn || (st.kn = new Float32Array(nq));
+        for (k = 0, n = idx.length; k < n; k++) { p = idx[k]; var fq2 = (hK.d[I2[k]] - NF.fillLim[0]) / (NF.fillLim[1] - NF.fillLim[0]); fq2 = fq2 < 0 ? 0 : fq2 > 1 ? 1 : fq2; kn2[p] = Math.max(kd3[p], fq2 * fq2 * (3 - 2 * fq2)); }
+        st.flatK = mk;
+      } else if (on && kv === 'night' && relight && !px1 && AC && Rg && !E2.brk('show-nightsun')) {
         var nn2 = st.w * st.h, bL = AC.blur(dn3, st.w, st.h, NF.blur), sL = 0, cL = 0;
         flat = st.flat || (st.flat = new Float32Array(nn2));
         for (k = 0, n = idx.length; k < n; k++) { p = idx[k]; if (kd3[p] > 0.5) { p3 = p * 3; sL += 0.299 * bL[p3] + 0.587 * bL[p3 + 1] + 0.114 * bL[p3 + 2]; cL++; } }
@@ -2665,16 +2811,39 @@ E2.effect({
         var kbb = AC.blur(kb, st.w, st.h, NF.fill), kn = st.kn || (st.kn = new Float32Array(nn2));
         for (k = 0, n = idx.length; k < n; k++) { p = idx[k]; var fq = E2.clamp((kbb[p * 3] - NF.fillLim[0]) / (NF.fillLim[1] - NF.fillLim[0]), 0, 1); kn[p] = Math.max(kd3[p], fq * fq * (3 - 2 * fq)); }
       }
+      var Ro = E2.brk('show-ghost') ? null : Q.Ro, I2o = Ro ? self.i2(st) : null;
+      // запись версии: Oc — та же память, что O, с обрезкой 0..255 при записи (без Math.min/max на точку; e2.0.26)
+      var Oc = Q.oc || (Q.oc = new Uint8ClampedArray(O.buffer, O.byteOffset, O.length)), KN = flat ? st.kn : kd3, cap0 = Rg[0] * NF.cap, cap1 = Rg[1] * NF.cap, cap2 = Rg[2] * NF.cap;
       if (on) for (k = 0, n = idx.length; k < n; k++) {
-        p = idx[k]; p3 = p * 3; var kk = flat ? st.kn[p] : kd3[p];
+        p = idx[k]; p3 = p * 3; var kk = KN[p], pc = p * ch, o3 = Ro ? I2o[k] * 3 : 0;
         for (c = 0; c < 3; c++) {
-          var dv = dn3[p3 + c], rq = R[p3 + c], tg = B[p * ch + c] + (dv - D[p3 + c]) * rq;
-          if (kk > 0) tg += ((flat ? dv * flat[p] * Math.min(rq, Rg[c] * NF.cap) : dv * rq) - tg) * kk;
-          O[p * ch + c] = Math.max(0, Math.min(255, tg));
+          var dv = dn3[p3 + c], rq = R[p3 + c], tg = B[pc + c] + (dv - D[p3 + c]) * rq;
+          if (kk > 0) {
+            var rn = Ro ? Ro[o3 + c] : rq;     // rn — тон нового (e2.0.26)
+            if (flat) { var cp = c === 0 ? cap0 : c === 1 ? cap1 : cap2; tg += (dv * flat[p] * (rn < cp ? rn : cp) - tg) * kk; }
+            else tg += (dv * rn - tg) * kk;
+          }
+          Oc[pc + c] = tg;
         }
       }
       gl.bindTexture(gl.TEXTURE_2D, tex);
       gl.texSubImage2D(gl.TEXTURE_2D, 0, st.x0, st.y0, st.w, st.h, ch === 4 ? gl.RGBA : gl.RGB, gl.UNSIGNED_BYTE, O);
+      // e2.0.26: земля версии там, где шоу стёрло здание (альфа слоя ниже рисунка) — день после ролика в тоне ОКРУЖЕНИЯ (Ro), а не дневная
+      // подложка одним тоном (тень снесённого на ночном небе). Шоу погасло — один раз чистая земля. ?break=show-ghost — как e2.0.25.
+      var gtex = kv === 'night' ? f.ng : f.sg;
+      if (Q.gbase && gtex && ((on && Ro) || Q.gon)) {
+        var GO = Q.gout, gc = Q.gch;
+        GO.set(Q.gbase);
+        if (on && Ro) for (k = 0, n = idx.length; k < n; k++) {
+          p = idx[k]; var ba = st.base[p * 4 + 3], oa = o[p * 4 + 3];
+          if (ba <= oa) continue;
+          var ke2 = (ba - oa) / ba, g3 = I2o[k] * 3, pg = p * gc; p3 = p * 3;
+          for (c = 0; c < 3; c++) GO[pg + c] = Q.gbase[pg + c] + (dn3[p3 + c] * Ro[g3 + c] - Q.gbase[pg + c]) * ke2;
+        }
+        gl.bindTexture(gl.TEXTURE_2D, gtex);
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, st.x0, st.y0, st.w, st.h, gc === 4 ? gl.RGBA : gl.RGB, gl.UNSIGNED_BYTE, new Uint8Array(GO.buffer));
+        Q.gon = !!(on && Ro);
+      }
       Q.on = on;
     });
     var was = st.active; st.active = vis > 0;
@@ -2884,9 +3053,10 @@ E2.Spots = (function () {
     var w = pop.offsetWidth, h = pop.offsetHeight;
     var by = Math.max(a.y + 11, r[0] - 16);   // под точкой, но не в вырезе (точка сама может стоять под Dynamic Island)
     var above = a.y - gap - h >= r[0], below = !above && by + 16 + h <= r[1], center = !above && !below;
-    var x = center ? cssW / 2 : a.x, left = x - w / 2, cl = E2.clamp(left, 8, Math.max(8, cssW - 8 - w));
+    var sx = document.getElementById('stage').getBoundingClientRect().left;   // e2.0.26: на ПК сцена — столбик по центру, точка — в её координатах
+    var x = center ? cssW / 2 : a.x + sx, left = x - w / 2, cl = E2.clamp(left, 8, Math.max(8, cssW - 8 - w));
     pop.classList.toggle('below', below); pop.classList.toggle('center', center);
-    pop.style.left = x + 'px'; pop.style.top = (center ? (r[0] + r[1]) / 2 : below ? by : a.y - 11) + 'px';
+    pop.style.left = x + 'px'; pop.style.top = (center ? (r[0] + r[1]) / 2 : below ? by : a.y - 11) + 'px';     // сцена от верха экрана: y — тот же
     pop.style.setProperty('--shift', (cl - left) + 'px');
   }
   function open(a) {

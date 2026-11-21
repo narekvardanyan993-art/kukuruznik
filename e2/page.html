@@ -10,7 +10,12 @@
 <style>
   /* Страница e2: сцена, кнопки состояний, точки, надписи (?n=), открытка (П5). Панель и плашка — П6 (core/ui.js). */
   html, body { margin: 0; height: 100%; background: #f5ecda; overflow: hidden; }
-  #stage { position: fixed; inset: 0; touch-action: none; }
+  /* e2.0.26 (отзыв Нарека 21.11: «на Маке бета огромная»): сцена не шире кадра, вписанного по высоте экрана (--e2-ar = ширина/высота кадра,
+     ставит core/stage.js). Телефон стоймя — ширина экрана меньше, всё как было («cover»); ПК и телефон лёжа — столбик по центру, кадр целиком. */
+  :root { --e2-ar: 0.5626; --e2-sw: min(100vw, calc(100vh * var(--e2-ar))); --e2-sx: calc((100vw - var(--e2-sw)) / 2); }
+  @supports (height: 100dvh) { :root { --e2-sw: min(100vw, calc(100dvh * var(--e2-ar))); } }
+  #stage { position: fixed; top: 0; bottom: 0; left: var(--e2-sx); width: var(--e2-sw); touch-action: none; }
+  body.fit-old #stage { left: 0; width: 100%; }
   #stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
   /* Нижний ряд: ‹ меню › — расположение e2.0.11. Вид — как у e1.62 на телефоне: стрелки — «пузыри» с карандашным значком, меню — бумажная бирка со значком и словом.
      Больше на экране ничего: время суток, осадки, «до и после», кадры, открытка, надпись, язык — в меню (шторка снизу, вид и анимации e1.62, docs/ANIMATION.md). */
@@ -195,7 +200,7 @@
   /* «Во весь экран» на iPhone: Safari не даёт полный экран страницам — прячем всё, кроме картинки; крестик в углу возвращает */
   #immExit { display: none; }
   body.immersive #bar, body.immersive #plate, body.immersive #plateTag, body.immersive #hotspots { opacity: 0 !important; pointer-events: none !important; transition: opacity 500ms; }
-  body.immersive #immExit { display: grid; place-items: center; position: fixed; top: calc(env(safe-area-inset-top, 0px) + 12px); right: 12px; z-index: 90; width: 44px; height: 44px; padding: 0; border-radius: 50%; border: 1.5px solid rgba(47, 42, 37, 0.3);
+  body.immersive #immExit { display: grid; place-items: center; position: fixed; top: calc(env(safe-area-inset-top, 0px) + 12px); right: calc(var(--e2-sx) + 12px); z-index: 90; width: 44px; height: 44px; padding: 0; border-radius: 50%; border: 1.5px solid rgba(47, 42, 37, 0.3);
     background: rgba(255, 252, 244, 0.8); color: var(--ink); animation: chipIn 420ms var(--spring) backwards; }
   body.immersive #immExit svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
   body.immersive.imm-idle #immExit { opacity: 0.18; transition: opacity 800ms; }
@@ -207,7 +212,7 @@
   #plate.pos-top, #plateTag.pos-top { top: calc(env(safe-area-inset-top, 0px) + 72px); }
   #plate.pos-bottom { bottom: calc(env(safe-area-inset-bottom, 0px) + 80px); }
   #plateTag.pos-bottom { bottom: calc(env(safe-area-inset-bottom, 0px) + 80px); }
-  #plateTag { position: fixed; z-index: 4; left: 10px; max-width: 46vw; min-height: 32px; box-sizing: border-box; padding: 4px 10px; font: 400 13px/1.2 var(--font); color: var(--ink); background: rgba(245, 236, 218, .85);
+  #plateTag { position: fixed; z-index: 4; left: calc(var(--e2-sx) + 10px); max-width: calc(var(--e2-sw) * 0.46); min-height: 32px; box-sizing: border-box; padding: 4px 10px; font: 400 13px/1.2 var(--font); color: var(--ink); background: rgba(245, 236, 218, .85);
     border: 1px solid rgba(47, 42, 37, .7); border-radius: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; touch-action: manipulation; opacity: 0; visibility: hidden; transition: opacity 300ms var(--ease), visibility 0s 300ms; }
   #plateTag.on { opacity: 1; visibility: visible; transition-delay: 0s; }
   @media (prefers-reduced-motion: reduce) { #panel, #plate { transition-duration: 1ms; } }

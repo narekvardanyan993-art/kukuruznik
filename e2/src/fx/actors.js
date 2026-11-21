@@ -113,8 +113,30 @@ E2.effect({
     }
     var R = new Float32Array(n * 3), bv = this.blur(ver, w, h, this.C.toneBlurPx), bd = this.blur(day, w, h, this.C.toneBlurPx);
     for (var i = 0; i < n * 3; i++) R[i] = E2.clamp(bv[i] / Math.max(bd[i], 8), 0, 1.6);
-    st.versions[kind] = { base: base, ch: ch, R: R, out: new Uint8Array(n * ch), tex: kind === 'night' ? entry.nb : entry.sb };
+    var L = this.lin(day, ver, w, h, this.C.toneBlurPx, bd, bv);
+    st.versions[kind] = { base: base, ch: ch, R: R, Ga: L.a, Ga2: L.a2, Gb: L.b, out: new Uint8Array(n * ch), tex: kind === 'night' ? entry.nb : entry.sb };
     st.dirty = true;
+  },
+  // Местная линейная связь «дневной рисунок → рисунок версии» по каждому каналу (управляемый фильтр, окно rad): версия ≈ a·день + b.
+  // e2.0.26, отзыв Нарека 21.11 на e2.0.25: «ночью пара двигается, но как мёртвые — цвет кожи и одежды застыл». Было: движущийся пиксель
+  // героя = ролик × (размытая версия / размытый день) — одно отношение на окно, где мостовая перевешивает лицо и куртку: кожа и коричневая
+  // куртка ночью уходили в общий серо-синий. Связь a·x + b переносит в ночь каждый тон так, как его перевёл художник в ночном рисунке
+  // (кожа — в ночную кожу, мостовая — в мокрую ночную мостовую), а на неподвижном месте даёт сам ночной рисунок. EPS — шум штриха (0..255²).
+  // Два наклона: a — чистая связь (неподвижное: «рисунок версии + a·(ролик − день)» — дрожь штриха Veo не серит ночной рисунок героя);
+  // a2 (и b под него) — стянутая к отношению версия/день: на ровном окне чистая связь вырождается в константу, и сдвинувшееся (голова поверх
+  // стены) теряло бы контраст — «прозрачный» (G17). Только для героя, который ночью живёт на ДНЕВНОМ ролике (fromDay): дождь, снег, свой
+  // ночной ролик — прежний тон (с чистой связью будка и зонт в дождь гасли ночью, G16).
+  LIN_EPS: 100,
+  lin: function (I, P, w, h, rad, mI, mP) {
+    var n3 = I.length, II = new Float32Array(n3), IP = new Float32Array(n3), i;
+    for (i = 0; i < n3; i++) { II[i] = I[i] * I[i]; IP[i] = I[i] * P[i]; }
+    var mII = this.blur(II, w, h, rad), mIP = this.blur(IP, w, h, rad), a = new Float32Array(n3), a2 = new Float32Array(n3), b = new Float32Array(n3);
+    for (i = 0; i < n3; i++) {
+      var va = mII[i] - mI[i] * mI[i], cv = mIP[i] - mI[i] * mP[i], r0 = E2.clamp(mP[i] / Math.max(mI[i], 8), 0, 1.6);
+      var k = E2.clamp(cv / (va + this.LIN_EPS), 0, 1.6), k2 = E2.clamp((cv + this.LIN_EPS * r0) / (va + this.LIN_EPS), 0, 1.6);
+      a[i] = k; a2[i] = k2; b[i] = mP[i] - k2 * mI[i];
+    }
+    return { a: this.blur(a, w, h, rad), a2: this.blur(a2, w, h, rad), b: this.blur(b, w, h, rad) };
   },
   blur: function (a, w, h, rad) {   // два прохода скользящего среднего по строкам и столбцам (≈ гаусс), 3 канала
     var b = new Float32Array(a.length), t = new Float32Array(a.length), pass, x, y, c, k;
@@ -141,6 +163,7 @@ E2.effect({
     // С e2.0.20 ролик пишется в ночной рисунок непрозрачно (пиксель ролика в тоне версии, compose) — призрака нет, и ночью идёт ТОТ ЖЕ дневной
     // ролик в ночном тоне. ?break=actors-nightdrawing — старое (герой ночью замер; красный случай G10).
     var fromDay = slot === 'night' && (p === undefined || p === 'drawing') && !E2.brk('actors-nightdrawing');
+    A.fromDay = fromDay;
     if (slot === 'night' && (p === undefined || p === 'drawing')) p = fromDay ? m.day : 'drawing';
     if ((slot === 'rain' || slot === 'snow') && p === undefined) p = m.day;     // погоды у героя нет — живёт как днём
     if (p === 'drawing' || !p) return [];
@@ -252,21 +275,21 @@ E2.effect({
     o.set(st.base);
     var layers = [];
     if (!st.off) st.actors.forEach(function (A) {     // ?off=actors — рисунок как есть (замеры сравнивают один момент с героями и без: веса не трогаем)
-      if (A.prev && A.pw > 0.002) layers.push([A.prev, A.pw]);
-      if (A.cur && A.cw > 0.002) layers.push([A.cur, A.cw]);
+      if (A.prev && A.pw > 0.002) layers.push([A.prev, A.pw, A.fromDay]);
+      if (A.cur && A.cw > 0.002) layers.push([A.cur, A.cw, A.fromDay]);
     });
     var vers = [];
-    if (tod) { if (st.versions.sunset && tod.state.sun > 0.002 && f.sb) vers.push(st.versions.sunset); if (st.versions.night && tod.state.night > 0.002 && f.nb) vers.push(st.versions.night); }
+    if (tod) { if (st.versions.sunset && tod.state.sun * (1 - tod.state.night) > 0.002 && f.sb) vers.push(st.versions.sunset); if (st.versions.night && tod.state.night > 0.002 && f.nb) vers.push(st.versions.night); }
     if (E2.brk('actors-version')) vers = [];     // красный случай G16 (баг e1.62, будка Погоса 16.11): герой не пишется в закатный и ночной рисунок
     vers.forEach(function (Q) { Q.out.set(Q.base); });
-    var D = st.dfull, relight = !E2.brk('actors-nightclip'), RL = this.RELIGHT, rk = 1 / (RL[1] - RL[0]);
+    var D = st.dfull, relight = !E2.brk('actors-nightclip'), ratio = E2.brk('actors-ratio'), RL = this.RELIGHT, rk = 1 / (RL[1] - RL[0]);
     // Тон в закатный и ночной рисунок (e2.0.20, отзыв Нарека 19.11 «собака ночью: чёрная тень у головы, местами прозрачная»). Было только
     // «версия + (ролик − день) × (версия / день)»: оно переносит лишь ОТЛИЧИЕ, а ночной рисунок держит собаку в позе рисунка. Голова поднялась
     // над стеной → отличие «голова − стена» почти 0 → ночью голова = стена («прозрачная»); где лежала голова рисунка → «стена − собака» < 0 →
     // тёмный след («чёрная тень»). Теперь, где ролик заметно отличается от дневного рисунка (герой пришёл или ушёл), берётся сам пиксель ролика
     // в тоне версии: ролик × (версия / день, размыто) — герой непрозрачен по силуэту, а ушедший — открывает стену в ночном свете; где ролик = рисунку,
     // остаётся прежняя формула (ошибка 0 — ровно рисунок версии). Доля — плавно по отличию RELIGHT. ?break=actors-nightclip — старая формула (красный случай G16).
-    function lay(src, bx, bw, alpha, k) {   // один слой героя: src — RGBA своего прямоугольника, alpha(p) — непрозрачность точки 0..1
+    function lay(src, bx, bw, alpha, k, lin) {     // lin — тон местной связью (герой ночью на дневном ролике, e2.0.26)   // один слой героя: src — RGBA своего прямоугольника, alpha(p) — непрозрачность точки 0..1
       var ya = Math.max(0, bx[1]), yb = Math.min(st.h, bx[3]), xa = Math.max(0, bx[0]), xb = Math.min(w, bx[2]), rw = xb - xa, dm = null;
       if (vers.length && relight && rw > 0 && yb > ya) {
         // отличие «ролик − дневной рисунок» — наибольшее в окрестности 3×3: версия может стоять на 1 px в стороне от дня (G9 допускает 1 px),
@@ -292,8 +315,10 @@ E2.effect({
         for (var vi = 0; vi < vers.length; vi++) {
           var Q = vers[vi], ch = Q.ch, R = Q.R, B = Q.base, O = Q.out;
           for (c = 0; c < 3; c++) {
-            var rq = R[q * 3 + c], tg = B[q * ch + c] + (src[s4 + c] - D[q * 3 + c]) * rq;
-            if (kd > 0) tg += (src[s4 + c] * rq - tg) * kd;
+            // ?break=actors-ratio — e2.0.25 (ролик × размытое отношение: «мёртвый» серый цвет героя ночью, красный случай G19 «тон»)
+            // ?break=actors-ratio — везде e2.0.25 (ролик × размытое отношение: «мёртвый» серый цвет пары ночью, красный случай G19 «тон»)
+            var qc = q * 3 + c, L = lin && !ratio, rq = L ? Q.Ga[qc] : R[qc], tg = B[q * ch + c] + (src[s4 + c] - D[qc]) * rq;
+            if (kd > 0) tg += ((L ? src[s4 + c] * Q.Ga2[qc] + Q.Gb[qc] : src[s4 + c] * R[qc]) - tg) * kd;
             O[q * ch + c] = Math.max(0, Math.min(255, tg * a + O[q * ch + c] * b1));
           }
         }
@@ -301,8 +326,8 @@ E2.effect({
     }
     layers.forEach(function (L) {   // картинка героя (погода, поза), поверх неё — ролик по маске
       var V = L[0], k = L[1], img = V.img, vd = V.vdata, m = V.mask;
-      if (img) lay(img, V.ibox, V.iw, function (p) { return img[p * 4 + 3] / 255; }, k);
-      if (V.cfg.video && vd && m) lay(vd, V.box, V.bw, function (p) { return m[p] / 255; }, k);
+      if (img) lay(img, V.ibox, V.iw, function (p) { return img[p * 4 + 3] / 255; }, k, L[2]);
+      if (V.cfg.video && vd && m) lay(vd, V.box, V.bw, function (p) { return m[p] / 255; }, k, L[2]);
     });
     var gl = E2.GL.gl();
     gl.activeTexture(gl.TEXTURE0);

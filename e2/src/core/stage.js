@@ -177,6 +177,10 @@ E2.Stage = (function () {
     init: function (c, effects, el) {
       cfg = c; fx = effects; G = E2.GL; stageEl = el; S.cfg = cfg; S.still = E2.query('still') === '1';
       natW = cfg.look.frameSize[0]; natH = cfg.look.frameSize[1];
+      // e2.0.26: ширина сцены — не больше кадра, вписанного по высоте экрана (page.html, --e2-ar). ?break=fit-cover — e2.0.25: на ПК «cover»
+      // по ширине, кадр втрое выше экрана (красный случай G19 «экран»)
+      document.documentElement.style.setProperty('--e2-ar', (natW / natH).toFixed(4));
+      if (E2.brk('fit-cover')) document.body.classList.add('fit-old');
       canvas = document.createElement('canvas'); canvas.id = 'gl'; el.appendChild(canvas);
       gl = G.init(canvas);
       if (!gl) throw new Error('нет WebGL');

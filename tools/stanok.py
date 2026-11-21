@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Станок chka.am — конвейер и гейты движка e2 (docs/STANOK.md). Путь здания: пакет → init → intake → layers → insert → build → check → бета.
-Гейты G1, G2, G3, G5, G6, G7, G8, G9, G10, G12, G13, G14, G15, G16, G17, G18 + гейт пакета, паритет, сверка шоу.
+Гейты G1, G2, G3, G5, G6, G7, G8, G9, G10, G12, G13, G14, G15, G16, G17, G18, G19 + гейт пакета, паритет, сверка шоу.
 
   python3 tools/stanok.py check   --story surb-nikolay [--selftest]   # гейт пакета buildings-next/<slug>/ (tools/stanok_pack.py)
   python3 tools/stanok.py init    surb-nikolay [--spare] [--force]    # пакет → tests/<slug>/building.e2.json (заготовка), zones.json, work/<slug>/
@@ -39,7 +39,10 @@
         которой нет днём (tools/stanok_g17.mjs); красные случаи ?break=show-nightdiff (e2.0.20), ?break=actors-nightclip (e2.0.19)
   G18 (check, Chrome) — «День» не ярче и не мыльнее самого рисунка (?off=daylook — тот же конвейер без дневной обработки): яркость, белое,
         контраст штриха против «Заката» того же кадра (tools/stanok_g18.mjs); красный случай ?break=noon-old (полдень e2.0.23)
-  --chrome none — гейты только по файлам (в службе B-runner Chrome виснет): G1, G6б, G7, G10, G12, G16, G17, G18 и рендер G3 — ПРОПУЩЕНО
+  G19 (check, Chrome) — третья волна по iPhone (21.11): ПК 1440×900 вписан по высоте, ступень качества не падает от разовых подвисаний,
+        герой ночью в своём цвете (как ночной рисунок), шоу ночью не дороже ×5 дня и без «тени снесённого» (tools/stanok_g19.mjs);
+        красные случаи ?break=fit-cover, perf-mean, actors-ratio, show-slow, show-ghost (всё — e2.0.25)
+  --chrome none — гейты только по файлам (в службе B-runner Chrome виснет): G1, G6б, G7, G10, G12, G16, G17, G18, G19 и рендер G3 — ПРОПУЩЕНО
   Сторож Chrome: каждый запуск node + Chrome ≤ --run-timeout / STANOK_RUN_TIMEOUT (900 с), весь гейт ≤ --gate-timeout / STANOK_GATE_TIMEOUT (2400 с; самопроверка гейта —
         свой бюджет); по таймауту Chrome закрывается (tools/stanok_guard.mjs), гейт КРАСНЫЙ «ТАЙМАУТ …», а не висит
   python3 tools/stanok.py reap   # погасить сирот прошлых прогонов (headless Chrome puppeteer и tools/stanok_*.mjs без родителя); check о них предупреждает
@@ -1195,6 +1198,41 @@ def selftest_g18(bdir, site, page, chrome):
     return res
 
 
+def g19_run(site, page, chrome, out, query=None, parts=None):
+    """Прогон tools/stanok_g19.mjs (третья волна по iPhone, 21.11: экран ПК, ступень качества, тон героя ночью, шоу ночью — цена и тень).
+    Возвращает список проблем (пустой — зелёный)."""
+    out = Path(out)
+    args = ['node', str(ROOT / 'tools' / 'stanok_g19.mjs'), '--site', str(site), '--page', page, '--out', str(out), '--chrome', chrome]
+    for k, v in (('query', query), ('parts', parts)):
+        if v:
+            args += ['--' + k, str(v)]
+    r = run_node(args, 'G19' + (' ?' + query if query else ''))
+    if r.returncode == 124:
+        return [r.stdout.strip().split('\n')[0]]
+    jp = out / 'g19.json'
+    if not jp.is_file():
+        return ['прогон G19 не дал отчёта: ' + (r.stdout + r.stderr).strip()[-300:]]
+    return json.loads(jp.read_text(encoding='utf-8'))['problems']
+
+
+# красные случаи G19 (отзыв Нарека 21.11 на e2.0.25): каждая поломка — своя часть гейта, своя проблема
+G19_CASES = [('break=fit-cover', 'fit', 'огромный', '?break=fit-cover — на ПК «cover» по ширине (e2.0.25: «бета на Маке огромная»)'),
+             ('break=perf-mean', 'tier', 'ступень качества упала', '?break=perf-mean — fps окна средним, ступень падает от подвисаний (e2.0.25: «полдень размыто и ярко»)'),
+             ('break=actors-ratio', 'tone', 'мёртвого', '?break=actors-ratio — герой ночью × размытое отношение (e2.0.25: «пара как мёртвые»)'),
+             ('break=show-slow', 'show', 'падает FPS', '?break=show-slow — сборка шоу ночью как в e2.0.25 (×13 дня)'),
+             ('break=show-ghost', 'show', 'тень здания', '?break=show-ghost — земля под снесённым ночью одним тоном (e2.0.25: «тень здания»)')]
+
+
+def selftest_g19(bdir, site, page, chrome):
+    if not chrome:
+        return [('G19', 'поломки в браузере ПРОПУЩЕНЫ: нет Chrome', None)]
+    res = []
+    for query, parts, expect, title in G19_CASES:
+        probs = g19_run(site, page, chrome, tempfile.mkdtemp(prefix='stanok-g19-self-'), query, parts)
+        res.append(('G19', title, any(expect in p for p in probs)))
+    return res
+
+
 def g12_run(site, page, chrome, out, query=None, cpu=4):
     """Прогон tools/stanok_g12.mjs (панель и плашка, П6; время настоящее, процессор ×cpu). Возвращает список проблем (пустой — зелёный)."""
     out = Path(out)
@@ -1492,6 +1530,9 @@ def selftest(bdir, gates, chrome, e1site=None):
     if 'G18' in gates:
         gate_clock('G18 самопроверка')
         res += selftest_g18(bdir, site, page, chrome)
+    if 'G19' in gates:
+        gate_clock('G19 самопроверка')
+        res += selftest_g19(bdir, site, page, chrome)
     if 'G12' in gates:
         gate_clock('G12 самопроверка')
         res += selftest_g12(bdir, site, page, chrome)
@@ -1682,6 +1723,13 @@ def check(bdir, gates, chrome, do_selftest, frames=None, out=None, e1site=None):
             show('G18', g18_run(site, page, chrome, g18out, frames), ' (полдень: штрих как на закате, не ярче рисунка; листы и числа: %s)' % g18out)
         else:
             print('G18 ПРОПУЩЕНО: нет Chrome (полдень проверяется только в браузере)')
+    if 'G19' in gates:
+        gate_clock('G19')
+        if chrome:
+            g19out = (Path(out) / 'g19') if out else Path(tempfile.mkdtemp(prefix='stanok-g19-'))
+            show('G19', g19_run(site, page, chrome, g19out), ' (ПК вписан, ступень не падает, герой ночью в своём цвете, шоу ночью: цена и тень; снимки и числа: %s)' % g19out)
+        else:
+            print('G19 ПРОПУЩЕНО: нет Chrome (экран, ступень и ночь проверяются только в браузере)')
     if 'G12' in gates:
         gate_clock('G12')
         if chrome:
@@ -2177,7 +2225,7 @@ def main(argv):
     elif cmd == 'live':
         return publish_live_e2(bdir, dry=bool(opt.get('dry-run')), message=opt.get('message'))
     elif cmd == 'check':
-        gates = opt.get('gate', 'G1,G2,G3,G5,G6,G7,G8,G9,G10,G12,G13,G14,G15,G16,G17,G18').split(',')
+        gates = opt.get('gate', 'G1,G2,G3,G5,G6,G7,G8,G9,G10,G12,G13,G14,G15,G16,G17,G18,G19').split(',')
         return check(bdir, gates, chrome, bool(opt.get('selftest')), opt.get('frames'), opt.get('out'), opt.get('e1site'))
     elif cmd == 'parity':
         return parity(bdir, opt.get('out', tempfile.mkdtemp(prefix='stanok-parity-')), chrome, opt.get('frames'), opt.get('states', 'day,sunset,night,rain,snow'),
