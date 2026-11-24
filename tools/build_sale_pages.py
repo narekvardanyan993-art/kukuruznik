@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Лавка музея (19.11.2026, концепт A «Бумажный стол»; была витрина v2 14.11 и С1 11.11): /shop, /buy /t /i /f, /w, /pay, /thanks — ВСЕ из одного шаблона.
 
-  python3 tools/build_sale_pages.py                      # собрать shop/ buy/ t/ i/ f/ w/ pay/ thanks/ (index.html) + assets/spots/spots.json + ссылка «Лавка музея» в index.html
+  python3 tools/build_sale_pages.py                      # собрать shop/ buy/ t/ i/ f/ y/ p/ w/ pay/ thanks/ (index.html) + assets/spots/spots.json + ссылка «Лавка музея» в index.html
   python3 tools/build_sale_pages.py --check              # ничего не писать: файлы на диске == шаблон? (код выхода 1, если нет)
   python3 tools/build_sale_pages.py --hy-lines FILE      # выгрузить армянские строки на вычитку (hy | ru)
   python3 tools/build_sale_pages.py --import-spots work/money/spots   # один раз: картинки assets/spots/ из мест (нужны cv2, PIL)
@@ -22,7 +22,7 @@
 Места: assets/spots/spots.json (публичный список, без личных данных) — координаты, вырезки, max_len (длина имени; у «пары» — 1 буква), «продано». Продано = места, записанные в
 tests/pogos-petros/building.json → inscriptions (поле spot или note «место B1» — так пишут deliver_inscription и stanok insert --spot).
 Число проданных обязано совпасть с sale.total − sale.left, иначе стоп (рассинхрон — чинить building.json, не порог).
-После каждой продажи — эта же команда и publish_hub. Статистика Cloudflare — build_pages.analytics_snippet() (как в С1).
+После каждой продажи — эта же команда и publish_hub. Статистика Cloudflare — build_pages.analytics_snippet() → общий assets/chka-count.js (как в С1).
 Код движка и зданий не трогает."""
 import argparse
 import hashlib
@@ -44,9 +44,9 @@ PRICE_USD = 15
 WALL_USD = 3
 DAYS = 7
 SHARE_URL = 'https://chka.am/shop'
-CHANNELS = {'buy': 'site', 't': 'tiktok', 'i': 'instagram', 'f': 'facebook'}   # папка страницы надписи -> src кнопки
-PAY_CHANNELS = ['site', 'tiktok', 'instagram', 'facebook']                   # допустимые src на /pay (остальное -> site)
-PAGES = ['shop', 'buy', 't', 'i', 'f', 'w', 'pay', 'thanks']
+CHANNELS = {'buy': 'site', 't': 'tiktok', 'i': 'instagram', 'f': 'facebook', 'y': 'youtube', 'p': 'pinterest'}   # папка страницы надписи -> src кнопки
+PAY_CHANNELS = ['site', 'tiktok', 'instagram', 'facebook', 'youtube', 'pinterest']                   # допустимые src на /pay (остальное -> site)
+PAGES = ['shop', 'buy', 't', 'i', 'f', 'y', 'p', 'w', 'pay', 'thanks']
 TYPES = ('name', 'couple')
 NAME_MAX_LIMIT = 12   # верхняя граница max_len имени в spots.json
 # длина имени на месте (пишет --import-spots; потом правда — в spots.json): стены 10, мелкие места 6; «пара» — по одной букве

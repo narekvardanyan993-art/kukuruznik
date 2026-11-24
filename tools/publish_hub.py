@@ -47,7 +47,7 @@ import build_pages as bp   # noqa: E402
 import publish_beta as pb  # noqa: E402  git(), remove_worktree(), run_check()
 
 ROOT = bp.ROOT
-SHARED_ASSETS = ['assets/hub.css', 'assets/hub-museum.css', 'assets/story.css', 'assets/chka-common.js', 'assets/hub.js', 'assets/pg-pencil-560.webp', 'assets/pg-pencil-920.webp', 'assets/pg-water-560.webp', 'assets/pg-water-920.webp', 'assets/pg-brush.webp', 'assets/pg-wash.webp']   # s43: гранат Gemini + маски (маски — только в CSS)
+SHARED_ASSETS = ['assets/hub.css', 'assets/hub-museum.css', 'assets/story.css', 'assets/chka-common.js', 'assets/chka-count.js', 'assets/hub.js', 'assets/pg-pencil-560.webp', 'assets/pg-pencil-920.webp', 'assets/pg-water-560.webp', 'assets/pg-water-920.webp', 'assets/pg-brush.webp', 'assets/pg-wash.webp']   # s43: гранат Gemini + маски (маски — только в CSS)
 KUK_PAGES = ['kukuruznik/about.html', 'kukuruznik/history.html']
 import build_sale_pages as _bsp   # noqa: E402  витрина v2 (14.11): список файлов — у сборщика (assets/spots/*: кадры, вырезки, примеры, spots.json)
 SALE_PAGES = ['%s/index.html' % f for f in _bsp.PAGES]   # лавка (19.11): shop/ buy/ t/ i/ f/ w/ pay/ thanks/ — список у сборщика; свой вид, подвала главной нет

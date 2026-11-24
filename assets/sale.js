@@ -249,7 +249,7 @@
         big.setAttribute('width', '480'); big.setAttribute('height', '1040');
       });
     });
-    var wb = $('a.btn'), ms0 = location.search.match(/[?&](?:src|utm_source)=(tiktok|instagram|facebook)(?:&|$)/);
+    var wb = $('a.btn'), ms0 = location.search.match(/[?&](?:src|utm_source)=(tiktok|instagram|facebook|youtube|pinterest)(?:&|$)/);
     if (ms0) wb.setAttribute('href', wb.getAttribute('href').replace('src=site', 'src=' + ms0[1]));
     wb.addEventListener('click', function () { save({ item: 'w' }); });
   }

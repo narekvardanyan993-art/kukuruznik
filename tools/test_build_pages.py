@@ -543,7 +543,7 @@ def check_publish_hub():
         with tarfile.open(fileobj=io.BytesIO(r.stdout), mode='r:') as t:
             t.extractall(site)
         files = ph.payload(site=site)
-        need = ['index.html', 'assets/hub.css', 'assets/hub-museum.css', 'assets/story.css', 'assets/chka-common.js', 'assets/hub.js',
+        need = ['index.html', 'assets/hub.css', 'assets/hub-museum.css', 'assets/story.css', 'assets/chka-common.js', 'assets/chka-count.js', 'assets/hub.js',
                 'assets/hub-pages.css', 'assets/history.css', 'assets/compare-kuk-photo-720.webp', 'assets/compare-kuk-drawing-720.webp',   # s40
                 'kukuruznik/about.html', 'kukuruznik/history.html'] + ['%s/%s' % (s, n) for s in bp.test_live_slugs() for n in bp.OWN_PAGES] + ph.SALE_PAGES + ph.SALE_ASSETS   # С1
         miss = [f for f in need if f not in files]
@@ -659,6 +659,18 @@ def check_sale_pages():
     snip = bs.SNIP.search(disk('buy'))
     snippet = snip.group(1) if snip else ''
     rec('sale: на всех страницах счётчик Cloudflare (<!--chka-analytics-->)', bool(snippet) and all(bs.SNIP.search(disk(f)) and bs.SNIP.search(disk(f)).group(1) == snippet for f in bs.PAGES), 'нет сниппета в buy/index.html' if not snippet else '')
+    # 25.11: beacon Cloudflare подключает ТОЛЬКО assets/chka-count.js; страницы — тегом <script src data-token>, без своих копий логики
+    import subprocess
+    tracked = subprocess.run(['git', 'ls-files', '*.html'], cwd=ROOT, capture_output=True, text=True).stdout.split()
+    own = []
+    for f in tracked:
+        if f.startswith(('engine-k/', 'work/', 'report/', '_private/')) or not (ROOT / f).is_file():
+            continue
+        t = (ROOT / f).read_text(encoding='utf-8', errors='ignore')
+        if 'cloudflareinsights' in t or 'data-cf-beacon' in t:
+            own.append(f)
+    rec('count: ни одна страница не подключает beacon сама (только через assets/chka-count.js)', not own, ', '.join(own[:5]))
+    rec('count: в сниппете страниц — общий скрипт с токеном', snippet.startswith('<script src="/assets/chka-count.js?v=') and 'data-token="' in snippet and 'defer' in snippet)
     sale = bs.sale_block()
     spots = bs.load_spots()
     sold = bs.sold_from_building()

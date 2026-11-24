@@ -30,7 +30,7 @@ POSTS = ROOT / '_private' / 'sales-posts.json'
 LOG = ROOT / 'chka-log.md'
 ENV = {'cloudflare_api_token': 'CHKA_CF_TOKEN', 'cloudflare_account_id': 'CHKA_CF_ACCOUNT',
        'cloudflare_site_tag': 'CHKA_CF_SITE', 'polar_token': 'CHKA_POLAR_TOKEN', 'polar_org_id': 'CHKA_POLAR_ORG'}
-CHANNELS = ('/t', '/i', '/f')
+CHANNELS = ('/t', '/i', '/f', '/y', '/p')   # страницы-входы из соцсетей: TikTok, Instagram, Facebook, YouTube, Pinterest
 FUNNEL = ('/buy', '/pay', '/thanks')
 HUB = ('/', '/w')  # главная и страница обоев (если есть)
 GOAL_WITHDRAW = 100  # вывод денег при $100
@@ -164,6 +164,8 @@ def source_of(host):
     if 'tiktok' in h: return 'tiktok'
     if 'instagram' in h: return 'instagram'
     if 'facebook' in h or h.endswith('fb.com') or h.startswith('l.fb'): return 'facebook'
+    if 'youtube' in h or h.endswith('youtu.be'): return 'youtube'
+    if 'pinterest' in h or h.endswith('pin.it'): return 'pinterest'
     if h.endswith('chka.am'): return 'внутренние'
     if any(x in h for x in ('google', 'bing', 'yandex', 'duckduckgo')): return 'поиск'
     return 'другие'
@@ -245,6 +247,8 @@ def render(s, monday):
         L.append('Источники визитов: ' + ', '.join('%s %d' % (k, v) for k, v in sorted(s['sources'].items(), key=lambda kv: -kv[1])))
     else:
         L.append('Источники визитов: нет данных')
+    L.append('Живые из соцсетей (визиты по входным страницам): ' + ' · '.join('%s %d' % (c, s['pages'][c][0]) for c in CHANNELS)
+             + '  [счётчик не считает ботов, webdriver и наши устройства с меткой ?me]')
     L.append('По страницам (визиты / просмотры):')
     for p, (vv, pp) in s['pages'].items():
         if p == '/w' and not pp: continue

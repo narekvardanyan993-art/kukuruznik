@@ -59,7 +59,7 @@ async function run(browser, base, sold, leftExpect) {
       low: Math.max(0, ...[...document.querySelectorAll('.cta, .btn, .pager')].filter((e) => e.offsetParent).map((e) => e.getBoundingClientRect().bottom)) }));
     ok(m.iw === W && m.ih === H && m.sw <= m.iw && m.sh <= m.ih && m.low <= m.ih, `${what}: один экран ${m.iw}×${m.ih} (прокрутка ${m.sw}×${m.sh}, низ кнопок ${Math.round(m.low)})`);
   };
-  const want = { buy: 'site', t: 'tiktok', i: 'instagram', f: 'facebook' };
+  const want = { buy: 'site', t: 'tiktok', i: 'instagram', f: 'facebook', y: 'youtube', p: 'pinterest' };
 
   // приветствие
   for (const l of ['hy', 'ru', 'en']) {
@@ -71,7 +71,7 @@ async function run(browser, base, sold, leftExpect) {
   ok(await p.evaluate((n) => document.querySelector('.w-meta').textContent.includes(String(n)), leftExpect), `/shop: «свободно ${leftExpect}»`);
 
   // все четыре канала: кнопка несёт канал, места, «продано» против sale.left, листание
-  for (const folder of ['buy', 't', 'i', 'f']) {
+  for (const folder of ['buy', 't', 'i', 'f', 'y', 'p']) {
     await p.goto(base + '/' + folder + '/', { waitUntil: 'load' }); await sleep(400);
     ok(await p.evaluate(() => document.body.dataset.page === 'insc'), `/${folder}/ страница места`);
     ok(await p.evaluate((w) => document.querySelector('a.btn.cta').getAttribute('href').startsWith('/pay/?src=' + w), want[folder]), `/${folder}/ кнопка оплаты несёт src=${want[folder]}`);
