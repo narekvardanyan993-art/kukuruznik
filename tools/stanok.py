@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Станок chka.am — конвейер и гейты движка e2 (docs/STANOK.md). Путь здания: пакет → init → intake → layers → insert → build → check → бета.
-Гейты G1, G2, G3, G5, G6, G7, G8, G9, G10, G12, G13, G14, G15, G16, G17, G18, G19 + гейт пакета, паритет, сверка шоу.
+Гейты G1, G2, G3, G5, G6, G7, G8, G9, G10, G12, G13, G14, G15, G16, G17, G18, G19, G20 + гейт пакета, паритет, сверка шоу.
 
   python3 tools/stanok.py check   --story surb-nikolay [--selftest]   # гейт пакета buildings-next/<slug>/ (tools/stanok_pack.py)
   python3 tools/stanok.py init    surb-nikolay [--spare] [--force]    # пакет → tests/<slug>/building.e2.json (заготовка), zones.json, work/<slug>/
@@ -14,6 +14,9 @@
   python3 tools/stanok.py insert  tests/<slug> <кадр> <правка.png> --box … --wx rain|snow|after [--actor герой] [--id имя]
         предмет только в непогоду (будка, зонт; after — радуга): картинка варианта героя, рисунок не меняется; snow — снег движка под предметом убран
   python3 tools/stanok.py replay  tests/<slug> [--frames a,b]           # пересобрать кадры из чистых файлов и журнала
+  python3 tools/stanok.py original tests/<slug> <кадр> <фото> --year 1927 [--approx] --credit '{"hy":…,"ru":…,"en":…}' [--url …] [--crop u0,v0,u1,v1]
+        [--fit x0,y0,x1,y1 | --pins "pu,pv:fu,fv; …"] [--dry-run] | <кадр> --remove   # «Оригинал»: архивное фото кадра → frames/<кадр>_orig.webp,
+        место на рисунке по контуру (tools/stanok_original.py), лист report/original_<кадр>.jpg; в меню e2 — пункт «Оригинал» (шторка рисунок ↔ фото)
   python3 tools/stanok.py clip    <ролик.mp4> --out файл.mp4 [--seg с0,с1] [--crop x,y,w,h]   # удачный отрезок и зона героя из сырого ролика Veo
   python3 tools/stanok.py actor   tests/<slug> <кадр> <ролик.mp4> --window x,y,w,h --id <герой> [--slot day|sunset|night|rain|snow|tap]
         [--back возврат.mp4] [--seg с0,с1] [--out-end с] [--away с] [--hours ч0,ч1] [--image show_wx_….png] [--hit u0,v0,u1,v1]
@@ -42,6 +45,13 @@
   G19 (check, Chrome) — третья волна по iPhone (21.11): ПК 1440×900 вписан по высоте, ступень качества не падает от разовых подвисаний,
         герой ночью в своём цвете (как ночной рисунок), шоу ночью не дороже ×5 дня и без «тени снесённого» (tools/stanok_g19.mjs);
         красные случаи ?break=fit-cover, perf-mean, actors-ratio, show-slow, show-ghost (всё — e2.0.25)
+        + часть fail (e2.0.28): кадр не пришёл / viewer.js не загрузился → плашка «страница не загрузилась» (hy+ru, «попробовать снова», «на главную»); красный ?break=fail-silent
+  G20 (check, Chrome + WebKit, e2.0.29) — «Оригинал»: архивное фото кадра на своём месте (fit станка ±3 px), шторка (справа фото, слева рисунок
+        не тронут), протяжка, табличка в экране с годом и автором/архивом, ссылка-источник, закрытие биркой меню, пункт меню неактивен на кадре
+        без фото; снимки телефона и ПК (tools/stanok_g20.mjs); красный случай ?break=orig-shift. У здания без фото — ПРОПУЩЕНО
+  G16, G17, G19 WebKit (check, 24.11) — те же гейты второй раз в WebKit Playwright (движок Safari, телефон iPhone 15; tools/stanok_gwk.mjs):
+        Нарек смотрит на iPhone, а Chrome-прогон его не видит (в WebKit ночная сборка шоу была ×8 дня — в Chrome ×3,5). WebKit не установлен —
+        ПРОПУЩЕНО и строка ВНИМАНИЕ; поставить: npm install --no-save playwright-core && node node_modules/playwright-core/cli.js install webkit
   --chrome none — гейты только по файлам (в службе B-runner Chrome виснет): G1, G6б, G7, G10, G12, G16, G17, G18, G19 и рендер G3 — ПРОПУЩЕНО
   Сторож Chrome: каждый запуск node + Chrome ≤ --run-timeout / STANOK_RUN_TIMEOUT (900 с), весь гейт ≤ --gate-timeout / STANOK_GATE_TIMEOUT (2400 с; самопроверка гейта —
         свой бюджет); по таймауту Chrome закрывается (tools/stanok_guard.mjs), гейт КРАСНЫЙ «ТАЙМАУТ …», а не висит
@@ -49,6 +59,8 @@
   python3 tools/stanok.py build   tests/pogos-petros --site DIR # страница e2: DIR/beta/e2/<id>/ + движок DIR/e/<версия>/ + manifest + штамп
   python3 tools/stanok.py build   tests/pogos-petros --site DIR --beta   # страница беты: DIR/beta/tests/<slug>-e2/ + движок DIR/beta/e/<версия>/
   python3 tools/stanok.py beta    tests/pogos-petros [--dry-run]  # ТОЛЬКО советник: бета e2 в main (worktree от origin/main, коммит только этих папок, пуш)
+  python3 tools/stanok.py beta-status tests/pogos-petros [--fetch 0]  # что РЕАЛЬНО на бете e2: страница есть, версия = e2/VERSION (после ЛЮБОЙ выкладки беты:
+                                                                       # publish_beta.py стирает beta/ целиком — 21.11 так пропала e2.0.26)
   python3 tools/stanok.py live    tests/pogos-petros [--dry-run] [--message "…"]  # ТОЛЬКО советник после «да» Нарека: живое здание на e2 (бета == живое, шапка прежняя)
   python3 tools/stanok.py perf    tests/pogos-petros [--frame 0] [--wx snow] [--cpu 4,6]   # замер скорости (Мак, Chrome с GPU) → tests/<slug>/report/perf_a_snow.md
   python3 tools/stanok.py check   tests/pogos-petros [--gate G1,G5,G7,G10,G12] [--frames 0,1] [--selftest] [--out DIR] [--e1site DIR] [--chrome PATH]
@@ -82,6 +94,7 @@ import stanok_insert     # noqa: E402
 import stanok_layers     # noqa: E402
 import stanok_pack       # noqa: E402
 import stanok_masks      # noqa: E402
+import stanok_original   # noqa: E402
 import stanok_schema     # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -95,6 +108,20 @@ TIME_ALLOW[('core/prep.js', 'setTimeout')] = 'пауза перед повтор
 
 def sha(data):
     return hashlib.sha256(data).hexdigest()
+
+
+def webkit_path():
+    """Путь к WebKit Playwright (движок Safari) для прогона G16/G17/G19 «как на iPhone», или None (не установлен).
+    Поставить: npm install --no-save playwright-core && node node_modules/playwright-core/cli.js install webkit (≈ 75 МБ)."""
+    if os.environ.get('STANOK_WEBKIT') == '0':
+        return None
+    try:
+        r = subprocess.run(['node', '-e', "import('playwright-core').then(m => console.log(m.webkit.executablePath())).catch(() => console.log(''))"],
+                           cwd=str(ROOT), capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    p = r.stdout.strip()
+    return p if p and Path(p).exists() else None
 
 
 def chrome_path(arg=None):
@@ -1058,7 +1085,7 @@ def selftest_g10(bdir, site, page, chrome):
 G16_RUN_CAP_S = int(os.environ.get('STANOK_G16_CAP', '180'))   # один запуск Chrome гейта G16 — не дольше 3 мин (иначе КРАСНЫЙ «ТАЙМАУТ»)
 
 
-def g16_run(site, page, chrome, out, frames=None, query=None, tods=None, wx=None, bdir=None):
+def g16_run(site, page, chrome, out, frames=None, query=None, tods=None, wx=None, bdir=None, engine=None):
     """Прогон tools/stanok_g16.mjs (ни один слой не пропадает ни в одном сочетании время × погода). Возвращает список проблем.
     Каждый кадр — свой запуск Chrome с потолком G16_RUN_CAP_S (весь дом одним запуском в 3 мин не влезает); frames не задан — кадры с героями."""
     out = Path(out)
@@ -1067,10 +1094,10 @@ def g16_run(site, page, chrome, out, frames=None, query=None, tods=None, wx=None
     for fr in fl:
         o = out / ('f%s' % fr) if fr is not None and len(fl) > 1 else out
         args = ['node', str(ROOT / 'tools' / 'stanok_g16.mjs'), '--site', str(site), '--page', page, '--out', str(o), '--chrome', chrome]
-        for k, v in (('frames', fr), ('query', query), ('tods', tods), ('wx', wx)):
+        for k, v in (('frames', fr), ('query', query), ('tods', tods), ('wx', wx), ('engine', engine)):
             if v:
                 args += ['--' + k, str(v)]
-        r = run_node(args, 'G16' + (' кадр ' + str(int(fr) + 1) if fr is not None else '') + (' ?' + query if query else ''), cap=G16_RUN_CAP_S)
+        r = run_node(args, 'G16' + (' WebKit' if engine == 'webkit' else '') + (' кадр ' + str(int(fr) + 1) if fr is not None else '') + (' ?' + query if query else ''), cap=G16_RUN_CAP_S)
         if r.returncode == 124:
             probs.append(r.stdout.strip().split('\n')[0])
             continue
@@ -1117,7 +1144,7 @@ def show_video_frames(bdir):
     return [i for i, f in enumerate(b['frames']) if ((f.get('effects', {}).get('show') or {}).get('type') == 'video')]
 
 
-def g17_run(site, page, chrome, out, frames=None, query=None, tods=None, parts=None, bdir=None):
+def g17_run(site, page, chrome, out, frames=None, query=None, tods=None, parts=None, bdir=None, engine=None):
     """Прогон tools/stanok_g17.mjs (герои и шоу «Ожить» в закат/ночь непрозрачны, как днём, и без тени, которой нет днём). Возвращает список проблем.
     Кадр — свой запуск Chrome с потолком G17_RUN_CAP_S; frames не задан — кадры с героями или шоу-роликом."""
     out = Path(out)
@@ -1131,10 +1158,10 @@ def g17_run(site, page, chrome, out, frames=None, query=None, tods=None, parts=N
     for fr in fl:
         o = out / ('f%s' % fr) if fr is not None and len(fl) > 1 else out
         args = ['node', str(ROOT / 'tools' / 'stanok_g17.mjs'), '--site', str(site), '--page', page, '--out', str(o), '--chrome', chrome]
-        for k, v in (('frames', fr), ('query', query), ('tods', tods), ('parts', parts)):
+        for k, v in (('frames', fr), ('query', query), ('tods', tods), ('parts', parts), ('engine', engine)):
             if v:
                 args += ['--' + k, str(v)]
-        r = run_node(args, 'G17' + (' кадр ' + str(int(fr) + 1) if fr is not None else '') + (' ?' + query if query else ''), cap=G17_RUN_CAP_S)
+        r = run_node(args, 'G17' + (' WebKit' if engine == 'webkit' else '') + (' кадр ' + str(int(fr) + 1) if fr is not None else '') + (' ?' + query if query else ''), cap=G17_RUN_CAP_S)
         if r.returncode == 124:
             probs.append(r.stdout.strip().split('\n')[0])
             continue
@@ -1198,15 +1225,15 @@ def selftest_g18(bdir, site, page, chrome):
     return res
 
 
-def g19_run(site, page, chrome, out, query=None, parts=None):
+def g19_run(site, page, chrome, out, query=None, parts=None, engine=None):
     """Прогон tools/stanok_g19.mjs (третья волна по iPhone, 21.11: экран ПК, ступень качества, тон героя ночью, шоу ночью — цена и тень).
     Возвращает список проблем (пустой — зелёный)."""
     out = Path(out)
     args = ['node', str(ROOT / 'tools' / 'stanok_g19.mjs'), '--site', str(site), '--page', page, '--out', str(out), '--chrome', chrome]
-    for k, v in (('query', query), ('parts', parts)):
+    for k, v in (('query', query), ('parts', parts), ('engine', engine)):
         if v:
             args += ['--' + k, str(v)]
-    r = run_node(args, 'G19' + (' ?' + query if query else ''))
+    r = run_node(args, 'G19' + (' WebKit' if engine == 'webkit' else '') + (' ?' + query if query else ''))
     if r.returncode == 124:
         return [r.stdout.strip().split('\n')[0]]
     jp = out / 'g19.json'
@@ -1220,7 +1247,8 @@ G19_CASES = [('break=fit-cover', 'fit', 'огромный', '?break=fit-cover �
              ('break=perf-mean', 'tier', 'ступень качества упала', '?break=perf-mean — fps окна средним, ступень падает от подвисаний (e2.0.25: «полдень размыто и ярко»)'),
              ('break=actors-ratio', 'tone', 'мёртвого', '?break=actors-ratio — герой ночью × размытое отношение (e2.0.25: «пара как мёртвые»)'),
              ('break=show-slow', 'show', 'падает FPS', '?break=show-slow — сборка шоу ночью как в e2.0.25 (×13 дня)'),
-             ('break=show-ghost', 'show', 'тень здания', '?break=show-ghost — земля под снесённым ночью одним тоном (e2.0.25: «тень здания»)')]
+             ('break=show-ghost', 'show', 'тень здания', '?break=show-ghost — земля под снесённым ночью одним тоном (e2.0.25: «тень здания»)'),
+             ('break=fail-silent', 'fail', 'не появилась', '?break=fail-silent — страница не загрузилась молча, пустой экран (до e2.0.28; отчёт 1d: «404 молча ведёт на главную»)')]
 
 
 def selftest_g19(bdir, site, page, chrome):
@@ -1533,6 +1561,9 @@ def selftest(bdir, gates, chrome, e1site=None):
     if 'G19' in gates:
         gate_clock('G19 самопроверка')
         res += selftest_g19(bdir, site, page, chrome)
+    if 'G20' in gates:
+        gate_clock('G20 самопроверка')
+        res += selftest_g20(bdir, site, page, chrome)
     if 'G12' in gates:
         gate_clock('G12 самопроверка')
         res += selftest_g12(bdir, site, page, chrome)
@@ -1635,6 +1666,36 @@ G7_SKY_CASES = [('break=sky-still', 'day', 'стоят', '?break=sky-still — �
                 ('tier=min&break=sky-min', 'day', 'минимальной', '?tier=min&break=sky-min — на минимальной ступени тени облаков не выключились')]
 
 
+def g20_run(site, page, chrome, out, query=None, engine=None):
+    """Прогон tools/stanok_g20.mjs («Оригинал», e2.0.29: фото на своём месте, шторка, табличка, закрытие; снимки телефона и ПК). Список проблем."""
+    out = Path(out)
+    args = ['node', str(ROOT / 'tools' / 'stanok_g20.mjs'), '--site', str(site), '--page', page, '--out', str(out), '--chrome', chrome]
+    for k, v in (('query', query), ('engine', engine)):
+        if v:
+            args += ['--' + k, str(v)]
+    r = run_node(args, 'G20' + (' WebKit' if engine == 'webkit' else '') + (' ?' + query if query else ''))
+    if r.returncode == 124:
+        return [r.stdout.strip().split('\n')[0]]
+    jp = out / 'g20.json'
+    if not jp.is_file():
+        return ['прогон G20 не дал отчёта: ' + (r.stdout + r.stderr).strip()[-300:]]
+    return json.loads(jp.read_text(encoding='utf-8'))['problems']
+
+
+def has_original(bdir):
+    """У здания есть хоть одно фото «Оригинала» (effects.original.photo) — иначе G20 нечего проверять."""
+    return any(((f.get('effects') or {}).get('original') or {}).get('photo') for f in read_building(bdir)[0].get('frames', []))
+
+
+def selftest_g20(bdir, site, page, chrome):
+    if not chrome:
+        return [('G20', 'поломка в браузере ПРОПУЩЕНА: нет Chrome', None)]
+    if not has_original(bdir):
+        return [('G20', 'ПРОПУЩЕНО: у здания нет фото «Оригинала»', None)]
+    probs = g20_run(site, page, chrome, tempfile.mkdtemp(prefix='stanok-g20-self-'), 'break=orig-shift')
+    return [('G20', '?break=orig-shift — фото сдвинуто на четверть кадра (не на своём месте)', any('не на своём месте' in q for q in probs))]
+
+
 def check(bdir, gates, chrome, do_selftest, frames=None, out=None, e1site=None):
     try:
         sys.stdout.reconfigure(line_buffering=True)     # вывод по строке и в трубе (b-runner, | tee): видно, какой гейт идёт
@@ -1648,6 +1709,9 @@ def check(bdir, gates, chrome, do_selftest, frames=None, out=None, e1site=None):
                   'Погасить: python3 tools/stanok.py reap' % (len(st), ', '.join(str(p) for p, _ in st[:6])), flush=True)
     site = Path(tempfile.mkdtemp(prefix='stanok-check-'))
     page = build(bdir, site, quiet=True)
+    # 24.11: G16/G17/G19 — ещё раз в WebKit (движок Safari, iPhone 15): Нарек смотрит на iPhone, а Chrome-прогон зелёный «не про то»
+    wk = webkit_path() if chrome and any(g in gates for g in ('G16', 'G17', 'G19', 'G20')) else None
+    wk_skip = []
     def show(g, probs, extra=''):
         nonlocal bad
         if probs:
@@ -1706,6 +1770,10 @@ def check(bdir, gates, chrome, do_selftest, frames=None, out=None, e1site=None):
         if chrome:
             g16out = (Path(out) / 'g16') if out else Path(tempfile.mkdtemp(prefix='stanok-g16-'))
             show('G16', g16_run(site, page, chrome, g16out, frames, bdir=bdir),' (кадры: %s; сочетания время × погода, лист и числа: %s)' % (frames or 'с героями', g16out))
+            if wk:
+                show('G16 WebKit', g16_run(site, page, chrome, g16out / 'webkit', frames, bdir=bdir, engine='webkit'), ' (то же в движке Safari, iPhone 15: %s)' % (g16out / 'webkit'))
+            else:
+                wk_skip.append('G16')
         else:
             print('G16 ПРОПУЩЕНО: нет Chrome (слои в сочетаниях состояний проверяются только в браузере)')
     if 'G17' in gates:
@@ -1714,6 +1782,10 @@ def check(bdir, gates, chrome, do_selftest, frames=None, out=None, e1site=None):
             g17out = (Path(out) / 'g17') if out else Path(tempfile.mkdtemp(prefix='stanok-g17-'))
             show('G17', g17_run(site, page, chrome, g17out, frames, bdir=bdir),
                  ' (кадры: %s; герои и шоу «Ожить» в закат/ночь непрозрачны, как днём, без тени; листы и числа: %s)' % (frames or 'с героями и шоу', g17out))
+            if wk:
+                show('G17 WebKit', g17_run(site, page, chrome, g17out / 'webkit', frames, bdir=bdir, engine='webkit'), ' (то же в движке Safari, iPhone 15: %s)' % (g17out / 'webkit'))
+            else:
+                wk_skip.append('G17')
         else:
             print('G17 ПРОПУЩЕНО: нет Chrome (непрозрачность слоёв проверяется только в браузере)')
     if 'G18' in gates:
@@ -1728,8 +1800,25 @@ def check(bdir, gates, chrome, do_selftest, frames=None, out=None, e1site=None):
         if chrome:
             g19out = (Path(out) / 'g19') if out else Path(tempfile.mkdtemp(prefix='stanok-g19-'))
             show('G19', g19_run(site, page, chrome, g19out), ' (ПК вписан, ступень не падает, герой ночью в своём цвете, шоу ночью: цена и тень; снимки и числа: %s)' % g19out)
+            if wk:
+                show('G19 WebKit', g19_run(site, page, chrome, g19out / 'webkit', engine='webkit'), ' (то же в движке Safari, iPhone 15: %s)' % (g19out / 'webkit'))
+            else:
+                wk_skip.append('G19')
         else:
             print('G19 ПРОПУЩЕНО: нет Chrome (экран, ступень и ночь проверяются только в браузере)')
+    if 'G20' in gates:
+        gate_clock('G20')
+        if not chrome:
+            print('G20 ПРОПУЩЕНО: нет Chrome («Оригинал» проверяется только в браузере)')
+        elif not has_original(bdir):
+            print('G20 ПРОПУЩЕНО: у здания нет фото «Оригинала» (stanok.py original)')
+        else:
+            g20out = (Path(out) / 'g20') if out else Path(tempfile.mkdtemp(prefix='stanok-g20-'))
+            show('G20', g20_run(site, page, chrome, g20out), ' («Оригинал»: фото на своём месте, шторка, табличка; снимки телефона и ПК: %s)' % g20out)
+            if wk:
+                show('G20 WebKit', g20_run(site, page, chrome, g20out / 'webkit', engine='webkit'), ' (то же в движке Safari, iPhone 15: %s)' % (g20out / 'webkit'))
+            else:
+                wk_skip.append('G20')
     if 'G12' in gates:
         gate_clock('G12')
         if chrome:
@@ -1760,7 +1849,10 @@ def check(bdir, gates, chrome, do_selftest, frames=None, out=None, e1site=None):
             else:
                 print('%s самопроверка %s: %s' % (g, 'ок (покраснел)' if ok else 'ПРОВАЛ (не покраснел)', case))
                 bad += 0 if ok else 1
-    print('ИТОГ: %s' % ('всё зелёное' if not bad else 'красных: %d' % bad))
+    if wk_skip:
+        print('ВНИМАНИЕ: %s в WebKit (Safari) ПРОПУЩЕНЫ — WebKit не установлен (node node_modules/playwright-core/cli.js install webkit); '
+              'зелёный Chrome не значит «как на iPhone»' % ', '.join(wk_skip))
+    print('ИТОГ: %s' % (('всё зелёное' + (' (без WebKit: %s)' % ', '.join(wk_skip) if wk_skip else '')) if not bad else 'красных: %d' % bad))
     return 1 if bad else 0
 
 
@@ -1860,6 +1952,43 @@ def publish_beta_e2(bdir, dry=False):
     finally:
         pb.remove_worktree(tmp)
         print('%sвременный worktree удалён' % tag)
+
+
+def beta_status(bdir, fetch=True):
+    """Что РЕАЛЬНО лежит на бете e2 (origin/main = сайт): страница beta/tests/<slug>-e2/ есть? на какой версии движка? движок beta/e/<версия>/ на месте?
+    Беда 24.11: e2.0.26 выложена 21.11 11:11 (8bf274b), а в 12:16 tools/publish_beta.py (движок e1.65, 9620aab) пересобрал beta/ целиком и стёр
+    страницу e2; 404.html на сайте молча уводит на главную — Нарек трое суток смотрел живой Погос e1.65 (вода фонтана e1, собака e1 ночью) и
+    считал, что «три волны правок не видны». Код 0 — на бете версия e2/VERSION; 1 — нет страницы / другая версия / нет движка."""
+    import publish_beta as pb
+    slug = str(bdir).rstrip('/').split('/')[-1]
+    page = BETA_PAGE % slug
+    ver = build_engine.version(E2)
+    ref = '%s/%s' % (pb.REMOTE, pb.BRANCH)
+    if fetch:
+        try:
+            pb.git(ROOT, 'fetch', pb.REMOTE, pb.BRANCH)
+        except BaseException as e:      # нет сети — сверка по последнему известному origin/main (так и пишется)
+            print('ВНИМАНИЕ: git fetch не прошёл (%s) — сверка по последнему известному %s' % (str(e)[:120], ref))
+    head = pb.git(ROOT, 'log', '-1', '--format=%h %ad', '--date=format:%d.%m %H:%M', ref)
+    url = 'https://chka.am/%s?v=%s' % (page, ver)
+    r = subprocess.run(['git', 'show', '%s:%sindex.html' % (ref, page)], cwd=str(ROOT), capture_output=True, text=True)
+    if r.returncode != 0:
+        last = pb.git(ROOT, 'log', '-2', '--format=%h %ad %s', '--date=format:%d.%m %H:%M', ref, '--', page + 'index.html').splitlines()
+        print('КРАСНЫЙ: на бете НЕТ страницы %s (%s = %s). Ссылка %s ведёт в 404 → главная → живое здание e1.' % (page, ref, head, url))
+        if last:
+            print('   стёрта коммитом: %s' % last[0])
+            if len(last) > 1:
+                print('   до того была:     %s' % last[1])
+        print('   выложить заново (советник): python3 tools/stanok.py beta %s --dry-run, потом без --dry-run' % bdir)
+        return 1
+    m = re.search(r'name="engine-version" content="([^"]+)"', r.stdout)
+    on = m.group(1) if m else '?'
+    eng = subprocess.run(['git', 'cat-file', '-e', '%s:beta/e/%s/viewer.js' % (ref, on)], cwd=str(ROOT), capture_output=True).returncode == 0
+    if on != ver or not eng:
+        print('КРАСНЫЙ: на бете %s движок %s%s, в ветке %s. Выложить: python3 tools/stanok.py beta %s' % (page, on, '' if eng else ' (папки beta/e/%s/ нет)' % on, ver, bdir))
+        return 1
+    print('зелёный: на бете %s — %s (%s = %s) → %s' % (page, on, ref, head, url))
+    return 0
 
 
 # ---------------------------------------------------------------- шаг «e2 → live» (19.11): живое здание на e2
@@ -2016,7 +2145,7 @@ def live_e2_build(bdir, site, e2=E2):
     return slug, probs
 
 
-COMMANDS = 'init, status, intake, layers, crop, insert, replay, clip, actor, show, vcmp, config, channel, migrate, build, sheet, perf, check, beta, live, parity, showcmp, ref'
+COMMANDS = 'init, status, intake, layers, crop, insert, replay, clip, actor, show, vcmp, config, channel, original, migrate, build, sheet, perf, check, beta, beta-status, live, parity, showcmp, ref'
 SHOW_SECS = {0: [2, 5, 8, 10.5], 1: [3, 8, 14, 20, 26], 2: [2.5, 5, 8, 10.5],     # секунды сверки шоу A, B, C Погоса: наезд, середина, развязка, угасание
              3: [3, 6, 10, 16, 23],      # D: свет из двери растёт, ночь легла, надпись пишется, буквы горят, гаснут
              4: [3, 6, 10, 15, 21],      # E: сумрак и ч/б, свечи по очереди, фрески светятся, цвет вернулся, выход
@@ -2152,6 +2281,15 @@ def cmd_show(bdir, pos, opt):
     return 0
 
 
+def cmd_original(bdir, pos, opt):
+    """stanok.py original <здание> <кадр> <фото> --year … --credit '{…}' [--url …] [--crop …] [--fit … | --pins …] [--dry-run] · original <здание> <кадр> --remove"""
+    if len(pos) < 2 or (len(pos) < 3 and not opt.get('remove')):
+        raise SystemExit(stanok_original.__doc__)
+    stanok_original.original(bdir, pos[1], pos[2] if len(pos) > 2 else None, year=opt.get('year'), approx=bool(opt.get('approx')), credit=opt.get('credit'), url=opt.get('url'),
+                             crop=opt.get('crop'), fit=opt.get('fit'), pins=opt.get('pins'), remove=bool(opt.get('remove')), dry=bool(opt.get('dry-run')))
+    return 0
+
+
 def cmd_vcmp(a, b):
     r = stanok_actor.compare_videos(a, b)
     probs = stanok_actor.same_video(r)
@@ -2171,7 +2309,7 @@ def main(argv):
     i = 0
     while i < len(rest):
         if rest[i].startswith('--'):
-            if rest[i] in ('--selftest', '--beta', '--dry-run', '--list', '--spare', '--force', '--raw', '--night-drawing', '--pingpong'):
+            if rest[i] in ('--selftest', '--beta', '--dry-run', '--list', '--spare', '--force', '--raw', '--night-drawing', '--pingpong', '--remove', '--approx'):
                 opt[rest[i][2:]] = True
             else:
                 opt[rest[i][2:]] = rest[i + 1]
@@ -2222,10 +2360,12 @@ def main(argv):
             build(bdir, opt['site'], opt.get('page'))
     elif cmd == 'beta':
         return publish_beta_e2(bdir, dry=bool(opt.get('dry-run')))
+    elif cmd == 'beta-status':                                   # что реально на бете e2 (страница есть? версия = e2/VERSION?) — после ЛЮБОЙ выкладки беты
+        return beta_status(bdir, fetch=opt.get('fetch') != '0')
     elif cmd == 'live':
         return publish_live_e2(bdir, dry=bool(opt.get('dry-run')), message=opt.get('message'))
     elif cmd == 'check':
-        gates = opt.get('gate', 'G1,G2,G3,G5,G6,G7,G8,G9,G10,G12,G13,G14,G15,G16,G17,G18,G19').split(',')
+        gates = opt.get('gate', 'G1,G2,G3,G5,G6,G7,G8,G9,G10,G12,G13,G14,G15,G16,G17,G18,G19,G20').split(',')
         return check(bdir, gates, chrome, bool(opt.get('selftest')), opt.get('frames'), opt.get('out'), opt.get('e1site'))
     elif cmd == 'parity':
         return parity(bdir, opt.get('out', tempfile.mkdtemp(prefix='stanok-parity-')), chrome, opt.get('frames'), opt.get('states', 'day,sunset,night,rain,snow'),
@@ -2277,6 +2417,8 @@ def main(argv):
         stanok_actor.config(bdir, pos[1], pos[2] if len(pos) > 2 else None, pos[3] if len(pos) > 3 else None, dry=bool(opt.get('dry-run')))
     elif cmd == 'channel':
         stanok_actor.channel(bdir, opt.get('out'), opt['frames'].split(',') if opt.get('frames') else None, dry=bool(opt.get('dry-run')))
+    elif cmd == 'original':
+        return cmd_original(bdir, pos, opt)
     elif cmd == 'replay':
         stanok_insert.replay(bdir, opt['frames'].split(',') if opt.get('frames') else None, opt.get('work'))
     elif cmd == 'ref':

@@ -24,6 +24,7 @@ E2.UI = {
       language: { hy: 'Լեզու', ru: 'Язык', en: 'Language' }, about: { hy: 'Շենքի մասին', ru: 'О здании', en: 'About the building' },
       history: { hy: 'Շենքի պատմությունը ›', ru: 'История здания ›', en: 'Building history ›' }, home: { hy: 'Գլխավոր էջ', ru: 'На главную', en: 'Home' },
       exit: { hy: 'Դուրս գալ', ru: 'Выйти', en: 'Exit' },
+      original: { hy: 'Բնօրինակը', ru: 'Оригинал', en: 'Original' },   // e2.0.29 (fx/original.js); hy — вычитать
       tilt: { hy: 'Թեքում', ru: 'Наклон', en: 'Tilt' }, tiltOff: { hy: 'Անջատված', ru: 'Выкл', en: 'Off' }, tiltOn: { hy: 'Միացված', ru: 'Вкл', en: 'On' }   // e2.0.23; hy — вычитать
     };
     function lg() { return E2.lang(); }
@@ -112,6 +113,7 @@ E2.UI = {
     });
     menu.addEventListener('click', function () {
       if (closedOnDown) { closedOnDown = false; return; }
+      if (E2.Orig && E2.Orig.on()) { E2.Orig.close(); return; }   // открыт «Оригинал»: бирка = «Закрыть»
       if (show0 && show0.run) { show0.stop(); return; } setPanel(!panelOn());
     });
     scrim.addEventListener('click', function () { setPanel(false); });
@@ -263,7 +265,7 @@ E2.UI = {
     }
     function busy() {
       var pop = $('hsPopup');
-      return !!((pop && pop.classList.contains('show')) || body.classList.contains('card-open') || (show0 && show0.run) || panelOn());
+      return !!((pop && pop.classList.contains('show')) || body.classList.contains('card-open') || body.classList.contains('orig-on') || (show0 && show0.run) || panelOn());
     }
     function showPlate(fr) {
       $('plateT').textContent = meta(); $('plateC').textContent = cap(fr);
@@ -308,6 +310,17 @@ E2.UI = {
       });
     });
     each('[data-go]', function (b) { b.addEventListener('click', function () { E2.Stage.go(E2.Stage.frame() + (+b.getAttribute('data-go'))); }); });
+    // «Оригинал» (e2.0.29, fx/original.js): пункт меню — как «Ожить»: шторка меню уходит, потом по рисунку идёт линия и проявляется фото. Пункт есть, если хоть у одного
+    // кадра есть фото; на кадре без фото — неактивен
+    var orig = E2.Orig && E2.Orig.any() ? E2.Orig : null, origWait = false;
+    if (orig) $('pnOrig').hidden = false;
+    each('[data-orig]', function (b) {
+      b.addEventListener('click', function () {
+        if (!orig || origWait) return;
+        origWait = true; setPanel(false);
+        E2.Clock.after(260, function () { origWait = false; orig.open(); });
+      });
+    });
     document.addEventListener('keydown', function (e) { if (e.key === 'ArrowRight') E2.Stage.go(E2.Stage.frame() + 1); if (e.key === 'ArrowLeft') E2.Stage.go(E2.Stage.frame() - 1); });
     // ---------- подписи на языке страницы (и при смене языка в меню) ----------
     function applyLang() {
@@ -325,6 +338,7 @@ E2.UI = {
       if (loc(t.pageTitle)) document.title = loc(t.pageTitle) + ' · e2';
       if (E2.Sale && E2.Sale.relang) E2.Sale.relang();
       if (E2.Card && E2.Card.relang) E2.Card.relang();
+      if (E2.Orig && E2.Orig.relang) E2.Orig.relang();
       if (plateFr >= 0) { tag.textContent = tagText(plateFr); $('plateT').textContent = meta(); $('plateC').textContent = cap(plateFr); plate.querySelector('span').style.display = cap(plateFr) ? '' : 'none'; }
       wordNow = '';
     }
@@ -372,14 +386,15 @@ E2.UI = {
       var sh = !!(show0 && show0.run);
       if (sh !== body.classList.contains('show-on')) body.classList.toggle('show-on', sh);
       if (sh && panelOn()) setPanel(false);
-      var w = sh ? 'wStop' : (panelOn() ? 'wClose' : 'wMenu');
-      if (w + lg() !== wordNow) { wordNow = w + lg(); menu.querySelector('.pb-txt').textContent = tx(w); menu.setAttribute('aria-label', tx(sh ? 'stop' : (panelOn() ? 'wClose' : 'menu'))); }
+      var og = !!(orig && orig.on()), w = sh ? 'wStop' : (panelOn() || og ? 'wClose' : 'wMenu');
+      if (w + lg() !== wordNow) { wordNow = w + lg(); menu.querySelector('.pb-txt').textContent = tx(w); menu.setAttribute('aria-label', tx(sh ? 'stop' : (panelOn() || og ? 'wClose' : 'menu'))); }
       var nt = !!(tod && tod.state && tod.state.p > 1.4);
       if (nt !== lastNight) { lastNight = nt; html.setAttribute('data-night', nt ? '1' : '0'); }
       if (fr !== lastFr) { lastFr = fr; each('#thumbs button', function (b, i) { b.classList.toggle('on', i === fr); }); }
       if (wx && wx.state && wx.state.kind !== lastWx) { lastWx = wx.state.kind; markWx(lastWx); }
       if (tod && tod.state && tod.state.name !== lastTod) { lastTod = tod.state.name; markTod(lastTod); }
       if (show) each('[data-show]', function (b) { var d = !show.has(fr) && !show.run; if (b.disabled !== d) b.disabled = d; });
+      if (orig) each('[data-orig]', function (b) { var d = !orig.has(fr) || sh; if (b.disabled !== d) b.disabled = d; });
       if (st === 'all' && !thumbsSet) fillThumbs();
       var cardHidden = !cardBtn || cardBtn.hidden, acts = $('pnActs');
       if (fsHidden !== $('pnActs').querySelector('.act-fs').hidden) $('pnActs').querySelector('.act-fs').hidden = fsHidden;
@@ -417,6 +432,11 @@ E2.UI = {
       spots: function () { return E2.Spots ? E2.Spots.state() : null; },   // точки текущего кадра и открытая карточка (П5)
       insc: function () { return E2.Insc ? E2.Insc.state() : null; },       // личная ссылка ?n=: какая надпись, открыта ли
       openSpot: function (key) { return E2.Spots ? E2.Spots.open(key) : false; },
+      orig: function (cmd, x) {   // проверки «Оригинала» (G20): 'open' | 'close' | 'set' (линия, 0…1) | без cmd — состояние
+        if (!E2.Orig) return null;
+        if (cmd === 'open') return E2.Orig.open(); if (cmd === 'close') return E2.Orig.close(); if (cmd === 'set') return E2.Orig.set(x);
+        return E2.Orig.state();
+      },
       skyT: function (s) { var e = E2.fxGet('sky'); if (e) e.state.pin = (s === null || s === undefined) ? null : +s; return !!e; }   // время неба, с (null — снова по часам): паритет с e1.62
     };
   }

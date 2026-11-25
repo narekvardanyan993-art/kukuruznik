@@ -499,6 +499,26 @@
        0.5655
       ]
      ]
+    },
+    "original": {
+     "photo": {
+      "year": "1927",
+      "approx": false,
+      "credit": {
+       "hy": "հեղինակն անհայտ է / PastVu",
+       "ru": "автор неизвестен / PastVu",
+       "en": "author unknown / PastVu"
+      },
+      "fit": [
+       0.1333,
+       0.089,
+       1.05,
+       0.8595
+      ],
+      "how": "auto",
+      "url": "https://pastvu.com/p/1958878",
+      "score": 0.507
+     }
     }
    }
   },
@@ -765,6 +785,25 @@
       0.136,
       0.68
      ]
+    },
+    "original": {
+     "photo": {
+      "year": "1930",
+      "approx": true,
+      "credit": {
+       "hy": "հեղինակն անհայտ է / Wikimedia Commons",
+       "ru": "автор неизвестен / Wikimedia Commons",
+       "en": "author unknown / Wikimedia Commons"
+      },
+      "fit": [
+       0.058,
+       0.29,
+       1.42,
+       0.79
+      ],
+      "how": "fit",
+      "url": "https://commons.wikimedia.org/wiki/File:St_peter_paul_yerevan_1930.png"
+     }
     }
    }
   },
@@ -997,6 +1036,26 @@
        "v": 0.41
       }
      ]
+    },
+    "original": {
+     "photo": {
+      "year": "1915",
+      "approx": false,
+      "credit": {
+       "hy": "հեղինակն անհայտ է / PastVu",
+       "ru": "автор неизвестен / PastVu",
+       "en": "author unknown / PastVu"
+      },
+      "fit": [
+       -0.0875,
+       0.171,
+       0.7458,
+       0.7939
+      ],
+      "how": "auto",
+      "url": "https://pastvu.com/p/1389608",
+      "score": 0.349
+     }
     }
    }
   },
@@ -1228,6 +1287,24 @@
        "v": 0.6
       }
      ]
+    },
+    "original": {
+     "photo": {
+      "year": "1915",
+      "credit": {
+       "hy": "հեղինակն անհայտ է / PastVu",
+       "ru": "автор неизвестен / PastVu",
+       "en": "author unknown / PastVu"
+      },
+      "fit": [
+       0.255,
+       0.364,
+       0.735,
+       0.724
+      ],
+      "how": "fit",
+      "url": "https://pastvu.com/p/1389610"
+     }
     }
    }
   },
