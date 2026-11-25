@@ -426,6 +426,12 @@ def t_publish_check():
     has(bv.publish_check(mp4b), '≠ обложке')
     r = subprocess.run([sys.executable, str(ROOT / 'tools/build_video.py'), '--publish-check', str(mp4b)], capture_output=True, text=True)
     assert r.returncode == 4 and 'не публикуется' in r.stderr, (r.returncode, r.stderr)
+    # имя сцены вместо mp4 (и в любом порядке с флагом) — не теряется
+    for args in (['--publish-check', str(ROOT / 'content/scenes/g-r7.json')], [str(ROOT / 'content/scenes/g-r7.json'), '--publish-check']):
+        r = subprocess.run([sys.executable, str(ROOT / 'tools/build_video.py')] + args, capture_output=True, text=True)
+        assert 'content/scenes/.json' not in r.stderr and 'g-r7.mp4' in r.stderr, (args, r.stderr)
+    r = subprocess.run([sys.executable, str(ROOT / 'tools/build_video.py'), '--publish-check'], capture_output=True, text=True)
+    assert r.returncode == 4 and 'нужен' in r.stderr, (r.returncode, r.stderr)
 
 
 if __name__ == '__main__':

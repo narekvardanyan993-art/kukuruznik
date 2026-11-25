@@ -541,7 +541,14 @@ def publish_check(mp4, cover=None):
 def main(argv):
     if '--publish-check' in argv:
         i = argv.index('--publish-check')
-        mp4 = argv[i + 1] if i + 1 < len(argv) else ''
+        nxt = argv[i + 1] if i + 1 < len(argv) and not argv[i + 1].startswith('--') else ''
+        scene_p = next((a for a in argv if a.endswith('.json')), None)
+        if nxt.endswith('.json'):
+            scene_p, nxt = nxt, ''
+        mp4 = nxt or (str(OUT / f'{Path(scene_p).stem}.mp4') if scene_p else '')   # имя сцены → content/out/<имя>.mp4
+        if not mp4:
+            print('--publish-check: нужен content/out/<имя>.mp4 или content/scenes/<имя>.json', file=sys.stderr)
+            return 4
         cov = argv[argv.index('--cover') + 1] if '--cover' in argv else None
         bad = publish_check(mp4, cov)
         if bad:
