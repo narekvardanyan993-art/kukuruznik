@@ -196,14 +196,83 @@ def law_readable(S):
         if _hit(box, tb):
             err.append(f'читаемость: план {i + 1} «{p.get("key")}»: текст «{vl.norm(p["text"])}» (tpos {tp}, y {tb[1]}–{tb[3]}) лежит поверх картинки '
                        f'(рамка y {box[1]}–{box[3]}) — текст на плашке или вне рамки: tpos выше/ниже рамки или рамка меньше')
+    return err + law_readable_motion(S, {int(e.split()[2]) for e in err})
+
+
+def law_readable_motion(S, skip=()):
+    """Правило 2 во времени (25.11, лист r6 шаг 6): рамка в сцене стоит, а картинки двигаются — части разреза разъезжаются,
+    карточки стопки ложатся, лупа растёт. Плашка текста и фишки-подписи не должны наезжать на картинку ни в один момент плана.
+    Геометрия — та же, что рисует шаблон (content/remotion/rects.mjs → plans.mjs picRects / textRects)."""
+    fr = frame_rects(S)
+    if fr is None:
+        return []
+    err, seen = [], set(skip)
+    for f in fr['frames']:
+        k = f['plan']
+        p = S['plans'][k - 1]
+        if k in seen or not (p.get('src') or p.get('srcs') or p.get('cut') or p.get('src2')):
+            continue   # план без картинки (текст на бумаге) — как в статической проверке
+        for tx in f['texts']:
+            hit = next((r for r in f['pics'] if _hit(r, tx['r'])), None)
+            if hit:
+                what = f'текст «{vl.norm(p.get("text") or "")}»' if tx['kind'] == 'text' else 'фишка-подпись'
+                err.append(f'читаемость: план {k} «{f["key"]}» на {f["t"]:.2f} с: {what} (y {tx["r"][1]:.0f}–{tx["r"][3]:.0f}) наезжает на картинку '
+                           f'(y {hit[1]:.0f}–{hit[3]:.0f}, x {hit[0]:.0f}–{hit[2]:.0f}) — картинка движется в плашку: рамку ниже / меньше разъезд (gap), подписи — фишками вне фото')
+                seen.add(k)
+                break
     return err
 
 
-def empty_runs(mp4, exempt=None):
-    """Правило 3 по готовому mp4: доля пустой бумаги (ровные блоки цвета бумаги) > 1/3 дольше 1 с.
-    exempt — [(с, по)]: экран chka.am в конце (он по правилу 1 — текст на бумаге). Возвращает [(с, по, доля макс.)]."""
+_RECTS = {}
+
+
+def frame_rects(S, fps=None):
+    """Прямоугольники картинок и текстов по времени (content/remotion/rects.mjs); None — у сцены нет планов v3."""
+    if not S.get('plans'):
+        return None
+    fps = fps or EMPTY_FPS
+    key = (json.dumps(S, sort_keys=True, ensure_ascii=False), fps)
+    if key in _RECTS:
+        return _RECTS[key]
+    from PIL import Image
+    sizes = {}
+    for p in S['plans']:
+        for f in ('src', 'src2', 'cut', 'isrc', 'srcs'):
+            v = p.get(f)
+            for sp in (v if isinstance(v, list) else [v]):
+                k = sp if isinstance(sp, str) else (sp or {}).get('file') or (sp or {}).get('src') if isinstance(sp, dict) else None
+                if isinstance(k, str) and k not in sizes:
+                    fp = _repo(k)
+                    if fp.is_file():
+                        try:
+                            with Image.open(fp) as im:
+                                sizes[k] = list(im.size)
+                        except Exception:
+                            pass   # видео / кадры — размер не нужен для рамок (cover по рамке плана)
+    r = subprocess.run(['node', str(ROOT / 'content/remotion/rects.mjs')], input=json.dumps({'scene': S, 'sizes': sizes, 'fps': fps}),
+                       capture_output=True, text=True, cwd=ROOT, env=_env())
+    if r.returncode != 0:
+        raise SystemExit(f'rects.mjs: {r.stderr.strip()[-400:]}')
+    _RECTS[key] = json.loads(r.stdout)
+    return _RECTS[key]
+
+
+# Где мерить пустоту (25.11, лист r6): поле контента — между полями TikTok по бокам и от плашки до низа обрезки 3:4.
+# Раньше мерили весь кадр 1080×1920 по цвету: поля по бокам, светлое небо и мостовая акварели считались «бумагой» →
+# 40–60 % в КАЖДОМ кадре, красное сплошным куском 0–22,8 с, плохой кадр (стопка, 75 %) от хорошего не отличался.
+EMPTY_ZONE = (110, 285, 970, 1700)
+
+
+def empty_runs(mp4, exempt=None, rects=None):
+    """Правило 3 по готовому mp4: пустая бумага > 1/3 поля контента (EMPTY_ZONE) дольше 1 с.
+    Пустой блок (60×60 px кадра) — цвета бумаги, ровный и НЕ внутри картинки или места текста этого момента (rects — frame_rects:
+    светлое небо рисунка — не бумага). exempt — [(с, по)]: экран chka.am в конце. Возвращает [(с, по, доля макс.)]."""
     import numpy as np
     W, H, B = 108, 192, 6
+    S_ = 1080 / W * B                       # сторона блока в px кадра (60)
+    zc0, zr0 = -(-EMPTY_ZONE[0] // S_), -(-EMPTY_ZONE[1] // S_)
+    zc1, zr1 = EMPTY_ZONE[2] // S_, EMPTY_ZONE[3] // S_
+    by_t = {round(f['t'] * EMPTY_FPS): f for f in (rects or {}).get('frames', [])}
     raw = subprocess.run(['ffmpeg', '-v', 'error', '-i', str(mp4), '-vf', f'fps={EMPTY_FPS},scale={W}:{H}', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'],
                          capture_output=True, env=_env()).stdout
     fr = np.frombuffer(raw[:len(raw) // (W * H * 3) * W * H * 3], np.uint8).reshape(-1, H, W, 3).astype(float)
@@ -216,7 +285,13 @@ def empty_runs(mp4, exempt=None):
             continue
         b = f.reshape(H // B, B, W // B, B, 3).transpose(0, 2, 1, 3, 4).reshape(H // B, W // B, -1, 3)
         ok = (np.abs(b.mean(2) - paper).max(-1) < 45) & (b.std(2).max(-1) < 20)
-        fr_empty.append(float(ok.mean()))
+        # cover hold: кадры обложки (первые 0,3 с) сдвигают время ролика? — нет: голос и планы идут по своим временам
+        g = by_t.get(i)
+        if g is not None:
+            cy, cx = (np.mgrid[0:H // B, 0:W // B] + 0.5) * S_
+            for r in g['pics'] + [x['r'] for x in g['texts']]:
+                ok &= ~((cx >= r[0]) & (cx <= r[2]) & (cy >= r[1]) & (cy <= r[3]))
+        fr_empty.append(float(ok[int(zr0):int(zr1), int(zc0):int(zc1)].mean()))
     runs, i = [], 0
     while i < len(fr_empty):
         if fr_empty[i] > EMPTY_MAX:
@@ -234,8 +309,12 @@ def empty_runs(mp4, exempt=None):
 def law_empty(mp4, S=None):
     sc = screens(S) if S else []
     exempt = [(sc[-1][0], sc[-1][0] + sc[-1][1])] if sc else []
-    return [f'пустота: с {a:.1f} по {b:.1f} с (секунда {int(a)}) пустой бумаги до {int(m * 100)}% кадра (порог {int(EMPTY_MAX * 100)}%) дольше {EMPTY_SEC:g} с — '
-            'крупнее картинка / плотнее кадр' for a, b, m in empty_runs(mp4, exempt)]
+    fr = frame_rects(S) if S else None
+    def where(a):
+        k = next((i for i, (t, d, _, _) in enumerate(sc) if t <= a < t + d), None)
+        return f', план {k + 1} «{(sc[k][3] or {}).get("key", "")}»' if k is not None and sc[k][3] else ''
+    return [f'пустота: с {a:.1f} по {b:.1f} с (секунда {int(a)}{where(a)}) пустой бумаги до {int(m * 100)}% поля кадра (порог {int(EMPTY_MAX * 100)}%) дольше {EMPTY_SEC:g} с — '
+            'крупнее картинка / плотнее кадр' for a, b, m in empty_runs(mp4, exempt, fr)]
 
 
 # ---------- обложка ----------

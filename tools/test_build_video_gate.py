@@ -244,6 +244,51 @@ def t_law_readable():
     has(bv.law_readable(S), 'поверх картинки')
 
 
+def t_law_sheet_2511_split_text_over_photo():
+    """Лист r6 25.11, шаг 6: рамка разреза стоит ниже плашки (статика зелёная), но части разъезжаются — верхнее фото
+    наезжает на плашку «Մարմինը՝ բակ…» (снимок сцены tools/test_fixtures/g-r6-sheet-2511.json). Проверка по времени ловит."""
+    setup()
+    S = json.loads((FIX / 'g-r6-sheet-2511.json').read_text(encoding='utf-8'))
+    rd = bv.law_readable(S)
+    has(rd, 'план 6 «split»'); has(rd, 'наезжает на картинку')
+    assert not any('план 6' in e and 'лежит поверх' in e for e in rd), rd   # статикой не видно — ловит именно движение
+    # подписи частей — фишки в щели; щель меньше фишки (gap 5) — фишка на фото, красная
+    S['plans'][5].update(box=[190, 700, 890, 1640], gap=5)
+    has(bv.law_readable(S), 'фишка-подпись')
+    S['plans'][5].update(gap=60)
+    assert not [e for e in bv.law_readable(S) if 'план 6' in e], bv.law_readable(S)
+
+
+def _rects_mp4(S, d, pale_sky):
+    """mp4 108×192 4 к/с по геометрии шаблона: бумага, картинки — прямоугольники (верх — бледное «небо» цвета бумаги, как акварель)."""
+    from PIL import Image, ImageDraw
+    d.mkdir(exist_ok=True)
+    for f in bv.frame_rects(S)['frames']:
+        im = Image.new('RGB', (1080, 1920), (239, 226, 198))
+        g = ImageDraw.Draw(im)
+        for r in f['pics']:
+            mid = (r[1] + r[3]) / 2 if pale_sky else r[1]
+            g.rectangle([r[0], r[1], r[2], mid], fill=(236, 228, 205))
+            g.rectangle([r[0], mid, r[2], r[3]], fill=(90, 110, 80))
+        im.resize((108, 192)).save(d / f'{round(f["t"] * 4):04d}.png')
+    mp4 = d / 'v.mp4'
+    subprocess.run(['ffmpeg', '-y', '-v', 'error', '-framerate', '4', '-i', str(d / '%04d.png'), '-pix_fmt', 'yuv420p', '-c:v', 'libx264', str(mp4)], check=True, env=bv._env())
+    return mp4
+
+
+def t_law_sheet_2511_stack_empty():
+    """Лист r6 25.11, шаг 7: стопка мелких карточек, пол-кадра бумаги. Старая проверка мерила весь кадр по цвету —
+    красное сплошь 0–22,8 с (светлое небо рисунка = «бумага»), плохой кадр от хорошего не отличался. Теперь: поле контента
+    минус картинки и место текста этого момента."""
+    setup()
+    S = json.loads((FIX / 'g-r6-sheet-2511.json').read_text(encoding='utf-8'))
+    e = bv.law_empty(_rects_mp4(S, TMP / 'stack-old', True), S)
+    assert e and all('план 7 «stack»' in x for x in e), e          # красное — только стопка, не весь ролик
+    S['plans'][6].update(boxes=[[145, 555, 865, 1455], [180, 695, 900, 1595], [215, 835, 935, 1735]], times=[0, 2.15, 3.5])
+    e = bv.law_empty(_rects_mp4(S, TMP / 'stack-new', True), S)    # лесенка крупных карточек (как в новой g-r6) — зелёная
+    assert e == [], e
+
+
 def _color_mp4(parts, out):
     """parts: [(цвет, с)] → mp4 108×192 4 к/с."""
     ins, fc = [], ''

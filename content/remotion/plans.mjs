@@ -147,20 +147,19 @@ export const picRects = (P, t) => {
     case 'slam': case 'gather': case 'type': case 'inline': return R;
     case 'tilt3d': R.push(tiltRect(box, q, t, P.dur)); break;
     case 'split': {
-      const at = q.split_at ?? 0.15, gap = q.gap ?? 90, e = OUTc(cl01((t - at) / 0.3));
-      const g = gap * e + 40 * cl01((t - at - 0.3) / Math.max(0.3, P.dur - at - 0.3));
-      const yc = box[1] + (box[3] - box[1]) * (q.cut_y ?? 0.5);
-      R.push([box[0], box[1] - g, box[2], yc - g], [box[0], yc + g, box[2], box[3] + g]); break;
+      const { g, yc } = splitAt(P, t);
+      R.push([box[0], box[1] - g, box[2], yc - 6 - g], [box[0], yc + 6 + g, box[2], box[3] + g]); break;
     }
     case 'stack': {
-      const S = (P.srcs ?? []).slice(0, 4), step = q.step ?? 0.6, bw = box[2] - box[0], bh = box[3] - box[1];
+      const S = (P.srcs ?? []).slice(0, 4), ladder = Array.isArray(q.boxes), tk = (k) => stackTime(P, k);
       S.forEach((_, k) => {
-        const u = t - k * step; if (u < 0) return;
-        const e = OUTc(cl01(u / 0.25)), above = S.filter((_, j) => j > k && t - j * step > 0).length;
-        const sc = Math.pow(0.94, above) * lerp(1.12, 1, e), rot = (Math.abs([-3, 2.4, -1.6, 3][k]) * lerp(3, 1, e) + 0.4) * Math.PI / 180;
-        const from = STACK_FROM[k % 2], dx = lerp(from[0], [-24, 22, -12, 16][k] - above * 8, e), dy = lerp(from[1], [-18, 12, 20, -8][k] - above * 26, e);
+        const b = ladder ? q.boxes[k] ?? box : box, bw = b[2] - b[0], bh = b[3] - b[1];
+        const u = t - tk(k); if (u < 0) return;
+        const e = OUTc(cl01(u / 0.25)), above = S.filter((_, j) => j > k && t - tk(j) > 0).length;
+        const sc = (ladder ? 1 : Math.pow(0.94, above)) * lerp(ladder ? 1.06 : 1.12, 1, e), rot = (Math.abs((ladder ? [-1.2, 1, -0.8, 1.1] : [-3, 2.4, -1.6, 3])[k]) * lerp(3, 1, e) + 0.4) * Math.PI / 180;
+        const from = ladder ? [0, 120] : STACK_FROM[k % 2], dx = lerp(from[0], ladder ? 0 : [-24, 22, -12, 16][k] - above * 8, e), dy = lerp(from[1], ladder ? 0 : [-18, 12, 20, -8][k] - above * 26, e);
         const hw = (bw / 2) * sc, hh = (bh / 2) * sc, ex = hw * Math.cos(rot) + hh * Math.sin(rot), ey = hw * Math.sin(rot) + hh * Math.cos(rot);
-        const cx = box[0] + bw / 2 + dx, cy = box[1] + bh / 2 + dy;
+        const cx = b[0] + bw / 2 + dx, cy = b[1] + bh / 2 + dy;
         R.push([cx - ex, cy - ey, cx + ex, cy + ey]);
       });
       break;
@@ -192,6 +191,32 @@ export const picRects = (P, t) => {
 };
 // вход карточек стопки (StackK): снизу и чуть вбок — край не уходит за кадр (было ±520 px вбок)
 export const STACK_FROM = [[-60, 420], [60, 380]];
+// когда ложится карточка k стопки: "times" (под слова голоса, 25.11) или k × step
+export const stackTime = (P, k) => +(P.p.times?.[k] ?? k * (P.p.step ?? 0.6));
+// разрез (SplitK): насколько части разошлись (g) и линия реза (yc) в момент t плана
+export const splitAt = (P, t) => {
+  const q = P.p, box = P.box, at = q.split_at ?? 0.15, gap = q.gap ?? 90, e = OUTc(cl01((t - at) / 0.3));
+  const back = q.close_at !== undefined ? cl01((t - q.close_at) / 0.2) ** 3 : 0;
+  const g = (gap * e + 40 * cl01((t - at - 0.3) / Math.max(0.3, P.dur - at - 0.3))) * (1 - back);
+  return { g, yc: box[1] + (box[3] - box[1]) * (q.cut_y ?? 0.5), at };
+};
+// 25.11 (лист r6): подписи частей разреза — бумажные фишки в щели между карточками (первая слева, вторая справа), не на фото.
+// Возвращает [x0, y0, x1, y1] фишки k до «плавания» поля или null, пока её нет. Ширина — оценка по буквам (для проверки читаемости).
+export const CHIP_FONT = 36;
+export const splitChip = (P, t, k) => {
+  const s = (P.p.labels ?? [])[k];
+  const { yc, at } = splitAt(P, t);
+  if (!s || t < at + 0.2 + 0.08 * k) return null;
+  const h = CHIP_FONT + 22, w = String(s).length * CHIP_FONT * 0.62 + 40, box = P.box;
+  return k ? [box[2] - 24 - w, yc - h / 2, box[2] - 24, yc + h / 2] : [box[0] + 24, yc - h / 2, box[0] + 24 + w, yc + h / 2];
+};
+// голые слова плана поверх кадра (без плашки), фишки и место текста — для проверки читаемости (build_video.py law_readable через rects.mjs)
+export const textRects = (P, t) => {
+  const out = [];
+  if (P.text) out.push({ kind: 'text', r: P.text.box });
+  if (P.key === 'split') (P.p.labels ?? []).forEach((_, k) => { const c = splitChip(P, t, k); if (c) out.push({ kind: 'chip', r: c }); });
+  return out.map((o) => ({ ...o, r: floatRect(o.r, cl01(t / Math.max(0.3, P.dur)), P.bleed) }));
+};
 
 const words = (text) => String(text ?? '').split(/\s+/).filter(Boolean);
 const accentsOf = (text) => (String(text ?? '').match(/\*[^*]+\*/g) ?? []).length;
@@ -358,7 +383,7 @@ export const compilePlans = (S, ctx) => {
       case 'cutout': if (q.cut_out !== undefined) V(q.cut_out, 'out', 'вырезка уходит'); break;
       case 'match': V(0, 'move', 'превращение'); V((q.match_dur ?? 0.5) * 0.45, 'in', 'кадр B раскрывается'); break;
       case 'panels': (q.srcs ?? []).forEach((_, k) => k && V(k * innerStep, 'inner', `полоса ${k + 1}`)); break;
-      case 'stack': (q.srcs ?? []).slice(0, 4).forEach((_, k) => k && V(k * innerStep, 'in', `карточка ${k + 1}`)); break;
+      case 'stack': (q.srcs ?? []).slice(0, 4).forEach((_, k) => k && V(+(q.times?.[k] ?? k * innerStep), 'in', `карточка ${k + 1}`)); break;
       case 'screen': if (q.tap) V(q.tap[0], 'tap', 'тап'); (q.srcs ?? []).forEach((_, k) => k && V(k * innerStep, 'inner', `обои ${k + 1}`)); break;
       case 'type': { const s = String(q.typed ?? ''), per = q.per ?? 0.05, t0 = q.type_at ?? 0.12; for (let k = 1; k < s.length; k += 3) V(t0 + k * per, 'key', `буква ${k + 1}`); V(t0 + s.length * per + 0.12, 'enter', 'нажатие'); break; }
       case 'inline': { const w = txt?.words.find((x) => x.img); if (w) V(w.at, 'in', 'картинка в строке'); } break;
@@ -414,7 +439,7 @@ export const compilePlans = (S, ctx) => {
     }
     // смены картинки внутри плана (секунды плана): полосы, карточки, годы, превращение, окно
     const nIn = q.key === 'panels' || q.key === 'screen' ? (q.srcs?.length ?? 0) : q.key === 'stack' ? Math.min(4, q.srcs?.length ?? 0) : q.key === 'count' ? (q.years?.length ?? 0) : 0;
-    const inner = Array.from({ length: Math.max(0, nIn - 1) }, (_, k) => +((k + 1) * innerStep).toFixed(3));
+    const inner = Array.from({ length: Math.max(0, nIn - 1) }, (_, k) => +((q.key === 'stack' && q.times?.[k + 1] !== undefined ? +q.times[k + 1] : (k + 1) * innerStep)).toFixed(3));
     if (q.key === 'match') inner.push(+(q.match_dur ?? 0.5).toFixed(3));
     // ---------- R20 проезд вбок, R21 край картинки (тело плана: после входа и до ухода — переходы не считаются) ----------
     const b0 = P.tin.type === 'cut' ? 0 : P.tin.dur, b1 = q.dur - (P.tout.type === 'cut' ? 0 : P.tout.dur);
@@ -443,6 +468,7 @@ export const compilePlans = (S, ctx) => {
       v3: true, why: q.why ?? null, whyP: why, word: q.word ?? null, cutLayer: !!P.cut, pan: panFact, edge, zmin: Number.isFinite(zmin) ? zmin : null, vis: vis.map((v) => ({ ...v, t: +(q.at + v.dt).toFixed(3) })),
       i, key: q.key, at: q.at, dur: q.dur, end: q.at + q.dur, tin: P.tin, tout: P.tout, tod: !!q.tod, layers, static: staticCenter,
       pics, framed: pics === 0 || (!P.bleed && !picOnBg && P.frame.mat >= MAT), bleed: P.bleed && pics > 0, picOnBg, moves, inner,
+      src: q.src ?? null, src2: q.src2 ?? null,
       screenCam: q.key === 'screen' && pan + zoomRange > 0.02,
       text: txt ? { from: q.at + firstWord, to: q.at + q.dur, box: txt.box, accents: accentsOf(q.text) } : (q.key === 'type' || q.key === 'count') ? { from: q.at + 0.12, to: q.at + q.dur, box: q.field ?? q.box_year ?? [123, 820, 827, 1180], accents: q.key === 'count' ? 1 : 0 } : null,
     });

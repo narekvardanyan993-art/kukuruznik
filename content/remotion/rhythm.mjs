@@ -67,11 +67,12 @@ export const checkV3dRules = ({ facts, voice = null, steps = [] }) => {
   const add = (r, m) => e.push({ r, m: `${r} ${RULE_NAMES[r]}: ${m}` });
   const P = facts.filter((p) => p.v3);
   for (const p of P) {
-    if (R.R24.ban.includes(p.key)) add('R24', `план ${p.i + 1} (${p.key}): приём режет картинку поперёк предмета — части разъезжаются («голова отдельно», отзыв 18.11 22:33); взять loupe / push / count`);
+    if (R.R24.ban.includes(p.key) && (!p.src2 || p.src === p.src2)) add('R24', `план ${p.i + 1} (${p.key}): приём режет картинку поперёк предмета — части разъезжаются («голова отдельно», отзыв 18.11 22:33); взять loupe / push / count`);
     if (p.cutLayer && p.key === 'cutout') add('R24', `план ${p.i + 1} (cutout): вырезка здания плывёт внутри рамки и режется её краем — предмет показывать целиком (iris / compare / match)`);
   }
   const PH = voice?.speech?.length ? phrasesOf(voice, steps) : null;
   for (const p of P) {
+    if (PH && p.at >= PH.end - 0.05) continue;   // после окончания голоса — свободно
     const nm = `план ${p.i + 1} (${p.key}, ${f2(p.at)}–${f2(p.end)} с)`;
     if (!p.word) { add('R26', `${nm}: нет "word" — на какое слово голоса появляется план`); continue; }
     const k = steps.reduce((best, s, j) => (s.at <= p.at + 0.4 ? j : best), 0);

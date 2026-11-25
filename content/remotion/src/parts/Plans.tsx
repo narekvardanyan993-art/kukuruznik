@@ -6,6 +6,8 @@ import React, { useContext, useMemo } from 'react';
 import { Img, staticFile } from 'remotion';
 import { IN, INOUT, IOS, OUT, clamp01, lerp, sh } from './ease';
 import { keyed } from './Card';
+// @ts-ignore — геометрия шаблона одна на сборку и проверки (plans.mjs)
+import { CHIP_FONT, splitChip } from '../../plans.mjs';
 import { FontCtx } from './Items';
 import { AccentBar, AccentDisc, BRAND, Corners, Label, Particles, SANS, SERIF, TYPE, Underline, frameShadow, inkShadow } from './brand';
 
@@ -125,37 +127,46 @@ const Words: React.FC<{ P: PlanP; t: number; inline?: React.ReactNode }> = ({ P,
   const u = clamp01(t / Math.max(0.3, P.dur));
   const drift = 1 + 0.07 * u;
   const seedOf = (k: number) => { const x = Math.sin((k + 1) * 91.7 + P.i * 13.1) * 43758.5; return x - Math.floor(x); };
+  // 25.11 (лист r6): плашка без слов («пустая фишка») не стоит — входит вместе с первым словом
+  const w0 = Math.min(...tx.words.map((w) => w.at));
+  const plq = clamp01((t - w0 + 0.04) / 0.1);
+  if (plq <= 0) return null;
   return (
     <div style={{ position: 'absolute', left: x0, top: y0, width: x1 - x0, height: y1 - y0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
       transform: `scale(${drift}) translateY(${-36 * u}px)` }}>
-      {L.lines.map((l, li) => (
-        <div key={li} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: l.h, whiteSpace: 'nowrap',
-          transform: `translateX(${(li % 2 ? 1 : -1) * (P.i % 2 ? -1 : 1) * 40 * (u - 0.5) * 0.5}px)` }}>
-          {l.words.map((w) => {
-            const u = t - w.at;
-            if (u < 0) return <span key={w.k} style={{ display: 'inline-block', width: 0 }} />;
-            let tf = '', o = 1, bl = 0;
-            if (mode === 'gather') {
-              // слова врассыпную (±300 px, наклон ±8°, размытие 10 px) → слетаются за 0,3 с, задержки 0–0,08 с
-              const d = clamp01((u - seedOf(w.k) * 0.08) / 0.3), e = OUT(d);
-              const dx = (seedOf(w.k + 7) - 0.5) * 600, dy = (seedOf(w.k + 3) - 0.5) * 600, r = (seedOf(w.k + 5) - 0.5) * 16;
-              tf = `translate(${lerp(dx, 0, e)}px, ${lerp(dy, 0, e)}px) rotate(${lerp(r, 0, e)}deg)`; bl = lerp(10, 0, e); o = clamp01(d * 4);
-            } else {
-              // удар: 0,18 с — масштаб 1,15 → 1, размытие 8 → 0, сдвиг 20 px (slam); мягче у подписей других приёмов
-              const dd = mode === 'slam' ? 0.18 : 0.22, e = OUT(clamp01(u / dd));
-              tf = `translateY(${lerp(20, 0, e)}px) scale(${lerp(mode === 'slam' ? 1.15 : 1.08, 1, e)})`; bl = lerp(8, 0, e); o = clamp01(u / 0.06);
-            }
-            const color = w.acc ? P.accent : tx.color ?? BRAND.ink;
-            const font = l.big ? `${TYPE.big.weight} ${l.size}px/1 ${TYPE.big.font}` : `${TYPE.small.weight} ${l.size}px/1.1 ${TYPE.small.font}`;
-            return (
-              <span key={w.k} style={{ display: 'inline-block', margin: `0 ${l.size * 0.14}px`, font, color, opacity: o, transform: tf, filter: bl > 0.3 ? `blur(${bl}px)` : undefined,
-                textShadow: inkShadow(l.big ? 1.4 : 1), letterSpacing: l.big ? '-0.01em' : '0' }}>
-                {w.img ? inline : w.s}
-              </span>
-            );
-          })}
-        </div>
-      ))}
+      <div style={{ position: 'relative', opacity: plq, padding: '14px 34px', background: 'linear-gradient(170deg, #fffdf6 0%, #fbf6ea 60%, #f3e9d3 100%)', borderRadius: 18, boxShadow: frameShadow(0.2), border: `2px solid rgba(42, 36, 32, 0.22)`, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', maxWidth: '96%' }}>
+        {L.lines.map((l, li) => (
+          <div key={li} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: l.h, whiteSpace: 'nowrap',
+            transform: `translateX(${(li % 2 ? 1 : -1) * (P.i % 2 ? -1 : 1) * 40 * (u - 0.5) * 0.5}px)` }}>
+            {l.words.map((w) => {
+              const u = t - w.at;
+              if (u < 0) return <span key={w.k} style={{ display: 'inline-block', width: 0 }} />;
+              let tf = '', o = 1, bl = 0;
+              if (mode === 'gather') {
+                // слова врассыпную (±300 px, наклон ±8°, размытие 10 px) → слетаются за 0,3 с, задержки 0–0,08 с
+                const d = clamp01((u - seedOf(w.k) * 0.08) / 0.3), e = OUT(d);
+                const dx = (seedOf(w.k + 7) - 0.5) * 600, dy = (seedOf(w.k + 3) - 0.5) * 600, r = (seedOf(w.k + 5) - 0.5) * 16;
+                tf = `translate(${lerp(dx, 0, e)}px, ${lerp(dy, 0, e)}px) rotate(${lerp(r, 0, e)}deg)`; bl = lerp(10, 0, e); o = clamp01(d * 4);
+              } else {
+                // удар: 0,18 с — масштаб 1,15 → 1, размытие 8 → 0, сдвиг 20 px (slam); мягче у подписей других приёмов
+                const dd = mode === 'slam' ? 0.18 : 0.22, e = OUT(clamp01(u / dd));
+                tf = `translateY(${lerp(20, 0, e)}px) scale(${lerp(mode === 'slam' ? 1.15 : 1.08, 1, e)})`; bl = lerp(8, 0, e); o = clamp01(u / 0.06);
+              }
+              const color = w.acc ? P.accent : tx.color ?? BRAND.ink;
+              const font = l.big ? `${TYPE.big.weight} ${l.size}px/1 ${TYPE.big.font}` : `${TYPE.small.weight} ${l.size}px/1.1 ${TYPE.small.font}`;
+              return (
+                <span key={w.k} style={{ position: 'relative', display: 'inline-block', margin: `0 ${l.size * 0.14}px`, font, color, opacity: o, transform: tf, filter: bl > 0.3 ? `blur(${bl}px)` : undefined,
+                  textShadow: inkShadow(l.big ? 1.4 : 1), letterSpacing: l.big ? '-0.01em' : '0' }}>
+                  {w.img ? inline : w.s}
+                  {/* 25.11 (лист r6): линия «от руки» — только под словом-акцентом на плашке (раньше — координаты кадра внутри плашки, линия шла поперёк телефона) */}
+                  {P.p.underline && w.acc && !w.img ? <Underline x0={0} x1={measure(w.s, font)} y={l.size * 1.02} t={t} at={accentAt(P)} color={P.accent} w={Math.max(5, l.size * 0.09)} /> : null}
+                </span>
+              );
+            })}
+          </div>
+        ))}
+        {P.p.sub ? <div style={{ font: `700 28px/1.2 ${SANS}`, color: BRAND.ink2, marginTop: 8 }}>{P.p.sub}</div> : null}
+      </div>
     </div>
   );
 };
@@ -304,23 +315,32 @@ const PanelsK: React.FC<KP> = ({ P, t }) => {
 const StackK: React.FC<KP> = ({ P, t }) => {
   const S = (P.srcs ?? []).slice(0, 4);
   const step = P.p.step ?? 0.6;
-  const [x0, y0, x1, y1] = P.box, bw = x1 - x0, bh = y1 - y0;
+  // 25.11 (лист r6: «карточки маленькие, пол-кадра пустой бумаги»): "boxes" — своя рамка у каждой карточки (лесенка крупных карточек),
+  // "times" — когда ложится каждая (под слова голоса); с "boxes" нижние не уменьшаются. = stackCard в plans.mjs
+  const ladder = Array.isArray(P.p.boxes);
+  const tk = (k: number) => P.p.times?.[k] ?? k * step;
   return (
     <>
       {S.map((im, k) => {
-        const u = t - k * step;
+        const [x0, y0, x1, y1] = ladder ? P.p.boxes[k] ?? P.box : P.box, bw = x1 - x0, bh = y1 - y0;
+        const u = t - tk(k);
         if (u < 0) return null;
         const e = OUT(clamp01(u / 0.25));
-        const above = S.filter((_, j) => j > k && t - j * step > 0).length;
-        const sc = Math.pow(0.94, above) * lerp(1.12, 1, e);
-        const rot = [-3, 2.4, -1.6, 3][k] + 0.4 * Math.sin(t * 1.6 + k);
-        const from = k % 2 ? [60, 380] : [-60, 420];   // v3c: снизу и чуть вбок (было ±520 px — половина карточки за кадром); = STACK_FROM в plans.mjs
-        const dx = [-24, 22, -12, 16][k] - above * 8, dy = [-18, 12, 20, -8][k] - above * 26;
+        const above = S.filter((_, j) => j > k && t - tk(j) > 0).length;
+        const sc = (ladder ? 1 : Math.pow(0.94, above)) * lerp(ladder ? 1.06 : 1.12, 1, e);
+        const rot = (ladder ? [-1.2, 1, -0.8, 1.1][k] : [-3, 2.4, -1.6, 3][k]) + 0.4 * Math.sin(t * 1.6 + k);
+        const from = ladder ? [0, 120] : k % 2 ? [60, 380] : [-60, 420];   // лесенка: крупная карточка входит строго снизу — бок не уходит за край   // v3c: снизу и чуть вбок (было ±520 px — половина карточки за кадром); = STACK_FROM в plans.mjs
+        const dx = ladder ? 0 : [-24, 22, -12, 16][k] - above * 8, dy = ladder ? 0 : [-18, 12, 20, -8][k] - above * 26;
         return (
           <div key={k} style={{ position: 'absolute', left: x0, top: y0, width: bw, height: bh, transform: `translate(${lerp(from[0], dx, e)}px, ${lerp(from[1], dy, e)}px) rotate(${lerp(rot * 3, rot, e)}deg) scale(${sc})`,
             filter: e < 0.98 ? `blur(${lerp(6, 0, e)}px)` : undefined }}>
             <div style={{ position: 'absolute', inset: 0, background: BRAND.paper2, borderRadius: 14, boxShadow: frameShadow(1 - e + 0.25 * above), padding: 16, boxSizing: 'border-box' }}>
               <Pic im={im} box={[16, 16, bw - 16, bh - 16]} cam={{ cx: 0.5, cy: 0.5, z: 1 + 0.04 * clamp01(u / 1.5) }} radius={6} />
+              {P.p.labels?.[k] ? (
+                <div style={{ position: 'absolute', left: 24, ...(ladder ? { top: 24 } : { bottom: 24 }), background: BRAND.paper2, borderRadius: 8, padding: ladder ? '8px 18px' : '6px 14px', font: `700 ${ladder ? 32 : 24}px/1 ${SANS}`, color: BRAND.ink, boxShadow: frameShadow(0.2), border: ladder ? `1.5px solid ${BRAND.ink}` : undefined }}>
+                  {P.p.labels[k]}
+                </div>
+              ) : null}
               <div style={{ position: 'absolute', inset: 0, borderRadius: 14, background: `rgba(42,36,32,${0.1 * above})` }} />
             </div>
           </div>
@@ -336,14 +356,27 @@ const Tilt3dK: React.FC<KP> = ({ P, t }) => {
   const rx = P.p.rx ?? 28, ry = P.p.ry ?? -12, slide = P.p.slide ?? 0;   // v3c: вбок едет только «панорама» (plans.mjs ставит slide)
   const u = clamp01(t / P.dur);
   const [x0, y0, x1, y1] = P.box;
+  const bw = x1 - x0, bh = y1 - y0;
   return (
     <>
       <div style={{ position: 'absolute', inset: 0, perspective: 1600, perspectiveOrigin: `540px ${(y0 + y1) / 2 - 200}px` }}>
-        <div style={{ position: 'absolute', left: x0, top: y0, width: x1 - x0, height: y1 - y0, transformStyle: 'preserve-3d',
+        <div style={{ position: 'absolute', left: x0, top: y0, width: bw, height: bh, transformStyle: 'preserve-3d',
           transform: `rotateX(${rx}deg) rotateY(${ry}deg) translateX(${lerp(slide / 2, -slide / 2, INOUT(u))}px) translateZ(${lerp(-60, 40, u)}px)` }}>
-          {/* 18.11: плоскость = карточка в паспарту с тенью (прокрутка вбок без рамки — «ужасно») */}
-          <div style={{ position: 'absolute', inset: 0, borderRadius: 22, background: PAPER_MAT, boxShadow: frameShadow(0.6) }} />
-          <Pic im={P.src!} box={[matOf(P), matOf(P), x1 - x0 - matOf(P), y1 - y0 - matOf(P)]} cam={camAt(P.cam, t)} radius={12} />
+          {P.src2 ? (
+            <>
+              <div style={{ position: 'absolute', left: 0, top: 0, width: bw, height: bh * 0.49, borderRadius: 18, background: PAPER_MAT, boxShadow: frameShadow(0.5) }}>
+                <Pic im={P.src!} box={[matOf(P), matOf(P), bw - matOf(P), bh * 0.49 - matOf(P)]} cam={camAt(P.cam, t)} radius={12} />
+              </div>
+              <div style={{ position: 'absolute', left: 0, top: bh * 0.51, width: bw, height: bh * 0.49, borderRadius: 18, background: PAPER_MAT, boxShadow: frameShadow(0.5) }}>
+                <Pic im={P.src2!} box={[matOf(P), matOf(P), bw - matOf(P), bh * 0.49 - matOf(P)]} cam={{ cx: 0.5, cy: 0.5, z: 1.05 }} radius={12} />
+              </div>
+            </>
+          ) : (
+            <>
+              <div style={{ position: 'absolute', inset: 0, borderRadius: 22, background: PAPER_MAT, boxShadow: frameShadow(0.6) }} />
+              <Pic im={P.src!} box={[matOf(P), matOf(P), bw - matOf(P), bh - matOf(P)]} cam={camAt(P.cam, t)} radius={12} />
+            </>
+          )}
         </div>
       </div>
       {P.text ? <Words P={P} t={t} /> : null}
@@ -503,21 +536,34 @@ const SplitK: React.FC<KP> = ({ P, t }) => {
   const yCut = y0 + (y1 - y0) * cy;
   const cam = camAt(P.cam, t);
   // 18.11: каждая половина — своя карточка в паспарту с тенью (картинка внутри стоит как в целом кадре)
-  const mt = matOf(P), ib = innerOf(P.box, mt);
-  const part = (top: boolean) => (
-    <div style={{ position: 'absolute', inset: 0, transform: `translateY(${top ? -g : g}px)` }}>
-      <Mat box={top ? [x0, y0, x1, yCut + mt / 2] : [x0, yCut - mt / 2, x1, y1]} mat={mt} lift={0.2}>
-        {P.src ? <Pic im={P.src} box={ib} cam={cam} /> : <div style={{ position: 'absolute', left: ib[0], top: ib[1], width: ib[2] - ib[0], height: ib[3] - ib[1], background: PAPER_MAT }} />}
-        {P.cut ? <Pic im={P.cut} box={ib} cam={cam} style={{ filter: `drop-shadow(0 16px 22px ${sh(0.35)})` }} /> : null}
-      </Mat>
-    </div>
-  );
+  const mt = matOf(P);
+  const part = (top: boolean) => {
+    const boxPart: [number, number, number, number] = top ? [x0, y0, x1, yCut - 6] : [x0, yCut + 6, x1, y1];
+    const ibPart = innerOf(boxPart, mt);
+    const im = top ? P.src! : (P.src2 ?? P.src!);
+    return (
+      <div style={{ position: 'absolute', inset: 0, transform: `translateY(${top ? -g : g}px)` }}>
+        <Mat box={boxPart} mat={mt} lift={0.2}>
+          <Pic im={im} box={ibPart} cam={!top && P.p.cam2 ? camAt(P.p.cam2, t) : cam} />
+          {top && P.cut ? <Pic im={P.cut} box={ibPart} cam={cam} style={{ filter: `drop-shadow(0 16px 22px ${sh(0.35)})` }} /> : null}
+        </Mat>
+      </div>
+    );
+  };
   const labs: string[] = P.p.labels ?? [];
   return (
     <>
       {part(true)}{part(false)}
-      {labs[0] ? <Label x={P.p.label_x ?? 150} y={yCut - g - 120} text={labs[0]} t={t} delay={at + 0.2} color={P.accent} size={64} /> : null}
-      {labs[1] ? <Label x={P.p.label_x ?? 150} y={yCut + g + 60} text={labs[1]} t={t} delay={at + 0.28} color={P.accent} size={64} /> : null}
+      {/* 25.11 (лист r6: красные «մարմին» / «գլուխ» лежали на фото): подписи частей — фишки в щели между карточками = splitChips в plans.mjs */}
+      {labs.map((s, k) => {
+        const c = splitChip(P, t, k);
+        if (!c) return null;
+        return (
+          <div key={`c${k}`} style={{ position: 'absolute', left: k ? undefined : c[0], right: k ? W - c[2] : undefined, top: c[1], height: c[3] - c[1], boxSizing: 'border-box', display: 'flex', alignItems: 'center',
+            background: BRAND.paper2, borderRadius: 10, padding: '0 18px', font: `700 ${CHIP_FONT}px/1 ${SANS}`, color: k ? P.accent : BRAND.ink, boxShadow: frameShadow(0.2), border: `1.5px solid ${BRAND.ink}`,
+            opacity: clamp01((t - at - 0.2 - 0.08 * k) / 0.15), whiteSpace: 'nowrap' }}>{s}</div>
+        );
+      })}
       {P.text ? <Words P={P} t={t} /> : null}
     </>
   );
@@ -531,6 +577,7 @@ const CompareK: React.FC<KP> = ({ P, t }) => {
   const [x0, y0, x1, y1] = ib;
   const X = x0 + (x1 - x0) * hx;
   const cam = camAt(P.cam, t);
+  const [bx0, by0, bx1, by1] = P.box;
   return (
     <>
       <Mat box={P.box} mat={matOf(P)}>
@@ -540,7 +587,16 @@ const CompareK: React.FC<KP> = ({ P, t }) => {
       </Mat>
       <div style={{ position: 'absolute', left: X - 40, top: (y0 + y1) / 2 - 40, width: 80, height: 80, borderRadius: '50%', background: BRAND.paper2, boxShadow: frameShadow(0.3),
         display: 'flex', alignItems: 'center', justifyContent: 'center', font: `900 38px/1 ${SANS}`, color: BRAND.ink }}>‹ ›</div>
-      {P.p.labels ? <><Label x={x0 + 30} y={y1 - 90} text={P.p.labels[0]} t={t} delay={0.1} color={BRAND.paper2} size={48} /><Label x={x1 - 30} y={y1 - 90} text={P.p.labels[1]} t={t} delay={0.16} color={BRAND.paper2} size={48} align="right" /></> : null}
+      {P.p.labels ? (
+        <>
+          <div style={{ position: 'absolute', left: bx0 + 20, top: by1 + 14, background: BRAND.paper2, borderRadius: 10, padding: '6px 18px', font: `700 28px/1 ${SANS}`, color: BRAND.ink, boxShadow: frameShadow(0.2), border: `1.5px solid ${BRAND.ink}` }}>
+            {P.p.labels[0]}
+          </div>
+          <div style={{ position: 'absolute', right: 1080 - bx1 + 20, top: by1 + 14, background: BRAND.paper2, borderRadius: 10, padding: '6px 18px', font: `700 28px/1 ${SANS}`, color: BRAND.ink, boxShadow: frameShadow(0.2), border: `1.5px solid ${BRAND.ink}` }}>
+            {P.p.labels[1]}
+          </div>
+        </>
+      ) : null}
       {P.text ? <Words P={P} t={t} /> : null}
     </>
   );
@@ -559,13 +615,26 @@ const LoupeK: React.FC<KP> = ({ P, t }) => {
   const X = x0 + left + fx * dw, Y = y0 + top + fy * dh;
   const u = t - at;
   const sc = u <= 0 ? 0 : u < 0.11 ? 1.12 * OUT(u / 0.11) : u < 0.18 ? lerp(1.12, 0.96, (u - 0.11) / 0.07) : u < 0.25 ? lerp(0.96, 1, (u - 0.18) / 0.07) : 1 + 0.015 * Math.sin(u * 3.2);
+  const isAcc = !!P.p.accent;
   return (
     <>
       <FramedPic P={P} t={t} />
       {u > 0 ? (
         <div style={{ position: 'absolute', left: X - d / 2, top: Y - d / 2, width: d, height: d, borderRadius: '50%', overflow: 'hidden', transform: `scale(${sc})`,
-          boxShadow: `0 0 0 ${d * 0.035}px ${BRAND.paper2}, 0 0 0 ${d * 0.05}px ${sh(0.55)}, ${frameShadow(0.6)}` }}>
+          boxShadow: `0 0 0 ${d * 0.035}px ${isAcc ? P.accent : BRAND.paper2}, 0 0 0 ${d * 0.05}px ${sh(0.55)}, ${frameShadow(0.6)}` }}>
           <Img src={url(im)} style={{ position: 'absolute', left: d / 2 - fx * dw * mag, top: d / 2 - fy * dh * mag, width: dw * mag, height: dh * mag, maxWidth: 'none', filter: lookOf(im.look) }} />
+        </div>
+      ) : null}
+      {P.p.loupe_chip && u > 0.25 ? (
+        // 25.11 (лист r6: «пустой круг на пустом месте не читается»): бумажная фишка у нижнего края лупы — что это за место
+        <div style={{ position: 'absolute', left: X - d * 0.5, top: Y + d * 0.5 - 6, transform: 'rotate(-3deg)', background: BRAND.paper2, borderRadius: 10, padding: '8px 20px',
+          font: `700 40px/1 ${SANS}`, color: P.accent, boxShadow: frameShadow(0.3), border: `2px solid ${BRAND.ink}`, opacity: clamp01((u - 0.25) / 0.15), whiteSpace: 'nowrap' }}>
+          {P.p.loupe_chip}
+        </div>
+      ) : null}
+      {P.p.chip ? (
+        <div style={{ position: 'absolute', left: P.box[0] + 20, top: P.box[3] + 14, background: BRAND.paper2, borderRadius: 10, padding: '6px 18px', font: `700 26px/1 ${SANS}`, color: BRAND.ink, boxShadow: frameShadow(0.2), border: `1.5px solid ${BRAND.ink}` }}>
+          {P.p.chip}
         </div>
       ) : null}
       {P.text ? <Words P={P} t={t} /> : null}
