@@ -6,13 +6,13 @@
   try {
     if (q) {
       if (q[1] === '0') { localStorage.removeItem('chka_me'); localStorage.removeItem('chka_owner'); }
-      else localStorage.setItem('chka_me', '1');
+      else { localStorage.setItem('chka_me', '1'); localStorage.setItem('chka_owner', '1'); }   // chka_owner — чтобы страницы со старым инлайн-сниппетом (движок e1/Кукурузник) тоже не считали
     }
     me = localStorage.getItem('chka_me') === '1' || localStorage.getItem('chka_owner') === '1';   // chka_owner — старая метка (до 25.11)
   } catch (e) { me = !!q && q[1] !== '0'; }
   if (q) {
     var off = q[1] === '0', lang = document.documentElement.getAttribute('lang') || 'ru';
-    var T = { hy: ['Այս սարքը չի հաշվվում', 'Նշումը հանված է. սարքը հաշվվում է'], ru: ['это устройство не считается', 'метка снята — устройство считается'], en: ['this device is not counted', 'mark removed — this device is counted'] };
+    var T = { hy: ['Այս սարքը չի հաշվվում', 'Նշումը հեռացված է՝ սարքը հաշվվում է'], ru: ['это устройство не считается', 'метка снята — устройство считается'], en: ['this device is not counted', 'mark removed — this device is counted'] };
     var text = (T[lang] || T.ru)[off ? 1 : 0];
     var note = function () {
       var d = document.createElement('div');
