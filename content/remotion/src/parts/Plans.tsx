@@ -7,7 +7,7 @@ import { Img, staticFile } from 'remotion';
 import { IN, INOUT, IOS, OUT, clamp01, lerp, sh } from './ease';
 import { keyed } from './Card';
 // @ts-ignore — геометрия шаблона одна на сборку и проверки (plans.mjs)
-import { CHIP_FONT, splitChip } from '../../plans.mjs';
+import { CHIP_FONT, FRAME_CHIP_FONT, frameChip, splitChip } from '../../plans.mjs';
 import { FontCtx } from './Items';
 import { AccentBar, AccentDisc, BRAND, Corners, Label, Particles, SANS, SERIF, TYPE, Underline, frameShadow, inkShadow } from './brand';
 
@@ -261,13 +261,21 @@ const MatchK: React.FC<KP> = ({ P, t }) => {
   const s = lerp(1, P.p.a_scale ?? 0.16, e);
   const R = lerp(0, 1500, OUT(clamp01((t - d * 0.45) / (d * 0.9))));
   const ib = innerOf(P.box, matOf(P));
+  // 26.11 (формат 08): "reveal": "up" — кадр B встаёт снизу вверх (от земли) за reveal_dur, а не кругом из точки
+  const upE = IOS(clamp01((t - d * 0.45) / (P.p.reveal_dur ?? 0.9)));
+  const clipB = P.p.reveal === 'up' ? `inset(${(1 - upE) * (ib[3] - ib[1])}px 0 0 0)` : `circle(${R}px at ${bx - ib[0]}px ${by - ib[1]}px)`;
   // 18.11: и A, и B — карточки в рамке с тенью; B раскрывается кругом внутри своей рамки
   return (
     <>
       <Mat box={P.box} mat={matOf(P)}>
-        {P.src2 ? <Pic im={P.src2} box={ib} cam={camAt(P.cam, Math.max(0, t - d))} clip={`circle(${R}px at ${bx - ib[0]}px ${by - ib[1]}px)`} /> : null}
+        {/* reveal up: кадр A стоит целиком и не бледнеет, B закрывает его снизу вверх (раньше A таял в бумагу — «бледный» кадр, r7 26.11) */}
+        {P.src && P.p.reveal === 'up' && upE < 0.999 ? <Pic im={P.src} box={ib} cam={camAt(P.cam, t)} /> : null}
+        {P.src2 ? <Pic im={P.src2} box={ib} cam={camAt(P.cam, P.p.reveal === 'up' ? t : Math.max(0, t - d))} clip={clipB} /> : null}
+        {P.p.reveal === 'up' && upE > 0.001 && upE < 0.999 ? (
+          <div style={{ position: 'absolute', left: ib[0], top: ib[3] - upE * (ib[3] - ib[1]) - 4, width: ib[2] - ib[0], height: 8, background: BRAND.paper2, boxShadow: `0 0 16px ${sh(0.4)}` }} />
+        ) : null}
       </Mat>
-      {P.src && e < 0.999 ? (
+      {P.src && P.p.reveal !== 'up' && e < 0.999 ? (
         <div style={{ position: 'absolute', inset: 0, transformOrigin: `${ax}px ${ay}px`, transform: `translate(${(bx - ax) * e}px, ${(by - ay) * e}px) scale(${s})`, opacity: 1 - clamp01((e - 0.8) / 0.2) }}>
           <Mat box={P.box} mat={matOf(P)} lift={0.4}>
             <Pic im={P.src} box={ib} cam={{ cx: 0.5, cy: 0.5, z: 1.05 }} />
@@ -575,18 +583,20 @@ const CompareK: React.FC<KP> = ({ P, t }) => {
   const hx = lerp(P.p.from ?? 0.04, P.p.to ?? 0.96, IOS(clamp01((t - at) / d)));
   const ib = innerOf(P.box, matOf(P));
   const [x0, y0, x1, y1] = ib;
-  const X = x0 + (x1 - x0) * hx;
+  const up = P.p.axis === 'up';   // 26.11 (формат 08 «ты стоишь здесь»): шторка снизу вверх — прошлое встаёт от земли
+  const X = x0 + (x1 - x0) * hx, Y = y1 - (y1 - y0) * hx;
   const cam = camAt(P.cam, t);
   const [bx0, by0, bx1, by1] = P.box;
   return (
     <>
       <Mat box={P.box} mat={matOf(P)}>
         <Pic im={P.src!} box={ib} cam={cam} />
-        <Pic im={P.src2!} box={ib} cam={cam} clip={`inset(0 ${x1 - X}px 0 0)`} />
-        <div style={{ position: 'absolute', left: X - 4, top: y0, width: 8, height: y1 - y0, background: BRAND.paper2, boxShadow: `0 0 16px ${sh(0.4)}` }} />
+        <Pic im={P.src2!} box={ib} cam={cam} clip={up ? `inset(${Y - y0}px 0 0 0)` : `inset(0 ${x1 - X}px 0 0)`} />
+        {up ? <div style={{ position: 'absolute', left: x0, top: Y - 4, width: x1 - x0, height: 8, background: BRAND.paper2, boxShadow: `0 0 16px ${sh(0.4)}` }} />
+          : <div style={{ position: 'absolute', left: X - 4, top: y0, width: 8, height: y1 - y0, background: BRAND.paper2, boxShadow: `0 0 16px ${sh(0.4)}` }} />}
       </Mat>
-      <div style={{ position: 'absolute', left: X - 40, top: (y0 + y1) / 2 - 40, width: 80, height: 80, borderRadius: '50%', background: BRAND.paper2, boxShadow: frameShadow(0.3),
-        display: 'flex', alignItems: 'center', justifyContent: 'center', font: `900 38px/1 ${SANS}`, color: BRAND.ink }}>‹ ›</div>
+      <div style={{ position: 'absolute', left: up ? (x0 + x1) / 2 - 40 : X - 40, top: up ? Y - 40 : (y0 + y1) / 2 - 40, width: 80, height: 80, borderRadius: '50%', background: BRAND.paper2, boxShadow: frameShadow(0.3),
+        display: 'flex', alignItems: 'center', justifyContent: 'center', font: `900 38px/1 ${SANS}`, color: BRAND.ink, transform: up ? 'rotate(90deg)' : undefined }}>‹ ›</div>
       {P.p.labels ? (
         <>
           <div style={{ position: 'absolute', left: bx0 + 20, top: by1 + 14, background: BRAND.paper2, borderRadius: 10, padding: '6px 18px', font: `700 28px/1 ${SANS}`, color: BRAND.ink, boxShadow: frameShadow(0.2), border: `1.5px solid ${BRAND.ink}` }}>
@@ -632,11 +642,6 @@ const LoupeK: React.FC<KP> = ({ P, t }) => {
           {P.p.loupe_chip}
         </div>
       ) : null}
-      {P.p.chip ? (
-        <div style={{ position: 'absolute', left: P.box[0] + 20, top: P.box[3] + 14, background: BRAND.paper2, borderRadius: 10, padding: '6px 18px', font: `700 26px/1 ${SANS}`, color: BRAND.ink, boxShadow: frameShadow(0.2), border: `1.5px solid ${BRAND.ink}` }}>
-          {P.p.chip}
-        </div>
-      ) : null}
       {P.text ? <Words P={P} t={t} /> : null}
     </>
   );
@@ -673,6 +678,20 @@ const KEYS: Record<string, React.FC<KP>> = {
   compare: CompareK, loupe: LoupeK, orbit: OrbitK,
 };
 
+/** 26.11: фишка-подпись под рамкой (любой приём, "chip"): бумага, тушь, входит каплей 0,25 с. Место — frameChip (plans.mjs). */
+const FrameChip: React.FC<KP> = ({ P, t }) => {
+  const r = frameChip(P, t);
+  if (!r) return null;
+  const u = t - (P.p.chip_at ?? 0.35);
+  const sc = u < 0.11 ? 1.1 * OUT(u / 0.11) : u < 0.18 ? lerp(1.1, 0.97, (u - 0.11) / 0.07) : u < 0.25 ? lerp(0.97, 1, (u - 0.18) / 0.07) : 1;
+  return (
+    <div style={{ position: 'absolute', left: r[0], top: r[1], height: r[3] - r[1], transform: `scale(${sc})`, transformOrigin: '20% 50%', background: BRAND.paper2, borderRadius: 10,
+      padding: '0 22px', display: 'flex', alignItems: 'center', font: `700 ${FRAME_CHIP_FONT}px/1 ${SANS}`, color: BRAND.ink, boxShadow: frameShadow(0.25), border: `1.5px solid ${BRAND.ink}`, whiteSpace: 'nowrap' }}>
+      {P.p.chip}
+    </div>
+  );
+};
+
 /** Декор плана: уголки вокруг картинки, мелкая подпись (год, место), номер, пылинки — входят лесенкой. */
 const TEXT_ONLY = new Set(['slam', 'gather', 'type', 'count', 'inline', 'orbit']);
 const Decor: React.FC<KP> = ({ P, t }) => {
@@ -683,6 +702,7 @@ const Decor: React.FC<KP> = ({ P, t }) => {
     {P.decor.corners ? <Corners box={P.decor.corners} t={t} color={dark ? BRAND.paper2 : BRAND.ink} /> : null}
     {P.decor.label ? <Label x={150} y={300} text={P.decor.label} t={t} delay={0.08} color={dark ? BRAND.paper2 : BRAND.ink2} /> : null}
     {P.decor.num ? <Label x={930} y={300} text={P.decor.num} t={t} delay={0.14} color={dark ? BRAND.paper2 : BRAND.ink2} align="right" /> : null}
+    <FrameChip P={P} t={t} />
   </>
   );
 };

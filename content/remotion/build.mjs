@@ -320,6 +320,8 @@ const silencesOf = (f, noise, d) => {
   const en = [...err.matchAll(/silence_end: ([\d.]+)/g)].map((m) => +m[1]);
   return { D, sil: st.map((a, k) => ({ a, b: en[k] ?? D })) };
 };
+const VOICE_ERR = [];   // 26.11: голос в своей скорости — нарушения = красная сборка (R12)
+for (const k of ['max_gap', 'max_tempo', 'tempo', 'speed']) if (S.vo?.[k] !== undefined) VOICE_ERR.push(`голос: ключ vo.${k} запрещён — голос не ускоряется и не режется, планы подстраиваются под него`);
 const analyzeVoice = () => {
   const cfg = S.vo ?? {};
   const VOD = path.join(REPO, 'content/vo');
@@ -339,23 +341,9 @@ const analyzeVoice = () => {
   } else if (one && cfg.cuts && !whole) {
     phrases = cfg.cuts.slice(0, slots.length).map(([from, to]) => ({ file: one, from, to }));
   } else if (one) {
-    // v3: паузы внутри голоса > vo.max_gap (0,25 с) укорачиваются до него — R12 «тишина ≤ 0,3 с» (vo_eleven.py оставляет ~0,31 с
-    // по своему порогу −40 dB; −35 dB видит длиннее). Режется только тишина: середина паузы, края речи не трогаются.
-    if (whole && (cfg.max_gap ?? 0.25) > 0) {
-      const mg = cfg.max_gap ?? 0.25, { D: D0, sil: s0 } = silencesOf(one, -35, mg);
-      const long = s0.filter((q) => q.a > 0.05 && q.b < D0 - 0.05 && q.b - q.a > mg);
-      if (long.length) {
-        const keep = []; let c = 0;
-        for (const q of long) { keep.push([c, q.a + mg / 2]); c = q.b - mg / 2; }
-        keep.push([c, D0]);
-        const sq = path.join(HERE, '.props', `${name}-vo-squeezed.wav`);
-        fs.mkdirSync(path.dirname(sq), { recursive: true });
-        const fl = keep.map(([a, b], k) => `[0:a]atrim=${a.toFixed(4)}:${b.toFixed(4)},asetpts=PTS-STARTPTS[s${k}]`).join(';') + `;${keep.map((_, k) => `[s${k}]`).join('')}concat=n=${keep.length}:v=0:a=1[o]`;
-        run('ffmpeg', ['-y', '-v', 'error', '-i', one, '-filter_complex', fl, '-map', '[o]', '-c:a', 'pcm_s16le', sq]);
-        log(`голос: ${long.length} пауз длиннее ${mg} с укорочены до ${mg} с (${(long.reduce((a, q) => a + q.b - q.a - mg, 0)).toFixed(2)} с) → ${path.relative(REPO, sq)}`);
-        one = sq;
-      }
-    }
+    // 26.11 (r6, Нарек: «голос местами ускоряется»): паузы голоса больше НЕ режутся (раньше — до vo.max_gap 0,25 с, и речь
+    // слипалась в скороговорку). Голос ставится целиком, как его записал генератор; планы подстраиваются под его паузы.
+    // Итог проверяет voice_natural.py по готовому миксу (темп 1,000, сдвиг кусков ≤ 25 мс) — build_video.py, код 7.
     const { D, sil } = silencesOf(one, cfg.noise ?? -35, 0.18);
     const head = sil.find((q) => q.a < 0.05)?.b ?? 0, tail = sil.find((q) => q.b > D - 0.05)?.a ?? D;
     const inner = sil.filter((q) => q.a >= 0.05 && q.b <= D - 0.05).sort((p, q) => (q.b - q.a) - (p.b - p.a));
@@ -369,16 +357,12 @@ const analyzeVoice = () => {
     }
   }
   if (!phrases) return { has: false, slots, json: { name, voice: null, slots } };
-  // ускорение фразы, если не влезает в шаг (только старые сценарии: у v3 голос задаёт время, а не наоборот)
+  // 26.11: голос НИКОГДА не ускоряется (было atempo до ×1,12 у старых сценариев). Не помещается — удлинить шаг/план под голос.
   const rep = phrases.map((p, k) => {
     const sl = slots[k], len = p.to - p.from;
-    let tempo = 1;
-    if (!whole && phrases.length > 1 && len > sl.room) {
-      tempo = Math.min(S.vo?.max_tempo ?? 1.12, len / sl.room);
-      if (len / tempo > sl.room + 0.03) warn(`голос: фраза ${sl.step} длится ${len.toFixed(2)} с, в шаге места ${sl.room} с — не помещается даже с ускорением ×${tempo.toFixed(2)}: удлинить шаг или сократить фразу`);
-      else warn(`голос: фраза ${sl.step} (${len.toFixed(2)} с) ускорена ×${tempo.toFixed(2)}, чтобы поместиться в шаг (${sl.room} с)`);
-    }
-    if (whole && sl.at + len > dur + 0.01) warn(`голос: ${len.toFixed(2)} с с ${sl.at} с не помещается в ролик ${dur} с — удлинить планы`);
+    const tempo = 1;
+    if (!whole && phrases.length > 1 && len > sl.room + 0.03) VOICE_ERR.push(`голос: фраза ${sl.step} длится ${len.toFixed(2)} с, в шаге места ${sl.room} с — удлинить шаг под голос (голос не ускоряется)`);
+    if (whole && sl.at + len > dur + 0.01) VOICE_ERR.push(`голос: ${len.toFixed(2)} с с ${sl.at} с не помещается в ролик ${dur} с — удлинить планы под голос`);
     return { step: sl.step, at: sl.at, file_from: +p.from.toFixed(3), file_to: +p.to.toFixed(3), len: +len.toFixed(3), room: sl.room, tempo: +tempo.toFixed(3), text: sl.text };
   });
   // речь, слоги, тишина внутри — на шкале ролика
@@ -649,6 +633,7 @@ const rErr = [
   ...(PL ? checkSoundScheme(facts, ev) : []),
   ...(PL ? checkSoftSounds(ev, sfxProbe) : []),
   ...checkVoiceRules(VOICE.json),
+  ...VOICE_ERR.map((m) => ({ r: 'R12', m: `R12 голос в своей скорости: ${m}` })),
   ...checkSoundRules(evJson, VOICE.json, dur),
 ];
 const rhythmFile = RHYTHM && opt('--mp4') ? path.resolve(opt('--mp4')).replace(/\.mp4$/i, '') + '-rhythm.json' : path.join(OUT, `${name}-rhythm.json`);

@@ -24,7 +24,7 @@ const build = (S, ...flags) => {
 };
 const edit = (fn) => { const S = load('lenin-story-02'); fn(S); return S; };
 const editC = (fn) => { const S = load('v3c-test'); fn(S); return S; };   // эталон v3c
-const editD = (fn) => { const S = load('pogos-story-07'); fn(S); return S; };   // эталон v3d
+const editD = (fn) => { const S = load('g-r7'); fn(S); return S; };   // эталон v3d (26.11: g-r7 — голос в своей скорости, планы по его паузам)
 const plan = (S, k) => S.plans[k - 1];
 const move = (S, k, dt) => { plan(S, k).dur += dt; plan(S, k + 1).dur -= dt; };   // сдвинуть стык k → k+1
 
@@ -68,11 +68,13 @@ const cases = [
   ['три быстрых наезда в одном плане (R17)', edit((S) => { plan(S, 8).cam = [[0, 0.5, 0.5, 1], [0.4, 0.4, 0.3, 1.6, 'out'], [0.9, 0.6, 0.6, 1.2, 'out'], [1.4, 0.5, 0.5, 1.8, 'out']]; }), 'R17'],
   ['нет такого приёма', edit((S) => { plan(S, 2).key = 'zoom'; }), 'нет такого приёма'],
   // v3d (18.11 22:33, отзыв на выложенный lenin-story-02): эталон pogos-story-07 зелёный по разметке; R24 / R26 краснеют
-  ['эталон v3d pogos-story-07 как есть', load('pogos-story-07'), null],
+  ['эталон v3d g-r7 как есть (голос не ужат, стыки на его паузах)', load('g-r7'), null],
+  // 26.11: pogos-story-07 ставили по ужатому голосу (паузы резались до 0,25 с) — на голосе как есть стык шага 8 не на паузе
+  ['pogos-story-07: планы стояли на ужатом голосе (R15)', load('pogos-story-07'), 'R15'],
   ['v3d: разрез split — предмет на части, «голова отдельно» (R24)', editD((S) => { Object.assign(plan(S, 2), { key: 'split', why: 'части: стена и крыша — у каждой части своя подпись', cut_y: 0.4, labels: ['ա', 'բ'] }); }), 'R24'],
   ['v3d: план без "word" (R26)', editD((S) => { delete plan(S, 3).word; }), 'R26'],
   ['v3d: слова нет во фразе шага (R26)', editD((S) => { plan(S, 3).word = 'կինոթատրոնը'; }), 'R26'],
-  ['v3d: план начался через 0,9 с после своего слова (R26)', editD((S) => { plan(S, 2).word = 'Սա'; move(S, 1, 1.0); }), 'R26'],
+  ['v3d: план начался через 1 с после своего слова (R26)', editD((S) => { plan(S, 2).word = 'Այստեղ'; move(S, 1, 1.0); }), 'R26'],
   ['черновик (--draft): R7 предупреждением, сборка не красная', edit((S) => { plan(S, 4).in = { type: 'fade', dur: 0.7 }; }), 'draft', ['--draft']],
 ];
 for (const [what, S, want, flags = []] of cases) {
@@ -97,14 +99,16 @@ const rhythm = (scene, mp4) => {
   const old = path.join(REPO, 'content/out/lenin-story-02_v3a/lenin-story-02.mp4');
   if (!fs.existsSync(old)) say(false, 'lenin-story-02 v3a: нет content/out/lenin-story-02_v3a/lenin-story-02.mp4');
   else { const tmpOld = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'v3a-')), 'lenin-story-02.mp4'); fs.copyFileSync(old, tmpOld); const r = rhythm(OLD, tmpOld);   // копия: -rhythm.json не пишется в content/out/lenin-story-02_v3a/
-    say(r.code === 1 && ['R1', 'R2', 'R15'].every((x) => new RegExp(`\\b${x}\\b`).test(r.named)) && !/\bR18\b/.test(r.named), 'краснеет R1, R2, R15 (темп), R18 зелёный | прошлый lenin-story-02 v3a (--rhythm --mp4)', `названы: ${r.named}`); }
+    // 26.11: в старом mp4 голос ужат (паузы вырезаны), сверка с голосом как есть — R18 «сдвинут» красный, и это правда
+    say(r.code === 1 && ['R1', 'R2', 'R15', 'R18'].every((x) => new RegExp(`\\b${x}\\b`).test(r.named)), 'краснеет R1, R2, R15 (темп), R18 (голос в старом ролике ужат) | прошлый lenin-story-02 v3a (--rhythm --mp4)', `названы: ${r.named}`); }
   // lenin-story-02 v3b выложен — его файлы не трогаем: --rhythm --mp4 пишет -rhythm.json рядом с mp4 → проверяем копию во временной папке
   const cur = path.join(REPO, 'content/out/lenin-story-02.mp4');
   if (!fs.existsSync(cur)) say(false, 'lenin-story-02 v3b: нет content/out/lenin-story-02.mp4');
   else {
     const tmp = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'v3c-')), 'lenin-story-02.mp4'); fs.copyFileSync(cur, tmp);
     const r = rhythm(path.join(REPO, 'content/scenes/lenin-story-02.json'), tmp);
-    say(r.code === 1 && /\bR20\b/.test(r.named) && !/\bR(1|2|8|9|15|16|17|18)\b/.test(r.named), 'краснеет R20 (проезды), темп/рамка/голос зелёные | lenin-story-02 v3b по готовому mp4 (--rhythm --mp4 копии)', `названы: ${r.named}`);
+    // 26.11: голос v3b ужат — R18 (сдвиг) и R15 (стыки стояли на ужатых паузах) теперь красные, и это правда
+    say(r.code === 1 && /\bR20\b/.test(r.named) && /\bR18\b/.test(r.named) && !/\bR(1|2|8|9|16|17)\b/.test(r.named), 'краснеет R20 (проезды) и R18 (голос ужат), темп/рамка зелёные | lenin-story-02 v3b по готовому mp4 (--rhythm --mp4 копии)', `названы: ${r.named}`);
   }
   const c3 = path.join(REPO, 'content/out/v3c-test.mp4');
   if (!fs.existsSync(c3)) say(false, 'v3c-test: нет content/out/v3c-test.mp4');
@@ -126,9 +130,10 @@ const rhythm = (scene, mp4) => {
 }
 // R12, R18 по -vo.json; R18 по ответу voice_check.py; R13 по -events.json
 {
-  const vo = { voice: ['x.mp3'], silences_inside: [{ at: 3.1, dur: 0.6 }], gaps: [] };
-  say(checkVoiceRules(vo).filter((e) => e.r === 'R12').length === 1, 'краснеет R12 | тишина 0,6 с внутри голоса', checkVoiceRules(vo)[0]?.m);
-  say(checkVoiceRules({ voice: ['x.mp3'], silences_inside: [], gaps: [{ from: 1, to: 2, dur: 0.2 }] }).length === 0, 'зелёная R12 | паузы ≤ 0,3 с', '');
+  // 26.11: паузы голоса свои (0,4–0,55 с), красное — только робот-пауза > 0,9 с
+  const vo = { voice: ['x.mp3'], silences_inside: [{ at: 3.1, dur: 1.1 }], gaps: [] };
+  say(checkVoiceRules(vo).filter((e) => e.r === 'R12').length === 1, 'краснеет R12 | робот-пауза 1,1 с внутри голоса', checkVoiceRules(vo)[0]?.m);
+  say(checkVoiceRules({ voice: ['x.mp3'], silences_inside: [{ at: 2, dur: 0.55 }], gaps: [{ from: 1, to: 2, dur: 0.5 }] }).length === 0, 'зелёная R12 | живые паузы 0,5–0,55 с', '');
   const two = { voice: ['x.mp3'], silences_inside: [], gaps: [], phrases: [{ at: 0.25, len: 3.0, tempo: 1, file_from: 0, file_to: 3 }, { at: 2.9, len: 2.0, tempo: 1, file_from: 3.3, file_to: 5.3 }] };
   say(checkVoiceRules(two).some((e) => e.r === 'R18' && e.m.includes('разом')), 'краснеет R18 | фраза 2 стартует, пока звучит фраза 1 (0,35 с разом)', checkVoiceRules(two).map((e) => e.m).join(' / '));
   const rep = { voice: ['x.mp3'], silences_inside: [], gaps: [], phrases: [{ at: 0.25, len: 2.0, tempo: 1, file_from: 0, file_to: 2 }, { at: 3, len: 2.0, tempo: 1, file_from: 1, file_to: 3 }] };

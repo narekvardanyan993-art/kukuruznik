@@ -210,11 +210,22 @@ export const splitChip = (P, t, k) => {
   const h = CHIP_FONT + 22, w = String(s).length * CHIP_FONT * 0.62 + 40, box = P.box;
   return k ? [box[2] - 24 - w, yc - h / 2, box[2] - 24, yc + h / 2] : [box[0] + 24, yc - h / 2, box[0] + 24 + w, yc + h / 2];
 };
+// 26.11 (r7): фишка-подпись под рамкой у любого приёма ("chip": "02.03.1930 · նամակ") — бумажная, вне картинки; входит в chip_at.
+// Место: под рамкой слева (chip_x / chip_y — свои). Возвращает [x0, y0, x1, y1] до «плавания» поля или null, пока её нет.
+export const FRAME_CHIP_FONT = 30;
+export const frameChip = (P, t) => {
+  const s = P.p.chip;
+  if (!s || t < (P.p.chip_at ?? 0.35)) return null;
+  const h = FRAME_CHIP_FONT + 26, w = String(s).length * FRAME_CHIP_FONT * 0.6 + 48;
+  const x0 = P.p.chip_x ?? P.box[0] + 20, y0 = P.p.chip_y ?? P.box[3] + 28;
+  return [x0, y0, x0 + w, y0 + h];
+};
 // голые слова плана поверх кадра (без плашки), фишки и место текста — для проверки читаемости (build_video.py law_readable через rects.mjs)
 export const textRects = (P, t) => {
   const out = [];
   if (P.text) out.push({ kind: 'text', r: P.text.box });
   if (P.key === 'split') (P.p.labels ?? []).forEach((_, k) => { const c = splitChip(P, t, k); if (c) out.push({ kind: 'chip', r: c }); });
+  { const c = frameChip(P, t); if (c) out.push({ kind: 'chip', r: c }); }
   return out.map((o) => ({ ...o, r: floatRect(o.r, cl01(t / Math.max(0.3, P.dur)), P.bleed) }));
 };
 
@@ -377,6 +388,7 @@ export const compilePlans = (S, ctx) => {
       if (big && b[4] !== 'lin') V(+a[0], 'move', `камера ${j}: ×${+a[3]} → ×${+b[3]}`);
     }
     if (P.tout.type !== 'cut') V(q.dur - P.tout.dur, P.tout.type === 'zoom' ? 'move' : 'out', `уход «${P.tout.type}»`);
+    if (q.chip) V(q.chip_at ?? 0.35, 'in', 'фишка-подпись');
     switch (q.key) {
       case 'slam': if (txt) { const a = txt.words.find((w) => w.acc); if (a && a.at > 0.15) V(a.at, 'inner', `слово «${a.s}»`); } break;
       case 'gather': V(0.32, 'inner', 'строка собралась'); break;

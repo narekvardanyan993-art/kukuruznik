@@ -182,6 +182,10 @@ def t_old_template_captions():
     st[0]['caption'], st[0]['vo'] = 'Լենինի արձանը *հիշո՞ւմ* ես', HOOK
     st[0].pop('vo_say', None)
     t_end = st[-1]['at'] + st[-1]['dur']
+    for s in st:   # 26.11: девиз в голосе ровно один раз — у lenin-story-01 он уже в последнем шаге, ниже ставим свой шаг девиза
+        for k in ('vo', 'vo_say'):
+            if s.get(k) and 'Չկա, բայց կա' in s[k]:
+                s[k] = s[k].replace('Չկա, բայց կա', '').strip(' ։,՝') or 'Այսօր այստեղ արձան չկա'
     st += [{'id': 'motto', 'at': t_end, 'dur': 1.6, 'caption': '*Չկա*, բայց կա', 'vo': 'Չկա, բայց կա։'},
            {'id': 'here', 'at': t_end + 1.6, 'dur': 1.6, 'caption': '*chka.am*'}]
     S['meta'] = {'release': 'r6', 'format': '01', 'hook_type': 'помнишь?', 'hook_text': HOOK}
@@ -427,11 +431,128 @@ def t_publish_check():
     r = subprocess.run([sys.executable, str(ROOT / 'tools/build_video.py'), '--publish-check', str(mp4b)], capture_output=True, text=True)
     assert r.returncode == 4 and 'не публикуется' in r.stderr, (r.returncode, r.stderr)
     # имя сцены вместо mp4 (и в любом порядке с флагом) — не теряется
-    for args in (['--publish-check', str(ROOT / 'content/scenes/g-r7.json')], [str(ROOT / 'content/scenes/g-r7.json'), '--publish-check']):
+    for args in (['--publish-check', str(TMP / 'g-r99.json')], [str(TMP / 'g-r99.json'), '--publish-check']):
         r = subprocess.run([sys.executable, str(ROOT / 'tools/build_video.py')] + args, capture_output=True, text=True)
-        assert 'content/scenes/.json' not in r.stderr and 'g-r7.mp4' in r.stderr, (args, r.stderr)
+        assert 'content/scenes/.json' not in r.stderr and 'g-r99.mp4' in r.stderr, (args, r.stderr)
     r = subprocess.run([sys.executable, str(ROOT / 'tools/build_video.py'), '--publish-check'], capture_output=True, text=True)
     assert r.returncode == 4 and 'нужен' in r.stderr, (r.returncode, r.stderr)
+
+
+# ---------- 26.11: голос в своей скорости, каждая фраза — один раз ----------
+SR = 16000
+
+
+def _wav(path, x):
+    import numpy as np, wave
+    y = (np.clip(x, -1, 1) * 32000).astype('<i2')
+    with wave.open(str(path), 'wb') as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(SR); w.writeframes(y.tobytes())
+
+
+def _word(k, dur=0.7):
+    """Синтетическое «слово» k: своя траектория двух формант + шум согласной — у разных k звучание разное."""
+    import numpy as np
+    rng = np.random.default_rng(100 + k)
+    t = np.arange(int(dur * SR)) / SR
+    f1 = 300 + 500 * rng.random() + 300 * rng.random() * np.sin(2 * np.pi * (0.6 + rng.random()) * t)
+    f2 = 1200 + 1500 * rng.random() + 600 * rng.random() * t / dur
+    x = 0.4 * np.sin(2 * np.pi * np.cumsum(f1) / SR) + 0.25 * np.sin(2 * np.pi * np.cumsum(f2) / SR)
+    x[: int(0.08 * SR)] += 0.3 * rng.standard_normal(int(0.08 * SR))
+    env = np.minimum(1, np.minimum(t / 0.03, (dur - t) / 0.05))
+    return x * env
+
+
+def _speech(order, gap=0.35):
+    import numpy as np
+    parts = [np.zeros(int(0.2 * SR))]
+    for k in order:
+        parts += [_word(k), np.zeros(int(gap * SR))]
+    parts.append(np.zeros(int(0.6 * SR)))
+    return np.concatenate(parts)
+
+
+def _vn(mix, voice, at=0.0, frm=0.0, dur=None):
+    args = [sys.executable, str(ROOT / 'content/remotion/voice_natural.py'), str(mix), str(voice), str(at), str(frm), '-']
+    if dur:
+        args.append(str(dur))
+    r = subprocess.run(args, capture_output=True, text=True, env=bv._env())
+    return json.loads(r.stdout.strip().split('\n')[-1])
+
+
+def t_voice_repeat():
+    """Генератор повторил фразу (r6, дубль 20:01: девиз дважды) — красное; те же слова без повтора — зелёное."""
+    d = TMP / 'vn'; d.mkdir(exist_ok=True)
+    ok, bad = d / 'ok.wav', d / 'rep.wav'
+    _wav(ok, _speech([1, 2, 3, 4, 5, 6]))
+    _wav(bad, _speech([1, 2, 3, 4, 5, 6, 6]))
+    a = _vn(ok, ok)
+    assert a['errors'] == [], a['errors']
+    b = _vn(bad, bad)
+    has(b['errors'], 'звучат дважды')
+
+
+def t_voice_tempo_and_cuts():
+    """Голос ускорен (atempo 1,1) или из него вырезана пауза — красное; тот же голос со сдвигом vo.at — зелёное."""
+    import numpy as np
+    d = TMP / 'vn'; d.mkdir(exist_ok=True)
+    v = _speech([1, 2, 3, 4, 7, 9, 13])     # синтетические слова с попарным расстоянием ≥ 1,5 (не «похожие»)
+    vf = d / 'voice.wav'; _wav(vf, v)
+    good = d / 'good.wav'; _wav(good, np.concatenate([np.zeros(int(0.05 * SR)), v]))
+    r = _vn(good, vf, at=0.05)
+    assert r['errors'] == [] and abs(r['tempo'] - 1) < 0.004, r
+    fast = d / 'fast.wav'
+    subprocess.run(['ffmpeg', '-y', '-v', 'error', '-i', str(good), '-af', 'atempo=1.1', str(fast)], check=True, env=bv._env())
+    has(_vn(fast, vf, at=0.05)['errors'], 'темп голоса')
+    i = int((0.2 + 3 * 0.7 + 3 * 0.35 + 0.05) * SR)      # середина паузы после 3-го слова
+    cut = d / 'cut.wav'; _wav(cut, np.concatenate([np.zeros(int(0.05 * SR)), v[:i], v[i + int(0.25 * SR):]]))
+    has(_vn(cut, vf, at=0.05)['errors'], 'резан')
+
+
+def t_voice_cut_at_end():
+    """Ролик кончается раньше последнего слова (r6: девиз до 24,86 с при ролике 24,95) — красное."""
+    d = TMP / 'vn'; d.mkdir(exist_ok=True)
+    v = _speech([1, 2, 3])
+    vf = d / 'end.wav'; _wav(vf, v)
+    end_word = 0.2 + 3 * 0.7 + 2 * 0.35
+    has(_vn(vf, vf, dur=end_word + 0.1)['errors'], 'обрезан в конце')
+    assert not any('обрезан' in e for e in _vn(vf, vf, dur=end_word + 0.5)['errors'])
+
+
+def t_motto_once_in_voice():
+    """Девиз в тексте голоса дважды — красное (закон финала)."""
+    S = r6_scene()
+    S['story']['steps'][2]['vo'] = 'Չկա, բայց կա։'
+    has(bv.law_final(S), 'в тексте голоса 2 раза')
+
+
+def t_voice_publish():
+    """--publish-check без зелёного -voice.json того же mp4 — красное."""
+    d = TMP / 'pubv'; d.mkdir(exist_ok=True)
+    mp4 = d / 'g-r98.mp4'; mp4.write_bytes(b'mp4-1')
+    old_out = bv.OUT
+    bv.OUT = d
+    try:
+        has(bv.voice_publish_errors(mp4), 'голос не проверен')
+        (d / 'g-r98-voice.json').write_text(json.dumps({'verdict': 'green', 'sha1': bv._sha1(mp4), 'errors': []}), encoding='utf-8')
+        assert bv.voice_publish_errors(mp4) == []
+        mp4.write_bytes(b'mp4-2')
+        has(bv.voice_publish_errors(mp4), 'от другой сборки')
+        (d / 'g-r98-voice.json').write_text(json.dumps({'verdict': 'red', 'sha1': bv._sha1(mp4), 'errors': ['темп голоса ×1.027']}), encoding='utf-8')
+        has(bv.voice_publish_errors(mp4), 'темп голоса')
+    finally:
+        bv.OUT = old_out
+
+
+def t_build_no_squeeze():
+    """Сборка больше не режет паузы и не ускоряет голос: vo.max_gap / vo.max_tempo — красный R12 (build.mjs --check)."""
+    src = (ROOT / 'content/remotion/build.mjs').read_text(encoding='utf-8')
+    assert 'vo-squeezed' not in src and 'max_tempo ?? 1.12' not in src, 'в build.mjs снова режут/ускоряют голос'
+    S = json.loads((ROOT / 'content/scenes/g-r7.json').read_text(encoding='utf-8'))
+    S['vo']['max_gap'] = 0.25
+    f = TMP / 'g-r7.json'; f.write_text(json.dumps(S, ensure_ascii=False), encoding='utf-8')
+    r = subprocess.run(['node', str(ROOT / 'content/remotion/build.mjs'), str(f), '--check'], capture_output=True, text=True, cwd=ROOT,
+                       env=dict(bv._env(), CHKA_LAW_OK='1'))
+    assert r.returncode != 0 and 'vo.max_gap запрещён' in (r.stdout + r.stderr), (r.returncode, r.stdout[-600:])
 
 
 if __name__ == '__main__':

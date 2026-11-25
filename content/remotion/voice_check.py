@@ -14,6 +14,7 @@ import json, subprocess, sys
 import numpy as np
 
 SR = 16000
+SHIFT_R = 0.5      # «сдвинут» — только если кусок уверенно найден в другом месте
 
 
 def load(f):
@@ -46,7 +47,10 @@ def main():
         k = int(np.argmax(r))
         out['chunks'] += 1
         t = i / SR
-        if abs(k / SR - t) > 0.02:
+        # 26.11 (r7): у голоса теперь живые паузы — кусок «хвост слова + пауза» под музыкой нигде уверенно не находится
+        # (r 0,32 на случайном месте). Это «не найдено», а не «сдвинут»: сдвиг — только при уверенном совпадении в другом месте.
+        # Место голоса целиком меряет voice_natural.py (сдвиг ≤ 25 мс, найдено ≥ 85 % кусков).
+        if abs(k / SR - t) > 0.02 and r[k] >= SHIFT_R:
             out['shifted'].append({'t': round(t, 3), 'at': round(k / SR, 3), 'r': round(float(r[k]), 3)})
         r2 = r.copy()
         lo, hi = max(0, k - int(echo_lag * SR)), k + int(echo_lag * SR) + 1

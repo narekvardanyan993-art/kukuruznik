@@ -24,7 +24,9 @@ export const R = {
   R9: { live: 0.05, dead: 0.35, liveAt: 5, deadAt: 1 },
   R10: { share: 0.20, still: 0.15, maxRun: 1.0, tail: 2.5 },
   R11: { text: 0.3, firstCut: 2.5, voice: 0.3 },
-  R12: { gap: 0.3 },
+  // 26.11 (r6, «голос ускоряется»): было 0,3 с — под него паузы голоса резали, речь слипалась. Паузы теперь свои, как записал
+  // генератор; красное — только робот-пауза > 0,9 с (eleven_v3 + [pause] давал 2,3 с): переозвучить, а не резать.
+  R12: { gap: 0.9 },
   // 18.11: звук — на смену картинки и внутреннее событие плана, не на каждую полудолю (kuk-story-01 — 0,35/с); дыры закрывает голос, тишина ≤ 1,2 с — прежняя
   R13: { min: 0.6, max: 3.0, gap: 1.2, accents: 1 },
   R14: { share: 0.80, accents: 1, samePlace: 120 },
@@ -336,7 +338,7 @@ export const checkVoiceRules = (vo) => {
   const e = [];
   const add = (m) => e.push({ r: 'R12', m: `R12 ${RULE_NAMES.R12}: ${m}` });
   if (!vo || !vo.voice) { add('голоса нет (content/vo/<имя>.mp3) — ролик без голоса к посту не готов'); return e; }
-  for (const s of vo.silences_inside ?? []) add(`тишина внутри голоса ${f2(s.dur)} с на ${f2(s.at)} с ролика > ${f2(R.R12.gap)} с (silencedetect −35 dB)`);
+  for (const s of vo.silences_inside ?? []) if (s.dur > R.R12.gap + 1e-6) add(`тишина внутри голоса ${f2(s.dur)} с на ${f2(s.at)} с ролика > ${f2(R.R12.gap)} с (silencedetect −35 dB) — дубль с робот-паузой: переозвучить (резать паузы нельзя)`);
   for (const g of vo.gaps ?? []) if (g.dur > R.R12.gap + 1e-6) add(`между фразами ${g.from} и ${g.to} — ${f2(g.dur)} с тишины > ${f2(R.R12.gap)} с`);
   // R18 (18.11, «два голоса одновременно»): куски голоса на шкале ролика не налезают друг на друга; один файл/кусок файла — один раз
   const r18 = (m) => e.push({ r: 'R18', m: `R18 ${RULE_NAMES.R18}: ${m}` });

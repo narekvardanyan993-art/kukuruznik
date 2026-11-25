@@ -21,7 +21,13 @@
   Рисунок обложки: meta.cover_src (repo:…) или первый рисунок планов (не *_bg); meta.cover_crop [x0, y0, x1, y1] в долях.
   --cover-only <сцена> — только обложка (без meta — release и вопрос из строки календаря по имени g-rN).
   --publish-check content/out/<имя>.mp4 — проверка перед публикацией (код 4): есть <имя>-cover.jpg 1080×1920, первый
-    кадр ролика = обложка; обложкой не может быть файл с sheet / check / tiktok / zoom / still в имени.
+    кадр ролика = обложка; обложкой не может быть файл с sheet / check / tiktok / zoom / still в имени; голос проверен (ниже).
+
+ГОЛОС (26.11, r6: «голос местами ускоряется», «девиз звучит два раза»): после рендера — content/remotion/voice_natural.py
+  по итоговому миксу mp4 против исходного content/vo/<имя>.mp3: темп = 1,000 (сдвиг кусков ≤ 25 мс — паузы не резаны),
+  одни и те же слова не звучат дважды, речь не обрезана концом ролика, лишней речи нет. Итог — content/out/<имя>-voice.json
+  (с отпечатком mp4); красное — код 7. --publish-check без зелёного -voice.json того же mp4 — код 4.
+  --voice-check content/scenes/<имя>.json — только эта проверка по готовому mp4.
 """
 import json, os, re, subprocess, sys
 from pathlib import Path
@@ -32,7 +38,7 @@ import video_log as vl
 
 HOOK_SEC = 1.5
 HS = '1,5'  # для сообщений
-NO_VIDEO = ('--check', '--rhythm', '--still', '--dry', '--frames', '--gate-only')  # режимы, после которых ролика в журнал нет
+NO_VIDEO = ('--check', '--rhythm', '--still', '--dry', '--frames', '--gate-only', '--voice-check')  # режимы, после которых ролика в журнал нет
 NO_SCENE = ('--silences', '--measure')  # служебные замеры без сценария
 
 
@@ -165,6 +171,9 @@ def law_final(S):
     elif last_d < 1.0:
         err.append(f'финал: экран chka.am {last_d:.1f} с — меньше 1 с')
     steps = (S.get('story') or {}).get('steps') or []
+    n_said = sum(vl.norm(str(s.get('vo_say') or s.get('vo') or '')).count(m) for s in steps)
+    if n_said > 1:
+        err.append(f'финал: девиз «{MOTTO}» в тексте голоса {n_said} раза — голосом он звучит ровно один раз, в конце')
     say = [s for s in steps if m in vl.norm(f"{s.get('vo') or ''} {s.get('vo_say') or ''}")]
     if not say:
         err.append(f'финал: девиз «{MOTTO}» не звучит — ни в одной фразе голоса (vo шага)')
@@ -383,11 +392,40 @@ def _font(path, size, weight):
     return f
 
 
+# 26.11 (обложка r7): в армянском шрифте нет «» — были квадратики; «՞» без раскладки (raqm нет) стоял с дырой.
+# Знак берёт шрифт по своему блоку: армянские — HY, остальные («», цифры, дефис) — латинский; «՞» садится на гласную.
+_HY_MARKS = '\u055e\u055b\u055c'
+
+
+def _font_for(ch, f_hy):
+    if '\u0530' <= ch <= '\u058f' or '\ufb13' <= ch <= '\ufb17':
+        return f_hy
+    return _font(LAT_FONT, f_hy.size, 700)
+
+
+def _mixed(draw, xy, text, f_hy, fill=None, measure=False):
+    """Рисует (или меряет) строку посимвольно со своим шрифтом у каждого знака. -> ширина."""
+    x, y = xy
+    x0 = x
+    for ch in text:
+        f = _font_for(ch, f_hy)
+        adv = draw.textlength(ch, font=f)
+        if ch in _HY_MARKS:          # знак над гласной: без своей ширины, над концом прошлой буквы
+            if not measure:
+                draw.text((x - adv * 0.75, y), ch, font=f, fill=fill)
+            x += adv * 0.15
+            continue
+        if not measure:
+            draw.text((x, y), ch, font=f, fill=fill)
+        x += adv
+    return x - x0
+
+
 def _wrap(draw, words, font, width):
     lines, cur = [], ''
     for w in words:
         t = (cur + ' ' + w).strip()
-        if draw.textlength(t, font=font) <= width or not cur:
+        if _mixed(draw, (0, 0), t, font, measure=True) <= width or not cur:
             cur = t
         else:
             lines.append(cur)
@@ -472,11 +510,11 @@ def make_cover(S, scene_path=None, out=None):
             break
     y = 300 + (350 - lh * len(lines)) // 2
     for ln in lines:
-        x = (COVER_W - d.textlength(ln, font=f)) / 2
+        x = (COVER_W - _mixed(d, (0, 0), ln, f, measure=True)) / 2
         for w in ln.split(' '):
             col = ACCENT if re.search('[՞?]', w) else INK
-            d.text((x, y), w, font=f, fill=col)
-            x += d.textlength(w + ' ', font=f)
+            x += _mixed(d, (x, y), w, f, fill=col)
+            x += d.textlength(' ', font=f)
         y += lh
     # --- подпись музея под рисунком (в обрезке 3:4, выше 1680) ---
     fb = _font(LAT_FONT, 34, 600)
@@ -538,6 +576,74 @@ def publish_check(mp4, cover=None):
     return err
 
 
+# ---------- голос в своей скорости, каждая фраза — один раз (26.11) ----------
+def _sha1(f):
+    import hashlib
+    h = hashlib.sha1()
+    with open(f, 'rb') as fh:
+        for b in iter(lambda: fh.read(1 << 20), b''):
+            h.update(b)
+    return h.hexdigest()
+
+
+def voice_path(name):
+    return OUT / f'{name}-voice.json'
+
+
+def voice_check(S, name, mp4=None):
+    """Проверка голоса по итоговому миксу. -> (ошибки, отчёт); отчёт пишется в content/out/<имя>-voice.json."""
+    mp4 = Path(mp4 or OUT / f'{name}.mp4').resolve()
+    err, rep = [], {'mp4': str(mp4.relative_to(ROOT)) if ROOT in mp4.parents else str(mp4)}
+    vj = OUT / f'{name}-vo.json'
+    src = next((ROOT / 'content/vo' / f'{name}.{e}' for e in ('mp3', 'wav', 'm4a') if (ROOT / 'content/vo' / f'{name}.{e}').exists()), None)
+    if not mp4.exists():
+        err.append(f'нет ролика {mp4}')
+    elif not src:
+        err.append(f'нет голоса content/vo/{name}.mp3 — ролик без голоса к посту не готов')
+    elif not vj.exists():
+        err.append(f'нет {vj.relative_to(ROOT)} — сборка не записала, как стоит голос')
+    else:
+        V = json.loads(vj.read_text(encoding='utf-8'))
+        used = [str(x) for x in V.get('voice') or []]
+        if used != [str(src.relative_to(ROOT))]:
+            err.append(f'в ролике голос {used or "—"}, а не исходный {src.relative_to(ROOT)} — голос ставится целиком, как записан (без ужатых копий)')
+        ph = V.get('phrases') or []
+        if len(ph) != 1:
+            err.append(f'голос разрезан на {len(ph)} кусков — у v3 голос идёт одним куском, как записан')
+        if any(abs(float(p.get('tempo', 1)) - 1) > 1e-6 for p in ph):
+            err.append('в сборке голос ускорен (tempo ≠ 1) — запрещено')
+        if ph:
+            at, frm = float(ph[0]['at']), float(ph[0]['file_from'])
+            words = ROOT / 'content/vo' / f'{name}-words.json'
+            dur = float(S.get('dur') or sum(float(p.get('dur') or 0) for p in S.get('plans') or []))
+            r = subprocess.run(['python3', str(ROOT / 'content/remotion/voice_natural.py'), str(mp4), str(src), f'{at}', f'{frm}',
+                                str(words) if words.exists() else '-', f'{dur}'], capture_output=True, text=True, env=_env())
+            try:
+                res = json.loads(r.stdout.strip().split('\n')[-1])
+            except ValueError:
+                res = {'errors': [f'voice_natural.py не отработал: {r.stderr.strip()[-300:]}']}
+            rep.update(res)
+            err += res.get('errors', [])
+    rep.update(errors=err, verdict='red' if err else 'green', sha1=_sha1(mp4) if mp4.exists() else None,
+               voice=str(src.relative_to(ROOT)) if src else None)
+    rep.pop('speech', None)
+    voice_path(name).write_text(json.dumps(rep, ensure_ascii=False, indent=1), encoding='utf-8')
+    return err, rep
+
+
+def voice_publish_errors(mp4):
+    mp4 = Path(mp4)
+    f = voice_path(mp4.stem)
+    if not f.exists():
+        return [f'голос не проверен: нет {f.name} (python3 tools/build_video.py --voice-check content/scenes/{mp4.stem}.json)']
+    R = json.loads(f.read_text(encoding='utf-8'))
+    if mp4.exists() and R.get('sha1') != _sha1(mp4):
+        return [f'{f.name} — от другой сборки (mp4 изменился) — проверить голос заново (--voice-check)']
+    if R.get('verdict') != 'green':
+        return [f'голос красный: {e}' for e in R.get('errors', [])] or ['голос красный']
+    return []
+
+
 def main(argv):
     if '--publish-check' in argv:
         i = argv.index('--publish-check')
@@ -550,14 +656,29 @@ def main(argv):
             print('--publish-check: нужен content/out/<имя>.mp4 или content/scenes/<имя>.json', file=sys.stderr)
             return 4
         cov = argv[argv.index('--cover') + 1] if '--cover' in argv else None
-        bad = publish_check(mp4, cov)
+        bad = publish_check(mp4, cov) + voice_publish_errors(mp4)
         if bad:
-            print(f'СТОП: {Path(mp4).name} не публикуется — обложка:', file=sys.stderr)
+            print(f'СТОП: {Path(mp4).name} не публикуется — обложка / голос:', file=sys.stderr)
             for b in bad:
                 print(f'  ✗ {b}', file=sys.stderr)
             return 4
         print(f'обложка: зелёная — {Path(mp4).with_name(Path(mp4).stem + "-cover.jpg")} (1080×1920, первый кадр ролика = обложка)')
+        print(f'голос: зелёный — {voice_path(Path(mp4).stem).name} (темп 1,000, паузы не резаны, повторов нет; тот же mp4)')
         return 0
+    if '--voice-check' in argv:   # python3 tools/build_video.py --voice-check content/scenes/<имя>.json [content/out/<имя>.mp4]
+        scene_p = next((a for a in argv if a.endswith('.json')), None)
+        if not scene_p:
+            print('--voice-check: нужен content/scenes/<имя>.json', file=sys.stderr)
+            return 2
+        S = json.loads(Path(scene_p).read_text(encoding='utf-8'))
+        name = S.get('name') or Path(scene_p).stem
+        mp4 = next((a for a in argv if a.endswith('.mp4')), None)
+        bad, rep = voice_check(S, name, mp4)
+        for b in bad:
+            print(f'  ✗ {b}', file=sys.stderr)
+        print(f'голос: {"красный" if bad else "зелёный"} — темп ×{rep.get("tempo")}, сдвиг {rep.get("drift_max")} с, '
+              f'найден на {rep.get("found_share")} кусков, повторов {len(rep.get("repeats") or [])} → {voice_path(name).relative_to(ROOT)}')
+        return 7 if bad else 0
     if '--empty-check' in argv:   # python3 tools/build_video.py --empty-check content/out/<имя>.mp4 [content/scenes/<имя>.json]
         i = argv.index('--empty-check')
         scene_p = next((a for a in argv if a.endswith('.json')), None)
@@ -614,6 +735,15 @@ def main(argv):
                 print(f'  ✗ {b}', file=sys.stderr)
             return 6
         print('пустота: зелёная — пустой бумаги ≤ 1/3 кадра дольше 1 с нигде нет')
+        if S.get('plans'):
+            bad, rep = voice_check(S, name)
+            if bad:
+                print(f'СТОП: ролик {name} не выходит — голос (темп / повторы / обрезка):', file=sys.stderr)
+                for b in bad:
+                    print(f'  ✗ {b}', file=sys.stderr)
+                return 7
+            print(f'голос: зелёный — темп ×{rep.get("tempo")}, сдвиг кусков ≤ {rep.get("drift_max")} с, '
+                  f'найден на {rep.get("found_share")} кусков, повторов нет')
     if rc == 0 and scene and not any(a in argv for a in NO_VIDEO):
         row = vl.add(scene)
         print(f'журнал роликов: {vl.stats_path()} ← {row["дата"]} {row["ролик"]} {row["файл"]} {row["формат"]} «{row["тип вопроса"]}»')

@@ -39,14 +39,15 @@ VOICE_NAME = "Roger"
 # Roger — премейд-голос из официальной документации ElevenLabs (раздел Default voices / quickstart).
 VOICE_ID = "CwhRBWXzGAHq8TQ4Fs17"
 MODEL = "eleven_v4"    # было eleven_v3 (роботно: [pause] давал тишину до 2,3 с); кастинг 18.11 — content/vo/casting/
-SETTINGS = None        # None = настройки голоса по умолчанию (как на сайте); иначе {"stability": .., "similarity_boost": .., "style": ..}
+SETTINGS = {"stability": 0.3, "similarity_boost": 0.75, "style": 0.4, "speed": 1.0}  # выбор Нарека 18.11: casting/Roger-eleven_v4-stab0.3-style0.4.mp3 («живее»); speed 1.0 — своя скорость (26.11)
 TAG_PAUSE = False      # True: фразы склеены тегом [pause] (как раньше); False: одним куском через пробел (как на сайте)
-MAX_GAP = 0.3          # самая длинная тишина внутри mp3, с — всё, что дольше, режется
+MAX_GAP = 0.3          # (26.11: больше НЕ режется — только для старой функции squeeze(), её никто не зовёт)
+LONG_PAUSE = 0.9       # пауза внутри дубля длиннее — робот-пауза: дубль плохой (как R12 в content/remotion/rhythm.mjs)
 # --------------------------------------------------------
 FORMAT = "mp3_44100_128"
 KNOWN_VOICES = {VOICE_ID: VOICE_NAME}
 STEP = 0.3            # на сколько удлиняем шаг
-MAX_STEP, MAX_STEP_INNER, MAX_STEPS = 4.0, 6.0, 8   # как STORY в content/remotion/zone.mjs
+MAX_STEP, MAX_STEP_INNER, MAX_STEPS = 5.0, 6.0, 8   # как STORY в content/remotion/zone.mjs (26.11: шаг ≤ 5 с)
 SHIFT_CARD_BACK = 0.5   # карточка, начавшаяся не раньше чем за 0,5 с до конца шага, — картинка следующего шага
 SHIFT_ITEM_BACK = 0.3
 
@@ -147,6 +148,150 @@ def api(method, path, key, body=None):
         raise RuntimeError(f"ElevenLabs HTTP {e.code}: {detail}")
     except urllib.error.URLError as e:
         raise RuntimeError(f"нет связи с ElevenLabs: {e.reason}")
+
+
+def api_multipart(path, key, fields, file_field, file_path):
+    """POST multipart/form-data (для speech-to-text): fields — {имя: значение}, файл — одним полем."""
+    import uuid
+    b = "----chka" + uuid.uuid4().hex
+    parts = []
+    for k, v in fields.items():
+        parts.append(f'--{b}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode())
+    with open(file_path, "rb") as f:
+        data = f.read()
+    parts.append(f'--{b}\r\nContent-Disposition: form-data; name="{file_field}"; filename="{os.path.basename(file_path)}"\r\n'
+                 f'Content-Type: application/octet-stream\r\n\r\n'.encode() + data + b"\r\n")
+    parts.append(f"--{b}--\r\n".encode())
+    req = urllib.request.Request(API + path, method="POST", data=b"".join(parts),
+                                 headers={"xi-api-key": key, "Content-Type": f"multipart/form-data; boundary={b}", "Accept": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=300) as r:
+            return r.read()
+    except urllib.error.HTTPError as e:
+        detail = e.read().decode("utf-8", "replace")[:400]
+        raise RuntimeError(f"ElevenLabs HTTP {e.code}: {detail}")
+    except urllib.error.URLError as e:
+        raise RuntimeError(f"нет связи с ElevenLabs: {e.reason}")
+
+
+# ---------- уши: что на самом деле звучит (26.11, r6: девиз прозвучал дважды) ----------
+STT_MODELS = ("scribe_v2", "scribe_v1")
+
+
+def transcribe(audio, key=None):
+    """Распознать звук (mp3/wav/mp4) ElevenLabs speech-to-text, армянский, слова с временем.
+    -> {"text", "words": [{"w", "start", "end"}], "model"}. Ключ — только из файла, не печатается."""
+    key = key or read_key()
+    if not key:
+        no_key()
+    src = audio
+    tmp = None
+    if not re.search(r"\.(mp3|wav|m4a)$", audio, re.I):      # mp4 → wav 16 кГц моно (меньше и без видео)
+        tmp = os.path.join("/tmp", f"chka-stt-{os.getpid()}.wav")
+        r = subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", audio, "-vn", "-ac", "1", "-ar", "16000", tmp], capture_output=True, text=True)
+        if r.returncode:
+            raise RuntimeError("ffmpeg: звук из ролика не извлечён: " + r.stderr[-300:])
+        src = tmp
+    last = None
+    try:
+        for model in STT_MODELS:
+            try:
+                raw = api_multipart("/v1/speech-to-text", key, {"model_id": model, "language_code": "hye", "timestamps_granularity": "word",
+                                                                "tag_audio_events": "false", "diarize": "false"}, "file", src)
+                J = json.loads(raw)
+                words = [{"w": w["text"], "start": round(float(w["start"]), 3), "end": round(float(w["end"]), 3)}
+                         for w in J.get("words", []) if w.get("type", "word") == "word" and str(w.get("text", "")).strip()]
+                return {"text": J.get("text", ""), "words": words, "model": model, "language": J.get("language_code")}
+            except RuntimeError as e:
+                last = e
+                if "HTTP 4" in str(e) and ("model" in str(e).lower() or "422" in str(e) or "400" in str(e)):
+                    continue
+                raise
+        raise last
+    finally:
+        if tmp and os.path.exists(tmp):
+            os.remove(tmp)
+
+
+_HY_PUNCT = re.compile(r"[\*«»\"“”՝,։.!?՞՛:;()\[\]\-–—…]")
+
+
+def norm_hy(s):
+    return re.sub(r"\s+", " ", _HY_PUNCT.sub(" ", str(s).lower().replace("և", "եւ"))).strip()
+
+
+def _sim(a, b):
+    import difflib
+    return difflib.SequenceMatcher(None, a, b).ratio()
+
+
+HEARD_MIN = 0.62      # фраза «прозвучала», если кусок распознанного текста похож на неё не меньше (числа словами/цифрами, огрехи распознавания)
+HEARD_EXTRA = 2       # подряд нераспознанных как фраза слов больше этого — лишняя речь (второй дубль, голос в музыке)
+
+
+def heard_check(tr, phrases):
+    """Каждая фраза сценария звучит ровно один раз, лишней речи нет.
+    phrases — [{"text": как произносится (vo_say), "alt": как пишется (vo)}]. -> (ошибки, таблица)."""
+    W = [norm_hy(w["w"]) for w in tr["words"]]
+    W = [w for w in W if w]
+    times = [w for w in tr["words"] if norm_hy(w["w"])]
+    used = [False] * len(W)
+    rows, err = [], []
+    cands = []
+    for k, p in enumerate(phrases):
+        forms = [norm_hy(x) for x in (p.get("text"), p.get("alt")) if x]
+        n = max(len(f.split()) for f in forms)
+        best = []
+        for L in range(max(1, n - 3), n + 4):
+            for i in range(0, max(0, len(W) - L) + 1):
+                seg = " ".join(W[i:i + L])
+                s = max(_sim(seg, f) for f in forms)
+                best.append((s, i, L))
+        best.sort(reverse=True)
+        cands.append(best)
+    # жадно: самые уверенные совпадения первыми, без наложения
+    hits = {k: [] for k in range(len(phrases))}
+    allc = sorted(((s, k, i, L) for k, b in enumerate(cands) for s, i, L in b if s >= HEARD_MIN), reverse=True)
+    for s, k, i, L in allc:
+        if any(used[i:i + L]):
+            continue
+        # второе попадание той же фразы засчитываем только если оно тоже уверенное
+        hits[k].append((s, i, L))
+        for j in range(i, i + L):
+            used[j] = True
+    for k, p in enumerate(phrases):
+        h = sorted(hits[k], key=lambda x: x[1])
+        at = [round(times[i]["start"], 2) for _, i, _ in h]
+        rows.append({"phrase": k + 1, "text": p.get("alt") or p.get("text"), "count": len(h), "at": at, "sim": [round(s, 2) for s, _, _ in h]})
+        if not h:
+            sc = cands[k][0][0] if cands[k] else 0
+            err.append(f"фраза {k + 1} «{p.get('alt') or p.get('text')}» не слышна в звуке (лучшее совпадение {sc:.2f} < {HEARD_MIN})")
+        elif len(h) > 1:
+            err.append(f"фраза {k + 1} «{p.get('alt') or p.get('text')}» звучит {len(h)} раза: на " + ", ".join(f"{x:.2f}" for x in at) + " с")
+    extra, groups, cur = [], [], []
+    for j in range(len(W)):
+        if not used[j]:
+            cur.append(j)
+        elif cur:
+            groups.append(cur)
+            cur = []
+    if cur:
+        groups.append(cur)
+    for g in groups:
+        if len(g) > HEARD_EXTRA:
+            extra.append({"at": times[g[0]]["start"], "text": " ".join(times[x]["w"] for x in g)})
+    for x in extra:
+        err.append(f"лишняя речь на {x['at']:.2f} с: «{x['text']}» — её нет в сценарии (второй дубль, хвост файла, голос в музыке)")
+    return err, {"phrases": rows, "extra": extra}
+
+
+def scene_phrases(scene):
+    """Фразы голоса сценария: как произносятся (vo_say) и как пишутся (vo)."""
+    out = []
+    for grp in vsteps_of(scene["story"]["steps"]):
+        st = [scene["story"]["steps"][i] for i in grp]
+        out.append({"text": " ".join(s.get("vo_say") or s["vo"] for s in st), "alt": " ".join(s["vo"] for s in st)})
+    return out
 
 
 def find_voice_id(key):
@@ -352,6 +497,82 @@ def fit(scene, lens, lead):
     return log
 
 
+def synth_ts(text, key, voice=None, model=None, settings=None):
+    """TTS со словами: /with-timestamps → (mp3, alignment). Не вышло со словами — обычный TTS, alignment None."""
+    import base64
+    voice, model = voice or VOICE_ID, model or MODEL
+    body = tts_body(text, model, settings if settings is not None else SETTINGS)
+    try:
+        J = json.loads(api("POST", f"/v1/text-to-speech/{voice}/with-timestamps?output_format={FORMAT}", key, body))
+        return base64.b64decode(J["audio_base64"]), J.get("alignment") or J.get("normalized_alignment")
+    except (RuntimeError, KeyError, ValueError) as e:
+        print(f"слова с секундами не получены ({str(e).replace(key, '***')[:160]}) — обычный TTS", file=sys.stderr)
+        return synth(text, key, voice, model, settings), None
+
+
+def align_words(al):
+    """alignment (символы) → [{w, start, end}] — секунды файла."""
+    out, cur, a, b = [], "", None, None
+    for c, st, en in zip(al["characters"], al["character_start_times_seconds"], al["character_end_times_seconds"]):
+        if c.isspace():
+            if cur:
+                out.append({"w": cur, "start": round(a, 3), "end": round(b, 3)})
+            cur, a = "", None
+        else:
+            a = st if a is None else a
+            cur += c
+            b = en
+    if cur:
+        out.append({"w": cur, "start": round(a, 3), "end": round(b, 3)})
+    return out
+
+
+def take_check(mp3, words_json=None):
+    """Дубль сам по себе: одни и те же слова не звучат дважды, лишней речи нет, робот-пауз нет. -> [ошибки]."""
+    vn = os.path.join(REPO, "content", "remotion", "voice_natural.py")
+    D = audio_dur(mp3)
+    r = subprocess.run([sys.executable, vn, mp3, mp3, "0", "0", words_json or "-", f"{D + 1:.3f}"], capture_output=True, text=True)
+    try:
+        res = json.loads(r.stdout.strip().split("\n")[-1])
+    except ValueError:
+        return [f"проверка дубля не запустилась: {r.stderr[-300:]}"]
+    err = [e for e in res.get("errors", []) if not e.startswith("голос обрезан в конце")]
+    if longest_silence(mp3, -35) > LONG_PAUSE:
+        err.append(f"пауза внутри {longest_silence(mp3, -35):.2f} с > {LONG_PAUSE} с — робот-пауза")
+    return err
+
+
+def print_phrase_times(scene, mp3):
+    """Где звучит каждая фраза (по словам with-timestamps или по паузам) на шкале ролика — планы ставить по этим секундам."""
+    at = float((scene.get("vo") or {}).get("at", 0.05))
+    wj = mp3.replace(".mp3", "-words.json")
+    D = audio_dur(mp3)
+    err = ffrun(["-i", mp3, "-af", "silencedetect=noise=-35dB:d=0.05"])
+    st = [max(0.0, float(x)) for x in re.findall(r"silence_start: (-?[\d.]+)", err)]
+    en = [float(x) for x in re.findall(r"silence_end: ([\d.]+)", err)]
+    head = next((b for a_, b in zip(st, en) if a_ < 0.05), 0.0)
+    frm = max(0.0, head - 0.03)
+    print(f"голос: {os.path.relpath(mp3, REPO)} {D:.2f} с; в ролике с {at} с, из файла с {frm:.3f} с (шкала ролика = {at} + t − {frm:.3f})")
+    if os.path.exists(wj):
+        W = json.load(open(wj, encoding="utf-8"))["words"]
+        ph, cur = [], []
+        for w in W:
+            cur.append(w)
+            if re.search(r"[։.!?…]$", w["w"]):
+                ph.append(cur)
+                cur = []
+        if cur:
+            ph.append(cur)
+        T = lambda x: at + x - frm
+        for k, p in enumerate(ph):
+            nxt = ph[k + 1][0]["start"] if k + 1 < len(ph) else None
+            gap = f", пауза до следующей {nxt - p[-1]['end']:.2f} с" if nxt is not None else ""
+            print(f"  фраза {k + 1}: {T(p[0]['start']):6.2f}–{T(p[-1]['end']):6.2f} с ({p[-1]['end'] - p[0]['start']:.2f} с{gap}) · " + " ".join(w["w"] for w in p))
+            for w in p:
+                print(f"      {T(w['start']):6.2f} {w['w']}")
+        print(f"  конец речи {T(ph[-1][-1]['end']):.2f} с → ролик не короче {T(ph[-1][-1]['end']) + 0.6:.2f} с (+ экран chka.am)")
+
+
 def main():
     ap = argparse.ArgumentParser(description="голос ElevenLabs для ролика")
     ap.add_argument("name", nargs="?")
@@ -364,13 +585,47 @@ def main():
     ap.add_argument("--stability", type=float, help="voice_settings.stability 0–1 (нет флага — настройки по умолчанию)")
     ap.add_argument("--style", type=float, help="voice_settings.style 0–1")
     ap.add_argument("--joiner", choices=["tag", "plain"], help="склейка фраз: tag = [pause], plain = одним куском через пробел")
-    ap.add_argument("--no-squeeze", action="store_true", help="не резать длинную тишину")
+    ap.add_argument("--no-squeeze", action="store_true", help="(26.11: паузы и так не режутся — флаг оставлен для старых команд)")
+    ap.add_argument("--takes", type=int, default=3, help="сколько дублей пробовать, пока не будет чистого (по умолчанию 3)")
+    ap.add_argument("--times", action="store_true", help="v3: только напечатать, где звучит каждая фраза лежащего mp3 (по ней ставить планы)")
     ap.add_argument("--list-models", action="store_true", help="модели ElevenLabs и язык hy")
     ap.add_argument("--find-voices", metavar="LANG", help="общая библиотека: голоса языка (hy)")
     ap.add_argument("--casting", metavar="ТЕКСТ", help="озвучить ТЕКСТ → content/vo/casting/<голос>-<модель>.mp3")
     ap.add_argument("--voices", help="для --casting: voice_id через запятую")
     ap.add_argument("--models", help="для --casting: model_id через запятую")
+    ap.add_argument("--transcribe", metavar="ЗВУК", help="распознать звук (mp3/wav/mp4): слова с секундами")
+    ap.add_argument("--heard", metavar="ЗВУК", help="каждая фраза сценария <имя> звучит в ЗВУКЕ ровно один раз (код 3 — нет)")
+    ap.add_argument("--out", help="для --transcribe/--heard: куда записать JSON")
     a = ap.parse_args()
+
+    if a.transcribe or a.heard:
+        try:
+            tr = transcribe(a.transcribe or a.heard)
+        except RuntimeError as e:
+            die(str(e))
+        res = {"audio": os.path.relpath(a.transcribe or a.heard, REPO), "stt": tr}
+        code = 0
+        if a.transcribe:
+            for w in tr["words"]:
+                print(f'{w["start"]:6.2f}–{w["end"]:6.2f}  {w["w"]}')
+        else:
+            if not a.name:
+                die("--heard: нужно имя ролика (сценарий content/scenes/<имя>.json)")
+            sp = a.scene or os.path.join(REPO, "content", "scenes", f"{a.name}.json")
+            with open(sp, encoding="utf-8") as f:
+                scene = json.load(f)
+            err, tab = heard_check(tr, scene_phrases(scene))
+            res.update(heard=tab, errors=err, verdict="red" if err else "green")
+            for r in tab["phrases"]:
+                print(f'фраза {r["phrase"]}: звучит {r["count"]} раз(а) на {", ".join(f"{x:.2f}" for x in r["at"]) or "—"} с · «{r["text"]}»')
+            for e in err:
+                print("  ✗ " + e, file=sys.stderr)
+            print("слух: " + ("красный" if err else "зелёный — каждая фраза ровно один раз, лишней речи нет"))
+            code = 3 if err else 0
+        if a.out:
+            with open(a.out, "w", encoding="utf-8") as f:
+                json.dump(res, f, ensure_ascii=False, indent=1)
+        sys.exit(code)
 
     settings = None
     if a.stability is not None or a.style is not None:
@@ -428,8 +683,8 @@ def main():
         if a.dry_run:
             print("DRY-RUN — в API ничего не уходит")
             print(f"текст из: {src}")
-            print(f"POST {API}/v1/text-to-speech/{voice}?output_format={FORMAT}")
-            print(f"голос: {KNOWN_VOICES.get(voice, '?')} ({voice}) · модель: {model} · символов: {len(text)} · фраз: {len(phrases)} · склейка: {'[pause]' if tag else 'одним куском'} · тишина ≤ {MAX_GAP} с")
+            print(f"POST {API}/v1/text-to-speech/{voice}/with-timestamps?output_format={FORMAT}")
+            print(f"голос: {KNOWN_VOICES.get(voice, '?')} ({voice}) · модель: {model} · символов: {len(text)} · фраз: {len(phrases)} · склейка: {'[pause]' if tag else 'одним куском'} · паузы и скорость — как у генератора (speed 1.0, не режутся)")
             print("заголовки: xi-api-key: <из _private/elevenlabs.key, не показываю>, Content-Type: application/json")
             print("тело:", json.dumps(tts_body(text, model, eff), ensure_ascii=False))
             print(f"файл: {os.path.relpath(mp3, REPO)} (старый уйдёт в {a.name}.prev-<метка>.mp3)")
@@ -438,21 +693,46 @@ def main():
         key = read_key()
         if not key:
             no_key()
-        try:
-            audio = synth(text, key, voice, model, settings)
-        except RuntimeError as e:
-            die(str(e).replace(key, "***"))
-        if len(audio) < 1000:
-            die("ответ ElevenLabs слишком короткий — файл не записан")
-        if os.path.exists(mp3):
-            os.rename(mp3, os.path.join(os.path.dirname(mp3), f"{a.name}.prev-{time.strftime('%Y%m%d-%H%M%S')}.mp3"))
-        with open(mp3, "wb") as f:
-            f.write(audio)
-        if not a.no_squeeze:
-            squeeze(mp3)
-            print(f"тишина внутри режется до {MAX_GAP} с; самая длинная пауза сейчас {longest_silence(mp3):.2f} с")
-        print(f"записано: {os.path.relpath(mp3, REPO)} ({len(audio) // 1024} КБ, {audio_dur(mp3):.1f} с)")
+        # 26.11: голос — как записан (паузы не режутся, скорость 1,0); дубль проверяется на повторы и лишнюю речь,
+        # плохой уходит в <имя>.bad-<метка>.mp3 и делается новый (до --takes раз)
+        good = False
+        for take in range(1, a.takes + 1):
+            try:
+                audio, align = synth_ts(text, key, voice, model, settings)
+            except RuntimeError as e:
+                die(str(e).replace(key, "***"))
+            if len(audio) < 1000:
+                die("ответ ElevenLabs слишком короткий — файл не записан")
+            if os.path.exists(mp3):
+                os.rename(mp3, os.path.join(os.path.dirname(mp3), f"{a.name}.prev-{time.strftime('%Y%m%d-%H%M%S')}.mp3"))
+            with open(mp3, "wb") as f:
+                f.write(audio)
+            wj = os.path.join(REPO, "content", "vo", f"{a.name}-words.json")
+            if align:
+                with open(wj, "w", encoding="utf-8") as f:
+                    json.dump({"alignment": align, "words": align_words(align), "source": "ElevenLabs with-timestamps", "file": os.path.basename(mp3)}, f, ensure_ascii=False)
+            elif os.path.exists(wj):
+                os.rename(wj, wj.replace("-words.json", f"-words.prev-{time.strftime('%Y%m%d-%H%M%S')}.json"))
+            print(f"дубль {take}: {os.path.relpath(mp3, REPO)} ({len(audio) // 1024} КБ, {audio_dur(mp3):.1f} с, самая длинная пауза {longest_silence(mp3):.2f} с — паузы не тронуты)")
+            bad = take_check(mp3, wj if align else None)
+            if not bad:
+                good = True
+                print(f"дубль {take}: зелёный — повторов и лишней речи нет")
+                break
+            for b in bad:
+                print(f"  ✗ дубль {take}: {b}", file=sys.stderr)
+            badf = os.path.join(os.path.dirname(mp3), f"{a.name}.bad-{time.strftime('%Y%m%d-%H%M%S')}.mp3")
+            os.rename(mp3, badf)
+            print(f"дубль {take} отложен в {os.path.relpath(badf, REPO)}", file=sys.stderr)
+        if not good:
+            die(f"за {a.takes} дубля(ей) чистого голоса нет — повторить запуск или сократить текст; плохие дубли — content/vo/{a.name}.bad-*.mp3")
+        if scene and scene.get("plans"):
+            print_phrase_times(scene, mp3)
+            return
 
+    if a.times:
+        print_phrase_times(scene, mp3)
+        return
     if a.no_fit:
         return
     if not scene:
