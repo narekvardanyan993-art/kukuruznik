@@ -14,7 +14,8 @@ import { compilePlans } from './plans.mjs';
 import { checkMusic, checkMotionRules, checkPlanRules, checkSoftSounds, checkSoundRules, checkSoundScheme, checkVoiceEcho, checkVoiceRules, motionStats, phrasesOf, R } from './rhythm.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)), REPO = path.resolve(HERE, '../..');
-const env = { ...process.env, PATH: `${path.join(REPO, '_bin')}${path.delimiter}/opt/homebrew/bin:/usr/local/bin:${process.env.PATH}` };
+// CHKA_LAW_OK: тест проверяет сами проверки кадра/ритма на синтетических сценах (без сборки) — закон роликов (build_video.py) тестируется в tools/test_build_video_gate.py
+const env = { ...process.env, CHKA_LAW_OK: '1', PATH: `${path.join(REPO, '_bin')}${path.delimiter}/opt/homebrew/bin:/usr/local/bin:${process.env.PATH}` };
 const load = (n) => JSON.parse(fs.readFileSync(path.join(REPO, 'content/scenes', `${n}.json`), 'utf8'));
 const OLD = path.join(HERE, 'test/lenin-story-02-v3a.json');          // прошлый эталон v3a — копия сценария, как его смотрел Нарек
 const build = (S, ...flags) => {

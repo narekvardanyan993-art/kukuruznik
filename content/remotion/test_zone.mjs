@@ -9,7 +9,8 @@ import { fileURLToPath } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)), REPO = path.resolve(HERE, '../..');
 // ffmpeg / ffprobe — из _bin репозитория (как у tools/build_video.py): без них сборщик падает на первой картинке
-const env = { ...process.env, PATH: `${path.join(REPO, '_bin')}${path.delimiter}/opt/homebrew/bin:/usr/local/bin:${process.env.PATH}` };
+// CHKA_LAW_OK: тест проверяет сами проверки кадра/ритма на синтетических сценах (без сборки) — закон роликов (build_video.py) тестируется в tools/test_build_video_gate.py
+const env = { ...process.env, CHKA_LAW_OK: '1', PATH: `${path.join(REPO, '_bin')}${path.delimiter}/opt/homebrew/bin:/usr/local/bin:${process.env.PATH}` };
 const load = (n) => JSON.parse(fs.readFileSync(path.join(REPO, 'content/scenes', `${n}.json`), 'utf8'));
 const check = (S) => {
   const r = spawnSync('node', [path.join(HERE, 'build.mjs'), '--check', '--stdin'], { input: JSON.stringify(S), encoding: 'utf8', cwd: REPO, env });

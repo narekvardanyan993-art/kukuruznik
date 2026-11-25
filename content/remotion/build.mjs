@@ -58,7 +58,14 @@ if (flag('--measure')) {
 }
 const scenePath = argv.find((a) => a.endsWith('.json'));
 if (!scenePath && !flag('--stdin')) { console.error('нужен сценарий: node content/remotion/build.mjs content/scenes/<имя>.json'); process.exit(2); }
-const S = JSON.parse(flag('--stdin') ? fs.readFileSync(0, 'utf8') : fs.readFileSync(path.resolve(scenePath), 'utf8'));
+// закон роликов (Нарек 25.11): без проверки tools/build_video.py сборки нет. Запуск через build_video.py ставит CHKA_LAW_OK=1 (проверка уже прошла);
+// прямой запуск node build.mjs гонит ту же проверку сам и при красном падает (код 3).
+if (!process.env.CHKA_LAW_OK) {
+  if (flag('--stdin')) { console.error('СТОП: сцену — только файлом content/scenes/<имя>.json (иначе нечем проверить закон роликов)'); process.exit(3); }
+  const g = spawnSync('python3', [path.join(REPO, 'tools/build_video.py'), path.resolve(scenePath), '--gate-only'], { encoding: 'utf8', cwd: REPO });
+  if (g.status !== 0) { console.error((g.stderr || '') + (g.stdout || '') + 'СТОП: прямой запуск build.mjs — закон роликов красный, сборки нет'); process.exit(3); }
+}
+const S = JSON.parse(flag('--stdin') ?fs.readFileSync(0, 'utf8') : fs.readFileSync(path.resolve(scenePath), 'utf8'));
 const CHECK = flag('--check');   // только проверки кадра и сюжета (у сценария v3 — и ритма по планам)
 const RHYTHM = flag('--rhythm'); // только R1–R23: сценарий + готовый mp4
 const DRAFT = flag('--draft');   // v3: нарушения R — предупреждения

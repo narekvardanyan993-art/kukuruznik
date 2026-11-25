@@ -6,6 +6,11 @@
 и сборка ПАДАЕТ (код 3), если формат или тип вопроса не те, что в строке rN календаря; формат — как у одного из двух
 прошлых роликов; тип вопроса — как у прошлого; hook_text — не вопрос, или его не видно и не слышно в первые 1,5 с.
 Прошлые ролики — _private/content-stats.md (tools/video_log.py); после удачной сборки строка ролика пишется туда сама.
+Три правила (25.11), каждое — красная сборка с причиной:
+  1 финал: последние ~3 с — девиз «Չկա, բայց կա» (голос vo шага и текст плана), затем отдельный экран chka.am (код 3);
+  2 читаемость: текст подписи (tpos) не пересекает рамку картинки (box) — по геометрии сцены, плашки в шаблоне нет (код 3);
+  3 пустота: пустой бумаги > 1/3 кадра дольше 1 с — по кадрам готового mp4, в сообщении секунда (код 6); экран chka.am в конце — исключение.
+  --empty-check <mp4> [сцена.json] — только правило 3. Прямой запуск content/remotion/build.mjs тоже гонит закон (build_video.py --gate-only).
   --gate-only — только проверка, без сборки. Обхода у проверки нет: красное — править сцену, не проверку.
 
 ОБЛОЖКА (решение 25.11: на Pinterest обложкой ушёл лист кадров проверки — красные полосы):
@@ -106,7 +111,131 @@ def gate(S, calendar=None, stats=None):
         err.append(f'hook_text «{hook}» — не вопрос (нет ՞ или ?): первая секунда — ВОПРОС зрителю про знакомое место, не факт')
     elif k != '?' and k != kind:
         err.append(f'hook_text «{hook}» по словам — вопрос «{k}», а meta.hook_type «{kind}»')
-    return err + hook_seen_heard(S, hook)
+    return err + hook_seen_heard(S, hook) + law_final(S) + law_readable(S)
+
+
+# ---------- три правила 25.11: финал, читаемость, пустота ----------
+MOTTO = 'Չկա, բայց կա'
+FINAL_SEC = 3.0          # «последние ~3 с»: девиз + экран chka.am
+FINAL_SLACK = 1.5        # допуск: девиз начинается не раньше, чем за FINAL_SEC + FINAL_SLACK до конца
+EMPTY_MAX = 1 / 3        # доля пустой бумаги в кадре
+EMPTY_SEC = 1.0          # дольше этого — сборка падает
+EMPTY_FPS = 4            # кадров в секунду при замере по готовому mp4
+# рамка картинки у приёмов без своего "box" (plans.mjs KEYS) и места текста (plans.mjs TPOS)
+_FRAME, _TALL = [190, 600, 890, 1300], [190, 560, 890, 1500]
+KEY_BOX = {'ticker': _FRAME, 'cutout': _FRAME, 'split': _FRAME, 'iris': _TALL, 'push': _TALL, 'match': _TALL, 'panels': _TALL,
+           'stack': [190, 700, 890, 1170], 'tilt3d': [170, 640, 910, 1180], 'screen': [270, 540, 810, 1560]}
+TPOS = {'top': [123, 290, 957, 650], 'mid': [123, 700, 827, 1100], 'low': [123, 1110, 827, 1425],
+        'high': [123, 290, 957, 520], 'left': [123, 290, 640, 580], 'right': [440, 290, 957, 580]}
+
+
+def screens(S):
+    """[(начало, длит., текст на экране, план|None)] — планы v3; у старых сцен — подписи шагов."""
+    out, t = [], 0.0
+    if S.get('plans'):
+        for p in S['plans']:
+            d = float(p.get('dur') or 0)
+            out.append((t, d, str(p.get('text') or ''), p))
+            t += d
+    else:
+        for s in (S.get('story') or {}).get('steps') or []:
+            out.append((float(s.get('at', 0)), float(s.get('dur') or 0), str(s.get('caption') or ''), None))
+    return out
+
+
+def law_final(S):
+    """Правило 1: последние ~3 с — девиз «Չկա, բայց կա» (голос и текст на экране), затем экран chka.am."""
+    sc = screens(S)
+    if not sc:
+        return ['финал: нет планов / шагов — нечем проверить девиз и экран chka.am']
+    total = max(t + d for t, d, _, _ in sc)
+    m, err = vl.norm(MOTTO), []
+    mi = [i for i, (_, _, tx, _) in enumerate(sc) if m in vl.norm(tx)]
+    last_t, last_d, last_tx, _ = sc[-1]
+    if not mi:
+        err.append(f'финал: девиза «{MOTTO}» нет в тексте на экране ни одного плана — последние ~{FINAL_SEC:g} с ролика: девиз (голос и текст), затем экран chka.am')
+    else:
+        i = mi[-1]
+        if sc[i][0] < total - FINAL_SEC - FINAL_SLACK:
+            err.append(f'финал: девиз на экране с {sc[i][0]:.1f} с, а ролик {total:.1f} с — девиз должен стоять в последних ~{FINAL_SEC:g} с')
+        if i == len(sc) - 1:
+            err.append('финал: после девиза нет отдельного экрана chka.am — девиз и chka.am в одном плане')
+    if 'chka.am' not in last_tx.lower().replace('*', ''):
+        err.append(f'финал: последний экран «{last_tx.strip() or "без текста"}» — без chka.am')
+    elif last_d < 1.0:
+        err.append(f'финал: экран chka.am {last_d:.1f} с — меньше 1 с')
+    steps = (S.get('story') or {}).get('steps') or []
+    say = [s for s in steps if m in vl.norm(f"{s.get('vo') or ''} {s.get('vo_say') or ''}")]
+    if not say:
+        err.append(f'финал: девиз «{MOTTO}» не звучит — ни в одной фразе голоса (vo шага)')
+    elif max(float(s.get('at', 0)) for s in say) < total - FINAL_SEC - FINAL_SLACK:
+        err.append(f'финал: девиз звучит с {max(float(s.get("at", 0)) for s in say):.1f} с, а ролик {total:.1f} с — голос девиза в последних ~{FINAL_SEC:g} с')
+    return err
+
+
+def _hit(a, b):
+    return min(a[2], b[2]) - max(a[0], b[0]) > 4 and min(a[3], b[3]) - max(a[1], b[1]) > 4
+
+
+def law_readable(S):
+    """Правило 2: текст подписи не лежит поверх рисунка/фото (пересечение рамки картинки). Плашки в шаблоне нет — только вне рамки.
+    По геометрии сцены: рамка — plan.box (или рамка приёма по умолчанию), место текста — plan.tpos (или по умолчанию)."""
+    err = []
+    for i, p in enumerate(S.get('plans') or []):
+        if not p.get('text'):
+            continue
+        box = p.get('box')
+        if box == 'bleed':
+            box = [0, 0, 1080, 1920]
+        elif not isinstance(box, list) and (p.get('src') or p.get('srcs') or p.get('cut')) and p.get('key') in KEY_BOX:
+            box = KEY_BOX[p['key']]
+        if not isinstance(box, list) or len(box) != 4:
+            continue   # у плана нет рамки картинки (текст на бумаге)
+        tp = p.get('tpos') or ('mid' if p.get('key') in ('slam', 'gather') else 'top')
+        tb = tp if isinstance(tp, list) else TPOS.get(tp, TPOS['top'])
+        if _hit(box, tb):
+            err.append(f'читаемость: план {i + 1} «{p.get("key")}»: текст «{vl.norm(p["text"])}» (tpos {tp}, y {tb[1]}–{tb[3]}) лежит поверх картинки '
+                       f'(рамка y {box[1]}–{box[3]}) — текст на плашке или вне рамки: tpos выше/ниже рамки или рамка меньше')
+    return err
+
+
+def empty_runs(mp4, exempt=None):
+    """Правило 3 по готовому mp4: доля пустой бумаги (ровные блоки цвета бумаги) > 1/3 дольше 1 с.
+    exempt — [(с, по)]: экран chka.am в конце (он по правилу 1 — текст на бумаге). Возвращает [(с, по, доля макс.)]."""
+    import numpy as np
+    W, H, B = 108, 192, 6
+    raw = subprocess.run(['ffmpeg', '-v', 'error', '-i', str(mp4), '-vf', f'fps={EMPTY_FPS},scale={W}:{H}', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'],
+                         capture_output=True, env=_env()).stdout
+    fr = np.frombuffer(raw[:len(raw) // (W * H * 3) * W * H * 3], np.uint8).reshape(-1, H, W, 3).astype(float)
+    paper = np.array([239, 226, 198.])
+    fr_empty = []
+    for i, f in enumerate(fr):
+        t = i / EMPTY_FPS
+        if any(a <= t < b for a, b in exempt or []):
+            fr_empty.append(0.0)
+            continue
+        b = f.reshape(H // B, B, W // B, B, 3).transpose(0, 2, 1, 3, 4).reshape(H // B, W // B, -1, 3)
+        ok = (np.abs(b.mean(2) - paper).max(-1) < 45) & (b.std(2).max(-1) < 20)
+        fr_empty.append(float(ok.mean()))
+    runs, i = [], 0
+    while i < len(fr_empty):
+        if fr_empty[i] > EMPTY_MAX:
+            j = i
+            while j + 1 < len(fr_empty) and fr_empty[j + 1] > EMPTY_MAX:
+                j += 1
+            if (j - i + 1) / EMPTY_FPS > EMPTY_SEC:
+                runs.append((i / EMPTY_FPS, (j + 1) / EMPTY_FPS, max(fr_empty[i:j + 1])))
+            i = j + 1
+        else:
+            i += 1
+    return runs
+
+
+def law_empty(mp4, S=None):
+    sc = screens(S) if S else []
+    exempt = [(sc[-1][0], sc[-1][0] + sc[-1][1])] if sc else []
+    return [f'пустота: с {a:.1f} по {b:.1f} с (секунда {int(a)}) пустой бумаги до {int(m * 100)}% кадра (порог {int(EMPTY_MAX * 100)}%) дольше {EMPTY_SEC:g} с — '
+            'крупнее картинка / плотнее кадр' for a, b, m in empty_runs(mp4, exempt)]
 
 
 # ---------- обложка ----------
@@ -343,6 +472,13 @@ def main(argv):
             return 4
         print(f'обложка: зелёная — {Path(mp4).with_name(Path(mp4).stem + "-cover.jpg")} (1080×1920, первый кадр ролика = обложка)')
         return 0
+    if '--empty-check' in argv:   # python3 tools/build_video.py --empty-check content/out/<имя>.mp4 [content/scenes/<имя>.json]
+        i = argv.index('--empty-check')
+        scene_p = next((a for a in argv if a.endswith('.json')), None)
+        bad = law_empty(argv[i + 1], json.loads(Path(scene_p).read_text(encoding='utf-8')) if scene_p else None)
+        for b in bad:
+            print(f'  ✗ {b}', file=sys.stderr)
+        return 6 if bad else 0
     if '--cover-only' in argv:
         scene = next((a for a in argv if a.endswith('.json')), None)
         S = json.loads(Path(scene).read_text(encoding='utf-8'))
@@ -375,7 +511,7 @@ def main(argv):
         cov = make_cover(S, scene)
         print(f'обложка: {cov.relative_to(ROOT)} (1080×1920; первый кадр ролика, {str(COVER_HOLD).replace(".", ",")} с)')
         extra = ['--cover', str(cov), '--cover-hold', str(COVER_HOLD)]
-    rc = subprocess.call(['node', str(ROOT / 'content/remotion/build.mjs')] + argv + extra, cwd=ROOT, env=env)
+    rc = subprocess.call(['node', str(ROOT / 'content/remotion/build.mjs')] + argv + extra, cwd=ROOT, env=dict(env, CHKA_LAW_OK='1'))
     if rc == 0 and video:
         name = S.get('name') or Path(scene).stem
         bad = publish_check(OUT / f'{name}.mp4')
@@ -385,6 +521,13 @@ def main(argv):
                 print(f'  ✗ {b}', file=sys.stderr)
             return 5
         print(f'обложка: зелёная — первый кадр {name}.mp4 = {name}-cover.jpg')
+        bad = law_empty(OUT / f'{name}.mp4', S)
+        if bad:
+            print(f'СТОП: ролик {name} не выходит — пустой кадр:', file=sys.stderr)
+            for b in bad:
+                print(f'  ✗ {b}', file=sys.stderr)
+            return 6
+        print('пустота: зелёная — пустой бумаги ≤ 1/3 кадра дольше 1 с нигде нет')
     if rc == 0 and scene and not any(a in argv for a in NO_VIDEO):
         row = vl.add(scene)
         print(f'журнал роликов: {vl.stats_path()} ← {row["дата"]} {row["ролик"]} {row["файл"]} {row["формат"]} «{row["тип вопроса"]}»')

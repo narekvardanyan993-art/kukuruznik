@@ -47,10 +47,14 @@ def r6_scene():
         'story': {'steps': [
             {'id': 'ask', 'at': 0, 'dur': 2.2, 'caption': 'Լենինի արձանը *հիշո՞ւմ* ես', 'vo': HOOK + '։', 'vo_say': HOOK + '։'},
             {'id': 'then', 'at': 2.2, 'dur': 3.4, 'caption': '1940՝ *Մերկուրովի* արձանը', 'vo': 'Այն կանգնած էր հրապարակում 1940-ից։'},
-            {'id': 'now', 'at': 5.6, 'dur': 3.0, 'caption': 'Այսօր՝ *դատարկ* տեղ', 'vo': 'Այսօր այստեղ արձան չկա։'}]},
+            {'id': 'now', 'at': 5.6, 'dur': 3.0, 'caption': 'Այսօր՝ *դատարկ* տեղ', 'vo': 'Այսօր այստեղ արձան չկա։'},
+            {'id': 'motto', 'at': 8.6, 'dur': 1.6, 'caption': '*Չկա*, բայց կա', 'vo': 'Չկա, բայց կա։'},
+            {'id': 'here', 'at': 10.2, 'dur': 1.6, 'caption': '*chka.am*'}]},
         'plans': [{'key': 'loupe', 'dur': 2.2, 'text': 'Լենինի արձանը *հիշո՞ւմ* ես'},
                   {'key': 'compare', 'dur': 3.4, 'text': '1940՝ *Մերկուրովի* արձանը'},
-                  {'key': 'push', 'dur': 3.0, 'text': 'Այսօր՝ *դատարկ* տեղ'}],
+                  {'key': 'push', 'dur': 3.0, 'text': 'Այսօր՝ *դատարկ* տեղ'},
+                  {'key': 'slam', 'dur': 1.6, 'text': '*Չկա*, բայց կա'},
+                  {'key': 'slam', 'dur': 1.6, 'text': '*chka.am*'}],
         'meta': {'release': 'r6', 'format': '01', 'hook_type': 'помнишь?', 'hook_text': HOOK}})
 
 
@@ -177,11 +181,109 @@ def t_old_template_captions():
     st = S['story']['steps']
     st[0]['caption'], st[0]['vo'] = 'Լենինի արձանը *հիշո՞ւմ* ես', HOOK
     st[0].pop('vo_say', None)
+    t_end = st[-1]['at'] + st[-1]['dur']
+    st += [{'id': 'motto', 'at': t_end, 'dur': 1.6, 'caption': '*Չկա*, բայց կա', 'vo': 'Չկա, բայց կա։'},
+           {'id': 'here', 'at': t_end + 1.6, 'dur': 1.6, 'caption': '*chka.am*'}]
     S['meta'] = {'release': 'r6', 'format': '01', 'hook_type': 'помнишь?', 'hook_text': HOOK}
     assert bv.gate(S) == [], bv.gate(S)
     st[0]['caption'], st[0]['vo'], st[1]['caption'], st[1]['vo'] = 'другое', 'другое', HOOK, HOOK
     e = bv.gate(S)
     has(e, 'не виден'); has(e, 'не звучит')
+
+
+FIX = ROOT / 'tools/test_fixtures'
+
+
+def t_law_old_r6_fails_all_three():
+    """Старая g-r6 (снимок tools/test_fixtures/g-r6-old*): красная по финалу, читаемости и пустоте — в сообщениях номера планов и секунда."""
+    setup()
+    S = json.loads((FIX / 'g-r6-old.json').read_text(encoding='utf-8'))
+    has(bv.law_final(S), 'девиза «Չկա, բայց կա» нет в тексте на экране')
+    rd = bv.law_readable(S)
+    has(rd, 'план 2'); has(rd, 'план 4'); has(rd, 'план 6'); has(rd, 'поверх картинки')
+    e = bv.law_empty(FIX / 'g-r6-old-low.mp4', S)
+    assert e and 'секунда' in e[0] and 'пустой бумаги' in e[0], e
+    has(bv.gate(S), 'финал'); has(bv.gate(S), 'читаемость')
+    p = TMP / 'g-r6-old.json'
+    p.write_text(json.dumps(S, ensure_ascii=False), encoding='utf-8')
+    r = subprocess.run([sys.executable, str(ROOT / 'tools/build_video.py'), '--empty-check', str(FIX / 'g-r6-old-low.mp4'), str(p)], cwd=ROOT, capture_output=True, text=True)
+    assert r.returncode == 6 and 'секунда' in r.stderr, (r.returncode, r.stderr)
+
+
+def t_law_final():
+    setup()
+    assert bv.law_final(r6_scene()) == []
+    S = r6_scene(); S['plans'][-2]['text'] = 'Այսօր՝ *դատարկ* տեղ'
+    has(bv.law_final(S), 'нет в тексте на экране')
+    S = r6_scene(); S['plans'][-1]['text'] = '*Չկա*, բայց կա'          # девиз и chka.am — не отдельным экраном
+    e = bv.law_final(S); has(e, 'без chka.am')
+    S = r6_scene(); S['story']['steps'][3]['vo'] = 'Այսօր այստեղ դատարկ է։'
+    has(bv.law_final(S), 'не звучит')
+    S = r6_scene(); S['plans'][-1]['dur'] = 0.5
+    has(bv.law_final(S), 'меньше 1 с')
+
+
+def t_law_final_early_motto():
+    """Девиз в середине ролика, а не в последних ~3 с — красная."""
+    setup()
+    S = r6_scene()
+    S['plans'].insert(0, S['plans'].pop(-2))
+    has(bv.law_final(S), 'девиз должен стоять в последних')
+
+
+def t_law_readable():
+    setup()
+    S = r6_scene()
+    S['plans'][1].update(key='iris', src='repo:a.webp', tpos='low')          # рамка TALL y 560–1500, текст low y 1110–1425
+    has(bv.law_readable(S), 'поверх картинки')
+    S['plans'][1]['tpos'] = 'high'                                          # выше рамки — зелёная
+    assert bv.law_readable(S) == [], bv.law_readable(S)
+    S['plans'][1].update(box=[190, 700, 890, 1000], tpos=[123, 1110, 827, 1425])   # свой box, текст ниже — зелёная
+    assert bv.law_readable(S) == []
+    S['plans'][1]['box'] = 'bleed'
+    has(bv.law_readable(S), 'поверх картинки')
+
+
+def _color_mp4(parts, out):
+    """parts: [(цвет, с)] → mp4 108×192 4 к/с."""
+    ins, fc = [], ''
+    for i, (c, d) in enumerate(parts):
+        ins += ['-f', 'lavfi', '-i', f'color=c={c}:s=108x192:r=4:d={d}']
+        fc += f'[{i}:v]'
+    subprocess.run(['ffmpeg', '-y', '-v', 'error'] + ins + ['-filter_complex', fc + f'concat=n={len(parts)}:v=1[v]', '-map', '[v]',
+                                                            '-pix_fmt', 'yuv420p', '-c:v', 'libx264', str(out)], check=True, env=bv._env())
+
+
+def t_law_empty():
+    setup()
+    d = TMP / 'empty'; d.mkdir(exist_ok=True)
+    ok = d / 'full.mp4'
+    _color_mp4([('0x335577', 5)], ok)
+    assert bv.law_empty(ok, r6_scene()) == []
+    bad = d / 'gap.mp4'
+    _color_mp4([('0x335577', 2), ('0xefe2c6', 1.5), ('0x335577', 2)], bad)
+    e = bv.law_empty(bad)
+    assert len(e) == 1 and 'секунда 2' in e[0], e
+    short = d / 'short.mp4'
+    _color_mp4([('0x335577', 2), ('0xefe2c6', 0.75), ('0x335577', 2)], short)   # ≤ 1 с — можно
+    assert bv.law_empty(short) == []
+    # экран chka.am в конце — исключение
+    fin = d / 'fin.mp4'
+    _color_mp4([('0x335577', 4), ('0xefe2c6', 1.6)], fin)
+    S = r6_scene(); S['plans'] = [{'key': 'a', 'dur': 4.0}, {'key': 'slam', 'dur': 1.6, 'text': '*chka.am*'}]
+    assert bv.law_empty(fin, S) == [] and bv.law_empty(fin) != []
+
+
+def t_build_mjs_direct_fails():
+    """Прямой запуск build.mjs без проверки закона падает (код 3); со сценой без meta — тоже."""
+    p = TMP / 'pogos-story-07.json'
+    p.write_text(json.dumps(scene('pogos-story-07'), ensure_ascii=False), encoding='utf-8')
+    env = dict(os.environ); env.pop('CHKA_LAW_OK', None)
+    for extra in ([], ['--check']):
+        r = subprocess.run(['node', str(ROOT / 'content/remotion/build.mjs'), str(p)] + extra, cwd=ROOT, capture_output=True, text=True, env=env)
+        assert r.returncode == 3 and 'закон роликов' in r.stderr, (r.returncode, r.stderr[-300:])
+    r = subprocess.run(['node', str(ROOT / 'content/remotion/build.mjs'), '--stdin'], cwd=ROOT, input='{}', capture_output=True, text=True, env=env)
+    assert r.returncode == 3, r.returncode
 
 
 def t_log_after_build():
