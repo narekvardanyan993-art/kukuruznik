@@ -12,11 +12,13 @@
 //   show  — шоу «Ожить» ночью на кадре с шоу-роликом (B): (а) цена сборки куска (JS, мс на вызов) ночью / днём ≤ COST_MAX (было ×13 — у собаки падал FPS);
 //           (б) «тень снесённого»: на миг, когда здание стёрто, пары точек по разные стороны старого силуэта, одинаковые днём (< 10), ночью отличаются
 //           > GHOST_D не больше чем у GHOST_MAX пар.
+//   fail  — честная плашка (e2.0.28): кадр не пришёл (картинки отдают 404) или не загрузился viewer.js → вместо пустого экрана плашка «страница не загрузилась»
+//           (армянский + русский, «попробовать снова», «на главную», целиком в экране 390×844, без прокрутки вбок); «попробовать снова» при вернувшейся сети поднимает страницу и убирает плашку.
+//           Красный случай: ?break=fail-silent (плашка не показывается — как до e2.0.28, пустой экран).
 //   node tools/stanok_g19.mjs --site DIR --page PAGE --out DIR [--parts fit,tier,tone,show] [--query break=…] --chrome PATH
 // Красные случаи (самопроверка stanok.py): ?break=fit-cover, ?break=perf-mean, ?break=actors-ratio, ?break=show-slow, ?break=show-ghost.
 // Итог: OUT/g19.json (+ снимки). Код 0 — проблем нет, 1 — есть.
-import puppeteer from 'puppeteer-core';
-import { guard } from './stanok_guard.mjs';
+import { launchBrowser, engineOf } from './stanok_gwk.mjs';
 import http from 'http';
 import fs from 'fs';
 import path from 'path';
@@ -25,13 +27,15 @@ import { PNG } from 'pngjs';
 const argv = process.argv.slice(2), opt = {};
 for (let i = 0; i < argv.length; i++) if (argv[i].startsWith('--')) { opt[argv[i].slice(2)] = argv[i + 1]; i++; }
 const site = path.resolve(opt.site), page_ = opt.page.replace(/^\/+|\/+$/g, ''), out = path.resolve(opt.out);
-const PARTS = (opt.parts || 'fit,tier,tone,show').split(',');
+const PARTS = (opt.parts || 'fit,fail,tier,tone,show').split(',');
 // калибровка 21.11 (Мак, swiftshader): e2.0.25 — кадр на ПК 2687 px при окне 900; ступень lite после подвисаний; тон 4,19; шоу ×12,6, тень — см. g19.json
 const FIT_H = 1.12, STALL_MS = 1200, TONE_MAX = +(opt.tonemax || 3.4), COST_MAX = +(opt.costmax || 5), GHOST_D = 6, BLUR_G = 3, GHOST_MAX = +(opt.ghostmax || 0.02);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json', '.webp': 'image/webp', '.png': 'image/png', '.jpg': 'image/jpeg', '.mp4': 'video/mp4', '.webm': 'video/webm' };
+let block = null;      // часть fail: запросы, которые сервер «теряет» (404) — картинки кадра или viewer.js
 const srv = http.createServer((q, r) => {     // Range (206): без него ролик не перематывается
   const p = decodeURIComponent(q.url.split('?')[0]); let f = path.join(site, p);
+  if (block && block.test(p)) { r.writeHead(404); r.end('blocked'); return; }
   if (!f.startsWith(site)) { r.writeHead(403); r.end(); return; }
   if (fs.existsSync(f) && fs.statSync(f).isDirectory()) f = path.join(f, 'index.html');
   if (!fs.existsSync(f)) { r.writeHead(404); r.end('not found'); return; }
@@ -46,15 +50,14 @@ const srv = http.createServer((q, r) => {     // Range (206): без него р
 });
 await new Promise((res) => srv.listen(0, '127.0.0.1', res));
 const origin = 'http://127.0.0.1:' + srv.address().port;
-const browser = await puppeteer.launch({ executablePath: opt.chrome, headless: 'new', protocolTimeout: 900000, args: ['--use-angle=' + (opt.angle || 'swiftshader'), '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--no-sandbox', '--hide-scrollbars', '--disable-features=CanvasNoise'] });
-guard(browser, 'G19');
+const browser = await launchBrowser(opt, 'G19' + (engineOf(opt) === 'webkit' ? ' WebKit' : ''));
 fs.mkdirSync(out, { recursive: true });
-const result = { page: page_, query: opt.query || '', limits: { FIT_H, STALL_MS, TONE_MAX, COST_MAX, GHOST_D, GHOST_MAX }, m: {}, problems: [] };
+const result = { engine: engineOf(opt), page: page_, query: opt.query || '', limits: { FIT_H, STALL_MS, TONE_MAX, COST_MAX, GHOST_D, GHOST_MAX }, m: {}, problems: [] };
 const bad = (t) => result.problems.push(t);
 const b64 = `(px) => { let s = ''; const C = 0x8000; for (let i = 0; i < px.length; i += C) s += String.fromCharCode.apply(null, px.subarray(i, i + C)); return btoa(s); }`;
 
 async function open(W, H, vt, extra) {
-  const page = await browser.newPage();
+  const page = await browser.newPage({ width: W, height: H, isMobile: W < 800 });
   page.on('pageerror', (e) => bad('ошибка JS: ' + String(e.message).slice(0, 200)));
   await page.setViewport({ width: W, height: H, deviceScaleFactor: 1, isMobile: W < 800, hasTouch: W < 800 });
   const q = [vt ? 'vt=1' : '', 'ui=0', extra || '', opt.query || ''].filter(Boolean).join('&');
@@ -100,6 +103,40 @@ try {
       }
       await page.close();
     }
+  }
+  if (PARTS.includes('fail')) {
+    const FAIL_WAIT = 20000, vis = () => document.documentElement.hasAttribute('data-e2-fail');
+    async function waitFail(page, ms) { for (let t = 0; t < ms; t += 250) { if (await page.evaluate(vis).catch(() => false)) return true; await sleep(250); } return false; }
+    const q = opt.query ? '?' + opt.query : '';
+    for (const [name, re] of [['кадр не пришёл', /\.(webp|png|jpe?g|mp4|webm)$/i], ['viewer.js не загрузился', /\/viewer\.js$/]]) {
+      block = re;
+      const page = await browser.newPage({ width: 390, height: 844, isMobile: true });
+      await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+      await page.goto(`${origin}/${page_}/${q}`, { waitUntil: 'load', timeout: 60000 }).catch(() => null);
+      if (!(await waitFail(page, FAIL_WAIT))) { bad(`плашка «страница не загрузилась» не появилась (${name}) за ${FAIL_WAIT / 1000} с — на iPhone пустой экран`); await page.close(); continue; }
+      const m = await page.evaluate(() => { const r = (id) => { const e = document.getElementById(id), b = e && e.getBoundingClientRect(); return b ? [Math.round(b.left), Math.round(b.top), Math.round(b.right), Math.round(b.bottom)] : null; };
+        const c = document.querySelector('#loadFail .lf-card'), tx = c ? c.textContent : '';
+        return { card: r('loadFail') && (() => { const b = c.getBoundingClientRect(); return [Math.round(b.left), Math.round(b.top), Math.round(b.right), Math.round(b.bottom)]; })(), retry: r('loadRetry'), home: r('loadHome'), homeHref: document.getElementById('loadHome').getAttribute('href'),
+          hy: /Էջը չբեռնվեց/.test(tx), ru: /Страница не загрузилась/.test(tx), sw: document.documentElement.scrollWidth, iw: window.innerWidth, ih: window.innerHeight, shown: getComputedStyle(document.getElementById('loadFail')).display }; });
+      result.m['fail_' + (name[0] === 'к' ? 'frame' : 'viewer')] = m;
+      if (m.shown === 'none') bad(`плашка (${name}) не показана`);
+      if (!m.hy || !m.ru) bad(`в плашке (${name}) нет текста: ${m.hy ? '' : 'по-армянски '}${m.ru ? '' : 'по-русски'}`);
+      if (!m.retry || m.retry[3] - m.retry[1] < 44) bad(`кнопка «попробовать снова» (${name}) ниже 44 px или её нет`);
+      if (!m.home || m.homeHref !== '/') bad(`ссылка «на главную» (${name}) не ведёт на / (${m.homeHref})`);
+      if (m.card && (m.card[0] < 0 || m.card[2] > m.iw || m.card[1] < 0 || m.card[3] > m.ih)) bad(`плашка (${name}) не помещается в экран ${m.iw}×${m.ih}: ${m.card.join(',')}`);
+      if (m.sw > m.iw) bad(`плашка (${name}): страница шире экрана (${m.sw} > ${m.iw})`);
+      if (name[0] === 'к') {
+        fs.writeFileSync(path.join(out, 'g19_fail.png'), await page.screenshot({}));
+        // сеть вернулась → «попробовать снова» поднимает страницу и убирает плашку
+        block = null;
+        await page.evaluate(() => document.getElementById('loadRetry').click()).catch(() => null);
+        let up = false;
+        for (let t = 0; t < 90000 && !up; t += 500) { await sleep(500); const s = await page.evaluate(() => [document.documentElement.getAttribute('data-e2'), document.documentElement.hasAttribute('data-e2-fail'), /[?&]r=\d+/.test(location.search)]).catch(() => null); up = !!s && (s[0] === 'first' || s[0] === 'all') && !s[1] && s[2]; }
+        if (!up) bad('«попробовать снова» при вернувшейся сети не подняла страницу (или не убрала плашку)');
+      }
+      await page.close();
+    }
+    block = null;
   }
   if (PARTS.includes('tier')) {
     // логика ступени (core/perf.js) на синтетических временах кадров — E2.Perf.sim: живое время машины проверки гуляет 40–57 к/с

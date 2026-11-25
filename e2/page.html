@@ -209,6 +209,20 @@
     border: 1.5px solid var(--ink); border-radius: 4px; display: grid; gap: 2px; pointer-events: none; opacity: 0; visibility: hidden; transform: translate(-50%, -4px); transition: opacity 300ms var(--ease), transform 300ms var(--ease), visibility 0s 300ms; }
   #plate.on { opacity: 1; visibility: visible; transform: translate(-50%, 0); transition-delay: 0s; }
   #plate b { font: 700 16px/1.2 var(--font); } #plate span { font: 400 13px/1.25 var(--font); }
+  /* Честное «страница не загрузилась» (e2.0.28): вместо пустого экрана, если первый кадр или сам движок не поднялись. Работает без движка — стиль и скрипт лежат здесь. */
+  #loadFail { position: fixed; inset: 0; z-index: 100; display: none; align-items: center; justify-content: center; box-sizing: border-box; padding: calc(env(safe-area-inset-top, 0px) + 16px) 16px calc(env(safe-area-inset-bottom, 0px) + 16px);
+    background: #f5ecda; color: #2f2a25; font: 16px/1.4 "Chka Serif", "Noto Serif", serif; text-align: center; }
+  html[data-e2-fail] #loadFail { display: flex; }
+  #loadFail .lf-card { box-sizing: border-box; width: min(100%, 360px); padding: 22px 18px 18px; background: #f5ecda; border: 2px solid #2f2a25; border-radius: 22px 22px 12px 12px / 18px 18px 12px 12px; box-shadow: 3px 4px 0 rgba(47, 42, 37, 0.16); }
+  #loadFail h1 { margin: 0 0 2px; font-size: 22px; line-height: 1.2; font-weight: 700; }
+  #loadFail p { margin: 0 0 14px; font-size: 15px; }
+  #loadFail .lf-ru { opacity: 0.8; }
+  #loadFail .lf-sep { height: 0; margin: 14px 0; border: 0; border-top: 1px dashed rgba(47, 42, 37, 0.4); }
+  #loadFail button, #loadFail a { display: block; box-sizing: border-box; width: 100%; min-height: 48px; margin: 0 0 10px; padding: 8px 12px; font-size: 16px; line-height: 1.25; font-weight: 700; font-family: inherit; text-decoration: none; text-align: center; cursor: pointer;
+    color: #2f2a25; background: #ede0c2; border: 2px solid #2f2a25; border-radius: 14px 14px 10px 10px / 12px 12px 10px 10px; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+  #loadFail button:active, #loadFail a:active { transform: scale(0.97); }
+  #loadFail a { background: transparent; border-color: rgba(47, 42, 37, 0.45); font-weight: 600; margin-bottom: 0; }
+  #loadFail small { display: block; margin-top: 10px; font-size: 12px; opacity: 0.55; }
   #plate.pos-top, #plateTag.pos-top { top: calc(env(safe-area-inset-top, 0px) + 72px); }
   #plate.pos-bottom { bottom: calc(env(safe-area-inset-bottom, 0px) + 80px); }
   #plateTag.pos-bottom { bottom: calc(env(safe-area-inset-bottom, 0px) + 80px); }
@@ -354,6 +368,39 @@
 <button type="button" id="immExit" aria-label="Выйти"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M11 5H5v6M21 5h6v6M11 27H5v-6M21 27h6v-6"/></svg></button>
 <div id="plate" aria-live="polite"><b id="plateT"></b><span id="plateC"></span></div>
 <button type="button" id="plateTag"></button>
+<div id="loadFail" role="alert" aria-live="assertive">
+  <div class="lf-card">
+    <h1 lang="hy">Էջը չբեռնվեց</h1>
+    <p lang="hy">Ստուգիր կապը և փորձիր նորից։</p>
+    <h1 class="lf-ru" lang="ru">Страница не загрузилась</h1>
+    <p class="lf-ru" lang="ru">Проверь связь и попробуй снова.</p>
+    <button type="button" id="loadRetry"><span lang="hy">Կրկին փորձել</span> · <span lang="ru">Попробовать снова</span></button>
+    <a id="loadHome" href="/"><span lang="hy">Գլխավոր էջ</span> · <span lang="ru">На главную</span></a>
+    <small id="loadWhy"></small>
+  </div>
+</div>
+<script>
+/* e2.0.28: честная плашка «страница не загрузилась». E2_fail(причина) зовёт движок (boot.js: сцена не поднялась / первый кадр не пришёл), сам этот скрипт — если viewer.js не загрузился
+   или за 45 с нет первого кадра. Пришёл первый кадр позже — плашка уходит (E2_ok). «Попробовать снова» — перезагрузка с новой меткой ?r=, чтобы Safari не взял сломанный ответ из кэша. */
+(function () {
+  var d = document.documentElement, t = null;
+  window.E2_fail = function (why) {
+    if (/[?&]break=fail-silent(&|$)/.test(location.search)) return;
+    d.setAttribute('data-e2-fail', String(why || 'fail'));
+    var w = document.getElementById('loadWhy'); if (w) w.textContent = String(why || '');
+  };
+  window.E2_ok = function () { if (t) { clearTimeout(t); t = null; } d.removeAttribute('data-e2-fail'); };
+  function ready() { var s = d.getAttribute('data-e2'); return s === 'first' || s === 'all'; }
+  t = setTimeout(function () { t = null; if (!ready()) window.E2_fail('timeout'); }, 45000);
+  document.addEventListener('DOMContentLoaded', function () {
+    var b = document.getElementById('loadRetry');
+    if (b) b.addEventListener('click', function () {
+      var u = location.href.replace(/([?&])r=\d+&?/, '$1').replace(/[?&]$/, '').replace(/#.*$/, '');
+      location.replace(u + (u.indexOf('?') < 0 ? '?' : '&') + 'r=' + Date.now() + location.hash);
+    });
+  });
+})();
+</script>
 <script>if (/[?&]ui=0/.test(location.search)) document.documentElement.setAttribute('data-ui', '0');
 window.E2_BUILDING = {{CONFIG}};</script>
 <script>
@@ -372,6 +419,6 @@ window.E2_BUILDING = {{CONFIG}};</script>
   } catch (e) { /* без предзагрузки страница работает как раньше */ }
 })();
 </script>
-<script src="{{ENGINE}}viewer.js?v={{VERSION}}"></script>
+<script src="{{ENGINE}}viewer.js?v={{VERSION}}" onerror="E2_fail('viewer.js')"></script>
 </body>
 </html>
