@@ -301,13 +301,15 @@ def status(slug, root=None, repo=None, quiet=False):
     step('S2', 'рисунки дня приняты (masters/<кадр>/day.png)', sum(M(n, 'day') for n in names), len(names),
          'Gemini Pro по buildings-next/%s/prompts.md §1 → python3 tools/stanok.py intake tests/%s <кадр> day <файл>' % (slug, slug))
     kinds = {f['name']: f.get('kind') for f in (cfg or {}).get('frames', [])}
-    need = [(n, v) for n in names for v in ('bg', 'night', 'snow') if not (v in ('bg', 'snow') and kinds[n] == 'interior')]
+    # подложка у close/interior не нужна: layers строит их без bg.png (5586f37); зимы у interior нет
+    need = [(n, v) for n in names for v in ('bg', 'night', 'snow')
+            if not (v == 'bg' and kinds[n] in ('close', 'interior')) and not (v == 'snow' and kinds[n] == 'interior')]
     step('S3', 'версии приняты (подложка, ночь, зима)', sum(M(n, v) for n, v in need), len(need),
          'Gemini-правка дня в НОВОМ чате с точным файлом → python3 tools/stanok.py intake tests/%s <кадр> bg|night|snow <файл>' % slug)
     L = lambda n: all((fdir / (n + suf)).is_file() for suf in ('.webp', '_depth.webp', '_bg.webp', '_building.webp', '_env.webp', '_night.webp'))
     step('S4', 'слои собраны (frames/)', sum(L(n) for n in names), len(names), 'python3 tools/stanok.py layers tests/%s' % slug)
     heroes = sum(1 for f in (cfg or {}).get('frames', []) for a in ((f.get('effects') or {}).get('actors') or {}).get('list', []) if a.get('emotion'))
-    step('S5', 'изюминки с роликом (нужно ≥ 2)', min(heroes, 2), 2, 'Veo по prompts.md §7 → stanok actor (шаг ещё не в станке: П4, пункт 5)')
+    step('S5', 'изюминки с роликом (нужно ≥ 2)', min(heroes, 2), 2, 'Veo по prompts.md §7 → python3 tools/stanok.py clip … → python3 tools/stanok.py actor tests/%s <кадр> <клип> --window x,y,w,h --id <id> --slot day --emotion true' % slug)
     jp = work / 'journal.json'
     ins = len(json.loads(jp.read_text(encoding='utf-8')).get('inserts', [])) if jp.is_file() else 0
     lines.append('·  S6 вставок в журнале: %d (python3 tools/stanok.py insert tests/%s <кадр> <правка.png> --box …)' % (ins, slug))

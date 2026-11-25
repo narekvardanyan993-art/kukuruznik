@@ -202,6 +202,8 @@ def test_init():
     assert sp.init('surb-nikolay', repo=repo, quiet=True) == [] and (repo / 'tests/surb-nikolay/building.e2.json').read_bytes() == before
     st = sp.status('surb-nikolay', repo=repo, quiet=True)
     assert st['next'].startswith('S2'), st['next']
+    # S3: у крупного плана c подложка не нужна (5 кадров × 3 версии − 1)
+    assert 'версии приняты (подложка, ночь, зима) — 0 из 14' in st['text'], st['text']
     # заготовка честно НЕ собирается: рисунков ещё нет — сборка падает громко, по-русски
     try:
         stanok.build(str(repo / 'tests/surb-nikolay'), tempfile.mkdtemp(), quiet=True)
