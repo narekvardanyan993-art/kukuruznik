@@ -1,6 +1,7 @@
 // Проверка покупки до Polar на копии сайта — лавка V1 «Бумага и чернила» (21.11): /shop (приветствие) → /buy /t /i /f (место: ‹ › точки + свайп,
 // имя на бирке) → /pay → ссылка Polar → /thanks (свидетельство). Телефон 390×844, headless Chrome (puppeteer).
 //   node tools/test_vitrina_buy.mjs        код выхода 0 — всё зелёное. Ничего не публикует: копия в /tmp, касса Polar перехвачена (запрос не уходит).
+// /buy — 4 шага (материал → место → имя → проверка и оплата), «Шаг N из 4», кнопки «Назад / Дальше», рисунок ничем не закрыт.
 // Копия: html — python3 tools/build_sale_pages.py --out (в т.ч. с --demo-sold B1 — проверка «продано»), assets/ — копия.
 // Каждый экран: окно ровно 390×844 (шире — iPhone уменьшил страницу), без прокрутки, кнопки на экране.
 import puppeteer from 'puppeteer';
@@ -59,6 +60,8 @@ async function run(browser, base, sold, leftExpect) {
       low: Math.max(0, ...[...document.querySelectorAll('.cta, .btn, .pager')].filter((e) => e.offsetParent).map((e) => e.getBoundingClientRect().bottom)) }));
     ok(m.iw === W && m.ih === H && m.sw <= m.iw && m.sh <= m.ih && m.low <= m.ih, `${what}: один экран ${m.iw}×${m.ih} (прокрутка ${m.sw}×${m.sh}, низ кнопок ${Math.round(m.low)})`);
   };
+  const stepNow = () => p.evaluate(() => +document.querySelector('#spot').dataset.step);
+  const toStep = async (n) => { for (let k = 0; k < 5 && (await stepNow()) < n; k++) { await click('.wnext'); await sleep(250); } };
   const want = { buy: 'site', t: 'tiktok', i: 'instagram', f: 'facebook', y: 'youtube', p: 'pinterest' };
 
   // приветствие
@@ -68,6 +71,11 @@ async function run(browser, base, sold, leftExpect) {
   }
   ok(await p.evaluate(() => document.querySelector('a.cta').getAttribute('href') === '/buy/'), '/shop: кнопка ведёт на /buy/');
   ok(await p.evaluate(() => document.querySelectorAll('.stack .pc img').length === 3), '/shop: три открытки с примерами на столе');
+  ok(await p.evaluate(() => { const a = document.querySelector('.prod-main'), b = document.querySelector('.prod-wall');
+    const ca = a.querySelector('a.cta'), cb = b.querySelector('a.cta2'); return !!ca && !!cb && ca.getAttribute('href') === '/buy/' && cb.getAttribute('href') === '/w/' && /\$3/.test(cb.textContent)
+      && b.getBoundingClientRect().height >= 100 && b.querySelectorAll('.fan img').length === 3 && a.getBoundingClientRect().height > b.getBoundingClientRect().height; }),
+    '/shop: обои — вторая полноценная карточка (картинки, цена $3, кнопка на /w/), «место» крупнее и главная');
+  ok(await p.evaluate(() => { const r = document.querySelector('.prod-wall .cta2').getBoundingClientRect(); return r.height >= 44 && r.bottom <= innerHeight; }), '/shop: кнопка обоев ≥ 44 px и на экране');
   ok(await p.evaluate((n) => document.querySelector('.w-meta').textContent.includes(String(n)), leftExpect), `/shop: «свободно ${leftExpect}»`);
 
   // все четыре канала: кнопка несёт канал, места, «продано» против sale.left, листание
@@ -89,14 +97,22 @@ async function run(browser, base, sold, leftExpect) {
     for (const id of ['B1', 'C1', 'C2']) {
       if (sold.includes(id)) continue;
       await p.goto(base + `/buy/?lang=${l}&s=${id}`, { waitUntil: 'load' }); await sleep(400);
+      await fit(`/buy ${l} ${id} шаг 1`);
+      await toStep(2); await fit(`/buy ${l} ${id} шаг 2`);
+      await toStep(3); await fit(`/buy ${l} ${id} шаг 3`);
       await p.type('#nm', id === 'C1' ? 'ԱԼ' : 'ԱԼԵՔՍԱՆԴՐԱ'.slice(0, id === 'C2' ? 6 : 10)); await sleep(150);
-      await fit(`/buy ${l} ${id}`);
+      await fit(`/buy ${l} ${id} шаг 3 с именем`);
+      await toStep(4); await fit(`/buy ${l} ${id} шаг 4`);
+      ok(await p.evaluate(() => document.querySelector('#spot .stp-n b.stn') && [...document.querySelectorAll('.stn')].every((e) => e.textContent === '4')), `/buy ${l} ${id}: «Шаг 4 из 4»`);
     }
   }
 
   // листание: › ‹, точка, свайп — только по свободным местам, по кругу
   await p.goto(base + '/buy/', { waitUntil: 'load' }); await sleep(400);
   const free = (await spotList()).filter((s) => !s.sold).map((s) => s.id);
+  await toStep(2); ok(await stepNow() === 2, 'шаг 2 «место» открыт кнопкой «Дальше»');
+  ok(await p.evaluate(() => { const ph = document.querySelector('.ph').getBoundingClientRect(); return [...document.querySelectorAll('.w-top, .w-ctl button, .w-ctl a, .stp')].filter((e) => e.offsetParent).every((e) => { const r = e.getBoundingClientRect(); return r.bottom <= ph.top + 1 || r.top >= ph.bottom - 1; }); }),
+    'шаг 2: ни одна кнопка и подпись не лежит поверх рисунка');
   const start = await cur(), i0 = free.indexOf(start);
   await click('.next'); await sleep(500);
   ok(await cur() === free[(i0 + 1) % free.length], `› : ${start} → ${await cur()} (ждём ${free[(i0 + 1) % free.length]})`);
@@ -130,12 +146,18 @@ async function run(browser, base, sold, leftExpect) {
     await p.goto(base + '/buy/?s=' + s.id, { waitUntil: 'load' }); await sleep(400);
     ok(await cur() === s.id, `${s.id}: ?s= открыл место`);
     polarHits.length = 0;
-    await click('a.btn.cta'); await sleep(300);
-    ok(p.url().includes('/buy/') && await p.evaluate(() => !document.querySelector('.need').hidden), `${s.id}: без имени — остаёмся, подсказка «напиши»`);
+    await toStep(3);
+    await click('.wnext'); await sleep(300);
+    ok(p.url().includes('/buy/') && await stepNow() === 3 && await p.evaluate(() => !document.querySelector('.need').hidden), `${s.id}: без имени дальше не пускает, подсказка «напиши»`);
     if (s.type === 'couple') await p.type('#nm', txtA[0] + txtA[1]);
     else await p.type('#nm', txtA[0].toLowerCase());
     await sleep(150);
     ok(await p.evaluate(() => document.querySelector('a.btn.cta').getAttribute('aria-disabled') === 'false'), `${s.id}: текст введён — кнопка активна`);
+    await click('.wnext'); await sleep(300);
+    ok(await stepNow() === 4 && await p.evaluate(() => !document.querySelector('a.btn.cta').hidden && document.querySelector('.sum-name').textContent.trim().length > 0), `${s.id}: шаг 4 — проверка и кнопка оплаты`);
+    await click('.wback'); await sleep(250);
+    ok(await stepNow() === 3 && await p.evaluate(() => document.querySelector('#nm').value.length > 0), `${s.id}: «Назад» возвращает на имя, имя сохранено`);
+    await click('.wnext'); await sleep(250);
     const tagText = await p.evaluate(() => [...document.querySelectorAll('.nmv .l')].map((x) => x.textContent).join(''));
     ok(tagText.replace(/\s/g, '') === expectText.replace(/\s/g, ''), `${s.id}: на бирке «${tagText}» (ждём «${expectText}»)`);
     const href = await p.evaluate(() => document.querySelector('a.btn.cta').getAttribute('href'));
@@ -156,6 +178,7 @@ async function run(browser, base, sold, leftExpect) {
   // имя длиннее места обрезается, не-буквы — «только буквы»
   await p.goto(base + '/buy/?s=A2', { waitUntil: 'load' }); await sleep(400);
   if (!sold.includes('A2')) {
+    await toStep(3);
     await p.type('#nm', 'ԱԼԵՔՍԱՆԴՐԱ'); await sleep(100);
     ok(await p.evaluate(() => [...document.querySelector('#nm').value].length === 6), 'A2: имя обрезано до 6 букв');
     await p.evaluate(() => { const i = document.querySelector('#nm'); i.value = ''; i.dispatchEvent(new Event('input')); });

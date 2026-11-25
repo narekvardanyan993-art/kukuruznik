@@ -355,7 +355,8 @@
     },
     "image": "card.webp",
     "history": "history.html",
-    "stack": "b"
+    "stack": "b",
+    "sheet": "assets/hub-sheets/pogos-petros.webp"
   },
   "frames": [
     {

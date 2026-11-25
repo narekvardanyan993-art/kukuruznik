@@ -197,6 +197,21 @@ STR = {
     'buy_w_note': ('Վճարում քարտով՝ Polar-ի միջոցով։ Ներբեռնման հղումը՝ անմիջապես վճարումից հետո։',
                    'Оплата картой через Polar. Ссылка на скачивание — сразу после оплаты.',
                    'Card payment via Polar. The download link comes right after payment.'),
+    'wp_short':  ('16 նկար iPhone-ի և Android-ի համար', '16 рисунков для iPhone и Android', '16 drawings for iPhone and Android'),
+    'w_cta2':    ('Տեսնել պաստառները · $3', 'Смотреть обои · $3', 'See the wallpapers · $3'),
+    'step_of':   ('Քայլ {n}՝ 4-ից', 'Шаг {n} из 4', 'Step {n} of 4'),
+    'st1':       ('Ինչի՞ց լինի գրությունը', 'Из чего надпись?', 'Pick a material'),
+    'st1h':      ('Քար, ծառ, ափսե կամ կողպեք։ Հետո կարելի է փոխել։', 'Камень, дерево, плита или замок. Потом можно поменять.', 'Stone, wood, plate or lock. You can change it later.'),
+    'st2':       ('Ընտրիր տեղը', 'Выбери место', 'Choose a spot'),
+    'st2h':      ('Թերթիր բացիկը՝ մատով կամ սլաքներով։', 'Листай открытку — пальцем или стрелками.', 'Swipe the card or use the arrows.'),
+    'st3':       ('Գրիր անունը', 'Впиши имя', 'Write the name'),
+    'st3h':      ('Անունը՝ բիրկայի, հետո՝ նկարի վրա։ Միայն տառեր։', 'Имя появится на бирке, а потом — в рисунке. Только буквы.', 'The name appears on the tag, then in the drawing. Letters only.'),
+    'st4':       ('Ստուգիր և վճարիր', 'Проверь и оплати', 'Check and pay'),
+    'st4h':      ('Վճարումը՝ քարտով, հաջորդ էկրանին։', 'Оплата картой — на следующем экране.', 'Card payment on the next screen.'),
+    'next':      ('Առաջ', 'Дальше', 'Next'),
+    'prev':      ('Հետ', 'Назад', 'Back'),
+    'sum_place': ('Տեղը', 'Место', 'Spot'),
+    'sum_name':  ('Գրությունը', 'Надпись', 'Inscription'),
     'foot':      ('Երևանի քանդված շենքերի թանգարան', 'Музей снесённых зданий Еревана', "Museum of Yerevan's demolished buildings"),
     'pay_open':  ('Բացվում է վճարման էջը…', 'Открываем оплату…', 'Opening checkout…'),
     'pay_hand':  ('Չբացվե՞ց։ Սեղմիր այստեղ։', 'Не открылось — нажми сюда.', "Didn't open? Tap here."),
@@ -242,7 +257,8 @@ STR = {
     'bonus':     ('Երբ գրությունը հայտնվի, նրա վրա երբեմն թիթեռ կնստի։', 'Когда надпись появится, на неё иногда будет садиться бабочка.', 'Once it appears, a butterfly will sometimes land on it.'),
 }
 HY_NEW = ('title2', 'w_meta', 'w_cta', 'soon_l', 'of', 'plate', 'lock', 'm_stone', 'm_wood', 'm_plate', 'm_lock', 'lim2', 'pay_s', 'alt_ex',
-          'paid', 'museum', 'cert', 'lead', 'when', 'mail', 'bonus')   # новые строки V1 — на вычитку (--hy-lines помечает «ВЫЧИТАТЬ»)
+          'paid', 'museum', 'cert', 'lead', 'when', 'mail', 'bonus',
+          'wp_short', 'w_cta2', 'step_of', 'st1', 'st1h', 'st2', 'st2h', 'st3', 'st3h', 'st4', 'st4h', 'next', 'prev', 'sum_place', 'sum_name')   # новые строки V1 — на вычитку (--hy-lines помечает «ВЫЧИТАТЬ»)
 
 
 def esc(s):
@@ -448,20 +464,30 @@ def ex_img(sid, cls='', lazy=False, alt=''):
         (' class="%s"' % cls) if cls else '', SPOTS_DIR, f, EX2_W, EX2_H, esc(alt), ' loading="lazy"' if lazy else '', ex2_pos(own))
 
 
+def wall_fan_shop():
+    """Три обоины веером для карточки обоев на лавке (ночь, день, снег) — готовые превью товара."""
+    return ''.join('<span class="wf wf%d">%s</span>' % (k, img(wall_name(i, 'm'), 480, 1040, '', lazy=False)) for k, i in enumerate(WALL_FAN_SHOP))
+
+
 def page_shop(sale, snippet, v):
+    """/shop: две равноправные карточки товара — «надпись» (главная, красная кнопка) и «обои» (вторая, кнопка-рамка); на телефоне колонкой, на ПК рядом."""
     left, total = sale['left'], sale['total']
     cards = ''.join('<figure class="pc pc%d"><span class="pcw">%s</span>%s</figure>' % (
         i, ex_img(sid, alt=plain('alt_ex', 'hy').replace('{where}', SPOT_NAME[sid][0])),
         '<span class="pc-tag"><i></i><b class="nm">%s</b></span>' % tr('ph_name') if i == len(WELCOME_STACK) - 1 else '') for i, sid in enumerate(WELCOME_STACK))
     body = ('<body data-page="store" class="v1">\n<div class="app">\n%s<main class="scr" id="welcome">'
             '<div class="w-head"><p class="eyebrow">%s</p><h1 class="w-title" data-letters>%s</h1><p class="w-sub">%s</p></div>'
-            '<div class="w-hero"><div class="stack">%s</div></div>'
-            '<div class="w-prod"><h2>%s</h2><p class="w-meta">%s</p></div>'
-            '<a class="cta" href="/buy/">%s</a>'
-            '<p class="w-more"><a href="/w/">%s · $%d</a><span>%s</span></p>'
+            '<div class="w-grid">'
+            '<article class="prod prod-main"><a class="prod-pic" href="/buy/" tabindex="-1" aria-hidden="true"><div class="stack">%s</div></a>'
+            '<div class="prod-txt"><h2>%s</h2><p class="w-meta">%s</p><a class="cta" href="/buy/">%s</a></div></article>'
+            '<article class="prod prod-wall"><a class="prod-pic" href="/w/" tabindex="-1" aria-hidden="true"><div class="fan">%s</div></a>'
+            '<div class="prod-txt"><h2>%s</h2><p class="w-meta">%s</p><a class="cta cta2" href="/w/">%s</a></div></article>'
+            '</div>'
+            '<p class="w-more"><span>%s</span></p>'
             '</main>\n</div>\n') % (
         bar(back=False), tr('shop_k'), tr('shop'), tr('shop_sub'), cards, tr('title2'),
-        tr('w_meta', {'total': str(total), 'left': str(left)}), tr('w_cta'), tr('wp'), WALL_USD, tr('soon_l'))
+        tr('w_meta', {'total': str(total), 'left': str(left)}), tr('w_cta'),
+        wall_fan_shop(), tr('wp'), tr('wp_short'), tr('w_cta2'), tr('soon_l'))
     return head('Չկա · %s' % plain('shop', 'hy'), plain('desc_shop', 'hy'), snippet, v, robots=False, url=SHARE_URL, css='sale-v1') + body + script(v)
 
 
@@ -488,26 +514,36 @@ def page_insc(folder, sale, snippet, v, spots, sold):
     f0, own0 = ex2_of(first['id'])
     card = ('<div class="stage"><article class="card">'
             '<div class="ph"><img class="ex" src="../%s/%s" width="%d" height="%d" alt="%s" decoding="async" fetchpriority="high" style="%s"><span class="soldmark" hidden>%s</span></div>'
-            '<div class="band"><label class="tag"><i class="hole"></i><span class="tl"><span class="l-name">%s</span><span class="l-two" hidden>%s</span></span>'
-            '<input id="nm" class="nm" type="text" maxlength="%d" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go" aria-label="%s">'
-            '<span class="nmv nm" aria-hidden="true"></span><i class="fx"></i></label>'
+            '<div class="band"><span class="tag" role="button" tabindex="0"><i class="hole"></i><span class="tl"><span class="l-name">%s</span><span class="l-two" hidden>%s</span></span>'
+            '<span class="nmv nm" aria-hidden="true"></span><i class="fx"></i></span>'
             '<p class="cap"><span class="ex-own">%s</span><span class="ex-from" hidden>%s</span></p></div>'
             '</article></div>') % (
         SPOTS_DIR, f0, EX2_W, EX2_H, esc(plain('alt_ex', 'hy').replace('{where}', SPOT_NAME[first['id']][0])), ex2_pos(own0), tr('sold'),
-        tr('name'), tr('letters'), first['max_len'] if first['type'] == 'name' else 2, esc(plain('name', 'hy')),
+        tr('name'), tr('letters'),
         tr('ex_own'), tr('ex_from', {'n': '<b class="exn">%d</b>' % num[own0]}))
     ph = ' '.join('data-ph-%s="%s"' % (l, esc(plain('ph_name', l))) for l in LANGS)
-    sec = ('<main class="scr" id="spot" %s>'
-           '<div class="s-head"><p class="eyebrow"><span>%s</span><span class="of"></span></p>'
-           '<h1 class="s-title"><span class="no"></span> <span class="sn"></span></h1><div class="mats">%s</div></div>'
-           '%s'
-           '<div class="pager"><button type="button" class="arr prev" aria-label="‹">‹</button><div class="dots" role="group" aria-label="%s">%s</div>'
-           '<button type="button" class="arr next" aria-label="›">›</button></div>'
-           '<p class="s-meta"></p><p class="need" hidden><span class="nd-name">%s</span><span class="nd-two" hidden>%s</span></p><p class="bad" hidden>%s</p>'
-           '<a class="btn cta" href="/pay/?src=%s">%s</a>'
-           '<p class="fine"><small class="free">%s</small> · %s</p></main>') % (
-        ph, tr('hall1'), mats, card, esc(plain('place', 'hy')), ''.join(dots),
-        tr('need'), tr('need_two'), tr('bad'), src, tr('cta'),
+    # шаги: 1 материал · 2 место · 3 имя · 4 проверка и оплата. Сверху — «Шаг N из 4» и заголовок шага, в середине — рисунок (ничего поверх него), снизу — управление шага и кнопки «Назад / Дальше»
+    tops = ''.join('<div class="stp-t" data-s="%d"%s><h1 class="stp-h">%s</h1><p class="stp-p">%s</p></div>' % (
+        n, '' if n == 1 else ' hidden', tr('st%d' % n), tr('st%dh' % n)) for n in (1, 2, 3, 4))
+    ctl = ('<div class="stp-c" data-s="1"><div class="mats">%s</div></div>'
+           '<div class="stp-c" data-s="2" hidden><div class="pager"><button type="button" class="arr prev" aria-label="‹">‹</button><div class="dots" role="group" aria-label="%s">%s</div>'
+           '<button type="button" class="arr next" aria-label="›">›</button></div></div>'
+           '<div class="stp-c" data-s="3" hidden><div class="field"><label for="nm" class="fl"><span class="l-name">%s</span><span class="l-two" hidden>%s</span></label>'
+           '<input id="nm" class="nm" type="text" maxlength="%d" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="done" aria-label="%s" placeholder=""></div></div>'
+           '<div class="stp-c" data-s="4" hidden><dl class="sum"><div><dt>%s</dt><dd class="sum-place"></dd></div><div><dt>%s</dt><dd class="sum-name nm"></dd></div></dl></div>') % (
+        mats, esc(plain('place', 'hy')), ''.join(dots), tr('name'), tr('letters'), first['max_len'] if first['type'] == 'name' else 2, esc(plain('name', 'hy')),
+        tr('sum_place'), tr('sum_name'))
+    sec = ('<main class="scr wz" id="spot" data-step="1" %s>'
+           '<div class="w-top"><div class="stp"><p class="stp-n">%s</p><ol class="prog" aria-hidden="true"><li class="on"></li><li></li><li></li><li></li></ol></div>%s</div>'
+           '<div class="s-pic"><div class="s-head"><p class="eyebrow"><span>%s</span><span class="of"></span></p>'
+           '<h2 class="s-title"><span class="no"></span> <span class="sn"></span></h2></div>%s</div>'
+           '<div class="w-ctl">%s'
+           '<div class="s-note"><p class="s-meta"></p><p class="need" hidden><span class="nd-name">%s</span><span class="nd-two" hidden>%s</span></p><p class="bad" hidden>%s</p></div>'
+           '<div class="wnav"><button type="button" class="wback" hidden>‹ %s</button>'
+           '<button type="button" class="wnext cta">%s ›</button><a class="btn cta" href="/pay/?src=%s" hidden>%s</a></div>'
+           '<p class="fine"><small class="free">%s</small> · %s</p></div></main>') % (
+        ph, tr('step_of', {'n': '<b class="stn">1</b>'}), tops, tr('hall1'), card, ctl,
+        tr('need'), tr('need_two'), tr('bad'), tr('prev'), tr('next'), src, tr('cta'),
         tr('free', {'left': str(len(free)), 'total': str(total)}) if free else tr('none_free'), tr('pay_s'))
     dict_ = ('<div class="dict" hidden>%s<span data-k="of">%s</span><span data-k="lim">%s</span><span data-k="lim2">%s</span><span data-k="days">%s</span>'
              '<span data-k="alt_ex">%s</span>%s</div>') % (

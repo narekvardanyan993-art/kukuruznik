@@ -1107,7 +1107,7 @@ def main():
         busy = False
     except SystemExit:
         busy = True   # место sc-c уже занято картинкой, а не силуэтом, и меток нет — СТОП, чужую картинку не затираем
-    ok_s = (h1 == hub0 and h2 == h1 and stackh and 'lenin/card.webp' in stackh and '#ghost-statue"/></svg></div></div>' not in h1.split('<main')[1]
+    ok_s = (h1 == hub0 and h2 == h1 and stackh and 'assets/hub-sheets/lenin.webp' in stackh and 'width="480" height="600"' in stackh and '#ghost-statue"/></svg></div></div>' not in h1.split('<main')[1]
             and not bp.hub_outside_diff(base, h1, 'lenin') and [l for l in h1.splitlines() if 'stack-card sc-d' in l] == kuk and busy
             and bp.hub_outside_diff(base, h1.replace('<h1>', '<h1 class="x">', 1), 'lenin'))
     print('%s  стопка главной: картинка Ленина из card.stack/card.image на месте силуэта, повтор без изменений, Кукурузник и остальное не тронуты, правка вне карточки/стопки ловится' % ('OK   ' if ok_s else 'ОШИБКА'))

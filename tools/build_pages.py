@@ -1049,9 +1049,12 @@ def render_stack(slug, root=None):
     if not slot:
         return None
     e = lambda s: html.escape(s, quote=True)
+    sheet = cd.get('sheet')   # лист стопки — портрет 4:5, здание целиком (assets/hub-sheets/, tools/images.py --sheets); нет — квадрат card.image
+    pic = ('<img src="%s" width="480" height="600" alt="" decoding="async">' % e(sheet) if sheet else
+           '<img src="%s/%s" width="480" height="480" alt="" decoding="async">' % (e(slug), e(cd['image'])))
     return '\n'.join([
-        '      <!-- stack:%s — собирается из %s/building.json (card.stack, card.image), руками не править -->' % (slug, src),
-        '      <div class="stack-card sc-%s"><div class="sc-pic"><img src="%s/%s" width="480" height="480" alt="" decoding="async"></div></div>' % (slot, e(slug), e(cd['image'])),
+        '      <!-- stack:%s — собирается из %s/building.json (card.stack, card.sheet или card.image), руками не править -->' % (slug, src),
+        '      <div class="stack-card sc-%s"><div class="sc-pic">%s</div></div>' % (slot, pic),
         '      <!-- /stack:%s -->' % slug])
 
 

@@ -10,6 +10,9 @@
      <папка здания>/card-source.jpg (или .png)
    -> <папка здания>/card.webp (ширина 480)
 
+   Листы стопки главной (портрет 4:5, здание целиком, 480×600):
+     python3 tools/images.py --sheets   -> assets/hub-sheets/<slug>.webp (вырезка из полного кадра, ничего не дорисовывается)
+
    Запуск:  python3 tools/images.py
 """
 import os, sys
@@ -55,6 +58,26 @@ def cards():
         print('карточка  %s/card.webp  (%dx%d — впиши эти числа в карточку)' % (d, w, h))
 
 
+# slug -> (исходник, верх вырезки в пикселях исходника; ширина вырезки = ширина исходника, высота = ширина × 5/4)
+SHEETS = {
+    'pogos-petros': ('tests/pogos-petros/frames/pogos_a.webp', 250),
+    'lenin': ('tests/lenin/frames/lenin_1.webp', 250),
+    'kukuruznik': ('assets/compare-kuk-drawing-1080.jpg', 0),
+}
+
+
+def sheets():
+    """Листы стопки главной: вырезка 4:5 из полного кадра дня (здание видно целиком, не обрезано снизу)."""
+    out = os.path.join(HERE, 'assets', 'hub-sheets')
+    os.makedirs(out, exist_ok=True)
+    for slug, (rel, y0) in sorted(SHEETS.items()):
+        img = Image.open(os.path.join(HERE, rel)).convert('RGB')
+        h = round(img.width * 5 / 4)
+        img = img.crop((0, y0, img.width, min(img.height, y0 + h)))
+        img.resize((480, 600), Image.LANCZOS).save(os.path.join(out, slug + '.webp'), 'WEBP', quality=76, method=6)
+        print('лист  assets/hub-sheets/%s.webp  <- %s (y0=%d)' % (slug, rel, y0))
+
+
 def galleries(dirs=None):
     """Галерея архивных фото на странице здания — необязательный блок.
 
@@ -85,7 +108,9 @@ def galleries(dirs=None):
             print('галерея  %s/gallery/%s.webp + %s-thumb.webp' % (d, base, base))
 
 
-if len(sys.argv) == 3 and sys.argv[1] == '--gallery':
+if len(sys.argv) == 2 and sys.argv[1] == '--sheets':
+    sheets()
+elif len(sys.argv) == 3 and sys.argv[1] == '--gallery':
     galleries([sys.argv[2].rstrip('/')])
 else:
     hero('hero-photo')
