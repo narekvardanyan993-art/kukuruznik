@@ -18,8 +18,7 @@
 // Герои мерятся до любого шоу на кадре (первый проход), потом шоу (второй) — стоп-кадры на 30/55/80 % окна ролика.
 // Красные случаи (самопроверка stanok.py): ?break=show-nightdiff (шоу в закат/ночь «отличием» — баг e2.0.20), ?break=actors-nightclip (герой «отличием» — e2.0.19).
 // Итог: OUT/g17.json и OUT/g17_<кадр>.png (лист: строка на случай; столбцы — день того же мига, это время, это время без слоя, ожидаемое T). Код 0 — проблем нет, 1 — есть.
-import puppeteer from 'puppeteer-core';
-import { guard } from './stanok_guard.mjs';
+import { launchBrowser, engineOf } from './stanok_gwk.mjs';
 import http from 'http';
 import fs from 'fs';
 import path from 'path';
@@ -54,8 +53,7 @@ const srv = http.createServer((q, r) => {     // Range (206): без него р
 await new Promise((res) => srv.listen(0, '127.0.0.1', res));
 const origin = 'http://127.0.0.1:' + srv.address().port;
 const W = 390, H = 844;
-const browser = await puppeteer.launch({ executablePath: opt.chrome, headless: 'new', protocolTimeout: 900000, args: ['--use-angle=' + (opt.angle || 'swiftshader'), '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--no-sandbox', '--hide-scrollbars', '--disable-features=CanvasNoise'] });
-guard(browser, 'G17');
+const browser = await launchBrowser(opt, 'G17' + (engineOf(opt) === 'webkit' ? ' WebKit' : ''));
 const page = await browser.newPage();
 const jsErrors = [];
 page.on('pageerror', (e) => jsErrors.push('ошибка JS: ' + String(e.message).slice(0, 200)));
@@ -169,7 +167,7 @@ function opacity(Q, box, zoom = 1, sun = false) {   // zoom — наезд ка�
   return { px, alpha: Math.max(0, Math.min(1, 1 - bN)), b: bN, a: det(col(0)) / D0, nv: snn / n, dark, sunF, glowF, T: { d: T } };
 }
 const RU = { day: '«День»', sunset: '«Закат»', night: '«Ночь»', none: 'ясно', rain: '«Дождь»', snow: '«Снег»' };
-const result = { page: page_, query: opt.query || '', keep: KEEP, darkMax: DARK_MAX, frames: [], problems: [] };
+const result = { engine: engineOf(opt), page: page_, query: opt.query || '', keep: KEEP, darkMax: DARK_MAX, frames: [], problems: [] };
 try {
   await page.goto(`${origin}/${page_}/?vt=1&ui=0${opt.query ? '&' + opt.query : ''}`, { waitUntil: 'load', timeout: 60000 });
   for (let i = 0; i < 960; i++) {

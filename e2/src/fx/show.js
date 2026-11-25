@@ -556,7 +556,10 @@ E2.effect({
       var gtex = kv === 'night' ? f.ng : f.sg;
       if (Q.gbase && gtex && ((on && Ro) || Q.gon)) {
         var GO = Q.gout, gc = Q.gch;
-        GO.set(Q.gbase);
+        // e2.0.27: копия через Uint8Array-вид той же памяти. GO.set(Uint8Array) в Uint8ClampedArray — РАЗНЫЕ типы: в WebKit (Safari, iPhone)
+        // это поэлементный медленный путь — 30 мс на каждую ночную сборку против 4 в Chrome (замер Playwright WebKit 24.11), «Ожить» ночью ×8 дня
+        // только в Safari; один тип — копия памяти (2,7 мс). Значения те же (байт в байт). ?break=show-wkset — как e2.0.26 (для замера).
+        if (E2.brk('show-wkset')) GO.set(Q.gbase); else (Q.gu8 || (Q.gu8 = new Uint8Array(GO.buffer, GO.byteOffset, GO.length))).set(Q.gbase);
         if (on && Ro) for (k = 0, n = idx.length; k < n; k++) {
           p = idx[k]; var ba = st.base[p * 4 + 3], oa = o[p * 4 + 3];
           if (ba <= oa) continue;
@@ -564,7 +567,7 @@ E2.effect({
           for (c = 0; c < 3; c++) GO[pg + c] = Q.gbase[pg + c] + (dn3[p3 + c] * Ro[g3 + c] - Q.gbase[pg + c]) * ke2;
         }
         gl.bindTexture(gl.TEXTURE_2D, gtex);
-        gl.texSubImage2D(gl.TEXTURE_2D, 0, st.x0, st.y0, st.w, st.h, gc === 4 ? gl.RGBA : gl.RGB, gl.UNSIGNED_BYTE, new Uint8Array(GO.buffer));
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, st.x0, st.y0, st.w, st.h, gc === 4 ? gl.RGBA : gl.RGB, gl.UNSIGNED_BYTE, Q.gu8 || (Q.gu8 = new Uint8Array(GO.buffer, GO.byteOffset, GO.length)));
         Q.gon = !!(on && Ro);
       }
       Q.on = on;

@@ -10,8 +10,7 @@
 // Красные случаи (самопроверка stanok.py): ?break=actors-version (герой не пишется в закатный и ночной рисунок — ровно баг e1.62),
 // ?break=actors-sunset (герои гаснут на закате).
 // Итог: OUT/g16.json и OUT/g16_<кадр>.png (лист: строка на погоду, столбец на время). Код выхода 0 — проблем нет, 1 — есть.
-import puppeteer from 'puppeteer-core';
-import { guard } from './stanok_guard.mjs';
+import { launchBrowser, engineOf } from './stanok_gwk.mjs';
 import http from 'http';
 import fs from 'fs';
 import path from 'path';
@@ -40,8 +39,7 @@ const srv = http.createServer((q, r) => {     // Range (206): без него р
 await new Promise((res) => srv.listen(0, '127.0.0.1', res));
 const origin = 'http://127.0.0.1:' + srv.address().port;
 const W = 390, H = 844;
-const browser = await puppeteer.launch({ executablePath: opt.chrome, headless: 'new', protocolTimeout: 900000, args: ['--use-angle=' + (opt.angle || 'swiftshader'), '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--no-sandbox', '--hide-scrollbars', '--disable-features=CanvasNoise'] });
-guard(browser, 'G16');
+const browser = await launchBrowser(opt, 'G16' + (engineOf(opt) === 'webkit' ? ' WebKit' : ''));
 const page = await browser.newPage();
 const jsErrors = [];
 page.on('pageerror', (e) => jsErrors.push('ошибка JS: ' + String(e.message).slice(0, 200)));
@@ -61,12 +59,16 @@ async function settle() {   // ролики героев встали на св�
   }
 }
 function decode(r) { const buf = Buffer.from(r.data, 'base64'), flip = Buffer.alloc(buf.length), row = r.w * 4; for (let y = 0; y < r.h; y++) buf.copy(flip, y * row, (r.h - 1 - y) * row, (r.h - y) * row); return { w: r.w, h: r.h, d: flip }; }
-async function pair() {   // один миг: с героями и без (частицы осадков выключены — они шевелят прямоугольник героя)
+async function pair(dayToo) {   // один миг: с героями и без (частицы осадков выключены — они шевелят прямоугольник героя)
+  // dayToo — ещё пара того же мига с выключенным тоном времени суток (__e2.off('tod'): дневные текстуры, ТОТ ЖЕ ролик и кадр ролика) — опора,
+  // когда на закате/ночью выпал другой ролик пула, чем днём (24.11, WebKit: днём шла собака «идёт», на закате — «лежит почти в позе рисунка»)
   await settle();
   return page.evaluate(`(() => { const g = () => { const p = window.__e2.pixels(); return { w: p.w, h: p.h, data: (${b64})(p.data) }; };
-    window.__e2.off('precip', true); window.__e2.redraw(); const on = g();
-    window.__e2.off('actors', true); window.__e2.redraw(); const off = g();
-    window.__e2.off('actors', false); window.__e2.off('precip', false); window.__e2.redraw(); return { on, off }; })()`).then((r) => ({ on: decode(r.on), off: decode(r.off) }));
+    const two = () => { window.__e2.redraw(); const on = g(); window.__e2.off('actors', true); window.__e2.redraw(); const off = g(); window.__e2.off('actors', false); return { on, off }; };
+    window.__e2.off('precip', true); const a = two(); let d = null;
+    if (${dayToo ? 'true' : 'false'}) { window.__e2.off('tod', true); d = two(); window.__e2.off('tod', false); }
+    window.__e2.off('precip', false); window.__e2.redraw(); return { a, d }; })()`)
+    .then((r) => ({ on: decode(r.a.on), off: decode(r.a.off), don: r.d ? decode(r.d.on) : null, doff: r.d ? decode(r.d.off) : null }));
 }
 function visible(a, b, box) {   // точек в box, где картинка с героем отличается от картинки без него больше THR
   let c = 0;
@@ -78,7 +80,7 @@ function visible(a, b, box) {   // точек в box, где картинка с
 }
 const RU = { day: '«День»', sunset: '«Закат»', night: '«Ночь»', none: 'ясно', rain: '«Дождь»', snow: '«Снег»', fog: '«Туман»' };
 const SLOT = (tod, wx) => (wx === 'rain' || wx === 'snow') ? wx : (tod === 'night' ? 'night' : 'day');
-const result = { page: page_, query: opt.query || '', keep: KEEP, minPx: MIN_PX, frames: [], problems: [] };
+const result = { engine: engineOf(opt), page: page_, query: opt.query || '', keep: KEEP, minPx: MIN_PX, frames: [], problems: [] };
 try {
   await page.goto(`${origin}/${page_}/?vt=1&ui=0${opt.query ? '&' + opt.query : ''}`, { waitUntil: 'load', timeout: 60000 });
   for (let i = 0; i < 960; i++) {
@@ -114,14 +116,14 @@ try {
         await page.evaluate((tt, ww) => { window.__e2.setTod(tt); window.__e2.setWx(ww); }, t, w);
         await adv(w === 'snow' ? 15000 : (t === 'night' ? 12000 : 6000));
         for (let k = 0; k < 40 && (await page.evaluate(() => { const q = window.__e2.tod(); return q && q.busy; })); k++) await adv(500);
-        const P = await pair(), dbg = await page.evaluate(() => window.__e2.fx('actors'));
+        const P = await pair(t !== 'day'), dbg = await page.evaluate(() => window.__e2.fx('actors'));
         const key = t + '+' + w, M = F.m[key] = {};
         shots[key] = P.on;
         for (const h of cfg.actors[f]) {
           const A = (dbg && dbg.actors || []).find((q) => q.id === h.id);
           if (!A) { bad(RU[t] + ' + ' + RU[w] + ': героя «' + h.id + '» нет в движке'); continue; }
           const box = await project(A.figure || A.rect);
-          M[h.id] = { slot: A.slot, want: SLOT(t, w), cur: A.cur, kind: A.kind, w: A.w, box: box.map(Math.round), vis: visible(P.on, P.off, box) };
+          M[h.id] = { slot: A.slot, want: SLOT(t, w), cur: A.cur, kind: A.kind, w: A.w, box: box.map(Math.round), vis: visible(P.on, P.off, box), visSame: P.don ? visible(P.don, P.doff, box) : null };
         }
       }
     }
@@ -134,6 +136,11 @@ try {
         const q = F.m[t + '+' + w] && F.m[t + '+' + w][h.id];
         if (!q || q.want !== ref.want) continue;                       // другой слот (ночью без погоды — свой ночной ролик или рисунок)
         if (ref.vis < MIN_PX) continue;                                // днём герой ≈ рисунок (ролик из самого рисунка) — сравнивать не с чем
+        // другой ролик пула, чем днём: опора — тот же миг и ролик в дневном тоне (visSame), и герой заметен не меньше MIN_PX; тот же ролик — как было
+        if (q.cur !== ref.cur && q.visSame != null) {
+          if (q.vis < Math.max(MIN_PX, KEEP * q.visSame)) bad(RU[t] + ' + ' + RU[w] + ': слой героя «' + h.id + '» пропал — заметно ' + q.vis + ' точек, а в тот же миг в дневном тоне ' + q.visSame + ' (нужно ≥ ' + Math.round(100 * KEEP) + ' % и ≥ ' + MIN_PX + '; идёт ' + (q.cur || 'ничего') + ', днём шёл ' + ref.cur + ', слот ' + q.slot + ')');
+          continue;
+        }
         if (q.vis < KEEP * ref.vis) bad(RU[t] + ' + ' + RU[w] + ': слой героя «' + h.id + '» пропал — заметно ' + q.vis + ' точек, а «Днём» в ту же погоду ' + ref.vis + ' (нужно ≥ ' + Math.round(100 * KEEP) + ' %; идёт ' + (q.cur || 'ничего') + ', слот ' + q.slot + ')');
       }
     }
