@@ -1,0 +1,236 @@
+#!/usr/bin/env python3
+"""Тесты закона роликов в сборке: python3 tools/test_build_video_gate.py
+Старая сцена без meta — красная; сцена r6 с верной meta — зелёная; каждое правило календаря краснеет своим случаем."""
+import copy, json, os, subprocess, sys, tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'tools'))
+import build_video as bv
+import video_log as vl
+
+CAL = """# КАЛЕНДАРЬ РОЛИКОВ (решение Нарека 25.11.2026) — закон для монтажа
+| Ролик | Выход | Здание | Формат | Тип вопроса | Пример первой фразы |
+|---|---|---|---|---|---|
+| r6 | 26.11 | Ленин, пл. Республики | 01 было/стало | помнишь? | Լենինի արձանը հիշո՞ւմ ես |
+| r7 | 27.11 | Погос-Петрос / «Москва» | 08 ты стоишь здесь | проходишь мимо? | Ամեն օր անցնո՞ւմ ես «Մոսկվա» կինոթատրոնի մոտով |
+| r12 | 02.12 | Никольский | 04 как делается музей | знаешь, что стояло? | (G предлагает) |
+"""
+HOOK = 'Լենինի արձանը հիշո՞ւմ ես'
+PAST = [('2026-11-24', 'r4', 'g-r4', '02', 'нет вопроса'), ('2026-11-25', 'r5', 'g-r5', '02', 'нет вопроса')]
+TMP = Path(tempfile.mkdtemp(prefix='chka-gate-'))
+
+
+def setup(past=PAST):
+    cal, st = TMP / 'calendar.md', TMP / 'stats.md'
+    cal.write_text(CAL, encoding='utf-8')
+    rows = []
+    for d, rel, f, fmt, kind in past:
+        r = {k: '—' for k in vl.FIELDS}
+        r.update({'дата': d, 'ролик': rel, 'файл': f, 'формат': fmt, 'тип вопроса': kind})
+        rows.append(r)
+    vl.write_stats(rows, st)
+    os.environ['CHKA_CALENDAR'], os.environ['CHKA_STATS'] = str(cal), str(st)
+    return cal, st
+
+
+def scene(name):
+    """Сцена из git (не из рабочей копии: g-r* правит «G», тест от его работы не зависит)."""
+    r = subprocess.run(['git', 'show', f'HEAD:content/scenes/{name}.json'], cwd=ROOT, capture_output=True, text=True, check=True)
+    return json.loads(r.stdout)
+
+
+def r6_scene():
+    """Сцена r6 в форме v3d (как у g-r6 по календарю): первый план 2,2 с — вопрос крупно, первая фраза голоса — вопрос; верная meta."""
+    return copy.deepcopy({
+        'name': 'g-r6', 'engine': 'remotion', 'template': 'v3d', 'vo': {'at': 0.05},
+        'story': {'steps': [
+            {'id': 'ask', 'at': 0, 'dur': 2.2, 'caption': 'Լենինի արձանը *հիշո՞ւմ* ես', 'vo': HOOK + '։', 'vo_say': HOOK + '։'},
+            {'id': 'then', 'at': 2.2, 'dur': 3.4, 'caption': '1940՝ *Մերկուրովի* արձանը', 'vo': 'Այն կանգնած էր հրապարակում 1940-ից։'},
+            {'id': 'now', 'at': 5.6, 'dur': 3.0, 'caption': 'Այսօր՝ *դատարկ* տեղ', 'vo': 'Այսօր այստեղ արձան չկա։'}]},
+        'plans': [{'key': 'loupe', 'dur': 2.2, 'text': 'Լենինի արձանը *հիշո՞ւմ* ես'},
+                  {'key': 'compare', 'dur': 3.4, 'text': '1940՝ *Մերկուրովի* արձանը'},
+                  {'key': 'push', 'dur': 3.0, 'text': 'Այսօր՝ *դատարկ* տեղ'}],
+        'meta': {'release': 'r6', 'format': '01', 'hook_type': 'помнишь?', 'hook_text': HOOK}})
+
+
+def has(errs, word):
+    assert any(word in e for e in errs), f'нет «{word}» в {errs}'
+
+
+def t_old_scene_fails():
+    setup()
+    for name in ('pogos-story-07', 'lenin-story-01', 'pogos-03', 'wallpapers-01'):
+        has(bv.gate(scene(name)), 'нет "meta"')
+
+
+def t_old_scene_fails_cli():
+    setup()
+    p = TMP / 'pogos-story-07.json'
+    p.write_text(json.dumps(scene('pogos-story-07'), ensure_ascii=False), encoding='utf-8')
+    r = subprocess.run([sys.executable, str(ROOT / 'tools/build_video.py'), str(p), '--gate-only'],
+                       cwd=ROOT, capture_output=True, text=True)
+    assert r.returncode == 3 and 'СТОП' in r.stderr and 'meta' in r.stderr, (r.returncode, r.stderr)
+
+
+def t_r6_passes():
+    setup()
+    errs = bv.gate(r6_scene())
+    assert errs == [], errs
+
+
+def t_r6_passes_cli():
+    setup()
+    p = TMP / 'g-r6-ok.json'
+    p.write_text(json.dumps(r6_scene(), ensure_ascii=False), encoding='utf-8')
+    r = subprocess.run([sys.executable, str(ROOT / 'tools/build_video.py'), str(p), '--gate-only'], cwd=ROOT, capture_output=True, text=True)
+    assert r.returncode == 0 and 'зелёный' in r.stdout, (r.returncode, r.stdout, r.stderr)
+
+
+def t_copy_of_past_fails():
+    """Копия прошлого ролика (pogos-story-07: факт «Թամանյանը դեմ էր…», формат 02) с meta r6 — красная по каждому пункту."""
+    setup()
+    S = scene('pogos-story-07')
+    S['meta'] = {'release': 'r6', 'format': '02', 'hook_type': 'помнишь?', 'hook_text': HOOK}
+    e = bv.gate(S)
+    has(e, 'формат 02 ≠ строке r6')
+    has(e, 'уже был в одном из двух прошлых')
+    has(e, 'не виден в первые 1,5 с')
+    has(e, 'не звучит в первые 1,5 с')
+
+
+def t_meta_fields():
+    setup()
+    S = r6_scene()
+    S['meta'] = {'release': 'r6', 'format': '01'}
+    has(bv.gate(S), 'meta.hook_type пусто')
+    S = r6_scene(); S['meta']['format'] = '1'
+    has(bv.gate(S), 'две цифры')
+    S = r6_scene(); S['meta']['hook_type'] = 'узнаёшь?'
+    has(bv.gate(S), 'не тип из календаря')
+
+
+def t_calendar_row():
+    setup()
+    S = r6_scene(); S['meta']['release'] = 'r99'
+    has(bv.gate(S), 'строки r99 в календаре нет')
+    S = r6_scene(); S['meta']['format'] = '03'
+    has(bv.gate(S), 'формат 03 ≠ строке r6')
+    S = r6_scene(); S['meta']['hook_type'] = 'угадаешь?'
+    has(bv.gate(S), 'тип вопроса «угадаешь?» ≠ строке r6')
+    os.environ['CHKA_CALENDAR'] = str(TMP / 'нет.md')
+    has(bv.gate(r6_scene()), 'нет календаря')
+
+
+def t_repeat_format_of_two_past():
+    setup(PAST[:1] + [('2026-11-25', 'r5', 'g-r5', '01', 'нет вопроса')])
+    has(bv.gate(r6_scene()), 'формат 01 уже был')
+    setup([('2026-11-24', 'r4', 'g-r4', '01', 'нет вопроса'), ('2026-11-25', 'r5', 'g-r5', '02', 'нет вопроса')])
+    has(bv.gate(r6_scene()), 'формат 01 уже был')
+    # три ролика назад — можно; пересборка самого r6 и ролики после даты выхода — не «прошлые»
+    setup([('2026-11-23', 'r3', 'g-r3', '01', 'нет вопроса')] + PAST + [('2026-11-26', 'r6', 'g-r6', '01', 'помнишь?'),
+                                                                     ('2026-11-27', 'r7', 'g-r7', '01', 'помнишь?')])
+    assert bv.gate(r6_scene()) == []
+
+
+def t_repeat_hook_type():
+    setup(PAST[:1] + [('2026-11-25', 'r5', 'g-r5', '02', 'помнишь?')])
+    has(bv.gate(r6_scene()), 'как у прошлого ролика')
+
+
+def t_hook_not_question():
+    setup()
+    S = r6_scene()
+    fact = 'Լենինի արձանը իջեցրին 1991-ին'
+    S['meta']['hook_text'] = fact
+    S['story']['steps'][0]['vo'] = S['story']['steps'][0]['vo_say'] = fact
+    S['plans'][0]['text'] = fact
+    has(bv.gate(S), 'не вопрос')
+    S = r6_scene(); S['meta']['hook_text'] = 'Գիտե՞ս՝ ինչ կար այստեղ'
+    has(bv.gate(S), 'по словам — вопрос «знаешь, что стояло?»')
+
+
+def t_hook_not_seen():
+    setup()
+    S = r6_scene()
+    S['plans'][0]['text'] = '1940՝ *Մերկուրովի* արձանը'
+    S['plans'][1]['text'] = HOOK  # второй план начинается на 2,2 с
+    has(bv.gate(S), 'не виден в первые 1,5 с')
+
+
+def t_hook_not_heard():
+    setup()
+    S = r6_scene()
+    S['story']['steps'][0]['vo'] = S['story']['steps'][0]['vo_say'] = 'Հազարավոր երևանցիներ հավաքվեցին։'
+    has(bv.gate(S), 'не звучит в первые 1,5 с')
+    S = r6_scene(); S['vo']['at'] = 1.6
+    has(bv.gate(S), 'голос начинается на 1.6 с')
+    S = r6_scene(); S['story']['steps'] = []
+    has(bv.gate(S), 'нет story.steps')
+
+
+def t_old_template_captions():
+    """Сцена без plans (подписи шагов): вопрос в подписи и голосе первого шага — зелёная, во втором шаге (3 с) — красная."""
+    setup()
+    S = scene('lenin-story-01')
+    assert not S.get('plans')
+    st = S['story']['steps']
+    st[0]['caption'], st[0]['vo'] = 'Լենինի արձանը *հիշո՞ւմ* ես', HOOK
+    st[0].pop('vo_say', None)
+    S['meta'] = {'release': 'r6', 'format': '01', 'hook_type': 'помнишь?', 'hook_text': HOOK}
+    assert bv.gate(S) == [], bv.gate(S)
+    st[0]['caption'], st[0]['vo'], st[1]['caption'], st[1]['vo'] = 'другое', 'другое', HOOK, HOOK
+    e = bv.gate(S)
+    has(e, 'не виден'); has(e, 'не звучит')
+
+
+def t_log_after_build():
+    """video_log.add: строка r6 по дате календаря; пересборка обновляет ту же строку; r7 после r6 видит его прошлым."""
+    _, st = setup()
+    p = TMP / 'g-r6.json'
+    p.write_text(json.dumps(r6_scene(), ensure_ascii=False), encoding='utf-8')
+    vl.add(p, TMP / 'нет.mp4'); vl.add(p, TMP / 'нет.mp4')
+    rows = vl.read_stats(st)
+    r6 = [r for r in rows if r['ролик'] == 'r6']
+    assert len(r6) == 1 and r6[0]['дата'] == '2026-11-26' and r6[0]['формат'] == '01' and r6[0]['тип вопроса'] == 'помнишь?', rows
+    assert rows[-1]['ролик'] == 'r6' and len(rows) == 3, rows
+    S7 = r6_scene()
+    S7['meta'] = {'release': 'r7', 'format': '01', 'hook_type': 'помнишь?', 'hook_text': HOOK}
+    e = bv.gate(S7)
+    has(e, 'формат 01 уже был'); has(e, 'как у прошлого ролика')
+
+
+def t_hook_kind():
+    assert vl.hook_kind('Կուկուռուզնիկը հիշո՞ւմ ես') == 'помнишь?'
+    assert vl.hook_kind('Ամեն օր անցնո՞ւմ ես «Մոսկվա» կինոթատրոնի մոտով') == 'проходишь мимо?'
+    assert vl.hook_kind('Կգուշակե՞ս՝ ինչ էր կանգնած այստեղ') == 'угадаешь?'
+    assert vl.hook_kind('Գիտե՞ս՝ ինչ կար Շահումյանի հրապարակում') == 'знаешь, что стояло?'
+    assert vl.hook_kind('Ուզո՞ւմ ես քո անունը մնա հին Երևանում') == 'хочешь?'
+    assert vl.hook_kind('Այս երկաթե դուռը բերդից էր։') == vl.NO_Q
+    assert vl.fmt_code('01 было/стало') == '01' and vl.fmt_code('06-zagadka') == '06' and vl.fmt_code('tour') == '?'
+
+
+def t_real_calendar_rows():
+    """Настоящий календарь (если есть на этой машине): у каждой строки формат 01–10 и тип из списка."""
+    os.environ.pop('CHKA_CALENDAR', None)
+    p = vl.calendar_path()
+    if not p.exists():
+        print('  (нет _private/content-calendar.md — пропуск)')
+        return
+    cal = vl.read_calendar(p)
+    assert 'r6' in cal and cal['r6']['format'] == '01' and cal['r6']['hook_type'] == 'помнишь?', cal.get('r6')
+    for r in cal.values():
+        assert r['format'] != '?' and r['hook_type'] in vl.HOOK_TYPES and r['date'], r
+
+
+if __name__ == '__main__':
+    bad = 0
+    for k, f in list(globals().items()):
+        if k.startswith('t_') and callable(f):
+            try:
+                f(); print('ok  ', k)
+            except AssertionError as e:
+                bad += 1; print('FAIL', k, e)
+    os.environ.pop('CHKA_CALENDAR', None); os.environ.pop('CHKA_STATS', None)
+    print('итог:', 'ЗЕЛЁНЫЙ' if not bad else f'КРАСНЫХ {bad}')
+    sys.exit(1 if bad else 0)
