@@ -81,13 +81,15 @@ Intake красный «контуры не совпадают» → Gemini пе
 Шаблон — `prompts.md` §7: первый кадр = последний = вход. Вход — вырезка героя ×5–6 (фигура ≥ 70 px), не весь кадр.
 | № | Окно Veo | Акк. | Ролик | Вход | Строка действия |
 |---|---|---|---|---|---|
-| V1 | 1 | 1 | фаэтонщик, день | a-coachman_day.png | §7 «Фаэтонщик, день» + «the carriage does not roll» |
-| V2 | 1 | 2 | фотограф, день | e-photographer_day.png | §7 «Фотограф, день»; лицо под накидкой не показывать |
+| V1 ✅ | 1 | 1 | фаэтонщик, день (выбран try2) | a-coachman_day.png | §7 «Фаэтонщик, день» + «the carriage does not roll» |
+| V2 ✅ | 1 | 1 | фотограф, день (выбран try1) | e-photographer_day.png | §7 «Фотограф, день»; лицо под накидкой не показывать |
 | V3 | 1 | 1 | фаэтонщик, дождь | a-coachman_rain.png | §9 п.2 |
 | V4 | 1 | 2 | фотограф, дождь | e-photographer_rain.png | §9 п.8 |
 | V5 | 2 | 1 | караван, день | b-caravan_day.png | §7 «Караван, день» (верблюды слева, погонщик справа весь ролик) |
 | V6 | 2 | 2 | **шоу кадра a** | первый `masters/nikolay_a/day.png`, последний `masters/nikolay_a/bg.png`, весь кадр 9:16 | §8 |
 | V7–V10 | 2–3 | 1/2 | фаэтонщик снег, фотограф снег, караван дождь, караван снег | вырезки *_snow / *_rain | §9 п.3, 9, 5, 6 |
+
+**✅ 25.11 (Veo 3.1 Lite во Flow, акк. 1 pro.gemini.one1):** сгенерированы V1 (фаэтонщик, день) и V2 (фотограф, день). По 2 попытки на героя. Выбраны лучшие: V1 — try2 (шов 10.19, шаг 1.19, повозка неподвижна), V2 — try1 (шов 5.73, шаг 2.60, лицо под накидкой). Сохранены в `work/surb-nikolay/veo/` (`a-coachman_day.mp4`, `e-photographer_day.mp4`, плюс сырые `*_try1.mp4`/`*_try2.mp4`). Потрачено 40 кредитов Flow (остаток 1 010). Ролики готовы к принятию в станок: `stanok.py clip` / `actor`.
 
 Почему так: V1 + V2 (два героя с эмоцией) закрывают S5 и замечание `config check` «героев 0, нужно ≥ 2»; V6 — шоу, без которого здание не выходит. Караван — самый рискованный (ноги, пар) — после них.
 Принять: `python3 tools/stanok.py clip <сырой.mp4> --out work/surb-nikolay/veo/<id>_<slot>.mp4 --seg с0,с1` → `python3 tools/stanok.py actor tests/surb-nikolay nikolay_<x> <клип> --window x,y,w,h --id <id> --slot day|rain|snow --emotion true`. Шоу: `python3 tools/stanok.py show tests/surb-nikolay nikolay_a <сырой.mp4> --raw --after work/surb-nikolay/veo/nikolay_a_after.png`.
@@ -108,8 +110,8 @@ Pro: 5 дней + 5 ночей + 4 подложки + 5 зим + 1 «стало�
 ### Надо дорисовать (кадр — что — где)
 | № | Кадр | Что | Где / чем | Открывает |
 |---|---|---|---|---|
-| 1 | a | Veo: фаэтонщик, день (петля, первый = последний кадр) | вход `heroes/a-coachman_day.png`; потом `actor … --id a-coachman --slot day --emotion true` | S5 (герой 1 из 2), G8 |
-| 2 | e | Veo: фотограф, день (лицо под накидкой не показывать) | вход `heroes/e-photographer_day.png`; `actor … --id e-photographer --slot day --emotion true` | S5 (герой 2 из 2), G8 |
+| 1 | a | ✅ Veo: фаэтонщик, день — сгенерирован (`veo/a-coachman_day.mp4`, try2) | вход `heroes/a-coachman_day.png`; ждёт `actor … --id a-coachman --slot day --emotion true` | S5 (герой 1 из 2), G8 |
+| 2 | e | ✅ Veo: фотограф, день — сгенерирован (`veo/e-photographer_day.mp4`, try1) | вход `heroes/e-photographer_day.png`; ждёт `actor … --id e-photographer --slot day --emotion true` | S5 (герой 2 из 2), G8 |
 | 3 | a | Veo: шоу «до/после» (весь кадр 9:16; первый `masters/nikolay_a/day.png`, последний `masters/nikolay_a/bg.png`) | `prompts.md` §8; `show … --raw --after veo/nikolay_a_after.png` | шоу кадра a |
 | 4 | a | Gemini Pro: картинка «стало» (памятник 1939) | `prompts.md` §5, вложения P3, P2, `masters/nikolay_a/day.png` → `work/surb-nikolay/veo/nikolay_a_after.png` | пункт 3 |
 | 5 | a, e | Veo: фаэтонщик и фотограф в дождь и снег | входы `heroes/*_rain.png`, `*_snow.png` (у фотографа земля светлее дня — смотреть глазами) | слоты rain/snow, G7 на 5 кнопках |
@@ -122,5 +124,7 @@ Pro: 5 дней + 5 ночей + 4 подложки + 5 зим + 1 «стало�
 **✅ 25.11 п. 7–8 закрыты (Opus, заход без человека):** шаг станка «close/interior без подложки» в `tools/stanok_layers.py` (вырезка polygon + isnet в extra_box, фон inpaint; layers.json только в пикселях; новый ключ `sky.box` в `build_building_layers.py`). Кадр c: `masters/nikolay_c/layers.json` — портал с лестницей и котом по силуэту (вырезка 65 %), небо только окошко вверху (sky.box), → 9 файлов `frames/nikolay_c*` (день, слой, подложка, глубины, env, win2, ночь, снег). G2 и G9 зелёные по всем 5 кадрам (c: подложка 0,99, ночь 0,83, зима 0,81, сдвиг 0). Лист — `report/nikolay-c-layers/sheet.jpg`. `check` теперь доходит до схемы и стоит на следующей причине: «героев с эмоцией 0, нужно ≥ 2» → **следующий шаг — п. 1–2 (Veo: фаэтонщик и фотограф, день)**. Снимков в браузере кадра c на наклонах нет (сборка стоит на героях) — смотреть после п. 1–2.
 
 **25.11 (Opus, без человека, второй заход):** браузера с Veo в заходе нет → п. 1–2 не начаты, бета не делалась (здание не собрано). Перепроверено: `config check` — одно замечание «героев с эмоцией 0»; `stanok status` теперь S2–S4 ✅ (счётчик S3 больше не требует подложку у close/interior — 14 из 14), S5 0 из 2. Следующий шаг по-прежнему п. 1–2 (Veo) — только в заходе с браузером.
+
+**✅ 25.11 (Veo 3.1 Lite во Flow, акк. 1 pro.gemini.one1):** п. 1–2 закрыты по генерации: V1 фаэтонщик день (try2, шов 10.19) и V2 фотограф день (try1, шов 5.73) сохранены в `work/surb-nikolay/veo/{a-coachman_day.mp4,e-photographer_day.mp4}` (исходники `*_try1/*_try2` там же, инспекция в `veo/inspect/`). Потрачено 40 кредитов Flow, остаток 1 010. Следующий шаг — принять ролики в станок: `clip` и `actor tests/surb-nikolay` (герои с `emotion: true` закроют S5 и config check).
 
 После п. 1–7: `stanok check tests/surb-nikolay --selftest` на Маке → `stanok beta tests/surb-nikolay --dry-run` → бета (советник) → iPhone.
