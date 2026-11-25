@@ -135,7 +135,7 @@ html[lang=hy] .stp-h { font-size: 22px; }
 .tag[data-len=m] .nmv { font-size: 23px; } .tag[data-len=l] .nmv { font-size: 20px; letter-spacing: .04em; }
 .nmv[data-empty="1"]::before { content: attr(data-ph); opacity: .3; }
 .caret { display: none; width: 2px; height: .9em; margin-left: 2px; vertical-align: -.08em; background: currentColor; animation: blink 1s steps(1) infinite; }
-.tag.focus .caret, #spot[data-step="3"] .caret { display: inline-block; }
+.tag.focus .caret, #spot[data-step="2"] .caret { display: inline-block; }
 @keyframes blink { 50% { opacity: 0; } }
 .pl { opacity: .55; margin: 0 .25em; font-weight: 400; }
 .fx { position: absolute; pointer-events: none; display: block; left: 26px; bottom: 12px; width: 3px; height: 24px; border-radius: 2px 2px 50% 50%;

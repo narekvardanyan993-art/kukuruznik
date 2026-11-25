@@ -141,7 +141,7 @@ def ex2_pos(sid, zoom=None):
 STR = {
     'shop':      ('Թանգարանի խանութ', 'Лавка музея', 'Museum shop'),
     'shop_k':    ('Խանութի տեսականի · աշուն 2026', 'Каталог лавки · осень 2026', 'Shop catalogue · autumn 2026'),
-    'shop_sub':  ('Այստեղի յուրաքանչյուր գնում օգնում է նկարել հաջորդ շենքը։', 'Каждая вещь отсюда помогает нарисовать следующее здание.', 'Everything here helps us draw the next building.'),
+    'shop_sub':  ('Գրություններ նկարի մեջ և հին Երևանի պաստառներ։', 'Надписи в рисунке и обои старого Еревана.', 'Inscriptions in the drawing and wallpapers of old Yerevan.'),
     'desc_shop': ('Գրություն Պողոս-Պետրոսի նկարում և հին Երևանի պաստառներ։ «Չկա» թանգարանի խանութ։',
                   'Надпись в рисунке Погос-Петроса и обои старого Еревана. Лавка музея «Չկա».',
                   'A name in the drawing of Poghos-Petros and wallpapers of old Yerevan. The Չկա museum shop.'),
@@ -198,16 +198,14 @@ STR = {
                    'Оплата картой через Polar. Ссылка на скачивание — сразу после оплаты.',
                    'Card payment via Polar. The download link comes right after payment.'),
     'wp_short':  ('16 նկար iPhone-ի և Android-ի համար', '16 рисунков для iPhone и Android', '16 drawings for iPhone and Android'),
-    'w_cta2':    ('Տեսնել պաստառները · $3', 'Смотреть обои · $3', 'See the wallpapers · $3'),
-    'step_of':   ('Քայլ {n}՝ 4-ից', 'Шаг {n} из 4', 'Step {n} of 4'),
-    'st1':       ('Ինչի՞ց լինի գրությունը', 'Из чего надпись?', 'Pick a material'),
-    'st1h':      ('Քար, ծառ, ափսե կամ կողպեք։ Հետո կարելի է փոխել։', 'Камень, дерево, плита или замок. Потом можно поменять.', 'Stone, wood, plate or lock. You can change it later.'),
-    'st2':       ('Ընտրիր տեղը', 'Выбери место', 'Choose a spot'),
-    'st2h':      ('Թերթիր բացիկը՝ մատով կամ սլաքներով։', 'Листай открытку — пальцем или стрелками.', 'Swipe the card or use the arrows.'),
-    'st3':       ('Գրիր անունը', 'Впиши имя', 'Write the name'),
-    'st3h':      ('Անունը՝ բիրկայի, հետո՝ նկարի վրա։ Միայն տառեր։', 'Имя появится на бирке, а потом — в рисунке. Только буквы.', 'The name appears on the tag, then in the drawing. Letters only.'),
-    'st4':       ('Ստուգիր և վճարիր', 'Проверь и оплати', 'Check and pay'),
-    'st4h':      ('Վճարումը՝ քարտով, հաջորդ էկրանին։', 'Оплата картой — на следующем экране.', 'Card payment on the next screen.'),
+    'w_cta2':    ('Դիտել պաստառները · $3', 'Смотреть обои · $3', 'See the wallpapers · $3'),
+    'step_of':   ('Քայլ {n} 3-ից', 'Шаг {n} из 3', 'Step {n} of 3'),
+    'st1':       ('Ընտրիր տեղը', 'Выбери место', 'Choose a spot'),
+    'st1h':      ('Թերթիր բացիկը՝ մատով կամ սլաքներով։', 'Листай открытку — пальцем или стрелками.', 'Swipe the card or use the arrows.'),
+    'st2':       ('Գրիր անունը', 'Впиши имя', 'Write the name'),
+    'st2h':      ('Անունը՝ պիտակին, հետո՝ նկարի վրա։ Միայն տառեր։', 'Имя появится на бирке, а потом — в рисунке. Только буквы.', 'The name appears on the tag, then in the drawing. Letters only.'),
+    'st3':       ('Ստուգիր և վճարիր', 'Проверь и оплати', 'Check and pay'),
+    'st3h':      ('Վճարումը՝ քարտով, հաջորդ էկրանին։', 'Оплата картой — на следующем экране.', 'Card payment on the next screen.'),
     'next':      ('Առաջ', 'Дальше', 'Next'),
     'prev':      ('Հետ', 'Назад', 'Back'),
     'sum_place': ('Տեղը', 'Место', 'Spot'),
@@ -237,28 +235,28 @@ STR = {
     'title2':    ('Թող անունդ հին Երևանում', 'Оставь имя в старом Ереване', 'Leave your name in old Yerevan'),
     'w_meta':    ('{total} տեղ Պողոս-Պետրոսի նկարում · ազատ՝ {left}', '{total} мест в рисунке Погос-Петроса · свободно {left}', '{total} spots in the drawing of Poghos-Petros · {left} free'),
     'w_cta':     ('Ընտրել տեղը · $15', 'Выбрать место · $15', 'Choose a spot · $15'),
-    'soon_l':    ('Շուտով՝ բացիկներ, Սուրբ Նիկողայոս', 'Скоро: открытки, Никольский собор', 'Soon: postcards, St. Nicholas'),
+    'soon_l':    ('Շուտով՝ թվային բացիկներ, Սուրբ Նիկողայոս', 'Скоро: цифровые открытки, Никольский собор', 'Soon: digital postcards, St. Nicholas'),
     'of':        ('տեղ {n} / {total}', 'место {n} из {total}', 'spot {n} of {total}'),
     'plate':     ('սալ', 'плита', 'slab'),
     'lock':      ('կողպեք', 'замок', 'lock'),
-    'm_stone':   ('փորագրված քարում', 'вырезано в камне', 'carved in stone'),
+    'm_stone':   ('փորագրված քարին', 'вырезано в камне', 'carved in stone'),
     'm_wood':    ('փորագրված կեղևին', 'вырезано в коре', 'carved in the bark'),
     'm_plate':   ('փորագրություն սալին', 'гравировка на плите', 'engraved in the slab'),
     'm_lock':    ('փորագրություն կողպեքին', 'гравировка на замке', 'engraved on the lock'),
     'lim2':      ('երկու տառ', 'две буквы', 'two letters'),
-    'pay_s':     ('Քարտով՝ Polar-ի միջոցով։ Դուր չգա՝ անվճար կվերափորագրենք։', 'Картой через Polar. Не понравится — переделаем бесплатно.', 'Card via Polar. Don’t like it — we redo it free.'),
+    'pay_s':     ('Քարտով՝ Polar-ի միջոցով։ Դուր չգա՝ անվճար նորից կփորագրենք։', 'Картой через Polar. Не понравится — переделаем бесплатно.', 'Card via Polar. Don’t like it — we redo it free.'),
     'alt_ex':    ('Նկարչի օրինակ՝ {where}', 'Пример художника: {where}', 'Artist’s example: {where}'),
-    'paid':      ('Վճարումն անցավ', 'Оплата прошла', 'Payment received'),
+    'paid':      ('Վճարումն ընդունվեց', 'Оплата прошла', 'Payment received'),
     'museum':    ('Չկա · Երևանի քանդված շենքերի թանգարան', 'Չկա · Музей снесённых зданий Еревана', 'Չկա · Museum of Yerevan’s demolished buildings'),
     'cert':      ('Գրության վկայական', 'Свидетельство о надписи', 'Certificate of inscription'),
     'lead':      ('կփորագրվի Պողոս-Պետրոսի նկարում', 'будет вырезано в рисунке Погос-Петроса', 'will be carved into the drawing of Poghos-Petros'),
     'when':      ('Նկարիչը ձեռքով կփորագրի 7 օրում՝ մինչև {d}', 'Художник вырежет вручную за 7 дней — до {d}', 'The artist carves it by hand in 7 days — by {d}'),
-    'mail':      ('Պատրաստ գրության հղումը կգա նամակով։', 'Ссылка на готовую надпись придёт письмом.', 'The link to your finished inscription arrives by email.'),
-    'bonus':     ('Երբ գրությունը հայտնվի, նրա վրա երբեմն թիթեռ կնստի։', 'Когда надпись появится, на неё иногда будет садиться бабочка.', 'Once it appears, a butterfly will sometimes land on it.'),
+    'mail':      ('Պատրաստ գրության հղումը կգա էլ. փոստով։', 'Ссылка на готовую надпись придёт письмом.', 'The link to your finished inscription arrives by email.'),
+    'bonus':     ('Երբ գրությունը հայտնվի, վրան երբեմն թիթեռ կնստի։', 'Когда надпись появится, на неё иногда будет садиться бабочка.', 'Once it appears, a butterfly will sometimes land on it.'),
 }
 HY_NEW = ('title2', 'w_meta', 'w_cta', 'soon_l', 'of', 'plate', 'lock', 'm_stone', 'm_wood', 'm_plate', 'm_lock', 'lim2', 'pay_s', 'alt_ex',
           'paid', 'museum', 'cert', 'lead', 'when', 'mail', 'bonus',
-          'wp_short', 'w_cta2', 'step_of', 'st1', 'st1h', 'st2', 'st2h', 'st3', 'st3h', 'st4', 'st4h', 'next', 'prev', 'sum_place', 'sum_name')   # новые строки V1 — на вычитку (--hy-lines помечает «ВЫЧИТАТЬ»)
+          'wp_short', 'w_cta2', 'step_of', 'st1', 'st1h', 'st2', 'st2h', 'st3', 'st3h', 'next', 'prev', 'sum_place', 'sum_name')   # новые строки V1 — на вычитку (--hy-lines помечает «ВЫЧИТАТЬ»)
 
 
 def esc(s):
@@ -509,8 +507,6 @@ def page_insc(folder, sale, snippet, v, spots, sold):
             '<button type="button" class="spot%s" data-spot="%s" data-type="%s" data-max="%d" data-n="%d" data-ex="%s" data-exn="%d" data-mat="%s" data-pos="%s" aria-pressed="%s" aria-label="%s"%s>%s</button>' % (
                 ' sold' if is_sold else '', sid, s['type'], s['max_len'], num[sid], f, num[own], SPOT_MAT.get(sid, 'stone'), ex2_pos(own),
                 'true' if s is first and not is_sold else 'false', esc(aria), ' disabled' if is_sold else '', stamp_svg() if is_sold else ''))
-    mats = ''.join('<button type="button" data-mat="%s"%s>%s<small>%d</small></button>' % (
-        m, '' if any(SPOT_MAT.get(s['id'], 'stone') == m for s in free) else ' disabled', tr(m), sum(1 for s in spots['spots'] if SPOT_MAT.get(s['id'], 'stone') == m)) for m in MATS)
     f0, own0 = ex2_of(first['id'])
     card = ('<div class="stage"><article class="card">'
             '<div class="ph"><img class="ex" src="../%s/%s" width="%d" height="%d" alt="%s" decoding="async" fetchpriority="high" style="%s"><span class="soldmark" hidden>%s</span></div>'
@@ -522,19 +518,18 @@ def page_insc(folder, sale, snippet, v, spots, sold):
         tr('name'), tr('letters'),
         tr('ex_own'), tr('ex_from', {'n': '<b class="exn">%d</b>' % num[own0]}))
     ph = ' '.join('data-ph-%s="%s"' % (l, esc(plain('ph_name', l))) for l in LANGS)
-    # шаги: 1 материал · 2 место · 3 имя · 4 проверка и оплата. Сверху — «Шаг N из 4» и заголовок шага, в середине — рисунок (ничего поверх него), снизу — управление шага и кнопки «Назад / Дальше»
+    # шаги: 1 место · 2 имя · 3 проверка и оплата. Сверху — «Шаг N из 4» и заголовок шага, в середине — рисунок (ничего поверх него), снизу — управление шага и кнопки «Назад / Дальше»
     tops = ''.join('<div class="stp-t" data-s="%d"%s><h1 class="stp-h">%s</h1><p class="stp-p">%s</p></div>' % (
-        n, '' if n == 1 else ' hidden', tr('st%d' % n), tr('st%dh' % n)) for n in (1, 2, 3, 4))
-    ctl = ('<div class="stp-c" data-s="1"><div class="mats">%s</div></div>'
-           '<div class="stp-c" data-s="2" hidden><div class="pager"><button type="button" class="arr prev" aria-label="‹">‹</button><div class="dots" role="group" aria-label="%s">%s</div>'
+        n, '' if n == 1 else ' hidden', tr('st%d' % n), tr('st%dh' % n)) for n in (1, 2, 3))
+    ctl = ('<div class="stp-c" data-s="1"><div class="pager"><button type="button" class="arr prev" aria-label="‹">‹</button><div class="dots" role="group" aria-label="%s">%s</div>'
            '<button type="button" class="arr next" aria-label="›">›</button></div></div>'
-           '<div class="stp-c" data-s="3" hidden><div class="field"><label for="nm" class="fl"><span class="l-name">%s</span><span class="l-two" hidden>%s</span></label>'
+           '<div class="stp-c" data-s="2" hidden><div class="field"><label for="nm" class="fl"><span class="l-name">%s</span><span class="l-two" hidden>%s</span></label>'
            '<input id="nm" class="nm" type="text" maxlength="%d" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="done" aria-label="%s" placeholder=""></div></div>'
-           '<div class="stp-c" data-s="4" hidden><dl class="sum"><div><dt>%s</dt><dd class="sum-place"></dd></div><div><dt>%s</dt><dd class="sum-name nm"></dd></div></dl></div>') % (
-        mats, esc(plain('place', 'hy')), ''.join(dots), tr('name'), tr('letters'), first['max_len'] if first['type'] == 'name' else 2, esc(plain('name', 'hy')),
+           '<div class="stp-c" data-s="3" hidden><dl class="sum"><div><dt>%s</dt><dd class="sum-place"></dd></div><div><dt>%s</dt><dd class="sum-name nm"></dd></div></dl></div>') % (
+        esc(plain('place', 'hy')), ''.join(dots), tr('name'), tr('letters'), first['max_len'] if first['type'] == 'name' else 2, esc(plain('name', 'hy')),
         tr('sum_place'), tr('sum_name'))
     sec = ('<main class="scr wz" id="spot" data-step="1" %s>'
-           '<div class="w-top"><div class="stp"><p class="stp-n">%s</p><ol class="prog" aria-hidden="true"><li class="on"></li><li></li><li></li><li></li></ol></div>%s</div>'
+           '<div class="w-top"><div class="stp"><p class="stp-n">%s</p><ol class="prog" aria-hidden="true"><li class="on"></li><li></li><li></li></ol></div>%s</div>'
            '<div class="s-pic"><div class="s-head"><p class="eyebrow"><span>%s</span><span class="of"></span></p>'
            '<h2 class="s-title"><span class="no"></span> <span class="sn"></span></h2></div>%s</div>'
            '<div class="w-ctl">%s'

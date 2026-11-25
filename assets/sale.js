@@ -112,7 +112,6 @@
     function render(anim) {
       var s = st.spot, c = s.type === 'couple', own = s.exn === s.n;
       dots.forEach(function (b) { b.setAttribute('aria-pressed', b === s.el ? 'true' : 'false'); });
-      $$('.mats button').forEach(function (b) { b.setAttribute('aria-current', b.getAttribute('data-mat') === s.mat ? 'true' : 'false'); });
       $('.of').textContent = word('of').replace('#', s.n);
       $('.no').textContent = '№ ' + s.n;
       $('.sn').textContent = nameOf(s.id);
@@ -154,7 +153,7 @@
       setTimeout(function () { card.classList.remove('out'); card.style.removeProperty('--sx'); choose(b, true); busy = false; }, 300);
     }
     function step(k) {
-      if (order.length < 2 || st.step > 2) return;                              // на шагах «имя» и «оплата» место уже выбрано — листать нельзя
+      if (order.length < 2 || st.step > 1) return;                              // на шагах «имя» и «оплата» место уже выбрано — листать нельзя
       var i = order.indexOf(st.spot.el);
       go(order[(i + k + order.length) % order.length], k > 0 ? 'next' : 'prev');
     }
@@ -162,16 +161,10 @@
     $('.next').addEventListener('click', function () { step(1); });
     if (order.length < 2) { $('.prev').hidden = true; $('.next').hidden = true; }
     dots.forEach(function (b) { b.addEventListener('click', function () { go(b); }); });
-    $$('.mats button').forEach(function (m) {
-      m.addEventListener('click', function () {
-        var k = m.getAttribute('data-mat');
-        if (st.spot.mat !== k) go(order.filter(function (b) { return b.getAttribute('data-mat') === k; })[0]);
-      });
-    });
     d.addEventListener('keydown', function (e) { if (e.target === inp) return; if (e.key === 'ArrowLeft') step(-1); if (e.key === 'ArrowRight') step(1); });
     /* свайп по открытке */
     var stage = $('.stage'), x0 = null, y0 = 0, dx = 0;
-    stage.addEventListener('pointerdown', function (e) { if (busy || st.step > 2) return; x0 = e.clientX; y0 = e.clientY; dx = 0; });
+    stage.addEventListener('pointerdown', function (e) { if (busy || st.step > 1) return; x0 = e.clientX; y0 = e.clientY; dx = 0; });
     stage.addEventListener('pointermove', function (e) {
       if (x0 === null) return; dx = e.clientX - x0;
       if (Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(e.clientY - y0)) { card.classList.add('drag'); card.style.setProperty('--sx', dx + 'px'); }
@@ -208,15 +201,15 @@
     });
     inp.addEventListener('focus', function () { tag.classList.add('focus'); });
     inp.addEventListener('blur', function () { tag.classList.remove('focus'); });
-    inp.addEventListener('keydown', function (e) { if (e.key !== 'Enter') return; e.preventDefault(); if (okText()) toStep(4); else $('.need').hidden = false; });
-    tag.addEventListener('click', function () { if (st.spot && !st.spot.sold) toStep(3); });          // тап по бирке — сразу к имени
+    inp.addEventListener('keydown', function (e) { if (e.key !== 'Enter') return; e.preventDefault(); if (okText()) toStep(3); else $('.need').hidden = false; });
+    tag.addEventListener('click', function () { if (st.spot && !st.spot.sold) toStep(2); });          // тап по бирке — сразу к имени
     tag.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); tag.click(); } });
 
-    /* шаги: 1 материал · 2 место · 3 имя · 4 проверка и оплата. Рисунок на всех шагах один и тот же и ничем не закрыт */
+    /* шаги: 1 место · 2 имя · 3 проверка и оплата. Рисунок на всех шагах один и тот же и ничем не закрыт */
     function toStep(n) {
-      if (n < 1 || n > 4 || !st.spot) return;
-      if (n >= 3 && st.spot.sold) return;
-      if (n === 4 && !okText()) n = 3;
+      if (n < 1 || n > 3 || !st.spot) return;
+      if (n >= 2 && st.spot.sold) return;
+      if (n === 3 && !okText()) n = 2;
       st.step = n;
       sec.setAttribute('data-step', n);
       $$('[data-s]', sec).forEach(function (e) {
@@ -225,15 +218,15 @@
       });
       $$('.prog li', sec).forEach(function (li, i) { li.className = i + 1 < n ? 'done' : i + 1 === n ? 'on' : ''; });
       $$('.stn').forEach(function (e) { e.textContent = n; });
-      backBtn.hidden = n === 1; nextBtn.hidden = n === 4; payBtn.hidden = n !== 4;
+      backBtn.hidden = n === 1; nextBtn.hidden = n === 3; payBtn.hidden = n !== 3;
       $('.need').hidden = true;
-      if (n === 4) { $('.sum-place').textContent = '№ ' + st.spot.n + ' · ' + nameOf(st.spot.id); $('.sum-name').textContent = textOf(); }
-      if (n === 3 && FINE) setTimeout(function () { inp.focus(); }, 60);
-      if (n !== 3 && d.activeElement === inp) inp.blur();
+      if (n === 3) { $('.sum-place').textContent = '№ ' + st.spot.n + ' · ' + nameOf(st.spot.id); $('.sum-name').textContent = textOf(); }
+      if (n === 2 && FINE) setTimeout(function () { inp.focus(); }, 60);
+      if (n !== 2 && d.activeElement === inp) inp.blur();
       update();
     }
     nextBtn.addEventListener('click', function () {
-      if (st.step === 3 && !okText()) { $('.need').hidden = false; inp.focus(); return; }          // без имени дальше не пускаем: подсказка и поле
+      if (st.step === 2 && !okText()) { $('.need').hidden = false; inp.focus(); return; }          // без имени дальше не пускаем: подсказка и поле
       toStep(st.step + 1);
     });
     backBtn.addEventListener('click', function () { toStep(st.step - 1); });
@@ -246,8 +239,8 @@
       if (okText()) href += '&text=' + encodeURIComponent(textOf());
       payBtn.setAttribute('href', href);
       payBtn.setAttribute('aria-disabled', okText() ? 'false' : 'true');
-      nextBtn.setAttribute('aria-disabled', st.step === 3 && !okText() ? 'true' : 'false');
-      if (st.step === 4) $('.sum-name').textContent = textOf();
+      nextBtn.setAttribute('aria-disabled', st.step === 2 && !okText() ? 'true' : 'false');
+      if (st.step === 3) $('.sum-name').textContent = textOf();
     }
     payBtn.addEventListener('click', function (e) {
       if (!okText()) {                                                           // без имени к кассе не пускаем: подсказка и поле
