@@ -456,6 +456,16 @@ if (V3) {
     { family: 'Chka Serif', path: publish(resolveSrc('repo:engine/fonts/NotoSerifArmenian-armenian.woff2')), range: 'U+0530-058F, U+FB13-FB17' });
   for (const [w, f] of [['500', 'Medium'], ['700', 'Bold'], ['900', 'Black']]) fontList.push({ family: 'Chka Sans', weight: w, path: publish(resolveSrc(`repo:content/remotion/fonts/NotoSansArmenian-${f}.woff2`)), range: 'U+0530-058F, U+FB13-FB17' });
 }
+// обложка (25.11): --cover <jpg> (передаёт tools/build_video.py) — первый кадр ролика = обложка, держится 0,3 с и растворяется
+// в движение; голос, подписи и планы идут по своим временам (крючок первой секунды не сдвигается). В кадре — элемент
+// kind 'cover' (Items.tsx) последним среди свободных элементов, т. е. поверх всего; добавляется в props перед записью,
+// ПОСЛЕ проверки зоны, звуков и ритма по разметке: это не графика ролика, а сама обложка (зону держит build_video.py).
+const COVER = opt('--cover') && !LIGHT ? (() => {
+  const abs = path.resolve(opt('--cover')), rel = path.relative(REPO, abs).split(path.sep).join('/'), dst = path.join(PUB, rel);
+  fs.mkdirSync(path.dirname(dst), { recursive: true });
+  fs.copyFileSync(abs, dst);   // всегда свежая копия: обложку пересобирают перед каждым рендером
+  return { src: rel, hold: parseFloat(opt('--cover-hold', '0.3')), fade: 0.15 };
+})() : null;
 const props = {
   fps, width: W, height: H, durationInFrames: Math.round(dur * fps), safe: S.safe ?? [250, 600, 160],
   bg: { paper: S.bg?.paper ? publish(resolveSrc(S.bg.paper)) : '', grid: S.bg?.grid ?? 60 },
@@ -586,6 +596,7 @@ if (S.tempo !== false && !V3) {   // у v3 темп звука — R13
 fs.mkdirSync(OUT, { recursive: true });
 fs.mkdirSync(path.join(HERE, '.props'), { recursive: true });
 const propsFile = path.join(HERE, '.props', `${name}.json`);
+if (COVER) props.items = [...props.items, { kind: 'cover', id: 'cover', at: 0, dur: COVER.hold + COVER.fade, x: 0, y: 0, rot: 0, size: 1, src: COVER.src, hold: COVER.hold, fade: COVER.fade }];
 if (!flag('--audio-only') && !CHECK && !RHYTHM) fs.writeFileSync(propsFile, JSON.stringify(props));
 const evFile = path.join(OUT, `${name}-events.json`);
 const evJson = { name, dur, fps, sfx_dir: 'content/sfx', density, moments, counts: Object.fromEntries(Object.keys(G).map((k) => [k, ev.filter((e) => String(e.type).startsWith(k)).length])), events: ev };

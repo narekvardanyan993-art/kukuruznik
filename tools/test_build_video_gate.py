@@ -223,6 +223,64 @@ def t_real_calendar_rows():
         assert r['format'] != '?' and r['hook_type'] in vl.HOOK_TYPES and r['date'], r
 
 
+# ---------- обложка (25.11: лист кадров ушёл обложкой на Pinterest) ----------
+def _cover_scene():
+    S = r6_scene()
+    S['plans'][0].update(src='repo:tests/lenin/frames/lenin_1_bg.webp', src2='repo:tests/lenin/frames/lenin_1.webp')
+    return S
+
+
+def t_cover_make():
+    """Обложка 1080×1920 JPEG; рисунок — не подложка *_bg."""
+    from PIL import Image
+    S = _cover_scene()
+    assert bv.cover_src(S, S['meta']).name == 'lenin_1.webp', bv.cover_src(S, S['meta'])
+    p = bv.make_cover(S, out=TMP / 'g-r6-cover.jpg')
+    with Image.open(p) as im:
+        assert im.size == (1080, 1920) and im.format == 'JPEG', (im.size, im.format)
+
+
+def t_cover_meta_from_calendar():
+    """Сцена без meta (как g-r6 у «G» в работе) — вопрос обложки из строки календаря по имени g-rN."""
+    setup()
+    S = _cover_scene(); S.pop('meta')
+    m = bv.cover_meta(S, 'content/scenes/g-r6.json')
+    assert m['release'] == 'r6' and m['hook_text'] == HOOK, m
+    S['name'] = 'g-r12'   # «(G предлагает)» — готовой фразы нет → стоп, а не обложка без вопроса
+    try:
+        bv.cover_meta(S); assert False, 'r12 без фразы должен остановить'
+    except SystemExit:
+        pass
+
+
+def _mp4(img, out):
+    subprocess.run(['ffmpeg', '-y', '-v', 'error', '-loop', '1', '-i', str(img), '-t', '0.5', '-r', '30', '-pix_fmt', 'yuv420p',
+                    '-c:v', 'libx264', '-crf', '18', str(out)], check=True, env=bv._env())
+
+
+def t_publish_check():
+    """Без -cover.jpg — красный; sheet / check / tiktok в имени — красный; первый кадр не обложка — красный; иначе зелёный."""
+    from PIL import Image
+    d = TMP / 'pub'; d.mkdir(exist_ok=True)
+    S = _cover_scene(); S['name'] = 'g-r9'
+    cov = bv.make_cover(S, out=d / 'g-r9-cover.jpg')
+    mp4 = d / 'g-r9.mp4'
+    _mp4(cov, mp4)
+    assert bv.publish_check(mp4, cov) == [], bv.publish_check(mp4, cov)
+    has(bv.publish_check(d / 'g-r8.mp4'), 'нет обложки')
+    for bad in ('g-r9-sheet.jpg', 'g-r9-tiktok.jpg', 'g-r9-check.jpg'):
+        Image.open(cov).save(d / bad)
+        has(bv.publish_check(mp4, d / bad), 'служебный файл')
+    Image.open(cov).resize((1080, 1350)).save(d / 'g-r9-cover-small.jpg')
+    has(bv.publish_check(mp4, d / 'g-r9-cover-small.jpg'), 'нужна ровно g-r9-cover.jpg')
+    gray = d / 'gray.png'; Image.new('RGB', (1080, 1920), (90, 90, 90)).save(gray)
+    mp4b = d / 'g-r7.mp4'; _mp4(gray, mp4b)
+    Image.open(cov).save(d / 'g-r7-cover.jpg')
+    has(bv.publish_check(mp4b), '≠ обложке')
+    r = subprocess.run([sys.executable, str(ROOT / 'tools/build_video.py'), '--publish-check', str(mp4b)], capture_output=True, text=True)
+    assert r.returncode == 4 and 'не публикуется' in r.stderr, (r.returncode, r.stderr)
+
+
 if __name__ == '__main__':
     bad = 0
     for k, f in list(globals().items()):

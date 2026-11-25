@@ -7,8 +7,18 @@
 прошлых роликов; тип вопроса — как у прошлого; hook_text — не вопрос, или его не видно и не слышно в первые 1,5 с.
 Прошлые ролики — _private/content-stats.md (tools/video_log.py); после удачной сборки строка ролика пишется туда сама.
   --gate-only — только проверка, без сборки. Обхода у проверки нет: красное — править сцену, не проверку.
+
+ОБЛОЖКА (решение 25.11: на Pinterest обложкой ушёл лист кадров проверки — красные полосы):
+  перед рендером сборщик делает content/out/<имя>-cover.jpg 1080×1920 — рисунок здания в паспарту с мягкой тенью на бумаге
+  в клетку, крупно вопрос meta.hook_text шрифтом сайта (Chka Serif), всё важное — в безопасной зоне TikTok и в обрезке
+  сетки Instagram 3:4; без служебных пометок. Первый кадр ролика = эта обложка (держится 0,3 с, потом растворяется в
+  движение; голос и подписи идут по своим временам). После сборки сверяется: первый кадр mp4 ≈ обложка, иначе код 5.
+  Рисунок обложки: meta.cover_src (repo:…) или первый рисунок планов (не *_bg); meta.cover_crop [x0, y0, x1, y1] в долях.
+  --cover-only <сцена> — только обложка (без meta — release и вопрос из строки календаря по имени g-rN).
+  --publish-check content/out/<имя>.mp4 — проверка перед публикацией (код 4): есть <имя>-cover.jpg 1080×1920, первый
+    кадр ролика = обложка; обложкой не может быть файл с sheet / check / tiktok / zoom / still в имени.
 """
-import json, os, subprocess, sys
+import json, os, re, subprocess, sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -99,7 +109,246 @@ def gate(S, calendar=None, stats=None):
     return err + hook_seen_heard(S, hook)
 
 
+# ---------- обложка ----------
+OUT = ROOT / 'content/out'
+COVER_W, COVER_H = 1080, 1920
+COVER_HOLD = 0.3                       # столько секунд первый кадр ролика = обложка (потом растворение 0,15 с)
+COVER_BAD = ('sheet', 'check', 'tiktok', 'zoom', 'still', 'rhythm')   # служебные файлы — обложкой никогда
+FIRST_FRAME_MAX = 6.0                  # средняя разница первого кадра mp4 и обложки (0–255, 270×480) — выше = не обложка
+# зона (zone.mjs tiktok): текст — x 110…970, y 270…1440; сетка Instagram 3:4 — y 240…1680; всё важное — y 290…1650
+PAPER = '#efe2c6'
+INK = (42, 36, 32)
+ACCENT = (138, 44, 51)
+HY_FONT = ROOT / 'engine/fonts/NotoSerifArmenian-armenian.woff2'
+LAT_FONT = ROOT / 'engine/fonts/NotoSerif-latin.woff2'
+
+
+def cover_path(name):
+    return OUT / f'{name}-cover.jpg'
+
+
+def _repo(p):
+    p = str(p)
+    return ROOT / (p[5:] if p.startswith('repo:') else p)
+
+
+def cover_meta(S, scene_path=None):
+    """meta для обложки: из сцены; нет meta — строка календаря по имени g-rN (release, hook_text = пример первой фразы)."""
+    m = dict(S.get('meta') or {})
+    if not str(m.get('hook_text') or '').strip():
+        name = S.get('name') or (Path(scene_path).stem if scene_path else '')
+        rel = m.get('release') or (re.search(r'(r\d+)$', name) or [None, None])[1]
+        row = vl.read_calendar().get(rel) if rel else None
+        if not row or not row.get('example') or row['example'].startswith('('):
+            raise SystemExit(f'обложка: нет meta.hook_text и нет готовой фразы в строке {rel or "?"} календаря')
+        m.update(release=rel, hook_text=row['example'].strip(), hook_type=row['hook_type'], format=row['format'])
+    return m
+
+
+def cover_src(S, m):
+    """Рисунок для обложки: meta.cover_src или первый рисунок планов/карточек (не подложка *_bg, не маска)."""
+    if m.get('cover_src'):
+        return _repo(m['cover_src'])
+    cand = []
+    for p in (S.get('plans') or []) + (S.get('cards') or []):
+        for k in ('src', 'src2', 'srcs', 'img', 'image'):
+            v = p.get(k)
+            for s in (v if isinstance(v, list) else [v]):
+                if isinstance(s, dict):
+                    s = s.get('file') or s.get('src')
+                if isinstance(s, str) and re.search(r'\.(webp|png|jpe?g)$', s, re.I):
+                    cand.append(s)
+    for s in cand:
+        f = _repo(s)
+        if f.exists() and not re.search(r'(_bg|_mask|_sky|_depth|_alpha)', f.name, re.I):
+            return f
+    raise SystemExit('обложка: в сцене нет рисунка (meta.cover_src = "repo:tests/<здание>/frames/<кадр>.webp")')
+
+
+def _font(path, size, weight):
+    from PIL import ImageFont
+    f = ImageFont.truetype(str(path), size)
+    try:
+        f.set_variation_by_axes([weight])
+    except Exception:
+        pass
+    return f
+
+
+def _wrap(draw, words, font, width):
+    lines, cur = [], ''
+    for w in words:
+        t = (cur + ' ' + w).strip()
+        if draw.textlength(t, font=font) <= width or not cur:
+            cur = t
+        else:
+            lines.append(cur)
+            cur = w
+    if cur:
+        lines.append(cur)
+    return lines
+
+
+def _paper():
+    from PIL import Image, ImageDraw, ImageFilter
+    im = Image.new('RGB', (COVER_W, COVER_H), PAPER)
+    pf = ROOT / 'engine/paper/old-paper-1.webp'
+    if pf.exists():
+        pp = Image.open(pf).convert('RGB').resize((COVER_W, COVER_H))
+        im = Image.blend(im, pp, 0.85)
+    # тетрадная клетка как в ролике (Paper.tsx): шаг 60, каждая пятая линия плотнее; умножение
+    grid = Image.new('RGB', (COVER_W, COVER_H), (255, 255, 255))
+    g = ImageDraw.Draw(grid)
+    minor, major = (226, 228, 232), (206, 210, 218)   # rgba(45,63,94,.13/.22) на белом
+    for x in range(0, COVER_W, 60):
+        g.line([(x, 0), (x, COVER_H)], fill=major if x % 300 == 0 else minor, width=2 if x % 300 == 0 else 1)
+    for y in range(0, COVER_H, 60):
+        g.line([(0, y), (COVER_W, y)], fill=major if y % 300 == 0 else minor, width=2 if y % 300 == 0 else 1)
+    from PIL import ImageChops
+    im = ImageChops.multiply(im, grid)
+    d = ImageDraw.Draw(im, 'RGBA')
+    d.line([(96, 0), (96, COVER_H)], fill=(138, 44, 51, 56), width=2)   # поле тетради
+    # виньетка
+    v = Image.new('L', (COVER_W, COVER_H), 0)
+    ImageDraw.Draw(v).ellipse([-260, -180, COVER_W + 260, COVER_H + 120], fill=255)
+    v = v.filter(ImageFilter.GaussianBlur(220))
+    dark = Image.new('RGB', (COVER_W, COVER_H), (60, 40, 22))
+    im = Image.composite(im, Image.blend(im, dark, 0.30), v)
+    return im
+
+
+def make_cover(S, scene_path=None, out=None):
+    """content/out/<имя>-cover.jpg 1080×1920. Возвращает путь."""
+    from PIL import Image, ImageDraw, ImageFilter
+    name = S.get('name') or Path(scene_path).stem
+    m = cover_meta(S, scene_path)
+    hook = str(m['hook_text']).replace('*', '').strip()
+    src = cover_src(S, m)
+    im = _paper()
+    # --- рисунок: вырезка 4:5 (или meta.cover_crop), паспарту, мягкая тень, лёгкий наклон ---
+    art = Image.open(src).convert('RGB')
+    aw, ah = art.size
+    if m.get('cover_crop'):
+        x0, y0, x1, y1 = m['cover_crop']
+        art = art.crop((round(x0 * aw), round(y0 * ah), round(x1 * aw), round(y1 * ah)))
+    else:
+        r = 0.8
+        if aw / ah > r:
+            w = round(ah * r); x = (aw - w) // 2; art = art.crop((x, 0, x + w, ah))
+        else:
+            h = round(aw / r); y = max(0, min(ah - h, round(ah * 0.5 - h / 2))); art = art.crop((0, y, aw, y + h))
+    box_w, box_h = 720, 860                                # рамка рисунка — между вопросом и низом обрезки 3:4
+    s = min(box_w / art.width, box_h / art.height)
+    art = art.resize((round(art.width * s), round(art.height * s)), Image.LANCZOS)
+    mat = 20
+    card = Image.new('RGB', (art.width + 2 * mat, art.height + 2 * mat), (255, 253, 247))
+    card.paste(art, (mat, mat))
+    ImageDraw.Draw(card).rectangle([mat - 1, mat - 1, mat + art.width, mat + art.height], outline=(214, 206, 190), width=1)
+    ang = -1.2
+    card_a = card.convert('RGBA').rotate(ang, resample=Image.BICUBIC, expand=True)
+    cx, top = COVER_W // 2, 670
+    px, py = cx - card_a.width // 2, top
+    sh = Image.new('L', (COVER_W, COVER_H), 0)
+    ImageDraw.Draw(sh).rectangle([px + 14, py + 30, px + card_a.width - 14, py + card_a.height + 16], fill=150)
+    sh = sh.filter(ImageFilter.GaussianBlur(28))
+    im = Image.composite(Image.new('RGB', im.size, (42, 30, 20)), im, sh.point(lambda v: int(v * 0.55)))
+    im.paste(card_a, (px, py), card_a)
+    # --- вопрос: Chka Serif Bold, слово с вопросом (՞/?) — цветом сайта; 1–3 строки в x 120…960, y 300…650 ---
+    d = ImageDraw.Draw(im)
+    words = hook.split()
+    for size in range(112, 50, -4):
+        f = _font(HY_FONT, size, 700)
+        lines = _wrap(d, words, f, 840)
+        lh = round(size * 1.22)
+        if len(lines) <= 3 and lh * len(lines) <= 350:
+            break
+    y = 300 + (350 - lh * len(lines)) // 2
+    for ln in lines:
+        x = (COVER_W - d.textlength(ln, font=f)) / 2
+        for w in ln.split(' '):
+            col = ACCENT if re.search('[՞?]', w) else INK
+            d.text((x, y), w, font=f, fill=col)
+            x += d.textlength(w + ' ', font=f)
+        y += lh
+    # --- подпись музея под рисунком (в обрезке 3:4, выше 1680) ---
+    fb = _font(LAT_FONT, 34, 600)
+    tag = 'chka.am'
+    d.text(((COVER_W - d.textlength(tag, font=fb)) / 2, py + card_a.height + 16), tag, font=fb, fill=(42, 36, 32))
+    out = Path(out or cover_path(name))
+    out.parent.mkdir(parents=True, exist_ok=True)
+    im.save(out, 'JPEG', quality=92, optimize=True, progressive=True)
+    return out
+
+
+def _frame0(mp4):
+    """Первый кадр mp4 → 270×480 серый (байты)."""
+    r = subprocess.run(['ffmpeg', '-v', 'error', '-i', str(mp4), '-vf', 'scale=270:480,format=gray', '-frames:v', '1', '-f', 'rawvideo', '-'],
+                       capture_output=True, env=_env())
+    return r.stdout
+
+
+def _env():
+    return dict(os.environ, PATH=str(ROOT / '_bin') + os.pathsep + '/opt/homebrew/bin:/usr/local/bin:' + os.environ.get('PATH', ''))
+
+
+def first_frame_diff(mp4, cover):
+    from PIL import Image
+    a = _frame0(mp4)
+    if len(a) != 270 * 480:
+        return None
+    b = Image.open(cover).convert('L').resize((270, 480), Image.BILINEAR).tobytes()
+    return sum(abs(x - y) for x, y in zip(a, b)) / len(a)
+
+
+def publish_check(mp4, cover=None):
+    """Причины, по которым ролик нельзя публиковать без настоящей обложки; пусто — можно."""
+    mp4 = Path(mp4)
+    name = mp4.stem
+    err = []
+    cov = Path(cover) if cover else mp4.parent / f'{name}-cover.jpg'   # обложка лежит рядом с роликом
+    low = cov.name.lower()
+    bad = [w for w in COVER_BAD if w in low]
+    if bad:
+        err.append(f'«{cov.name}» — служебный файл ({", ".join(bad)}) — обложкой быть не может; обложка — только {name}-cover.jpg')
+    elif cov.name != f'{name}-cover.jpg':
+        err.append(f'обложка «{cov.name}» — нужна ровно {name}-cover.jpg (её делает build_video.py)')
+    if not mp4.exists():
+        err.append(f'нет ролика {mp4}')
+    if not cov.exists():
+        err.append(f'нет обложки {cov} — публикация без обложки запрещена (python3 tools/build_video.py content/scenes/{name}.json)')
+        return err
+    from PIL import Image
+    with Image.open(cov) as im:
+        if im.size != (COVER_W, COVER_H) or im.format != 'JPEG':
+            err.append(f'обложка {cov.name}: {im.format} {im.size[0]}×{im.size[1]} — нужна JPEG {COVER_W}×{COVER_H}')
+    if mp4.exists():
+        dlt = first_frame_diff(mp4, cov)
+        if dlt is None:
+            err.append(f'не прочитан первый кадр {mp4.name}')
+        elif dlt > FIRST_FRAME_MAX:
+            err.append(f'первый кадр {mp4.name} ≠ обложке (разница {dlt:.1f} > {FIRST_FRAME_MAX}) — ролик собран без обложки, пересобрать')
+    return err
+
+
 def main(argv):
+    if '--publish-check' in argv:
+        i = argv.index('--publish-check')
+        mp4 = argv[i + 1] if i + 1 < len(argv) else ''
+        cov = argv[argv.index('--cover') + 1] if '--cover' in argv else None
+        bad = publish_check(mp4, cov)
+        if bad:
+            print(f'СТОП: {Path(mp4).name} не публикуется — обложка:', file=sys.stderr)
+            for b in bad:
+                print(f'  ✗ {b}', file=sys.stderr)
+            return 4
+        print(f'обложка: зелёная — {Path(mp4).with_name(Path(mp4).stem + "-cover.jpg")} (1080×1920, первый кадр ролика = обложка)')
+        return 0
+    if '--cover-only' in argv:
+        scene = next((a for a in argv if a.endswith('.json')), None)
+        S = json.loads(Path(scene).read_text(encoding='utf-8'))
+        p = make_cover(S, scene)
+        print(f'обложка: {p.relative_to(ROOT)}')
+        return 0
     scene = next((a for a in argv if a.endswith('.json')), None)
     if '--stdin' in argv:
         print('СТОП: сцену — только файлом content/scenes/<имя>.json (иначе нечем проверить закон роликов)', file=sys.stderr)
@@ -118,8 +367,24 @@ def main(argv):
     elif not any(a in argv for a in NO_SCENE):
         print('нужен сценарий: python3 tools/build_video.py content/scenes/<имя>.json', file=sys.stderr)
         return 2
-    env = dict(os.environ, PATH=str(ROOT / '_bin') + os.pathsep + '/opt/homebrew/bin:/usr/local/bin:' + os.environ.get('PATH', ''))
-    rc = subprocess.call(['node', str(ROOT / 'content/remotion/build.mjs')] + argv, cwd=ROOT, env=env)
+    env = _env()
+    video = scene and not any(a in argv for a in NO_VIDEO) and '--audio-only' not in argv
+    extra = []
+    if video:
+        # обложка — до рендера: она же первый кадр ролика (Items.tsx, kind 'cover')
+        cov = make_cover(S, scene)
+        print(f'обложка: {cov.relative_to(ROOT)} (1080×1920; первый кадр ролика, {str(COVER_HOLD).replace(".", ",")} с)')
+        extra = ['--cover', str(cov), '--cover-hold', str(COVER_HOLD)]
+    rc = subprocess.call(['node', str(ROOT / 'content/remotion/build.mjs')] + argv + extra, cwd=ROOT, env=env)
+    if rc == 0 and video:
+        name = S.get('name') or Path(scene).stem
+        bad = publish_check(OUT / f'{name}.mp4')
+        if bad:
+            print('СТОП: обложка ролика красная:', file=sys.stderr)
+            for b in bad:
+                print(f'  ✗ {b}', file=sys.stderr)
+            return 5
+        print(f'обложка: зелёная — первый кадр {name}.mp4 = {name}-cover.jpg')
     if rc == 0 and scene and not any(a in argv for a in NO_VIDEO):
         row = vl.add(scene)
         print(f'журнал роликов: {vl.stats_path()} ← {row["дата"]} {row["ролик"]} {row["файл"]} {row["формат"]} «{row["тип вопроса"]}»')

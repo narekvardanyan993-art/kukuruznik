@@ -1,4 +1,5 @@
 import React, { useContext, useMemo } from 'react';
+import { AbsoluteFill, Img, staticFile } from 'remotion';
 import { ACCENT, DROP_OUT, IN, INDIGO, INK, INOUT, IOS, OUT, SURFACE, clamp01, drop, lerp, mix, seg, sh, soft, softDrop, softText, spr } from './ease';
 
 // Всё ниже — графика интерфейса (бирки, значки, штамп) в стиле сайта: бумага, тень, карандашный контур.
@@ -7,7 +8,7 @@ import { ACCENT, DROP_OUT, IN, INDIGO, INK, INOUT, IOS, OUT, SURFACE, clamp01, d
 
 export type Word = { s: string; at: number };
 export type ItemP = {
-  kind: 'tag' | 'icon' | 'tap' | 'stamp' | 'counter' | 'dot' | 'chip' | 'ruler' | 'sfx' | 'loupe' | 'caption';
+  kind: 'tag' | 'icon' | 'tap' | 'stamp' | 'counter' | 'dot' | 'chip' | 'ruler' | 'sfx' | 'loupe' | 'caption' | 'cover';
   id: string; at: number; dur: number; x: number; y: number; rot: number; size: number;
   on?: string;               // id карточки: элемент едет вместе с ней (x, y — доли карточки)
   words?: Word[]; variant?: 'tag' | 'label' | 'big';
@@ -21,6 +22,7 @@ export type ItemP = {
   box?: number[];            // caption: прямоугольник [x0, y0, x1, y1] в пикселях кадра — текст вписывается в него целиком
   pin?: boolean;             // x, y (и x2, y2) — доли КАДРА ИСТОЧНИКА внутри карточки: точка едет с камерой карточки
   x2?: number; y2?: number; n?: number; step?: number;   // ruler: куда, сколько кусочков, шаг
+  src?: string; hold?: number; fade?: number;             // cover: обложка (public/…), держится hold с, растворяется fade с
 };
 
 const FONT = '"Chka Serif", "Noto Serif", Georgia, serif';
@@ -426,8 +428,21 @@ export const Ruler: React.FC<{ it: ItemP; T: number; fps: number }> = ({ it, T }
   );
 };
 
+// ---------- обложка (25.11): первый кадр ролика = content/out/<имя>-cover.jpg во весь кадр ----------
+export const Cover: React.FC<{ it: ItemP; T: number; fps: number }> = ({ it, T }) => {
+  const hold = it.hold ?? 0.3, fade = it.fade ?? 0.15;
+  if (!it.src || T >= hold + fade) return null;
+  const o = T <= hold ? 1 : Math.max(0, 1 - (T - hold) / fade);
+  return (
+    <AbsoluteFill style={{ opacity: o }}>
+      <Img src={staticFile(it.src)} style={{ width: '100%', height: '100%', display: 'block' }} />
+    </AbsoluteFill>
+  );
+};
+
 export const Item: React.FC<{ it: ItemP; T: number; fps: number }> = (pr) => {
   switch (pr.it.kind) {
+    case 'cover': return <Cover {...pr} />;
     case 'tag': return <Tag {...pr} />;
     case 'icon': return <Icon {...pr} />;
     case 'tap': return <Tap {...pr} />;
