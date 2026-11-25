@@ -133,9 +133,11 @@
    "effects": {
     "tod": {
      "sky": {
-      "end": 0.02
+      "end": 0.0,
+      "ref": 0.814
      },
-     "sun": null
+     "sun": null,
+     "sunsetPicture": false
     }
    }
   },

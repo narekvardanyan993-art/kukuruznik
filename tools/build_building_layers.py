@@ -218,6 +218,10 @@ def main():
     mv = (spec.get('sky') or {}).get('max_v')
     if mv:    # небо только выше этой доли высоты: дальний город/дымка у горизонта похожи на небо (Ленин B, G, 06.10.2026)
         sky[int(round(mv * H)):, :] = False
+    sb = (spec.get('sky') or {}).get('box')
+    if sb:    # небо только в этой рамке (пиксели x0,y0,x1,y1): крупный план — окно в стене, светлая гладкая стена рядом небом не считается
+        keep = np.zeros_like(sky); keep[sb[1]:sb[3], sb[0]:sb[2]] = True
+        sky &= keep
     env = np.zeros((H, W, 3), np.float32)
     env[..., 0] = ndimage.gaussian_filter(sky.astype(np.float32), 1.5)
     tr = spec.get('trees', True)

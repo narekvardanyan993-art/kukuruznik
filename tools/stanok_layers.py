@@ -371,6 +371,41 @@ def models_dir(arg=None):
     return None
 
 
+def frame_kind(bdir, name):
+    """kind кадра из building.e2.json (wide | close | interior) или None."""
+    p = si.bpath(bdir) / 'building.e2.json'
+    if not p.is_file():
+        return None
+    fr = next((f for f in json.loads(p.read_text(encoding='utf-8')).get('frames', []) if f.get('name') == name), None)
+    return (fr or {}).get('kind')
+
+
+def default_spec(name, fs, nobg):
+    """layers.json по умолчанию — всё в ПИКСЕЛЯХ кадра (build_building_layers.py читает пиксели; доли давали полигон в 1 px, lessons §5).
+    С подложкой: вырезка по разнице «день − подложка» во всём кадре. Без подложки (close/interior): полигон — середина кадра, маска isnet
+    внутри extra_box, небо только в верхних 5 % (светлая стена крупного плана — не небо, lessons §5), деревья не ищутся."""
+    W, H = fs
+    if not nobg:
+        return {'name': name, 'size': [W, H], 'cutout': {'region': [[0, 0], [W, 0], [W, H], [0, H]], 'thr': 28}, 'trees': True}
+    x0, x1, y0, y1 = round(W * 0.3), round(W * 0.7), round(H * 0.35), round(H * 0.75)
+    return {'name': name, 'size': [W, H], 'polygon': [[x0, y0], [x1, y0], [x1, y1], [x0, y1]],
+            'extra_box': [round(W * 0.1), round(H * 0.1), round(W * 0.9), H], 'sky': {'std': 0.05, 'dn': 0.5, 'close': 9, 'max_v': 0.05}, 'trees': False}
+
+
+def spec_pixel_problems(sp, fs):
+    """Точки layers.json в долях вместо пикселей (все ≤ 1 при кадре в сотни px) — вырезка выйдет в 1 px и G2 «слой пустой»."""
+    W, H = fs
+    out = []
+    pts = [('cutout.region', (sp.get('cutout') or {}).get('region')), ('polygon', sp.get('polygon'))]
+    for key, pl in pts:
+        if pl and max(max(abs(x), abs(y)) for x, y in pl) <= 1.0:
+            out.append('%s в долях (0..1), нужны пиксели %dx%d' % (key, W, H))
+    eb = sp.get('extra_box')
+    if eb and max(eb) <= 1.0:
+        out.append('extra_box в долях (0..1), нужны пиксели %dx%d' % (W, H))
+    return out
+
+
 def layers(bdir, name=None, work=None, models=None, quiet=False):
     """Мастера кадра → файлы сайта. Возвращает список отчётов по кадрам. Что нельзя сделать (нет моделей глубины) — пропускается с
     понятным текстом, остальное делается."""
@@ -387,18 +422,34 @@ def layers(bdir, name=None, work=None, models=None, quiet=False):
         if not (m / 'day.png').is_file():
             raise StanokError('layers %s: нет masters/%s/day.png' % (n, n))
         md = models_dir(models)
-        need = ['pillow', 'numpy', 'scipy', 'onnxruntime']
         miss = [q for q in ('scipy', 'onnxruntime') if not _has(q)]
-        if md is None or miss or not (m / 'bg.png').is_file():
-            why = 'нет подложки masters/%s/bg.png' % n if not (m / 'bg.png').is_file() else 'нет папки моделей (CHKA_MODELS или ~/Documents/chka-kitchen/models)' if md is None else 'нет пакетов: ' + ', '.join(miss)
+        has_bg = (m / 'bg.png').is_file()
+        kind = frame_kind(bdir, n)
+        nobg = not has_bg and kind in ('close', 'interior')      # крупный план / интерьер: подложка не нужна (наклон ×0,2 сам)
+        if md is None or miss or not (has_bg or nobg):
+            why = ('нет подложки masters/%s/bg.png (кадр %s; без подложки станок строит только close и interior)' % (n, kind or '?')) if not (has_bg or nobg) \
+                else 'нет папки моделей (CHKA_MODELS или ~/Documents/chka-kitchen/models)' if md is None else 'нет пакетов: ' + ', '.join(miss)
             rep['skipped'].append('слои и глубина (build_building_layers.py): ' + why)
         else:
             spec = m / 'layers.json'
-            if not spec.is_file():                                # вырезка — по разнице «день − подложка» во всём кадре
-                spec.write_text(json.dumps({'name': n, 'size': list(fs), 'cutout': {'region': [[0, 0], [1, 0], [1, 1], [0, 1]], 'thr': 28}, 'trees': True}, ensure_ascii=False, indent=1) + '\n', encoding='utf-8')
+            if not spec.is_file():
+                spec.write_text(json.dumps(default_spec(n, fs, nobg), ensure_ascii=False, indent=1) + '\n', encoding='utf-8')
+                if nobg:
+                    rep['skipped'].append('layers.json без подложки записан по умолчанию (полигон — середина кадра): поправить polygon и extra_box '
+                                          'по силуэту в пикселях %dx%d и запустить layers ещё раз' % fs)
+            sp = json.loads(spec.read_text(encoding='utf-8'))
+            if nobg and not sp.get('polygon'):
+                raise StanokError('layers %s: кадр %s без подложки — в masters/%s/layers.json нужны polygon и extra_box в пикселях %dx%d '
+                                  '(вырезка cutout считается по разнице с подложкой, а её нет)' % (n, kind, n, fs[0], fs[1]))
+            bad = [q for q in spec_pixel_problems(sp, fs)]
+            if bad:
+                raise StanokError('layers %s: masters/%s/layers.json — %s' % (n, n, '; '.join(bad)))
             tmp = Path(tempfile.mkdtemp(prefix='stanok-layers-'))
-            r = subprocess.run([sys.executable, str(ROOT / 'tools' / 'build_building_layers.py'), '--src', str(m / 'day.png'), '--bg', str(m / 'bg.png'),
-                                '--spec', str(spec), '--out', str(tmp), '--models', str(md)], capture_output=True, text=True)
+            r = subprocess.run([sys.executable, str(ROOT / 'tools' / 'build_building_layers.py'), '--src', str(m / 'day.png')]
+                               + ([] if nobg else ['--bg', str(m / 'bg.png')])
+                               + ['--spec', str(spec), '--out', str(tmp), '--models', str(md)], capture_output=True, text=True)
+            if nobg:
+                rep['done'].append('без подложки (%s): фон под вырезкой — cv2.inpaint' % kind)
             if r.returncode != 0:
                 raise StanokError('layers %s: build_building_layers.py упал: %s' % (n, (r.stdout + r.stderr).strip()[-400:]))
             for p in sorted(tmp.iterdir()):

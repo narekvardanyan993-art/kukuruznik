@@ -249,6 +249,27 @@ def test_intake_layers():
     assert not rep['g9'], rep['g9']
 
 
+def test_layers_close_nobg():
+    """Крупный план без подложки: спека по умолчанию — полигон в пикселях кадра; доли (0..1) — стоп с понятным текстом;
+    широкий кадр без подложки — по-прежнему пропуск «нет подложки»."""
+    fs = (768, 1365)
+    sp = sl.default_spec('x', fs, True)
+    assert sp['polygon'] and max(max(p) for p in sp['polygon']) > 1 and not sl.spec_pixel_problems(sp, fs), sp
+    assert 'cutout' not in sp and sp['trees'] is False and sp['sky']['max_v'] <= 0.05, sp
+    wide = sl.default_spec('x', fs, False)
+    assert wide['cutout']['region'][2] == [768, 1365] and not sl.spec_pixel_problems(wide, fs), wide
+    bad = {'cutout': {'region': [[0, 0], [1, 0], [1, 1], [0, 1]]}, 'polygon': [[0.1, 0.2], [0.5, 0.2], [0.5, 0.9]], 'extra_box': [0, 0, 1, 1]}
+    assert len(sl.spec_pixel_problems(bad, fs)) == 3, sl.spec_pixel_problems(bad, fs)
+    assert sl.frame_kind(B, FRAME) in ('wide', 'close', 'interior'), sl.frame_kind(B, FRAME)
+    tb, work, _ = fresh()
+    src = Path(tempfile.mkdtemp(prefix='p4-src-'))
+    Image.open(ROOT / 'pogos-petros/frames/B.png').convert('RGB').save(src / 'day.png')
+    sl.intake(str(tb), FRAME, 'day', src / 'day.png', work, quiet=True)
+    if sl.frame_kind(str(tb), FRAME) == 'wide':
+        rep = sl.layers(str(tb), FRAME, work, models=str(ROOT), quiet=True)[0]
+        assert any('нет подложки' in q and 'close и interior' in q for q in rep['skipped']), rep
+
+
 if __name__ == '__main__':
     tests = [(k, v) for k, v in sorted(globals().items()) if k.startswith('test_') and callable(v)]
     only = sys.argv[1:]
