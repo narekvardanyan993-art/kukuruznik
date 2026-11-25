@@ -28,7 +28,7 @@ const argv = process.argv.slice(2), opt = {};
 for (let i = 0; i < argv.length; i++) if (argv[i].startsWith('--')) { opt[argv[i].slice(2)] = argv[i + 1]; i++; }
 const site = path.resolve(opt.site), page_ = opt.page.replace(/^\/+|\/+$/g, ''), out = path.resolve(opt.out);
 const SUN_R = 7, SUN_K = 0.75, GLOW_K = 1.35, SUN_MAX = +(opt.sunmax || 0.10), GLOW_MAX = +(opt.glowmax || 0.03), SUN_AREA = 0.10;
-const KEEP = +(opt.keep || 0.75), MIN_PX = +(opt.minpx || 150), DIFF = +(opt.diff || 48), DARKR = 0.2, DARK_MAX = 0.03, BLUR = 3, LP = 3, LPD = 40, NV = 40, SEP = 24, AREA_K = 0.03;
+const KEEP = +(opt.keep || 0.75), MIN_PX = +(opt.minpx || 150), DIFF = +(opt.diff || 48), DARKR = 0.2, DARK_MAX = 0.03, BLUR = 3, LP = 3, LPD = 40, NV = 40, SNR = +(opt.snr ?? 0.5), SEP = 24, AREA_K = 0.03;
 // BLUR — как тон движка (toneBlurPx 6 px кадра ≈ 3 px экрана 390); LPD — слой меняет содержимое (размыто на LP), а не дрожит штрихом и не стоит
 // почти в позе рисунка (там движок по замыслу берёт рисунок версии); NV — у рисунка этого времени своего (окна, фонарь, ночной штрих) хватает,
 // чтобы прозрачность была видна; меньше — мерить нечем (alpha = null, не красный и не зелёный); AREA_K — герой меряется, если слой меняет
@@ -164,7 +164,16 @@ function opacity(Q, box, zoom = 1, sun = false) {   // zoom — наезд ка�
   if (!(Math.abs(D0) > 1e-9)) return { px, alpha: null, dark, sunF, glowF, T: { d: T } };
   const col = (k) => M3.map((r, ri) => r.map((v, ci) => (ci === k ? rhs[ri] : v)));
   const bN = det(col(1)) / D0;
-  return { px, alpha: Math.max(0, Math.min(1, 1 - bN)), b: bN, a: det(col(0)) / D0, nv: snn / n, dark, sunF, glowF, T: { d: T } };
+  // 25.11 (ложный красный G17 WebKit, Погос B «Закат», шоу на 35,53 с): точки меры — 2 тыс. точек, где конец ролика закрывает собаку рисунка; своё
+  // у закатного рисунка там — только иначе нарисованная собака, и местный тон R её почти поглощает: √nv ≈ 6–7 при промахе модели rms ≈ 25.
+  // b по такому сигналу — шум: с поломкой ?break=show-nightdiff там тот же α = 0, что и без неё (мера не отличает «отличием» от непрозрачного),
+  // а nv у порога NV гуляет (Chrome 30 — не мера, WebKit 41–52 — «прозрачный»). Мерить можно, только если своё у рисунка этого времени не тонет
+  // в промахе: √nv ≥ SNR · rms (у честных мер 0,75–0,84, у этой 0,26–0,28; у всех красных самопроверок — выше SNR). Иначе alpha = null.
+  const aT = det(col(0)) / D0, cD = det(col(2)) / D0;
+  let sse = 0; for (let k = 0; k < n; k++) { const r = (ys[k] - my) - aT * (xt[k] - mt) - bN * (xn[k] - mn) - cD * (xd[k] - md); sse += r * r; }
+  const rms = Math.sqrt(sse / n);
+  if (Math.sqrt(snn / n) < SNR * rms) return { px, alpha: null, b: bN, nv: snn / n, rms, dark, sunF, glowF, T: { d: T } };
+  return { px, alpha: Math.max(0, Math.min(1, 1 - bN)), b: bN, a: aT, nv: snn / n, rms, dark, sunF, glowF, T: { d: T } };
 }
 const RU = { day: '«День»', sunset: '«Закат»', night: '«Ночь»', none: 'ясно', rain: '«Дождь»', snow: '«Снег»' };
 const result = { engine: engineOf(opt), page: page_, query: opt.query || '', keep: KEEP, darkMax: DARK_MAX, frames: [], problems: [] };
@@ -216,7 +225,7 @@ try {
             const A = (dbg && dbg.actors || []).find((q) => q.id === h.id);
             if (!A) { bad(RU[t] + ' + ' + RU[w] + ': героя «' + h.id + '» нет в движке'); continue; }
             const box = await project(A.figure || A.rect), o = opacity(Q, box), mp = Math.max(MIN_PX, AREA_K * (box[2] - box[0]) * (box[3] - box[1]));
-            F.m[key + ':' + h.id] = { part: 'actors', id: h.id, own, minPx: Math.round(mp), slot: A.slot, cur: A.cur, px: o.px, alpha: o.alpha === null ? null : +o.alpha.toFixed(3), a: o.a === undefined ? null : +o.a.toFixed(3), nv: o.nv === undefined ? null : +o.nv.toFixed(1), dark: +o.dark.toFixed(4) };
+            F.m[key + ':' + h.id] = { part: 'actors', id: h.id, own, minPx: Math.round(mp), slot: A.slot, cur: A.cur, px: o.px, alpha: o.alpha === null ? null : +o.alpha.toFixed(3), a: o.a === undefined ? null : +o.a.toFixed(3), nv: o.nv === undefined ? null : +o.nv.toFixed(1), rms: o.rms === undefined ? null : +o.rms.toFixed(1), dark: +o.dark.toFixed(4) };
             if (own && o.px >= mp && o.alpha !== null) rows.push({ label: key + ' ' + h.id, box, Q, T: o.T });
           }
         }
@@ -230,7 +239,7 @@ try {
             const C = S.cam, ss = (a, b, x) => { const q = Math.max(0, Math.min(1, (x - a) / Math.max(0.01, b - a))); return q * q * (3 - 2 * q); };
             const zk = C && C.t ? ss(C.t[0], C.t[1], sec) * (1 - ss(C.t[2], C.t[3], sec)) : 0, zoom = C ? 1 + ((C.zoom || 1) - 1) * zk : 1;
             const Q = await quad('show'), o = opacity(Q, box, zoom, t === 'night');
-            F.m[key + ':show@' + sec] = { part: 'show', sec, own, px: o.px, alpha: o.alpha === null ? null : +o.alpha.toFixed(3), a: o.a === undefined ? null : +o.a.toFixed(3), nv: o.nv === undefined ? null : +o.nv.toFixed(1), dark: +o.dark.toFixed(4), sun: o.sunF === null ? null : +o.sunF.toFixed(4), glow: o.glowF === null ? null : +o.glowF.toFixed(4) };
+            F.m[key + ':show@' + sec] = { part: 'show', sec, own, px: o.px, alpha: o.alpha === null ? null : +o.alpha.toFixed(3), a: o.a === undefined ? null : +o.a.toFixed(3), nv: o.nv === undefined ? null : +o.nv.toFixed(1), rms: o.rms === undefined ? null : +o.rms.toFixed(1), dark: +o.dark.toFixed(4), sun: o.sunF === null ? null : +o.sunF.toFixed(4), glow: o.glowF === null ? null : +o.glowF.toFixed(4) };
             if (own && o.px >= MIN_PX && o.alpha !== null) rows.push({ label: key + ' show@' + sec, box, Q, T: o.T });
           }
           await page.evaluate(() => window.__e2.show(-1)); await adv(400);
