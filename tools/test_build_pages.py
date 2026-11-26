@@ -774,8 +774,8 @@ def check_sale_pages():
         and all((n == en) == (sid in bs.EX2_SRC) for sid, _, n, _, en in exs) and all(tys[nos[en]] == ty for _, ty, _, _, en in exs)
         and 'class="ex-from"' in pages['buy'])
     hub = (ROOT / 'index.html').read_text(encoding='utf-8')
-    rec('shop: на главной маленькая ссылка «Лавка музея» == build_pages.shop_link (одна, в шапке), кнопка надписи у карточки на месте',
-        bp.hub_with_shop_link(hub) == hub and hub.count('class="shop-link"') == 1 and hub.index('class="shop-link"') < hub.index('lang-switch-mount') and 'class="card-sale"' in hub)
+    rec('shop: на главной круглая кнопка лавки r1 == build_pages.shop_link (одна, в шапке), старой ссылки нет, кнопка надписи у карточки на месте',
+        bp.hub_with_shop_link(hub) == hub and hub.count('shop-btn-r1" href="/shop/"') == 1 and 'class="shop-link"' not in hub and hub.index('shop-btn-r1" href') < hub.index('lang-switch-mount') and 'class="card-sale"' in hub)
     return ok, out
 
 

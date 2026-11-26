@@ -994,12 +994,16 @@ SALE_WORD = {'hy': 'Թողնել քո անունը', 'ru': 'Оставить н�
 SHOP_WORD = {'hy': 'Թանգարանի խանութ', 'ru': 'Лавка музея', 'en': 'Museum shop'}
 
 
+SHOP_BTN_WORD = {'hy': 'Խանութ', 'ru': 'Лавка', 'en': 'Shop'}
+SHOP_BTN_CSS = '<style>\n  /* Шапка: круглая кнопка лавки r1 (тонкое терракотовое кольцо), отступы 10px */\n  .nav-in {\n    gap: 10px !important;\n  }\n  .shop-btn-base {\n    margin-left: auto;\n    position: relative;\n    width: 48px;\n    height: 48px;\n    border-radius: 50%;\n    box-sizing: border-box;\n    text-decoration: none;\n    touch-action: manipulation;\n    -webkit-user-select: none;\n    user-select: none;\n    box-shadow: var(--shadow-sm);\n    flex-shrink: 0;\n    transition: transform 200ms var(--spring), background 220ms var(--ease), color 220ms var(--ease), box-shadow 220ms var(--ease), border-color 220ms var(--ease);\n  }\n  .shop-btn-base:active {\n    transform: scale(0.9);\n  }\n  .shop-btn-r1 {\n    display: grid;\n    place-items: center;\n    background: rgba(251, 246, 234, 0.95);\n    border: 1.5px solid var(--accent);\n    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85), var(--shadow-sm);\n  }\n  .shop-btn-r1 .shop-btn-text {\n    color: var(--ink);\n    font-family: var(--font);\n    font-weight: 700;\n    line-height: 1;\n    text-align: center;\n    white-space: nowrap;\n    transition: color 200ms ease;\n  }\n  .shop-btn-r1 .shop-btn-text [lang="ru"] {\n    font-size: 11.5px;\n    letter-spacing: 0.01em;\n    display: inline-block;\n    transform: translate(0.2px, -2.8px);\n  }\n  .shop-btn-r1 .shop-btn-text [lang="en"] {\n    font-size: 11.5px;\n    letter-spacing: 0.02em;\n    display: inline-block;\n    transform: translate(0.25px, -4.2px);\n  }\n  .shop-btn-r1 .shop-btn-text [lang="hy"] {\n    font-family: var(--hy);\n    font-size: 9.9px;\n    letter-spacing: -0.02em;\n    display: inline-block;\n    transform: translate(-0.1px, -4.3px);\n  }\n  .shop-btn-r1:hover {\n    background: #fbf5e6;\n    border-color: var(--accent-strong);\n    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), var(--shadow);\n    transform: translateY(-1px);\n  }\n  .shop-btn-r1:hover .shop-btn-text {\n    color: var(--accent-strong);\n  }\n  </style>'
+SHOP_BTN_HTML = '<!-- shop-btn r1 (Тонкое кольцо) -->\n  <a class="shop-btn-base shop-btn-r1" href="/shop/" aria-label="Խանութ · Лавка музея">\n    @@\n  <!-- /shop-btn r1 -->'
+
+
 def shop_link():
-    return ('<!-- shop-link — лавка музея (build_pages.shop_link; вписывает tools/build_sale_pages.py), руками не править -->\n'
-            '  <style>.shop-link{margin-left:auto;display:inline-flex;align-items:center;min-height:44px;padding:0 4px;font:600 14px/1.2 var(--font);'
-            'color:var(--ink);text-decoration:none;white-space:nowrap}.shop-link>span{border-bottom:1px solid var(--accent);padding-bottom:2px}'
-            '@media (max-width:359px){.shop-link{font-size:13px}}</style>\n'
-            '  <a class="shop-link" href="/shop/"><span>%s</span></a>\n  <!-- /shop-link -->' % _i18n_spans(SHOP_WORD))
+    """Круглая кнопка лавки r1 в шапке главной (решение Нарека 27.11; hy/ru/en). Метки <!-- shop-link --> — для hub_with_shop_link."""
+    return ('<!-- shop-link — лавка музея (build_pages.shop_link; вписывает tools/build_sale_pages.py), руками не править -->\n  '
+            + SHOP_BTN_CSS + '\n\n  ' + SHOP_BTN_HTML.replace('@@', '<span class="shop-btn-text">\n      %s\n    </span>\n  </a>' % '\n      '.join(
+                '<span class="i18n-inline" lang="%s">%s</span>' % (l, SHOP_BTN_WORD[l]) for l in LANGS)) + '\n  <!-- /shop-link -->')
 
 
 def hub_with_shop_link(hub):

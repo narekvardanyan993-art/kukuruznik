@@ -57,8 +57,84 @@
 <nav class="nav"><div class="nav-in">
   <a class="logo" href="./" aria-label="Չկա — на главную"><span class="hy">Չկա</span><span class="dot" aria-hidden="true"></span></a>
   <!-- shop-link — лавка музея (build_pages.shop_link; вписывает tools/build_sale_pages.py), руками не править -->
-  <style>.shop-link{margin-left:auto;display:inline-flex;align-items:center;min-height:44px;padding:0 4px;font:600 14px/1.2 var(--font);color:var(--ink);text-decoration:none;white-space:nowrap}.shop-link>span{border-bottom:1px solid var(--accent);padding-bottom:2px}@media (max-width:359px){.shop-link{font-size:13px}}</style>
-  <a class="shop-link" href="/shop/"><span><span class="i18n-inline" lang="hy">Թանգարանի խանութ</span><span class="i18n-inline" lang="ru">Лавка музея</span><span class="i18n-inline" lang="en">Museum shop</span></span></a>
+  <style>
+  /* Шапка: круглая кнопка лавки r1 (тонкое терракотовое кольцо), отступы 10px */
+  .nav-in {
+    gap: 10px !important;
+  }
+  .shop-btn-base {
+    margin-left: auto;
+    position: relative;
+    width: 48px;
+    height: 48px;
+    border-radius: 50%;
+    box-sizing: border-box;
+    text-decoration: none;
+    touch-action: manipulation;
+    -webkit-user-select: none;
+    user-select: none;
+    box-shadow: var(--shadow-sm);
+    flex-shrink: 0;
+    transition: transform 200ms var(--spring), background 220ms var(--ease), color 220ms var(--ease), box-shadow 220ms var(--ease), border-color 220ms var(--ease);
+  }
+  .shop-btn-base:active {
+    transform: scale(0.9);
+  }
+  .shop-btn-r1 {
+    display: grid;
+    place-items: center;
+    background: rgba(251, 246, 234, 0.95);
+    border: 1.5px solid var(--accent);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85), var(--shadow-sm);
+  }
+  .shop-btn-r1 .shop-btn-text {
+    color: var(--ink);
+    font-family: var(--font);
+    font-weight: 700;
+    line-height: 1;
+    text-align: center;
+    white-space: nowrap;
+    transition: color 200ms ease;
+  }
+  .shop-btn-r1 .shop-btn-text [lang="ru"] {
+    font-size: 11.5px;
+    letter-spacing: 0.01em;
+    display: inline-block;
+    transform: translate(0.2px, -2.8px);
+  }
+  .shop-btn-r1 .shop-btn-text [lang="en"] {
+    font-size: 11.5px;
+    letter-spacing: 0.02em;
+    display: inline-block;
+    transform: translate(0.25px, -4.2px);
+  }
+  .shop-btn-r1 .shop-btn-text [lang="hy"] {
+    font-family: var(--hy);
+    font-size: 9.9px;
+    letter-spacing: -0.02em;
+    display: inline-block;
+    transform: translate(-0.1px, -4.3px);
+  }
+  .shop-btn-r1:hover {
+    background: #fbf5e6;
+    border-color: var(--accent-strong);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), var(--shadow);
+    transform: translateY(-1px);
+  }
+  .shop-btn-r1:hover .shop-btn-text {
+    color: var(--accent-strong);
+  }
+  </style>
+
+  <!-- shop-btn r1 (Тонкое кольцо) -->
+  <a class="shop-btn-base shop-btn-r1" href="/shop/" aria-label="Խանութ · Лавка музея">
+    <span class="shop-btn-text">
+      <span class="i18n-inline" lang="hy">Խանութ</span>
+      <span class="i18n-inline" lang="ru">Лавка</span>
+      <span class="i18n-inline" lang="en">Shop</span>
+    </span>
+  </a>
+  <!-- /shop-btn r1 -->
   <!-- /shop-link -->
   <div class="lang-switch-mount" data-lang-switch></div>
 </div></nav>
