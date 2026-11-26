@@ -53,7 +53,7 @@ import build_sale_pages as _bsp   # noqa: E402  витрина v2 (14.11): сп�
 SALE_PAGES = ['%s/index.html' % f for f in _bsp.PAGES]   # лавка (19.11): shop/ buy/ t/ i/ f/ w/ pay/ thanks/ — список у сборщика; свой вид, подвала главной нет
 SALE_ASSETS = list(_bsp.ASSETS)
 HUB_FILES = ['index.html'] + SHARED_ASSETS + ['kukuruznik/card.webp'] + KUK_PAGES + SALE_PAGES + SALE_ASSETS   # постоянная часть; страницы тестовых живых зданий — payload()
-_ASSET_REF = re.compile(r'(?:src|href)="((?:\.\./)*assets/[^"?#]+)')
+_ASSET_REF = re.compile(r'(?:src|href)="((?:/|(?:\.\./)*)assets/[^"?#]+)')   # 27.11: и от корня сайта (/assets/chka-count.js)
 _SRCSET = re.compile(r'srcset="([^"]+)"')   # s40: картинки сравнения «архив ⇄ рисунок» стоят только в srcset — их тоже везём
 
 
@@ -95,7 +95,8 @@ def asset_refs(files):
         for ref in found:
             if 'assets/' not in ref:
                 continue
-            target = bp.posixpath.normpath(bp.posixpath.join(base, ref.split('?')[0]))
+            ref = ref.split('?')[0]
+            target = bp.posixpath.normpath(ref.lstrip('/') if ref.startswith('/') else bp.posixpath.join(base, ref))
             if target.startswith('assets/'):
                 refs.setdefault(target, []).append(path)
     return refs
@@ -136,6 +137,7 @@ def hub_needs(text):
     refs |= {'assets/' + posix.split('?')[0] if not posix.startswith('../') else posix[3:].split('?')[0]
              for posix in re.findall(r'url\("([^"]+?)"\)', css) if not posix.startswith(('data:', 'http'))}
     # ссылки на страницы зданий (каталоги с / на конце) проверяются check_site, здесь — только файлы
+    refs = {r.lstrip('/') for r in refs}   # 27.11: «/assets/x.js» от корня сайта == «assets/x.js»
     return sorted(r for r in refs if not r.endswith('/') and '.' in r.rsplit('/', 1)[-1])
 
 
@@ -187,14 +189,15 @@ def main():
             raise SystemExit('СТОП: главная в ветке устарела относительно зданий:\n  • ' + '\n  • '.join(problems))
         print('%sкарточки живых зданий (%s) совпадают с building.json' % (tag, ', '.join(on_site) or '—'))
 
-        # 2. всё, что нужно главной, уже на сайте (или едет в этом же коммите)
-        absent = [f for f in hub_needs(src_hub) if f not in HUB_FILES and not (tmp / f).exists()]   # HUB_FILES — постоянная часть payload
+        # 2. всё, что нужно главной, уже на сайте или едет в этом же коммите: payload() везёт вместе со страницами все файлы assets/,
+        #    на которые они ссылаются (chka-count.js, hub-sheets/* и т. п.), — строго по ссылкам собираемых страниц; нет и в ветке — стоп
+        files = payload(ROOT, tmp)
+        absent = [f for f in hub_needs(src_hub) if f not in files and not (tmp / f).exists()]
         if absent:
             raise SystemExit('СТОП: главная ссылается на файлы, которых нет на сайте и которые не едут этим коммитом: %s' % ', '.join(absent))
-        print('%sвсе файлы, на которые ссылается главная, есть на сайте' % tag)
+        print('%sвсе файлы, на которые ссылается главная, есть на сайте или едут этим коммитом' % tag)
 
         # 3. копируем только payload (главная, общие стили/скрипты, about/history зданий)
-        files = payload(ROOT, tmp)
         pp = payload_problems(files)
         if pp:
             raise SystemExit('СТОП: страницы уехали бы без своих стилей/скриптов:\n  • ' + '\n  • '.join(pp))

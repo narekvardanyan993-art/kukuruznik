@@ -549,6 +549,18 @@ def check_publish_hub():
         miss = [f for f in need if f not in files]
         rec('publish_hub: едут главная, общие стили/скрипты и about/history всех живых зданий', not miss, ('нет: ' + ', '.join(miss)) if miss else '')
         rec('publish_hub: каждая страница едет со всеми своими файлами assets/', not ph.payload_problems(files), '; '.join(ph.payload_problems(files)[:3]))
+        # 27.11: файлы, на которые ссылается главная (в т. ч. от корня «/assets/…» и листы стопки), едут с ней, даже если на main их нет
+        hub_src = (ROOT / 'index.html').read_text(encoding='utf-8')
+        lost = [f for f in ph.hub_needs(hub_src) if f not in files and not (site / f).exists()]
+        rec('publish_hub: всё, на что ссылается главная, на сайте или едет коммитом (chka-count.js, hub-sheets/*)', not lost, ', '.join(lost))
+        sheets = sorted(set(re.findall(r'src="(assets/hub-sheets/[^"?]+)', hub_src)))
+        rec('publish_hub: листы стопки hub-sheets/* едут', bool(sheets) and all(f in files for f in sheets), ', '.join(f for f in sheets if f not in files))
+        root_ref = ph.asset_refs({'index.html': b'<script src="/assets/chka-count.js?v=1"></script><img src="assets/hub-sheets/a.webp">'})
+        rec('publish_hub: ссылка от корня /assets/… считается, как относительная', sorted(root_ref) == ['assets/chka-count.js', 'assets/hub-sheets/a.webp'], str(sorted(root_ref)))
+        nocount = {k: v for k, v in files.items() if k != 'assets/chka-count.js'}
+        rec('publish_hub: без chka-count.js по ссылке /assets/… — стоп', any('chka-count.js' in x for x in ph.payload_problems(nocount)))
+        extra = [f for f in files if f.startswith('assets/') and f not in ph.asset_refs(files) and f not in ph.SHARED_ASSETS and f not in ph.SALE_ASSETS]
+        rec('publish_hub: из assets/ едет только то, на что есть ссылка или постоянный список', not extra, ', '.join(extra[:3]))
         old = {k: v for k, v in files.items() if k in ('index.html', 'assets/hub-museum.css', 'kukuruznik/card.webp')}
         rec('publish_hub: старый список (index.html + hub-museum.css + card.webp) ловится — главная уехала бы без hub.css',
             any('assets/hub.css' in x for x in ph.payload_problems(old)))
