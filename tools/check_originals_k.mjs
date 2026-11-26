@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // check_originals_k — «Оригинал» на замороженном engine-k (Кукурузник, Ленин; engine-k/original.js, разрешение Нарека 26.11). То же, что G20 станка для e2:
-//   у КАЖДОГО кадра есть фото (пункт меню активен); после открытия шторка у середины, ТОЧКА ЦЕНТРА фото ровно под шторкой (≤ PLACE_PX),
+//   у КАЖДОГО кадра есть фото (пункт меню активен); после открытия шторка на 60 %, фото по центру и вписано (≥ 80 % рамки по ширине или высоте), ссылка в новой вкладке; ранее: ТОЧКА ЦЕНТРА фото ровно под шторкой (≤ PLACE_PX),
 //   фото не растянуто, закрывает экран по высоте и правую половину (телефон ≥ COVER_PHONE), табличка с «Оригинал» и ссылкой «источник» в экране,
 //   подпись автора — на стороне фото, в экране; протяжка влево двигает линию; «Закрыть» закрывает. Снимок каждого кадра с открытым оригиналом:
 //   OUT/k_<страница>_<W>x<H>_<кадр>.png.
@@ -15,7 +15,7 @@ import path from 'path';
 const argv = process.argv.slice(2), opt = {};
 for (let i = 0; i < argv.length; i++) if (argv[i].startsWith('--')) { opt[argv[i].slice(2)] = argv[i + 1]; i++; }
 const site = path.resolve(opt.site), out = path.resolve(opt.out), pages = (opt.pages || 'beta/kukuruznik,beta/tests/lenin').split(',');
-const PLACE_PX = 3, COVER_PHONE = 0.97, COVER_PC = 0.6;
+const PLACE_PX = 3, FILL_MIN = 0.8, OPEN_CUT = 0.6;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json', '.webp': 'image/webp', '.png': 'image/png', '.jpg': 'image/jpeg', '.mp4': 'video/mp4', '.webm': 'video/webm', '.woff2': 'font/woff2', '.css': 'text/css' };
 const srv = http.createServer((q, r) => {
@@ -65,18 +65,20 @@ for (const pg of pages) {
       if (await page.evaluate(() => document.getElementById('korigBtn').disabled)) bad(`${tag} ${name}: пункт «Оригинал» в меню неактивен`);
       if (!(await page.evaluate(() => window.__orig.open()))) { bad(`${tag} ${name}: «Оригинал» не открылся`); continue; }
       let st = null;
-      for (let k = 0; k < 60; k++) { await sleep(150); st = await page.evaluate(() => window.__orig.state()); if (st.ready && Math.abs(st.cut - 0.5) < 0.002) break; }
+      for (let k = 0; k < 60; k++) { await sleep(150); st = await page.evaluate(() => window.__orig.state()); if (st.ready && Math.abs(st.cut - OPEN_CUT) < 0.002) break; }
       await sleep(900); st = await page.evaluate(() => window.__orig.state());
       if (!st.ready) { bad(`${tag} ${name}: фото не загрузилось (${st.src})`); continue; }
-      const sr = st.stage, iw = st.img.width, ih = st.img.height, mid = sr.left + sr.width / 2, c = st.center;
-      const dp = Math.abs(st.img.left + c[0] * iw - mid);
-      const ov = (a0, a1, b0, b1) => Math.max(0, Math.min(a1, b1) - Math.max(a0, b0));
-      const cover = ov(st.img.left, st.img.right, mid, sr.right) * ov(st.img.top, st.img.bottom, sr.top, sr.bottom) / ((sr.right - mid) * sr.height);
-      Object.assign(m, { centerPx: +dp.toFixed(2), cut: st.cut, coverRight: +cover.toFixed(3), credit: st.credit, plate: st.text });
-      if (Math.abs(st.cut - 0.5) > 0.03) bad(`${tag} ${name}: после открытия линия не у середины (cut ${st.cut})`);
-      if (dp > PLACE_PX) bad(`${tag} ${name}: точка центра фото не под шторкой — ${dp.toFixed(1)} px`);
+      const sr = st.stage, iw = st.img.width, ih = st.img.height, mid = sr.left + sr.width / 2;
+      const dx = Math.abs((st.img.left + st.img.right) / 2 - mid), fillW = iw / sr.width, fillH = ih / sr.height;
+      Object.assign(m, { centerPx: +dx.toFixed(2), cut: st.cut, fillW: +fillW.toFixed(3), fillH: +fillH.toFixed(3), credit: st.credit, plate: st.text });
+      if (Math.abs(st.cut - OPEN_CUT) > 0.03) bad(`${tag} ${name}: после открытия линия не на 60 % (cut ${st.cut})`);
+      if (dx > PLACE_PX) bad(`${tag} ${name}: фото не по центру экрана — ${dx.toFixed(1)} px`);
+      if (st.img.left < sr.left - 1 || st.img.right > sr.right + 1 || st.img.top < sr.top - 1 || st.img.bottom > sr.bottom + 1) bad(`${tag} ${name}: фото не вписано в экран`);
+      if (Math.max(fillW, fillH) < FILL_MIN) bad(`${tag} ${name}: фото мелкое — ${(fillW * 100).toFixed(0)} % по ширине, ${(fillH * 100).toFixed(0)} % по высоте (нужно ≥ 80 % хотя бы по одной)`);
+      if (st.img.top < st.plate.bottom - 2) bad(`${tag} ${name}: фото залезло под табличку`);
       if (Math.abs(iw / ih - st.size[0] / st.size[1]) > 0.01 * st.size[0] / st.size[1]) bad(`${tag} ${name}: фото растянуто`);
-      if (cover < (mob ? COVER_PHONE : COVER_PC)) bad(`${tag} ${name}: справа от шторки фото закрывает ${(cover * 100).toFixed(0)} %`);
+      const lk = await page.evaluate(() => { const a = document.querySelector('#korig .og-plate a:not([hidden])'); return a ? { t: a.target, r: a.rel } : null; });
+      if (!lk || lk.t !== '_blank' || !/noopener/.test(lk.r)) bad(`${tag} ${name}: ссылка «источник» не в новой вкладке (target=_blank, rel=noopener)`);
       if (!/Оригинал/.test(st.text) || !/источник/.test(st.text)) bad(`${tag} ${name}: на табличке нет «Оригинал» или «источник» («${st.text}»)`);
       if (st.plate.left < 0 || st.plate.right > W || st.plate.top < 0 || st.plate.bottom > H) bad(`${tag} ${name}: табличка вылезла из экрана`);
       const cb = st.creditBox;

@@ -46,9 +46,9 @@
         герой ночью в своём цвете (как ночной рисунок), шоу ночью не дороже ×5 дня и без «тени снесённого» (tools/stanok_g19.mjs);
         красные случаи ?break=fit-cover, perf-mean, actors-ratio, show-slow, show-ghost (всё — e2.0.25)
         + часть fail (e2.0.28): кадр не пришёл / viewer.js не загрузился → плашка «страница не загрузилась» (hy+ru, «попробовать снова», «на главную»); красный ?break=fail-silent
-  G20 (check, Chrome + WebKit, e2.0.29) — «Оригинал»: архивное фото кадра на своём месте (fit станка ±3 px), шторка (справа фото, слева рисунок
-        не тронут), протяжка, табличка в экране с годом и автором/архивом, ссылка-источник, закрытие биркой меню, пункт меню неактивен на кадре
-        без фото; снимки телефона и ПК (tools/stanok_g20.mjs); красный случай ?break=orig-shift. У здания без фото — ПРОПУЩЕНО
+  G20 (check, Chrome + WebKit, e2.0.29) — «Оригинал»: архивное фото кадра по центру и вписано (≥ 80 % рамки по ширине или высоте, e2.0.31), шторка на 60 % (справа фото, слева рисунок
+        не тронут), протяжка, табличка в экране с годом и автором/архивом, ссылка-источник (target=_blank, rel=noopener), закрытие биркой меню, пункт меню неактивен на кадре
+        без фото; снимки телефона и ПК (tools/stanok_g20.mjs); красные случаи ?break=orig-shift, orig-small. У здания без фото — ПРОПУЩЕНО
   G16, G17, G19 WebKit (check, 24.11) — те же гейты второй раз в WebKit Playwright (движок Safari, телефон iPhone 15; tools/stanok_gwk.mjs):
         Нарек смотрит на iPhone, а Chrome-прогон его не видит (в WebKit ночная сборка шоу была ×8 дня — в Chrome ×3,5). WebKit не установлен —
         ПРОПУЩЕНО и строка ВНИМАНИЕ; поставить: npm install --no-save playwright-core && node node_modules/playwright-core/cli.js install webkit
@@ -1710,7 +1710,9 @@ def selftest_g20(bdir, site, page, chrome):
     if not has_original(bdir):
         return res + [('G20', 'поломка в браузере ПРОПУЩЕНА: у здания нет ни одного фото «Оригинала»', None)]
     probs = g20_run(site, page, chrome, tempfile.mkdtemp(prefix='stanok-g20-self-'), 'break=orig-shift')
-    return res + [('G20', '?break=orig-shift — точка центра фото на четверть экрана правее шторки', any('не под шторкой' in q for q in probs))]
+    res.append(('G20', '?break=orig-shift — фото сдвинуто на четверть экрана (не по центру)', any('не по центру' in q for q in probs)))
+    probs = g20_run(site, page, chrome, tempfile.mkdtemp(prefix='stanok-g20-self-'), 'break=orig-small')
+    return res + [('G20', '?break=orig-small — фото вдвое меньше (мелкое посередине)', any('фото мелкое' in q for q in probs))]
 
 
 def check(bdir, gates, chrome, do_selftest, frames=None, out=None, e1site=None):

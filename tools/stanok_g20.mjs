@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 // stanok_g20 — гейт G20 «Оригинал» страницы e2 (e2.0.29, fx/original.js): архивное фото кадра на своём месте, шторка рисунок ↔ фото.
 // Телефон 390×844 и ПК 1440×900, по виртуальным часам (?vt=1) и без «дыхания» (?still=1). На каждом кадре с фото (effects.original.photo):
-//   место  — e2.0.30: ТОЧКА ЦЕНТРА фото (center) ровно под шторкой посередине (точнее PLACE_PX), фото не меньше места по контуру (fit),
-//            без искажения пропорций, закрывает экран по высоте и правую половину (телефон ≥ COVER_PHONE, ПК ≥ COVER_PC); красный случай ?break=orig-shift;
+//   место  — e2.0.31: фото ПО ЦЕНТРУ рамки (±PLACE_PX), вписано целиком (не вылезает), занимает ≥ FILL_MIN (80 %) рамки по ширине ИЛИ высоте, без искажения
+//            пропорций, под табличкой не лежит; шторка после открытия на OPEN_CUT (60 %); красные случаи ?break=orig-shift (не по центру), ?break=orig-small (мелкое);
 //   данные — у КАЖДОГО кадра есть фото и точка центра (кадр без «Оригинала» — красный);
 //   подпись — автор/архив мелко на самом фото: текст из настроек, целиком в экране, на стороне фото (правее шторки), не под табличкой;
 //   загрузка — e2.0.30: экран загрузки (?wl=1) виден сразу после открытия страницы и уходит сам после первого кадра (≤ WL_GONE_MS);
 //   шторка — после открытия линия у середины; справа от линии на месте фото экран ОТЛИЧАЕТСЯ от чистого рисунка (≥ SIDE_MIN), слева — совпадает (≤ LEFT_MAX);
 //            протяжка влево — линия идёт за пальцем (мышью); закрытие биркой меню — фото уходит, бирка снова «Меню»;
-//   табличка — целиком в экране, год и автор/архив из настроек, ссылка «источник» = url; стрелки кадров спрятаны; страница не шире экрана;
+//   табличка — целиком в экране, год и автор/архив из настроек, ссылка «источник» = url и открывается в новой вкладке (target=_blank, rel=noopener); стрелки кадров спрятаны; страница не шире экрана;
 //   меню — пункт «Оригинал» есть; на кадре без фото — неактивен.
 // Снимки (для отчёта и глаз Нарека): OUT/g20_<W>x<H>_<кадр>.png — сцена (пиксели WebGL) + интерфейс; OUT/g20_<W>x<H>_menu.png — меню с пунктом.
 //   node tools/stanok_g20.mjs --site DIR --page PAGE --out DIR [--query break=…] [--engine webkit] --chrome PATH
@@ -22,7 +22,7 @@ import { PNG } from 'pngjs';
 const argv = process.argv.slice(2), opt = {};
 for (let i = 0; i < argv.length; i++) if (argv[i].startsWith('--')) { opt[argv[i].slice(2)] = argv[i + 1]; i++; }
 const site = path.resolve(opt.site), page_ = opt.page.replace(/^\/+|\/+$/g, ''), out = path.resolve(opt.out);
-const PLACE_PX = 3, SIDE_MIN = 18, LEFT_MAX = 4, COVER_PHONE = 0.97, COVER_PC = 0.6, WL_GONE_MS = 9000;
+const PLACE_PX = 3, SIDE_MIN = 18, LEFT_MAX = 4, FILL_MIN = 0.8, OPEN_CUT = 0.6, WL_GONE_MS = 9000;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json', '.webp': 'image/webp', '.png': 'image/png', '.jpg': 'image/jpeg', '.mp4': 'video/mp4', '.webm': 'video/webm', '.woff2': 'font/woff2' };
 const srv = http.createServer((q, r) => {
@@ -43,7 +43,7 @@ await new Promise((res) => srv.listen(0, '127.0.0.1', res));
 const origin = 'http://127.0.0.1:' + srv.address().port;
 const browser = await launchBrowser(opt, 'G20' + (engineOf(opt) === 'webkit' ? ' WebKit' : ''));
 fs.mkdirSync(out, { recursive: true });
-const result = { engine: engineOf(opt), page: page_, query: opt.query || '', limits: { PLACE_PX, SIDE_MIN, LEFT_MAX, COVER_PHONE, COVER_PC, WL_GONE_MS }, m: {}, problems: [] };
+const result = { engine: engineOf(opt), page: page_, query: opt.query || '', limits: { PLACE_PX, SIDE_MIN, LEFT_MAX, FILL_MIN, OPEN_CUT, WL_GONE_MS }, m: {}, problems: [] };
 const bad = (t) => result.problems.push(t);
 
 async function open(W, H, extra) {
@@ -134,19 +134,17 @@ for (const [W, H] of [[390, 844], [1440, 900]]) {
     await sleep(1600);                                   // проявление фото — CSS-переход по настоящим часам
     await adv(page, 100); st = await page.evaluate(() => window.__e2.orig());
     if (!st.ready) { bad(`${tag} ${f.name}: фото не загрузилось`); continue; }
-    // место (e2.0.30): точка центра из настроек страницы — под шторкой посередине; фото не меньше места по контуру (fit, независимый ход камеры __e2.project)
+    // место (e2.0.31, уточнение Нарека 26.11): фото ПО ЦЕНТРУ экрана и вписано целиком — по ширине или высоте не меньше FILL_MIN рамки; шторка на 60 %
     const sr0 = await page.evaluate(() => document.getElementById('stage').getBoundingClientRect().toJSON());
-    const c = f.photo.center || [0.5, 0.5], iw = st.img.right - st.img.left, ih = st.img.bottom - st.img.top;
-    const px = st.img.left + c[0] * iw, mid = sr0.left + sr0.width / 2, dp = Math.abs(px - mid);
-    const fitH = await page.evaluate((fit) => { const a = window.__e2.project(fit[0], fit[1], 0.5), b = window.__e2.project(fit[2], fit[3], 0.5); return b[1] - a[1]; }, f.photo.fit);   // __e2.project — уже пиксели экрана
-    const ov = (a0, a1, b0, b1) => Math.max(0, Math.min(a1, b1) - Math.max(a0, b0));
-    const cover = (ov(st.img.left, st.img.right, mid, sr0.right) * ov(st.img.top, st.img.bottom, sr0.top, sr0.bottom)) / ((sr0.right - mid) * sr0.height);
-    m.centerPx = +dp.toFixed(2); m.cut = st.cut; m.coverRight = +cover.toFixed(3); m.scaleVsFit = +(ih / fitH).toFixed(3);
-    if (dp > PLACE_PX) bad(`${tag} ${f.name}: точка центра фото не под шторкой — ${dp.toFixed(1)} px от середины (порог ${PLACE_PX})`);
-    if (Math.abs(st.cut - 0.5) > 0.03) bad(`${tag} ${f.name}: после открытия линия не у середины (cut ${st.cut})`);
-    if (ih < fitH - PLACE_PX) bad(`${tag} ${f.name}: фото меньше своего места на рисунке (${ih.toFixed(0)} < ${fitH.toFixed(0)} px)`);
+    const iw = st.img.right - st.img.left, ih = st.img.bottom - st.img.top, midX = sr0.left + sr0.width / 2;
+    const dx = Math.abs((st.img.left + st.img.right) / 2 - midX), fillW = iw / sr0.width, fillH = ih / sr0.height, fill = Math.max(fillW, fillH);
+    m.centerPx = +dx.toFixed(2); m.cut = st.cut; m.fillW = +fillW.toFixed(3); m.fillH = +fillH.toFixed(3);
+    if (dx > PLACE_PX) bad(`${tag} ${f.name}: фото не по центру экрана — ${dx.toFixed(1)} px от середины (порог ${PLACE_PX})`);
+    if (st.img.left < sr0.left - 1 || st.img.right > sr0.right + 1 || st.img.top < sr0.top - 1 || st.img.bottom > sr0.bottom + 1) bad(`${tag} ${f.name}: фото не вписано в экран (вылезает за рамку)`);
+    if (fill < FILL_MIN) bad(`${tag} ${f.name}: фото мелкое — ${(fillW * 100).toFixed(0)} % рамки по ширине, ${(fillH * 100).toFixed(0)} % по высоте (нужно ≥ ${FILL_MIN * 100} % хотя бы по одной)`);
+    if (st.img.top < st.plate.bottom - 2) bad(`${tag} ${f.name}: фото залезло под табличку`);
+    if (Math.abs(st.cut - OPEN_CUT) > 0.03) bad(`${tag} ${f.name}: после открытия линия не на ${OPEN_CUT * 100} % (cut ${st.cut})`);
     if (f.photo.size && Math.abs(iw / ih - f.photo.size[0] / f.photo.size[1]) > 0.01 * (f.photo.size[0] / f.photo.size[1])) bad(`${tag} ${f.name}: фото растянуто (пропорции не как у файла)`);
-    if (cover < (W < 800 ? COVER_PHONE : COVER_PC)) bad(`${tag} ${f.name}: справа от шторки фото закрывает только ${(cover * 100).toFixed(0)} % (нужно ≥ ${((W < 800 ? COVER_PHONE : COVER_PC) * 100).toFixed(0)} %)`);
     const scr = await shot(page, path.join(out, `g20_${W}x${H}_${f.name}.png`));
     const sr = await page.evaluate(() => document.getElementById('stage').getBoundingClientRect().toJSON());
     const cx = sr.left + st.cut * sr.width;
@@ -165,9 +163,11 @@ for (const [W, H] of [[390, 844], [1440, 900]]) {
     else if (!cb || cb.width < 4 || cb.left < 0 || cb.right > W || cb.top < 0 || cb.bottom > H) bad(`${tag} ${f.name}: подпись автора вне экрана`);
     else if (cb.left < cx) bad(`${tag} ${f.name}: подпись автора не на стороне фото (левее шторки)`);
     else if (cb.top < st.plate.bottom) bad(`${tag} ${f.name}: подпись автора залезла под табличку`);
-    const ui = await page.evaluate(() => ({ href: (document.querySelector('#orig .og-plate a:not([hidden])') || {}).href || '', arrows: getComputedStyle(document.querySelector('#bar .arrow-btn')).opacity,
+    const ui = await page.evaluate(() => ({ href: (document.querySelector('#orig .og-plate a:not([hidden])') || {}).href || '', target: (document.querySelector('#orig .og-plate a:not([hidden])') || {}).target || '', rel: (document.querySelector('#orig .og-plate a:not([hidden])') || {}).rel || '', arrows: getComputedStyle(document.querySelector('#bar .arrow-btn')).opacity,
       word: document.querySelector('#menuBtn .pb-txt').textContent, sw: document.scrollingElement.scrollWidth, iw: window.innerWidth }));
     if (f.photo.url && ui.href !== f.photo.url) bad(`${tag} ${f.name}: ссылка «источник» ведёт не туда (${ui.href})`);
+    if (f.photo.url && ui.target !== '_blank') bad(`${tag} ${f.name}: ссылка «источник» не открывается в новой вкладке (target=«${ui.target}»)`);
+    if (f.photo.url && !/noopener/.test(ui.rel)) bad(`${tag} ${f.name}: у ссылки «источник» нет rel=noopener (rel=«${ui.rel}»)`);
     if (+ui.arrows > 0.05) bad(`${tag} ${f.name}: стрелки кадров видны поверх оригинала`);
     if (ui.word !== 'Закрыть') bad(`${tag} ${f.name}: бирка меню «${ui.word}», а должна быть «Закрыть»`);
     if (ui.sw > ui.iw) bad(`${tag} ${f.name}: страница шире экрана (${ui.sw} > ${ui.iw})`);

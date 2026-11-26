@@ -1,7 +1,7 @@
 /* chka.am — «Оригинал» для замороженного engine-k (Кукурузник, Ленин). Единственная правка engine-k после заморозки — разрешение Нарека 26.11:
    «Оригинал» на каждом кадре, вид и поведение как в e2 (e2/src/fx/original.js, e2.0.30). Отдельный файл + одна строка в page.html; viewer.js не тронут.
-   Пункт меню «Оригинал» (в ряду действий) → шторка-карандаш ПО ЦЕНТРУ экрана: слева рисунок, справа архивное фото. Фото стоит так, что его ТОЧКА ЦЕНТРА
-   (center — то же место, что в середине рисунка) ровно под шторкой; фото закрывает экран по высоте и обе половины (не больше ×2,5 — на ПК).
+   Пункт меню «Оригинал» (в ряду действий) → шторка-карандаш: стартует на 60 % ширины (правее центра), слева рисунок, справа архивное фото. Фото вписано в экран целиком и стоит по центру
+   (между табличкой и кнопкой «Закрыть»); ссылка «источник» — в новой вкладке (e1.62-k2, уточнение Нарека 26.11).
    Линию двигает палец/мышь (← → на ПК). Табличка сверху — «Оригинал · год» и «источник ↗»; подпись автора и лицензии — мелко на самом фото.
    Закрыть — кнопка «Закрыть» внизу, Esc, смена кадра. Фото — уже опубликованные снимки галереи здания (gallery/…, авторство как в галерее),
    грузятся только по нажатию. Данные кадров — ниже (имя кадра → фото); их источник — work/originals/<здание>.md («G»).
@@ -56,7 +56,7 @@
     '#korigBtn svg { fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; }'
   ].join('\n');
   var root, side, img, cred, line, knob, plate, pT, pA, tagL, tagR, btn, closeB, stage;
-  var on = false, fr = -1, cut = 1, target = 1, closing = false, drag = null, rect = null, t0 = 0, ready = false, last = 0;
+  var OPEN_TO = 0.6, on = false, fr = -1, cut = 1, target = 1, closing = false, drag = null, rect = null, t0 = 0, ready = false, last = 0;
   function lang() { var l = document.documentElement.lang; return T.title[l] ? l : 'hy'; }
   function tr(k) { return T[k][lang()] || T[k].en; }
   function loc(v) { return v && typeof v === 'object' ? (v[lang()] || v.en || '') : (v || ''); }
@@ -81,7 +81,7 @@
     var i = frame(), p = photo(i);
     if (!p || (window.__viewer && window.__viewer.fading())) return false;
     closeSheet();
-    fr = i; on = true; closing = false; ready = false; cut = 1.02; target = 0.5; t0 = performance.now(); last = t0;
+    fr = i; on = true; closing = false; ready = false; cut = 1.02; target = OPEN_TO; t0 = performance.now(); last = t0;
     text();
     img.classList.remove('in');
     img.onload = function () { ready = true; img.classList.add('in'); };
@@ -99,14 +99,14 @@
     closing = true; target = 1.04; return true;
   }
   function place() {
-    var p = photo(fr), W = root.clientWidth, H = root.clientHeight, c = p.center || [0.5, 0.5], asp = p.size[0] / p.size[1];
-    var k0 = H, k = k0, half = Math.min(c[0], 1 - c[0]) * asp;
-    if (half > 0 && k * half < W / 2) k = Math.min(W / 2 / half, k0 * 2.5);
-    var pw = k * asp, ph = k, x0 = W / 2 - c[0] * pw, y0 = Math.min(0, Math.max(H - ph, H / 2 - c[1] * ph));
+    var p = photo(fr), W = root.clientWidth, H = root.clientHeight, asp = p.size[0] / p.size[1];
+    var top = Math.ceil(plate.offsetTop + plate.offsetHeight + 6), bot = 70, ah = Math.max(60, H - top - bot);
+    var pw = Math.min(W, ah * asp), ph = pw / asp, x0 = (W - pw) / 2, y0 = top + (ah - ph) / 2;
     rect = [x0, y0, x0 + pw, y0 + ph];
     img.style.left = x0.toFixed(1) + 'px'; img.style.top = y0.toFixed(1) + 'px'; img.style.width = pw.toFixed(1) + 'px'; img.style.height = ph.toFixed(1) + 'px';
+    cred.style.maxWidth = Math.max(90, Math.min(300, x0 + pw - OPEN_TO * W - 12)).toFixed(0) + 'px';
     cred.style.right = Math.max(8, W - Math.min(W, x0 + pw) + 8).toFixed(1) + 'px';
-    cred.style.bottom = Math.max(78, H - Math.min(H, y0 + ph) + 8).toFixed(1) + 'px';
+    cred.style.bottom = Math.max(bot + 4, H - Math.min(H, y0 + ph) + 8).toFixed(1) + 'px';
     return W;
   }
   function step(now) {
