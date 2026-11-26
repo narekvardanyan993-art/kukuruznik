@@ -77,6 +77,7 @@
 Ошибка настроек — «ОШИБКА building.json: …», код выхода 1, на диск ничего не пишется (гейт G8).
 Гейты с браузером (G6б, паритет) идут только там, где есть Chrome; без него — «ПРОПУЩЕНО» (не зелёный и не красный).
 """
+import copy
 import hashlib
 import json
 import os
@@ -1687,13 +1688,29 @@ def has_original(bdir):
     return any(((f.get('effects') or {}).get('original') or {}).get('photo') for f in read_building(bdir)[0].get('frames', []))
 
 
+def g20_static(bdir, cfg=None):
+    """G20 без браузера (e2.0.30, решение Нарека 26.11): «Оригинал» — у КАЖДОГО кадра: фото + точка центра. Нет — красный, кадр назван."""
+    cfg = cfg if cfg is not None else read_building(bdir)[0]
+    return ['кадр %s: %s — stanok.py originals %s (данные: work/originals/<здание>.md) или original … --center u,v' % (n, why, bdir)
+            for n, why in stanok_original.missing(cfg)]
+
+
 def selftest_g20(bdir, site, page, chrome):
+    cfg = copy.deepcopy(read_building(bdir)[0])
+    if cfg.get('frames'):
+        cfg['frames'][0].setdefault('effects', {}).setdefault('original', {})['photo'] = False
+    res = [('G20', 'кадр без «Оригинала» (фото снято) — красный без браузера', any('нет фото' in q for q in g20_static(bdir, cfg)))]
+    if cfg.get('frames') and len(cfg['frames']) > 1:
+        c2 = copy.deepcopy(read_building(bdir)[0]); ph = ((c2['frames'][1].get('effects') or {}).get('original') or {}).get('photo')
+        if ph:
+            ph.pop('center', None)
+            res.append(('G20', 'фото без точки центра — красный без браузера', any('точки центра' in q for q in g20_static(bdir, c2))))
     if not chrome:
-        return [('G20', 'поломка в браузере ПРОПУЩЕНА: нет Chrome', None)]
+        return res + [('G20', 'поломка в браузере ПРОПУЩЕНА: нет Chrome', None)]
     if not has_original(bdir):
-        return [('G20', 'ПРОПУЩЕНО: у здания нет фото «Оригинала»', None)]
+        return res + [('G20', 'поломка в браузере ПРОПУЩЕНА: у здания нет ни одного фото «Оригинала»', None)]
     probs = g20_run(site, page, chrome, tempfile.mkdtemp(prefix='stanok-g20-self-'), 'break=orig-shift')
-    return [('G20', '?break=orig-shift — фото сдвинуто на четверть кадра (не на своём месте)', any('не на своём месте' in q for q in probs))]
+    return res + [('G20', '?break=orig-shift — точка центра фото на четверть экрана правее шторки', any('не под шторкой' in q for q in probs))]
 
 
 def check(bdir, gates, chrome, do_selftest, frames=None, out=None, e1site=None):
@@ -1808,10 +1825,11 @@ def check(bdir, gates, chrome, do_selftest, frames=None, out=None, e1site=None):
             print('G19 ПРОПУЩЕНО: нет Chrome (экран, ступень и ночь проверяются только в браузере)')
     if 'G20' in gates:
         gate_clock('G20')
+        show('G20 данные', g20_static(bdir), ' (у каждого кадра фото «Оригинала» и точка центра)')
         if not chrome:
-            print('G20 ПРОПУЩЕНО: нет Chrome («Оригинал» проверяется только в браузере)')
+            print('G20 браузер ПРОПУЩЕНО: нет Chrome («Оригинал» на экране проверяется только в браузере)')
         elif not has_original(bdir):
-            print('G20 ПРОПУЩЕНО: у здания нет фото «Оригинала» (stanok.py original)')
+            print('G20 браузер ПРОПУЩЕНО: у здания нет ни одного фото «Оригинала»')
         else:
             g20out = (Path(out) / 'g20') if out else Path(tempfile.mkdtemp(prefix='stanok-g20-'))
             show('G20', g20_run(site, page, chrome, g20out), ' («Оригинал»: фото на своём месте, шторка, табличка; снимки телефона и ПК: %s)' % g20out)
@@ -2145,7 +2163,7 @@ def live_e2_build(bdir, site, e2=E2):
     return slug, probs
 
 
-COMMANDS = 'init, status, intake, layers, crop, insert, replay, clip, actor, show, vcmp, config, channel, original, migrate, build, sheet, perf, check, beta, beta-status, live, parity, showcmp, ref'
+COMMANDS = 'init, status, intake, layers, crop, insert, replay, clip, actor, show, vcmp, config, channel, original, originals, migrate, build, sheet, perf, check, beta, beta-status, live, parity, showcmp, ref'
 SHOW_SECS = {0: [2, 5, 8, 10.5], 1: [3, 8, 14, 20, 26], 2: [2.5, 5, 8, 10.5],     # секунды сверки шоу A, B, C Погоса: наезд, середина, развязка, угасание
              3: [3, 6, 10, 16, 23],      # D: свет из двери растёт, ночь легла, надпись пишется, буквы горят, гаснут
              4: [3, 6, 10, 15, 21],      # E: сумрак и ч/б, свечи по очереди, фрески светятся, цвет вернулся, выход
@@ -2283,11 +2301,18 @@ def cmd_show(bdir, pos, opt):
 
 def cmd_original(bdir, pos, opt):
     """stanok.py original <здание> <кадр> <фото> --year … --credit '{…}' [--url …] [--crop …] [--fit … | --pins …] [--dry-run] · original <здание> <кадр> --remove"""
-    if len(pos) < 2 or (len(pos) < 3 and not opt.get('remove')):
+    if len(pos) < 2 or (len(pos) < 3 and not (opt.get('remove') or opt.get('center') or opt.get('license'))):
         raise SystemExit(stanok_original.__doc__)
     stanok_original.original(bdir, pos[1], pos[2] if len(pos) > 2 else None, year=opt.get('year'), approx=bool(opt.get('approx')), credit=opt.get('credit'), url=opt.get('url'),
-                             crop=opt.get('crop'), fit=opt.get('fit'), pins=opt.get('pins'), remove=bool(opt.get('remove')), dry=bool(opt.get('dry-run')))
+                             crop=opt.get('crop'), fit=opt.get('fit'), pins=opt.get('pins'), remove=bool(opt.get('remove')), dry=bool(opt.get('dry-run')),
+                             center=opt.get('center'), license=opt.get('license'))
     return 0
+
+
+def cmd_originals(bdir, opt):
+    """stanok.py originals <здание> [--from work/originals/<slug>.md] [--dry-run] — «Оригинал» всех кадров из файла данных «G» (e2.0.30)."""
+    empty = stanok_original.originals(bdir, opt.get('from'), dry=bool(opt.get('dry-run')))
+    return 1 if empty else 0
 
 
 def cmd_vcmp(a, b):
@@ -2419,6 +2444,8 @@ def main(argv):
         stanok_actor.channel(bdir, opt.get('out'), opt['frames'].split(',') if opt.get('frames') else None, dry=bool(opt.get('dry-run')))
     elif cmd == 'original':
         return cmd_original(bdir, pos, opt)
+    elif cmd == 'originals':
+        return cmd_originals(bdir, opt)
     elif cmd == 'replay':
         stanok_insert.replay(bdir, opt['frames'].split(',') if opt.get('frames') else None, opt.get('work'))
     elif cmd == 'ref':

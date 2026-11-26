@@ -213,6 +213,7 @@
   #loadFail { position: fixed; inset: 0; z-index: 100; display: none; align-items: center; justify-content: center; box-sizing: border-box; padding: calc(env(safe-area-inset-top, 0px) + 16px) 16px calc(env(safe-area-inset-bottom, 0px) + 16px);
     background: #f5ecda; color: #2f2a25; font: 16px/1.4 "Chka Serif", "Noto Serif", serif; text-align: center; }
   html[data-e2-fail] #loadFail { display: flex; }
+  .wl.wl-fixed { z-index: 95; }   /* экран загрузки (e2.0.30) — над сценой, меню и «Оригиналом», под плашкой «не загрузилась» */
   #loadFail .lf-card { box-sizing: border-box; width: min(100%, 360px); padding: 22px 18px 18px; background: #f5ecda; border: 2px solid #2f2a25; border-radius: 22px 22px 12px 12px / 18px 18px 12px 12px; box-shadow: 3px 4px 0 rgba(47, 42, 37, 0.16); }
   #loadFail h1 { margin: 0 0 2px; font-size: 22px; line-height: 1.2; font-weight: 700; }
   #loadFail p { margin: 0 0 14px; font-size: 15px; }
@@ -240,6 +241,9 @@
     filter: sepia(0.9) brightness(1.35) contrast(0.7); box-shadow: 0 0 0 3px #fbf8ef, 0 0 0 4px rgba(47, 42, 37, 0.38), 0 6px 18px rgba(47, 42, 37, 0.25);
     transition: opacity 700ms var(--ease), filter 1400ms var(--ease); }
   #orig .og-img.in { opacity: 1; filter: sepia(0.18) contrast(1.04); }
+  /* e2.0.30: подпись авторства мелко на самом фото — правый нижний угол видимой части, только на стороне фото (внутри шторки) */
+  #orig .og-credit { position: absolute; box-sizing: border-box; max-width: min(calc(50% - 24px), 300px); padding: 2px 6px; font: 400 10.5px/1.25 var(--font); color: var(--ink); background: rgba(245, 236, 218, 0.78); border-radius: 3px; text-align: right; pointer-events: none; opacity: 0; transition: opacity 400ms var(--ease) 300ms; }
+  #orig.open .og-credit { opacity: 0.9; } #orig.shut .og-credit { opacity: 0; transition-delay: 0s; }
   #orig .og-line { position: absolute; left: -6px; top: 0; bottom: 0; width: 12px; pointer-events: none; will-change: transform; }
   #orig .og-line svg { width: 100%; height: 100%; overflow: visible; }
   #orig .og-line path { fill: none; stroke: var(--ink); stroke-linecap: round; vector-effect: non-scaling-stroke; }
@@ -441,6 +445,23 @@
 </script>
 <script>if (/[?&]ui=0/.test(location.search)) document.documentElement.setAttribute('data-ui', '0');
 window.E2_BUILDING = {{CONFIG}};</script>
+<script src="{{ENGINE}}welcome-letters.js?v={{VERSION}}"></script>
+<script src="{{ENGINE}}welcome-loader.js?v={{VERSION}}"></script>
+<script>
+/* e2.0.30: экран загрузки, как на живом сайте (e1.62): приветствие здания и буквы, которые пишет перо, — сразу, до движка и кадров; минимум 3 с,
+   уходит само, когда пришёл первый кадр (core/boot.js: __wl.loaded()). Компонент — копия e1.62 (e2/lib/welcome-*.js, G5 сверяет байты).
+   Проверки по виртуальным часам (?vt=1) снимают сцену без него; ?wl=1 включает его и там (G20, часть «загрузка»). */
+(function () {
+  var q = location.search, c = window.E2_BUILDING;
+  if (!window.WelcomeLoader || !c || (/[?&]vt=1(&|$)/.test(q) && !/[?&]wl=1(&|$)/.test(q))) return;
+  var m = /[?&]lang=(hy|ru|en)(&|$)/.exec(q), l = m ? m[1] : null;
+  if (!l) { try { l = localStorage.getItem('chka-lang') || ((navigator.languages && navigator.languages[0]) || navigator.language || '').slice(0, 2).toLowerCase(); } catch (e) { l = 'hy'; } }
+  if (['hy', 'ru', 'en'].indexOf(l) < 0) l = 'hy';
+  var w = (c.text && c.text.welcome) || (c.text && c.text.title) || {};
+  window.__wl = WelcomeLoader.create({ parent: document.body, fixed: true, lang: l, minMs: 3000, letters: window.WL_LETTERS || [],
+    text: function (k, lg) { return w[lg] || w.en || ''; } });
+})();
+</script>
 <script>
 /* Скорость (П6): файлы первого кадра начинают качаться сразу, параллельно с движком, а не после его запуска и старта воркера. Те же адреса и тот же режим запроса (fetch,
    cors, cookie своего сайта), что у воркера подготовки (core/prep.js), — браузер берёт файл из своей предзагрузки, второй раз не качает. Личная ссылка ?n= — другой первый кадр: не угадываем. */

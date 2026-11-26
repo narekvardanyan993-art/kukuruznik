@@ -38,6 +38,10 @@ def copy_building():
         os.symlink(f, d / 'frames' / f.name)
     for n in ('building.e2.json', 'building.json'):
         shutil.copyfile(SRC / n, d / n)
+    # e2.0.30: у Погоса фото есть у всех кадров — кадр без фото для проверок делаем сами (c: photo = false)
+    cfg = json.loads((d / 'building.e2.json').read_text(encoding='utf-8'))
+    next(f for f in cfg['frames'] if f['name'] == 'pogos_c')['effects']['original']['photo'] = False
+    (d / 'building.e2.json').write_text(json.dumps(cfg, ensure_ascii=False, indent=1), encoding='utf-8')
     return d
 
 
@@ -79,6 +83,32 @@ def main():
     ok('схема: файл фото — в файлах кадра и в manifest', fa['files'].get('photo') == 'pogos_a_orig.webp' and 'pogos_a_orig.webp' in files)
     fc = next(f for f in r['frames'] if f['name'] == 'pogos_c')
     ok('кадр без фото: photo = false, файла нет', fc['effects']['original']['photo'] is False and 'photo' not in fc['files'])
+    # e2.0.30: точка центра, размер, лицензия; только центр; кадры без фото/центра; файл данных «G»
+    ok('центр по умолчанию — точка фото под серединой кадра по fit', ph['center'] == so.auto_center(ph['fit']) and ph['size'] == list(Image.open(tmp / 'piece.png').size), str(ph.get('center')))
+    so.original(str(d), 'pogos_a', None, center='0.3,0.6', license='PD')
+    cfg = json.loads((d / 'building.e2.json').read_text(encoding='utf-8'))
+    ph = next(f for f in cfg['frames'] if f['name'] == 'pogos_a')['effects']['original']['photo']
+    ok('--center без фото: только центр и лицензия, место прежнее', ph['center'] == [0.3, 0.6] and ph['license'] == 'PD' and ph['how'] == 'auto')
+    red('--center вне 0…1 — стоп', lambda: so.original(str(d), 'pogos_a', None, center='1.3,0.5'), 'доли фото')
+    miss = dict(so.missing(cfg))
+    ok('missing: кадр c без фото назван', miss.get('pogos_c') == 'нет фото «Оригинала»', str(miss))
+    c2 = json.loads(json.dumps(cfg)); next(f for f in c2['frames'] if f['name'] == 'pogos_d')['effects']['original']['photo'].pop('center', None)
+    ok('missing: фото без центра названо', dict(so.missing(c2)).get('pogos_d') == 'нет точки центра (center)')
+    ok('G20 данные: красный на кадре без фото', any('pogos_c' in q for q in stanok.g20_static(str(d), cfg)))
+    md = tmp / 'pogos-petros.md'
+    md.write_text('| Кадр | Название | Файл фото | Источник | Лицензия | Центр (x, y) | Ракурс |\n|---|---|---|---|---|---|---|\n'
+                  '| **pogos_c** | x | `%s` | [PastVu 1](https://pastvu.com/p/1), ок. 1930 г. | Референс (архив) | **(0.5, 0.5)** | — |\n'
+                  '| **pogos_e** | x | `%s` | [Commons](https://commons.wikimedia.org/wiki/File:X.jpg), 2014 г. | CC BY-SA 4.0, автор Ann Lee | **(0.4, 0.45)** | — |\n'
+                  % (tmp / 'piece.png', tmp / 'piece.png'), encoding='utf-8')
+    rows = {r['кадр']: r for r in so.read_table(md)}
+    e = rows['pogos_e']
+    ok('таблица «G»: url, год, автор, лицензия, центр', e['url'].endswith('X.jpg') and e['год'] == '2014' and e['автор'] == 'Ann Lee' and e['лицензия'] == 'CC BY-SA 4.0' and e['центр'] == '0.4,0.45', str(e))
+    ok('таблица «G»: «Референс» — на сайт не идёт; PastVu — срез водяного знака; «ок.» — около', rows['pogos_c']['ref'] and rows['pogos_c']['crop'] and rows['pogos_c']['год'] == '~1930')
+    empty = so.originals(str(d), str(md))
+    cfg = json.loads((d / 'building.e2.json').read_text(encoding='utf-8'))
+    pe = next(f for f in cfg['frames'] if f['name'] == 'pogos_e')['effects']['original']['photo']
+    ok('originals: снимок-референс — кадр пустой; кадры без строки — пустые; остальные подключены с центром',
+       'pogos_c' in empty and 'pogos_a' in empty and 'pogos_e' not in empty and pe['center'] == [0.4, 0.45] and pe['credit']['ru'] == 'Ann Lee / Wikimedia Commons', str(empty))
     # --pins: две пары точек → масштаб и сдвиг; углы куска → его место
     rec = so.original(str(d), 'pogos_b', str(tmp / 'piece.png'), year='1930', approx=True, credit=CRED, pins='0,0:%s,%s; 1,1:%s,%s' % box)
     err = max(abs(a - b) for a, b in zip(rec['fit'], box))

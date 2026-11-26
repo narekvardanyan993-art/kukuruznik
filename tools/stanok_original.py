@@ -2,7 +2,21 @@
 
   python3 tools/stanok.py original tests/<slug> <кадр> <фото> --year 1927 [--approx] --credit '{"hy": "…", "ru": "…", "en": "…"}' [--url https://pastvu.com/p/…]
         [--crop u0,v0,u1,v1] [--fit x0,y0,x1,y1 | --pins "pu,pv:fu,fv; pu,pv:fu,fv"] [--dry-run]
-  python3 tools/stanok.py original tests/<slug> <кадр> --remove        # у кадра больше нет фото (пункт меню на нём неактивен)
+  python3 tools/stanok.py original tests/<slug> <кадр> --remove        # у кадра больше нет фото (пункт меню на нём неактивен; гейт G20 — красный)
+  python3 tools/stanok.py original tests/<slug> <кадр> --center u,v [--license …]   # e2.0.30: только точка центра / лицензия у уже подключённого фото
+  python3 tools/stanok.py originals tests/<slug> [--from work/originals/<slug>.md] [--dry-run]   # e2.0.30: все кадры из файла данных «G»
+
+ТОЧКА ЦЕНТРА (e2.0.30, отзыв Нарека): --center u,v — место на ФОТО (доли фото), которое при открытии «Оригинала» стоит ровно под шторкой
+посередине экрана (то же место, что в середине рисунка). Без --center станок берёт точку фото под серединой кадра по месту fit.
+Движок ставит фото так, что эта точка — под шторкой, а фото закрывает экран (см. e2/src/fx/original.js). У КАЖДОГО кадра должно быть фото
+с точкой центра — иначе гейт G20 красный (missing()).
+
+Файл данных work/originals/<slug>.md (готовит «G») — таблица markdown, строка = кадр; столбцы по заголовку (порядок любой):
+  | кадр | фото | год | автор | архив | лицензия | url | центр | crop | fit | pins |
+  кадр — имя кадра (pogos_a); фото — путь от корня репозитория или от work/originals/ (пусто или «—» — фото ещё нет, кадр в списке пустых);
+  год — «1927» или «~1930» (около); автор — имя латиницей или «неизвестен»; архив — PastVu / Wikimedia Commons; лицензия — «PD», «CC BY-SA 4.0»;
+  центр — «u,v» (доли фото); crop/fit/pins — как у original. Кадр, у которого фото с тем же url уже подключено, не переносится заново —
+  обновляются только центр, лицензия и подпись.
 
 Что делает: фото (обрезанное --crop, если на нём полоса водяного знака) → frames/<кадр>_orig.webp (длинная сторона ≤ 1400 px, WebP q82);
 место фото на кадре — effects.original.photo.fit в building.e2.json (через схему, как все шаги станка); лист проверки
@@ -124,6 +138,167 @@ def parse_nums(text, n, who):
     return v
 
 
+def parse_center(text):
+    u, v = parse_nums(text, 2, '--center') if isinstance(text, str) else [float(x) for x in text]
+    if not (0 <= u <= 1 and 0 <= v <= 1):
+        raise OrigError('--center — доли фото 0…1, получено %r' % (text,))
+    return [round(u, 4), round(v, 4)]
+
+
+def auto_center(fit):
+    """Точка фото под серединой кадра по месту fit (то же место, что в середине рисунка); от края фото не ближе 0,15."""
+    x0, y0, x1, y1 = fit
+    c = lambda t: round(min(0.85, max(0.15, t)), 4)
+    return [c((0.5 - x0) / ((x1 - x0) or 1)), c((0.5 - y0) / ((y1 - y0) or 1))]
+
+
+def update(bdir, cfg, f, frame, fdir, center=None, license=None, dry=False):
+    """Только точка центра / лицензия / размер у уже подключённого фото (файл и место fit не трогаются)."""
+    rec = ((f.get('effects') or {}).get('original') or {}).get('photo')
+    if not rec:
+        raise OrigError('у кадра %s нет фото — сначала original <здание> %s <фото> --year … --credit …' % (frame, frame))
+    if center is not None:
+        rec['center'] = parse_center(center)
+    elif 'center' not in rec:
+        rec['center'] = auto_center(rec['fit'])
+    if license is not None:
+        rec['license'] = str(license)
+    of = fdir / ('%s_orig.webp' % frame)
+    if of.is_file():
+        rec['size'] = list(Image.open(of).size)
+    if dry:
+        print('[dry-run] кадр %s: центр %s, лицензия %s' % (frame, rec['center'], rec.get('license', '—')))
+        return rec
+    stanok_actor.check_cfg(bdir, cfg)
+    stanok_actor.save_cfg(bdir, cfg, fdir)
+    print('кадр %s: центр %s, лицензия %s, размер %s' % (frame, rec['center'], rec.get('license', '—'), rec.get('size')))
+    return rec
+
+
+def missing(cfg):
+    """Кадры без «Оригинала» или без точки центра — [(кадр, что не так)]. Пусто — у каждого кадра есть фото и центр (гейт G20)."""
+    out = []
+    for f in cfg.get('frames', []):
+        rec = ((f.get('effects') or {}).get('original') or {}).get('photo')
+        if not rec:
+            out.append((f.get('name'), 'нет фото «Оригинала»'))
+        elif not rec.get('center'):
+            out.append((f.get('name'), 'нет точки центра (center)'))
+    return out
+
+
+UNKNOWN = {'hy': 'հեղինակն անհայտ է', 'ru': 'автор неизвестен', 'en': 'author unknown'}
+
+
+def _clean(v):
+    return re.sub(r'[*`]', '', v or '').strip()
+
+
+def norm_row(r):
+    """Строка таблицы «G» (любой из двух видов: столбцы станка или «Кадр | Название | Файл фото | Источник | Лицензия | Центр (x, y) | …»)
+    → {кадр, фото, год, approx, автор, архив, лицензия, url, центр, crop, fit, pins, ref}. ref — снимок «только референс» (на сайт не идёт)."""
+    g = lambda *keys: next((_clean(v) for k, v in r.items() for key in keys if k.startswith(key)), '')
+    src = g('источник')
+    url = g('url') or (re.search(r'\((https?://[^)\s]+)\)', r.get('источник', '') or '') or [None, ''])[1]
+    lic_raw = g('лицензия')
+    low = lic_raw.lower()
+    m = re.search(r'CC BY(?:-SA)? \d\.\d', lic_raw)
+    lic = m.group(0) if m else ('PD' if ('pd' in low or 'достояни' in low) else lic_raw)
+    ref = 'референс' in low and not m   # «Референс / PD-…» — права не подтверждены: на сайт не идёт, пока «G» не впишет лицензию без «референс»
+    year = g('год')
+    if not year:
+        ys = re.findall(r'\b(1[89]\d\d|20\d\d)\b', re.sub(r'\[[^\]]*\]\([^)]*\)', '', src))
+        year = ys[0] if ys else ''
+        if ys and re.search(r'(ок\.|около|~)\s*' + ys[0], src):
+            year = '~' + year
+    author = g('автор')
+    if not author:
+        ma = re.search(r'автор\s+([^,;()\[\]]+)', lic_raw + ' ' + src)
+        author = ma.group(1).strip() if ma else 'неизвестен'
+    arch = g('архив') or ('PastVu' if 'pastvu' in url else 'Wikimedia Commons' if 'wikimedia' in url else '')
+    c = g('центр')
+    nums = re.findall(r'\d*\.\d+|\d+', c)
+    crop = g('crop') or ('0,0,1,0.974' if 'pastvu' in url else '')   # у снимков PastVu внизу полоса водяного знака
+    return {'кадр': g('кадр'), 'фото': g('файл фото', 'фото'), 'год': year, 'автор': author, 'архив': arch, 'лицензия': lic, 'url': url,
+            'центр': ','.join(nums[:2]) if len(nums) >= 2 else '', 'crop': crop, 'fit': g('fit'), 'pins': g('pins'), 'ref': ref}
+
+
+def read_table(md):
+    """work/originals/<slug>.md → [строки norm_row] (первая таблица markdown со столбцами «кадр» и «фото»/«файл фото»)."""
+    rows, head = [], None
+    for line in Path(md).read_text(encoding='utf-8').splitlines():
+        t = line.strip()
+        if not t.startswith('|'):
+            if head and rows:
+                break
+            continue
+        cells = [c.strip() for c in t.strip('|').split('|')]
+        if head is None:
+            low = [_clean(c).lower() for c in cells]
+            if 'кадр' in low and any(c in ('фото', 'файл фото') for c in low):
+                head = low
+            continue
+        if all(set(c) <= set('-: ') for c in cells):
+            continue
+        rows.append(norm_row(dict(zip(head, cells + [''] * (len(head) - len(cells))))))
+    if head is None:
+        raise OrigError('%s: нет таблицы со столбцами «кадр» и «фото»' % md)
+    return rows
+
+
+def credit_of(author, archive):
+    a = (author or '').strip()
+    unk = not a or a.lower() in ('неизвестен', 'автор неизвестен', 'unknown', 'аноним', '—', '-')
+    tail = (' / ' + archive.strip()) if archive and archive.strip() not in ('—', '-') else ''
+    return {l: (UNKNOWN[l] if unk else a) + tail for l in ('hy', 'ru', 'en')}
+
+
+def originals(bdir, md=None, dry=False):
+    """Все кадры здания из файла данных «G». Возвращает список пустых кадров (фото ещё нет)."""
+    slug = si.bpath(bdir).name
+    md = Path(md) if md else si.ROOT / 'work' / 'originals' / ('%s.md' % slug)
+    if not md.is_file():
+        raise OrigError('нет файла данных %s («G» готовит work/originals/<здание>.md)' % md)
+    cfg = json.loads((si.bpath(bdir) / CFG).read_text(encoding='utf-8'))
+    names = [f.get('name') for f in cfg.get('frames', [])]
+    rows = {r.get('кадр'): r for r in read_table(md)}
+    empty = []
+    for n in names:
+        r = rows.get(n)
+        val = lambda k: str(r.get(k) or '').strip() if r else ''
+        ph = val('фото')
+        if not r or not ph or ph in ('—', '-'):
+            empty.append(n)
+            print('кадр %s: фото нет в %s — пустой' % (n, md.name))
+            continue
+        if r.get('ref'):
+            empty.append(n)
+            print('кадр %s: снимок «только референс» (лицензия: %s) — на сайт не идёт, кадр пустой' % (n, val('лицензия')))
+            continue
+        src = Path(ph)
+        if not src.is_absolute():
+            src = (si.ROOT / ph) if (si.ROOT / ph).is_file() else md.parent / ph
+        year = val('год')
+        approx = year.startswith(('~', '≈', 'около', 'c.'))
+        year = year.lstrip('~≈').replace('около', '').replace('c.', '').strip()
+        cur = ((next(f for f in cfg['frames'] if f.get('name') == n).get('effects') or {}).get('original') or {}).get('photo')
+        opt = dict(center=val('центр') or None, license=val('лицензия') or None)
+        if cur and val('url') and cur.get('url') == val('url') and (si.frames_dir(bdir) / ('%s_orig.webp' % n)).is_file():
+            original(bdir, n, None, dry=dry, **opt)
+            if not dry:                                    # подпись и год — из файла данных (фото и место прежние)
+                c2 = json.loads((si.bpath(bdir) / CFG).read_text(encoding='utf-8'))
+                rec = next(f for f in c2['frames'] if f.get('name') == n)['effects']['original']['photo']
+                rec.update(credit=credit_of(val('автор'), val('архив')), year=year, approx=approx)
+                stanok_actor.check_cfg(bdir, c2)
+                stanok_actor.save_cfg(bdir, c2, si.frames_dir(bdir))
+            continue
+        original(bdir, n, str(src), year=year, approx=approx, credit=credit_of(val('автор'), val('архив')), url=val('url') or None,
+                 crop=val('crop') or None, fit=val('fit') or None, pins=val('pins') or None, dry=dry, **opt)
+    if empty:
+        print('ПУСТЫЕ кадры (нет фото в %s): %s — гейт G20 будет красным, пока их нет' % (md, ', '.join(empty)))
+    return empty
+
+
 def sheet(drawing, photo, fit, out):
     """Лист проверки: слева фото на 55 % поверх рисунка, справа шторка посередине."""
     fr = drawing.convert('RGB')
@@ -141,7 +316,8 @@ def sheet(drawing, photo, fit, out):
     t.resize((t.width // 2, t.height // 2)).save(out, quality=84)
 
 
-def original(bdir, frame, photo_path=None, year=None, approx=False, credit=None, url=None, crop=None, fit=None, pins=None, remove=False, dry=False):
+def original(bdir, frame, photo_path=None, year=None, approx=False, credit=None, url=None, crop=None, fit=None, pins=None, remove=False, dry=False,
+             center=None, license=None):
     p = si.bpath(bdir) / CFG
     if not p.is_file():
         raise OrigError('нет %s в %s (шаг для зданий на e2)' % (CFG, si.bpath(bdir)))
@@ -155,6 +331,8 @@ def original(bdir, frame, photo_path=None, year=None, approx=False, credit=None,
             stanok_actor.save_cfg(bdir, cfg, fdir)
         print('%sкадр %s: фото убрано (файл %s_orig.webp остаётся в frames/ — ничего не удаляем)' % ('[dry-run] ' if dry else '', frame, frame))
         return None
+    if not photo_path and (center is not None or license is not None):
+        return update(bdir, cfg, f, frame, fdir, center=center, license=license, dry=dry)
     if not photo_path or not year or not credit:
         raise OrigError('нужны фото, --year и --credit (см. stanok.py original без аргументов)')
     try:
@@ -194,7 +372,10 @@ def original(bdir, frame, photo_path=None, year=None, approx=False, credit=None,
     ov_h = min(box[3], 1) - max(box[1], 0)
     if ov_w <= 0.2 or ov_h <= 0.2:
         raise OrigError('фото почти не лежит на кадре (%r) — проверь --fit/--pins' % box)
-    rec = {'year': str(year), 'approx': bool(approx), 'credit': cred, 'fit': box, 'how': how}
+    rec = {'year': str(year), 'approx': bool(approx), 'credit': cred, 'fit': box, 'how': how, 'size': [ph.width, ph.height],
+           'center': parse_center(center) if center is not None else auto_center(box)}
+    if license:
+        rec['license'] = str(license)
     if url:
         rec['url'] = url
     if score is not None:

@@ -5,14 +5,19 @@
 // Закрыть — бирка меню (на это время она «Закрыть»), Esc, смена кадра. Выбор подачи — report/source-photo/compare.jpg (вариант 1 «шторка-карандаш»).
 // Фото — DOM поверх сцены (это не часть рисунка, а документ рядом с ним): едет вместе с камерой по точкам кадра (view.project, глубина здания),
 // грузится только по нажатию. Время — только E2.Clock (шторка идёт по часам движка: проверки с ?vt=1 видят тот же миг).
-// Красный случай гейта G20: ?break=orig-shift — фото сдвинуто на четверть кадра (не на своём месте).
+// e2.0.30 (отзыв Нарека на e2.0.29): шторка стартует ПО ЦЕНТРУ экрана, а фото стоит так, что его ТОЧКА ЦЕНТРА (effects.original.photo.center —
+// то же место, что в середине рисунка) ровно под шторкой; фото не меньше, чем по контуру (fit), и закрывает экран по высоте и обе половины
+// (не больше ×2,5 сверх этого — на ПК широкий экран), по вертикали точка — на высоте того же места рисунка. Раньше фото лежало строго по контуру
+// и на части кадров уезжало к левому краю — увидеть его можно было, только утащив шторку до конца влево.
+// Подпись авторства — мелко на самом фото (справа внизу, видна только на стороне фото), табличка — «Оригинал · год» и «источник».
+// Красный случай гейта G20: ?break=orig-shift — точка центра фото сдвинута на четверть экрана (не под шторкой).
 E2.Orig = (function () {
   var T = {
     title: { hy: 'Բնօրինակը', ru: 'Оригинал', en: 'Original' }, drawing: { hy: 'նկար', ru: 'рисунок', en: 'drawing' }, photo: { hy: 'լուսանկար', ru: 'фото', en: 'photo' },
     src: { hy: 'աղբյուրը ↗', ru: 'источник ↗', en: 'source ↗' }, approx: { hy: 'մոտ ', ru: 'около ', en: 'c. ' }, by: { hy: 'լուսանկարը՝ ', ru: 'фото: ', en: 'photo: ' },
     drag: { hy: 'Տեղաշարժեք գիծը', ru: 'Двигайте линию', en: 'Drag the line' }
   };
-  var cfg = null, root = null, side = null, img = null, line = null, knob = null, plate = null, pT = null, pC = null, pA = null, tagL = null, tagR = null;
+  var cfg = null, root = null, side = null, img = null, cred = null, line = null, knob = null, plate = null, pT = null, pC = null, pA = null, tagL = null, tagR = null;
   var on = false, fr = -1, cut = 1, target = 1, closing = false, drag = null, rect = null, t0 = 0, ready = false, OPEN_TO = 0.5;
   function tr(k) { return T[k][E2.lang()] || T[k].en; }
   function loc(v) { return v && typeof v === 'object' ? (v[E2.lang()] || v.en || '') : (v || ''); }
@@ -21,7 +26,8 @@ E2.Orig = (function () {
   function text() {
     var p = photo(fr); if (!p) return;
     pT.textContent = tr('title') + ' · ' + (p.approx ? tr('approx') : '') + p.year;
-    pC.textContent = tr('by') + loc(p.credit);
+    pC.textContent = ''; pC.hidden = true;   // e2.0.30: автор — подписью на самом фото (cred)
+    cred.textContent = tr('by') + loc(p.credit) + (p.license ? ' · ' + p.license : '');
     pA.hidden = !p.url; if (p.url) { pA.href = p.url; pA.textContent = tr('src'); }
     tagL.textContent = tr('drawing'); tagR.textContent = tr('photo');
     knob.setAttribute('aria-label', tr('drag'));
@@ -48,13 +54,25 @@ E2.Orig = (function () {
     closing = true; target = 1.04; root.classList.add('shut');
     return true;
   }
+  // центр по умолчанию (старые записи без center): точка фото под серединой кадра по fit
+  function centerOf(p) { var f = p.fit; return p.center || [E2.clamp((0.5 - f[0]) / ((f[2] - f[0]) || 1), 0.15, 0.85), E2.clamp((0.5 - f[1]) / ((f[3] - f[1]) || 1), 0.15, 0.85)]; }
   function place(S, view) {
-    var p = photo(fr), css = view.css(), f = p.fit.slice(), d = (S.fa && S.fa.kd) ? S.fa.kd[1] : 0.5;
-    if (E2.brk('orig-shift')) { f[0] += 0.25; f[2] += 0.25; }
+    var p = photo(fr), css = view.css(), W = css[0], H = css[1], f = p.fit, d = (S.fa && S.fa.kd) ? S.fa.kd[1] : 0.5, c = centerOf(p);
     var a = view.project(f[0], f[1], d), b = view.project(f[2], f[3], d);
-    rect = [a[0] * css[0], a[1] * css[1], b[0] * css[0], b[1] * css[1]];
-    img.style.left = rect[0].toFixed(1) + 'px'; img.style.top = rect[1].toFixed(1) + 'px';
-    img.style.width = (rect[2] - rect[0]).toFixed(1) + 'px'; img.style.height = (rect[3] - rect[1]).toFixed(1) + 'px';
+    var fx0 = a[0] * W, fy0 = a[1] * H, fw = (b[0] - a[0]) * W, fh = (b[1] - a[1]) * H;      // фото по контуру (fit) в пикселях экрана
+    var asp = p.size ? p.size[0] / p.size[1] : (img.naturalWidth ? img.naturalWidth / img.naturalHeight : fw / (fh || 1));
+    var k0 = Math.max(fh, H), k = k0;                                                            // высота фото: не меньше контура и экрана
+    var half = Math.min(c[0], 1 - c[0]) * asp;                                                   // доля высоты фото до ближнего бока от точки центра
+    if (half > 0 && k * half < W / 2) k = Math.min(W / 2 / half, k0 * 2.5);                      // обе половины экрана — фото (на ПК — не больше ×2,5)
+    var pw = k * asp, ph = k, cx = W / 2 + (E2.brk('orig-shift') ? W / 4 : 0);
+    var cy = fy0 + c[1] * fh;                                                                    // та же высота, что у этого места на рисунке
+    var x0 = cx - c[0] * pw, y0 = E2.clamp(cy - c[1] * ph, H - ph, 0);
+    rect = [x0, y0, x0 + pw, y0 + ph];
+    img.style.left = x0.toFixed(1) + 'px'; img.style.top = y0.toFixed(1) + 'px';
+    img.style.width = pw.toFixed(1) + 'px'; img.style.height = ph.toFixed(1) + 'px';
+    // подпись — в правом нижнем углу видимой части фото
+    cred.style.right = Math.max(8, W - Math.min(W, x0 + pw) + 8).toFixed(1) + 'px';
+    cred.style.bottom = Math.max(72, H - Math.min(H, y0 + ph) + 8).toFixed(1) + 'px';   // выше бирки «Закрыть» внизу экрана
     return css;
   }
   function step(S, view) {
@@ -78,6 +96,7 @@ E2.Orig = (function () {
     root = el('div', '', stage); root.id = 'orig'; root.hidden = true;
     side = el('div', 'og-side', root); el('div', 'og-paper', side);
     img = el('img', 'og-img', side); img.alt = ''; img.decoding = 'async'; img.draggable = false;
+    cred = el('small', 'og-credit', side);
     line = el('div', 'og-line', root);
     line.innerHTML = '<svg viewBox="0 0 12 100" preserveAspectRatio="none" aria-hidden="true"><path class="l1" d="M6 0 Q4.6 22 6.4 46 T5.6 100"/><path class="l2" d="M7.6 0 Q6.4 26 8 50 T7.2 100"/></svg>';
     knob = el('button', 'og-knob', root); knob.type = 'button';
@@ -111,7 +130,8 @@ E2.Orig = (function () {
     set: function (x) { if (!on) return false; target = cut = E2.clamp(x, 0, 1); return true; },
     state: function () {
       var p = on ? photo(fr) : null;
-      return { on: on, frame: fr, cut: +cut.toFixed(4), ready: ready && !!img.naturalWidth, rect: rect, fit: p ? p.fit : null,
+      return { on: on, frame: fr, cut: +cut.toFixed(4), ready: ready && !!img.naturalWidth, rect: rect, fit: p ? p.fit : null, center: p ? centerOf(p) : null,
+        credit: on ? cred.textContent : '', creditBox: on ? cred.getBoundingClientRect().toJSON() : null,
         img: on ? img.getBoundingClientRect().toJSON() : null, plate: on ? plate.getBoundingClientRect().toJSON() : null, text: on ? plate.textContent : '' };
     }
   };

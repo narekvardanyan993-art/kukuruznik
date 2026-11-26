@@ -361,6 +361,8 @@ E2.UI = {
     var showCapNow = '', wordNow = '', lastNight = null, lastFr = -1, lastWx = null, lastTod = null, warm = 0, warmAt = 0;
     function tick() {
       var st = html.getAttribute('data-e2'), ready = st === 'first' || st === 'all', fr = E2.Stage.frame(), fading = E2.Stage.fading();
+      var wl = window.__wl && document.querySelector('.wl');   // e2.0.30: пока виден экран загрузки — плашка кадра ждёт (её 2,4 с начинаются после него)
+      if (wl && !wl.hidden && !wl.classList.contains('out')) ready = false;
       if (ready && !fading) {
         if (fr !== plateFr) {
           plateFr = fr; tag.textContent = tagText(fr);

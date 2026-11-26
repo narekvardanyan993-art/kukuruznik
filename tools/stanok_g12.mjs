@@ -43,9 +43,12 @@ try {
   const cdp = await page.createCDPSession(); await cdp.send('Emulation.setCPUThrottlingRate', { rate: CPU });
   const errs = []; page.on('pageerror', (e) => errs.push(String(e.message).slice(0, 200)));
   await page.goto(`${origin}/${page_}/?perf=0${opt.query ? '&' + opt.query : ''}`, { waitUntil: 'load', timeout: 60000 });
-  // момент, когда страница сказала «первый кадр» (data-e2=first) — от него отсчёт плашки
-  await page.evaluate(() => { window.__t = {}; const mo = new MutationObserver(() => { const s = document.documentElement.getAttribute('data-e2'); if ((s === 'first' || s === 'all') && !window.__t.first) window.__t.first = performance.now(); }); mo.observe(document.documentElement, { attributes: true }); });
+  // момент, когда зритель впервые видит сцену: страница сказала «первый кадр» (data-e2=first) И экран загрузки начал уходить (e2.0.30: .wl.out/hidden;
+  // плашка ждёт его — core/ui.js) — от него отсчёт плашки
+  await page.evaluate(() => { window.__t = {}; const id = setInterval(() => { const s = document.documentElement.getAttribute('data-e2'), wl = document.querySelector('.wl');
+    if ((s === 'first' || s === 'all') && (!wl || wl.hidden || wl.classList.contains('out'))) { window.__t.first = performance.now(); window.__t.wl = !!wl; clearInterval(id); } }, 15); });
   for (let i = 0; i < 480; i++) { if ((await page.evaluate(() => window.__t.first || 0))) break; await sleep(250); }
+  result.m.loader = await page.evaluate(() => window.__t.wl);
   const t0 = await page.evaluate(() => window.__t.first);
   if (!t0) throw new Error('страница не дошла до первого кадра');
   const sinceFirst = () => page.evaluate(() => performance.now() - window.__t.first);

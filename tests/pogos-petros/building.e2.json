@@ -517,7 +517,16 @@
       ],
       "how": "auto",
       "url": "https://pastvu.com/p/1958878",
-      "score": 0.507
+      "score": 0.507,
+      "center": [
+       0.4,
+       0.533
+      ],
+      "license": "PD",
+      "size": [
+       803,
+       1200
+      ]
      }
     }
    }
@@ -802,7 +811,16 @@
        0.79
       ],
       "how": "fit",
-      "url": "https://commons.wikimedia.org/wiki/File:St_peter_paul_yerevan_1930.png"
+      "url": "https://commons.wikimedia.org/wiki/File:St_peter_paul_yerevan_1930.png",
+      "center": [
+       0.22,
+       0.42
+      ],
+      "license": "PD",
+      "size": [
+       800,
+       522
+      ]
      }
     }
    }
@@ -910,6 +928,35 @@
       0.25,
       0.64
      ]
+    },
+    "original": {
+     "photo": {
+      "year": "1931",
+      "approx": false,
+      "credit": {
+       "hy": "հեղինակն անհայտ է / PastVu",
+       "ru": "автор неизвестен / PastVu",
+       "en": "author unknown / PastVu"
+      },
+      "fit": [
+       0.05,
+       0.0984,
+       1.0292,
+       0.8689
+      ],
+      "how": "auto",
+      "size": [
+       677,
+       947
+      ],
+      "center": [
+       0.46,
+       0.52
+      ],
+      "license": "PD",
+      "url": "https://pastvu.com/p/1389644",
+      "score": 0.41
+     }
     }
    }
   },
@@ -1054,7 +1101,16 @@
       ],
       "how": "auto",
       "url": "https://pastvu.com/p/1389608",
-      "score": 0.349
+      "score": 0.349,
+      "center": [
+       0.48,
+       0.55
+      ],
+      "license": "PD",
+      "size": [
+       720,
+       957
+      ]
      }
     }
    }
@@ -1303,7 +1359,17 @@
        0.724
       ],
       "how": "fit",
-      "url": "https://pastvu.com/p/1389610"
+      "url": "https://pastvu.com/p/1389610",
+      "center": [
+       0.51,
+       0.378
+      ],
+      "license": "PD",
+      "size": [
+       720,
+       957
+      ],
+      "approx": false
      }
     }
    }
@@ -1488,6 +1554,35 @@
        "v": 0.74
       }
      ]
+    },
+    "original": {
+     "photo": {
+      "year": "2014",
+      "approx": false,
+      "credit": {
+       "hy": "Travis K. Witt / Wikimedia Commons",
+       "ru": "Travis K. Witt / Wikimedia Commons",
+       "en": "Travis K. Witt / Wikimedia Commons"
+      },
+      "fit": [
+       -0.1417,
+       0.2506,
+       1.3208,
+       0.7986
+      ],
+      "how": "auto",
+      "size": [
+       1400,
+       933
+      ],
+      "center": [
+       0.439,
+       0.455
+      ],
+      "license": "CC BY-SA 4.0",
+      "url": "https://commons.wikimedia.org/wiki/File:Moscow_Cinema_Yerevan_Sept_2014.JPG",
+      "score": 0.403
+     }
     }
    }
   }
