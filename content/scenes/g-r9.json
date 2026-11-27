@@ -5,7 +5,22 @@
     "format": "02",
     "hook_type": "знаешь, что стояло?",
     "hook_text": "Գիտե՞ս՝ ինչ կար Շահումյանի հրապարակում",
-    "cover_src": "repo:tests/surb-nikolay/frames/nikolay_d.webp"
+    "cover_src": "repo:content/out/g-r9-archive-street.jpg",
+    "opening": "split",
+    "cover_crop": [
+      0.35,
+      0,
+      0.93,
+      1
+    ],
+    "kinds": {
+      "repo:content/out/g-r9-archive-street.jpg": "archive",
+      "repo:content/out/g-r9-archive-rally.jpg": "archive",
+      "repo:content/out/g-r9-archive-1931.jpg": "archive",
+      "repo:content/out/g-r9-archive-1939.jpg": "archive",
+      "repo:content/out/g-r9-f5.jpg": "archive",
+      "repo:content/out/g-r9-today.jpg": "today"
+    }
   },
   "engine": "remotion",
   "template": "v3d",
@@ -21,7 +36,7 @@
   "zone": "tiktok-2026",
   "seed": 9,
   "dur": 28.95,
-  "source": "Сценарий content/scripts/r9.md. Фото: «Yerevan soldliers 1919» — Library of Congress 2002722523 (PD), work/surb-nikolay/ref/F5.jpg, обрезано без рамки негатива и полосы pastvu — content/out/g-r9-f5.jpg. Рисунки: tests/surb-nikolay/frames/nikolay_d, nikolay_d_bg, nikolay_d_night (chka.am). Запись сайта: content/raw/site-tour-01.mp4 (главная chka.am, iPhone). Голос: content/vo/g-r9.mp3 (ElevenLabs eleven_v4, Roger, скорость 1,0, один синтез). Музыка: content/music/stone-and-light.mp3 (с 1,5 с).",
+  "source": "Сценарий content/scripts/r9.md. Архив (пул work/archive-pool/surb-nikolay.md, обрезаны поля и полоса pastvu → content/out/g-r9-archive-*.jpg): Крепостная улица 1900–02, фот. Г. Тарвердян (PastVu 422684, PD); митинг 1925 (PastVu 426734, PD); площадь 1931 (PastVu 1358521, PD); памятник Шаумяну 1939, фот. С. Фридлянд (PastVu 425727, PD); «Yerevan soldiers 1919» — Library of Congress 2002722523 (PD) → content/out/g-r9-f5.jpg. Сегодня: «Yerevan, Shahumyan Square» — Beko, Wikimedia Commons, CC BY-SA 4.0 → content/out/g-r9-today.jpg. Рисунки chka.am: tests/surb-nikolay/frames/nikolay_a, nikolay_b, nikolay_d_night. Запись сайта: content/raw/site-tour-01.mp4 (главная chka.am). Голос: content/vo/g-r9.mp3 (ElevenLabs, Roger, один синтез). Музыка: content/music/stone-and-light.mp3 (с 1,5 с).",
   "bg": {
     "paper": "repo:engine/paper/old-paper-1.webp",
     "grid": 60
@@ -153,33 +168,52 @@
   },
   "plans": [
     {
-      "key": "iris",
+      "key": "split",
       "dur": 2.97,
       "word": "Գիտե՞ս",
-      "why": "вопрос: пустая улица без собора — глаз ищет, что стояло на этом месте",
-      "src": "repo:tests/surb-nikolay/frames/nikolay_d_bg.webp",
+      "why": "части: сверху Крепостная улица около 1900 с собором, снизу та же площадь сегодня",
+      "src": "repo:content/out/g-r9-archive-street.jpg",
+      "src2": "repo:content/out/g-r9-today.jpg",
       "box": [
         165,
-        590,
+        640,
         915,
-        1460
+        1520
       ],
-      "iris_at": [
-        540,
-        950
+      "gap": 60,
+      "cut_y": 0.5,
+      "split_at": 0.15,
+      "labels": [
+        "1900",
+        "Այսօր"
       ],
       "cam": [
         [
           0,
+          0.64,
+          0.38,
+          1.04
+        ],
+        [
+          2.97,
+          0.64,
+          0.31,
+          1.2,
+          "lin"
+        ]
+      ],
+      "cam2": [
+        [
+          0,
           0.5,
-          0.6,
+          0.58,
           1.0
         ],
         [
           2.97,
           0.5,
-          0.52,
-          1.06,
+          0.5,
+          1.16,
           "lin"
         ]
       ],
@@ -195,8 +229,8 @@
       "key": "loupe",
       "dur": 3.82,
       "word": "գմբեթով",
-      "why": "деталь: пять глав и стены из туфа — лупа на главах и кладке",
-      "src": "repo:tests/surb-nikolay/frames/nikolay_d.webp",
+      "why": "деталь: пять глав и туф — лупа на главах рисунка музея",
+      "src": "repo:tests/surb-nikolay/frames/nikolay_a.webp",
       "box": [
         165,
         590,
@@ -204,8 +238,8 @@
         1460
       ],
       "point": [
-        0.47,
-        0.43
+        0.56,
+        0.3
       ],
       "mag": 1.5,
       "loupe_at": 0.5,
@@ -213,14 +247,14 @@
         [
           0,
           0.5,
-          0.52,
-          1.06
+          0.5,
+          1.02
         ],
         [
           3.82,
           0.5,
-          0.43,
-          1.16,
+          0.33,
+          1.12,
           "lin"
         ]
       ],
@@ -231,9 +265,9 @@
       "text": "Հինգ գմբեթ, *տուֆ*",
       "tpos": [
         123,
-        415,
+        285,
         957,
-        580
+        465
       ],
       "in": "cut"
     },
@@ -241,7 +275,7 @@
       "key": "tilt3d",
       "dur": 4.32,
       "word": "լուսանկարը",
-      "why": "документ: архивный снимок 1919 года лежит на столе",
+      "why": "документ: снимок 1919 года из Библиотеки Конгресса лежит на столе",
       "src": "repo:content/out/g-r9-f5.jpg",
       "box": [
         180,
@@ -253,13 +287,13 @@
         [
           0,
           0.5,
-          0.6,
+          0.66,
           1.0
         ],
         [
           4.32,
           0.5,
-          0.36,
+          0.3,
           1.08,
           "lin"
         ]
@@ -281,7 +315,7 @@
       "dur": 3.86,
       "accent": true,
       "word": "տաճարը",
-      "why": "люди: солдаты на мостовой, а собор позади — лупа на пяти главах",
+      "why": "люди: солдаты на мостовой, собор позади — лупа на пяти главах",
       "src": "repo:content/out/g-r9-f5.jpg",
       "box": [
         165,
@@ -336,36 +370,36 @@
       "key": "push",
       "dur": 2.38,
       "word": "տասը",
-      "why": "целое: собор с того же места, что снимок 1919 — подъём к главам",
-      "src": "repo:tests/surb-nikolay/frames/nikolay_d_night.webp",
+      "why": "целое: собор над толпой митинга 1925 — подъём к пяти главам",
+      "src": "repo:content/out/g-r9-archive-rally.jpg",
       "box": [
         165,
-        590,
+        598,
         915,
-        1460
+        1424
       ],
       "cam": [
         [
           0,
           0.5,
-          0.56,
+          0.62,
           1.0
         ],
         [
           0.4,
           0.5,
-          0.555,
+          0.6,
           1.0,
           "lin"
         ],
         [
           2.38,
           0.5,
-          0.4,
-          1.12
+          0.22,
+          1.04
         ]
       ],
-      "chip": "1919 → 1930-ականներ",
+      "chip": "1925",
       "chip_at": 0.5,
       "chip_x": 185,
       "chip_y": 1488,
@@ -381,10 +415,10 @@
       "key": "stack",
       "dur": 4.18,
       "word": "տեղում",
-      "why": "событие: собор и пустое место — что пришло на его место в 1931",
+      "why": "событие: площадь 1931 — собора нет; поверх ложится памятник Шаумяну 1939",
       "srcs": [
-        "repo:tests/surb-nikolay/frames/nikolay_d.webp",
-        "repo:tests/surb-nikolay/frames/nikolay_d_bg.webp"
+        "repo:content/out/g-r9-archive-1931.jpg",
+        "repo:content/out/g-r9-archive-1939.jpg"
       ],
       "box": [
         165,
@@ -411,7 +445,7 @@
         1.95
       ],
       "chip": "1931",
-      "chip_at": 2.1,
+      "chip_at": 0.3,
       "chip_x": 185,
       "chip_y": 1488,
       "text": "1931՝ *Շահումյանի* արձանը",
@@ -426,9 +460,9 @@
       "key": "match",
       "dur": 2.96,
       "word": "կադր",
-      "why": "превращение: снимок 1919 года становится рисунком музея",
-      "src": "repo:content/out/g-r9-f5.jpg",
-      "src2": "repo:tests/surb-nikolay/frames/nikolay_d.webp",
+      "why": "превращение: та же Крепостная улица со снимка становится рисунком музея",
+      "src": "repo:content/out/g-r9-archive-street.jpg",
+      "src2": "repo:tests/surb-nikolay/frames/nikolay_b.webp",
       "box": [
         165,
         590,
@@ -437,25 +471,25 @@
       ],
       "match_dur": 1.5,
       "a_at": [
-        597,
-        638
+        700,
+        862
       ],
       "b_at": [
-        541,
-        807
+        652,
+        1002
       ],
       "cam": [
         [
           0,
           0.5,
-          0.52,
+          0.42,
           1.0
         ],
         [
           2.96,
           0.5,
-          0.4,
-          1.06,
+          0.34,
+          1.12,
           "lin"
         ]
       ],
@@ -471,9 +505,9 @@
       "key": "panels",
       "dur": 2.01,
       "word": "Չկա",
-      "why": "время: тот же собор днём и ночью — на сайте он есть",
+      "why": "время: площадь сегодня — собора нет | на сайте он есть (рисунок ночью)",
       "srcs": [
-        "repo:tests/surb-nikolay/frames/nikolay_d.webp",
+        "repo:content/out/g-r9-today.jpg",
         "repo:tests/surb-nikolay/frames/nikolay_d_night.webp"
       ],
       "box": [
@@ -486,14 +520,14 @@
         [
           0,
           0.5,
-          0.47,
-          1.02
+          0.5,
+          1.0
         ],
         [
           2.01,
           0.5,
-          0.44,
-          1.08,
+          0.42,
+          1.14,
           "lin"
         ]
       ],
@@ -513,7 +547,12 @@
       "why": "сайт: главная chka.am — музей, где оживают здания",
       "src": {
         "file": "repo:content/raw/site-tour-01.mp4",
-        "crop": [0, 150, 1180, 2406],
+        "crop": [
+          0,
+          150,
+          1180,
+          2406
+        ],
         "segs": [
           {
             "from": 7.2,
