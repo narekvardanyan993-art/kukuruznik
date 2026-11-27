@@ -60,6 +60,26 @@ def ffmpeg():
     raise ActorError('нет ffmpeg (ни в PATH, ни в node_modules/ffmpeg-static, ни в CHKA_FFMPEG) — ролик не закодировать', 'кодирование')
 
 
+def passthrough_flag(version_text):
+    """Флаг «кадры как есть»: `-fps_mode` есть с ffmpeg 5.1, в 4.x — только `-vsync`. Версия не опознана → новый флаг."""
+    import re
+    m = re.search(r'ffmpeg version \D*(\d+)\.(\d+)', version_text or '')
+    if m and (int(m.group(1)), int(m.group(2))) < (5, 1):
+        return '-vsync'
+    return '-fps_mode'
+
+
+_PASS = {}
+
+
+def passthrough_args():
+    exe = ffmpeg()
+    if exe not in _PASS:
+        r = subprocess.run([exe, '-version'], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        _PASS[exe] = [passthrough_flag(r.stdout.decode('utf-8', 'replace')), 'passthrough']
+    return _PASS[exe]
+
+
 # ---------------------------------------------------------------- цвет: точный пересчёт BGR ↔ YUV 4:2:0 в самом станке
 # Быстрый путь ffmpeg «bgr24 → yuv420p» темнит кадр на ~3 уровня (замер 15.11: −3,1 / −1,2 / −3,3 по B, G, R), а пометка bt709 без
 # пересчёта матрицы красит ролик иначе, чем рисунок. Поэтому станок считает YUV сам (BT.709, узкий диапазон — как помечен файл:
@@ -115,7 +135,7 @@ class Reader:
         self.full = 'yuvj' in line or '(pc' in line
         vf = [] if (self.W, self.H) == (W, H) else ['-vf', 'crop=%d:%d:0:0' % (self.W, self.H)]
         self.size = self.W * self.H * 3 // 2
-        self.p = subprocess.Popen([ffmpeg(), '-v', 'error', '-i', self.path, '-an'] + vf + ['-fps_mode', 'passthrough', '-f', 'rawvideo',
+        self.p = subprocess.Popen([ffmpeg(), '-v', 'error', '-i', self.path, '-an'] + vf + passthrough_args() + ['-f', 'rawvideo',
                                   '-pix_fmt', 'yuvj420p' if self.full else 'yuv420p', '-'], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
 
     def _raw(self):

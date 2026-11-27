@@ -87,6 +87,35 @@
       0.27,
       0.58
      ]
+    },
+    "actors": {
+     "list": [
+      {
+       "id": "a-coachman",
+       "emotion": true,
+       "rect": [
+        0.28516,
+        0.66667,
+        0.74089,
+        0.81099
+       ],
+       "media": {
+        "day": [
+         {
+          "name": "vid_a_coachman",
+          "rect": [
+           0.28516,
+           0.66667,
+           0.74089,
+           0.81099
+          ],
+          "video": "vid_a_coachman.mp4",
+          "mask": "vid_a_coachman_mask.png"
+         }
+        ]
+       }
+      }
+     ]
     }
    }
   },
@@ -219,6 +248,35 @@
       0.3,
       0.78,
       0.6
+     ]
+    },
+    "actors": {
+     "list": [
+      {
+       "id": "e-photographer",
+       "emotion": true,
+       "rect": [
+        0.2487,
+        0.73114,
+        0.70443,
+        0.87546
+       ],
+       "media": {
+        "day": [
+         {
+          "name": "vid_e_photographer",
+          "rect": [
+           0.2487,
+           0.73114,
+           0.70443,
+           0.87546
+          ],
+          "video": "vid_e_photographer.mp4",
+          "mask": "vid_e_photographer_mask.png"
+         }
+        ]
+       }
+      }
      ]
     }
    }
