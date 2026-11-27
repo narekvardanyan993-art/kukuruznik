@@ -512,8 +512,15 @@
       "word": "կա",
       "why": "сайт: главная chka.am — музей, где оживают здания",
       "src": {
-        "file": "repo:content/out/g-r9-screen",
-        "fps": 60
+        "file": "repo:content/raw/site-tour-01.mp4",
+        "crop": [0, 150, 1180, 2406],
+        "segs": [
+          {
+            "from": 7.2,
+            "to": 9.65,
+            "rate": 1
+          }
+        ]
       },
       "cam": [
         [
