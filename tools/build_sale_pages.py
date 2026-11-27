@@ -252,9 +252,18 @@ STR = {
     'lead':      ('կփորագրվի Պողոս-Պետրոսի նկարում', 'будет вырезано в рисунке Погос-Петроса', 'will be carved into the drawing of Poghos-Petros'),
     'when':      ('Նկարիչը ձեռքով կփորագրի 7 օրում՝ մինչև {d}', 'Художник вырежет вручную за 7 дней — до {d}', 'The artist carves it by hand in 7 days — by {d}'),
     'mail':      ('Պատրաստ գրության հղումը կգա էլ. փոստով։', 'Ссылка на готовую надпись придёт письмом.', 'The link to your finished inscription arrives by email.'),
+    # --- лавка sa (28.11): карточки-открытки; hy ВЫЧИТАТЬ ---
+    'p_insc':    ('Անուն քարի վրա · Պողոս-Պետրոս', 'Имя в камне · Погос-Петрос', 'Your name in stone · Poghos-Petros'),
+    'p_wall':    ('Պաստառներ՝ Կորսված Երևանը', 'Обои: Потерянный Ереван', 'Wallpapers: Lost Yerevan'),
+    'postcard':  ('Բացիկ № {n}', 'Открытка № {n}', 'Postcard No. {n}'),
+    'price':     ('Գինը՝ {p}', 'Цена: {p}', 'Price: {p}'),
+    'pick':      ('Ընտրել', 'Выбрать', 'Choose'),
+    'shop_btn':  ('Խանութ', 'Лавка', 'Shop'),
+    'end_cat':   ('Կատալոգի վերջ', 'Конец каталога', 'End of the catalogue'),
+    'back_exp':  ('← Վերադառնալ ցուցադրությանը', '← Вернуться к экспозиции', '← Back to the exhibition'),
     'bonus':     ('Երբ գրությունը հայտնվի, վրան երբեմն թիթեռ կնստի։', 'Когда надпись появится, на неё иногда будет садиться бабочка.', 'Once it appears, a butterfly will sometimes land on it.'),
 }
-HY_NEW = ('title2', 'w_meta', 'w_cta', 'soon_l', 'of', 'plate', 'lock', 'm_stone', 'm_wood', 'm_plate', 'm_lock', 'lim2', 'pay_s', 'alt_ex',
+HY_NEW = ('p_insc', 'p_wall', 'postcard', 'price', 'pick', 'shop_btn', 'end_cat', 'back_exp', 'title2', 'w_meta', 'w_cta', 'soon_l', 'of', 'plate', 'lock', 'm_stone', 'm_wood', 'm_plate', 'm_lock', 'lim2', 'pay_s', 'alt_ex',
           'paid', 'museum', 'cert', 'lead', 'when', 'mail', 'bonus',
           'wp_short', 'w_cta2', 'step_of', 'st1', 'st1h', 'st2', 'st2h', 'st3', 'st3h', 'next', 'prev', 'sum_place', 'sum_name')   # новые строки V1 — на вычитку (--hy-lines помечает «ВЫЧИТАТЬ»)
 
@@ -391,7 +400,7 @@ def head(title, desc, snippet, v, robots=True, og_img='%s/%s' % (SPOTS_DIR, OG),
         '<!DOCTYPE html>\n<html lang="hy" data-lang="hy">\n<head>\n<meta charset="utf-8">\n'
         '<script>(function(){var d=document.documentElement,l="hy",q=(location.search.match(/[?&]lang=(hy|ru|en)/)||[])[1];'
         'try{l=q||localStorage.getItem("chka-lang")||"hy"}catch(e){l=q||"hy"}'
-        'if(["hy","ru","en"].indexOf(l)<0)l="hy";d.setAttribute("data-lang",l);d.setAttribute("lang",l);d.className+=" js"})();</script>\n'
+        'if(["hy","ru","en"].indexOf(l)<0)l="hy";d.setAttribute("data-lang",l);d.setAttribute("lang",l);d.className+=" js";try{if(localStorage.getItem("chka-fs")==="big")d.className+=" fs-big"}catch(e){}})();</script>\n'
         '<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">\n'
         '<title>%s</title>\n<meta name="description" content="%s">\n<meta name="theme-color" content="#ebdfc4">\n%s\n'
         '<link rel="icon" href="../assets/favicon-32.png">\n<link rel="apple-touch-icon" href="../assets/icon-180.png">\n'
@@ -467,25 +476,54 @@ def wall_fan_shop():
     return ''.join('<span class="wf wf%d">%s</span>' % (k, img(wall_name(i, 'm'), 480, 1040, '', lazy=False)) for k, i in enumerate(WALL_FAN_SHOP))
 
 
+# Товары лавки: ТОЛЬКО настоящие. Новый товар = одна запись (картинка, ключи строк в STR, цена, ссылка) — карточка и сетка не меняются;
+# картинка обязана входить в ASSETS (spot_files / shop_files), иначе publish_hub её не повезёт.
+PRODUCTS = [
+    {'key': 'insc', 'href': '/buy/', 'img': '%s/%s' % (SPOTS_DIR, ex2_name('B1')), 'size': (EX2_W, EX2_H), 'usd': PRICE_USD, 'title': 'p_insc', 'desc': 'insc_d', 'pos': '50% 50%'},
+    {'key': 'wall', 'href': '/w/', 'img': wall_name(1, 'm'), 'size': (480, 1040), 'usd': WALL_USD, 'title': 'p_wall', 'desc': 'wp_d', 'pos': '50% 28%'},
+]
+LETTERS_SVG = (
+    '<svg class="letters" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false"><defs><pattern id="letters" width="520" height="460" patternUnits="userSpaceOnUse">'
+    '<g fill="none" stroke="#2a2420" stroke-width="1.1" font-family="Chka Serif" font-weight="700" text-anchor="middle">'
+    + ''.join('<text x="%d" y="%d" font-size="%d" transform="rotate(%d %d %d)">%s</text>' % (x, y, fs, r, x, y, ch) for ch, x, y, fs, r in (
+        ('Զ', 49, 63, 104, 2), ('Ֆ', 203, 62, 92, 4), ('Ս', 319, 78, 64, 2), ('Թ', 460, 77, 92, -2), ('Ւ', 122, 233, 76, -4), ('Հ', 249, 218, 84, -13),
+        ('Մ', 381, 230, 104, 7), ('Լ', 511, 247, 64, 0), ('Ռ', 50, 378, 76, -3), ('Տ', 215, 368, 92, 2), ('Խ', 342, 377, 104, 3), ('Ա', 459, 382, 64, 14)))
+    + '</g></pattern></defs><rect width="100%" height="100%" fill="url(#letters)"/></svg>\n')
+
+
+def shop_bar():
+    """Шапка лавки как на главной: полоса авиапочты, логотип, круглые «Лавка», «A+», язык (hy / ru / en)."""
+    langs = ''.join('<button type="button" class="ctl" data-set-lang="%s" aria-pressed="%s" lang="%s">%s</button>' % (l, 'true' if l == 'hy' else 'false', l, LANG_LABEL[l]) for l in LANGS)
+    return ('<header class="sbar"><a class="logo" href="/" aria-label="chka.am"><span>Չկա</span><i aria-hidden="true"></i></a>'
+            '<div class="nav-ctrls"><a class="ctl ctl-shop" href="/shop/" aria-current="page">%s</a>'
+            '<button type="button" class="ctl ctl-fs" data-fs aria-pressed="false" aria-label="A+">A+</button>'
+            '<div class="langs" role="group" aria-label="Language">%s</div></div></header>\n') % (tr('shop_btn'), langs)
+
+
+def product_card(n, p):
+    """Открытка в белой рамке: картинка, цена на красной марке, название, строка о товаре, № открытки и кнопка «Выбрать»."""
+    w, h = p['size']
+    price = '$%d' % p['usd']
+    tid = 'p-%s' % p['key']
+    return ('<article class="card-a"><a class="card-a-pic" href="%s" tabindex="-1" aria-hidden="true"><img src="../%s" width="%d" height="%d" alt="" decoding="async" style="object-position:%s">'
+            '<span class="stamp-badge" role="img" aria-label="%s"><span class="stamp-core"><span class="stamp-hy">ՉԿԱ</span><span class="stamp-cost">%s</span></span></span></a>'
+            '<div class="card-a-body"><h2 class="card-title" id="%s"><a href="%s">%s</a></h2><p class="card-desc">%s</p>'
+            '<div class="card-foot"><span class="card-tag">%s</span><a class="btn-ring" href="%s" id="%s-b" aria-labelledby="%s-b %s">%s</a></div></div></article>') % (
+        p['href'], p['img'], w, h, p['pos'], esc(plain('price', 'hy').replace('{p}', price)), price,
+        tid, p['href'], tr(p['title']), tr(p['desc']),
+        tr('postcard', {'n': '%03d' % n}), p['href'], tid, tid, tid, tr('pick'))
+
+
 def page_shop(sale, snippet, v):
-    """/shop: две равноправные карточки товара — «надпись» (главная, красная кнопка) и «обои» (вторая, кнопка-рамка); на телефоне колонкой, на ПК рядом."""
-    left, total = sale['left'], sale['total']
-    cards = ''.join('<figure class="pc pc%d"><span class="pcw">%s</span>%s</figure>' % (
-        i, ex_img(sid, alt=plain('alt_ex', 'hy').replace('{where}', SPOT_NAME[sid][0])),
-        '<span class="pc-tag"><i></i><b class="nm">%s</b></span>' % tr('ph_name') if i == len(WELCOME_STACK) - 1 else '') for i, sid in enumerate(WELCOME_STACK))
-    body = ('<body data-page="store" class="v1">\n<div class="app">\n%s<main class="scr" id="welcome">'
-            '<div class="w-head"><p class="eyebrow">%s</p><h1 class="w-title" data-letters>%s</h1><p class="w-sub">%s</p></div>'
-            '<div class="w-grid">'
-            '<article class="prod prod-main"><a class="prod-pic" href="/buy/" tabindex="-1" aria-hidden="true"><div class="stack">%s</div></a>'
-            '<div class="prod-txt"><h2>%s</h2><p class="w-meta">%s</p><a class="cta" href="/buy/">%s</a></div></article>'
-            '<article class="prod prod-wall"><a class="prod-pic" href="/w/" tabindex="-1" aria-hidden="true"><div class="fan">%s</div></a>'
-            '<div class="prod-txt"><h2>%s</h2><p class="w-meta">%s</p><a class="cta cta2" href="/w/">%s</a></div></article>'
-            '</div>'
-            '<p class="w-more"><span>%s</span></p>'
+    """/shop (макет sa, 28.11): шапка как на главной, сетка открыток 2 в ряд (ПК — по ширине), только настоящие товары (PRODUCTS), нейтральный подвал."""
+    cards = ''.join(product_card(i, p) for i, p in enumerate(PRODUCTS, 1))
+    body = ('<body data-page="store" class="v1">\n%s<div class="app">\n%s<main class="scr" id="welcome">'
+            '<section class="shop-head"><p class="eyebrow">%s</p><h1 class="shop-title">%s</h1><p class="shop-sub">%s</p></section>'
+            '<section class="shop-grid">%s</section>'
+            '<footer class="shop-end"><div class="end-orn" aria-hidden="true">❧ ❧ ❧</div><p class="end-title">%s</p><p class="end-note">%s · chka.am</p>'
+            '<a class="end-back" href="/">%s</a></footer>'
             '</main>\n</div>\n') % (
-        bar(back=False), tr('shop_k'), tr('shop'), tr('shop_sub'), cards, tr('title2'),
-        tr('w_meta', {'total': str(total), 'left': str(left)}), tr('w_cta'),
-        wall_fan_shop(), tr('wp'), tr('wp_short'), tr('w_cta2'), tr('soon_l'))
+        LETTERS_SVG, shop_bar(), tr('shop_k'), tr('shop'), tr('shop_sub'), cards, tr('end_cat'), tr('foot'), tr('back_exp'))
     return head('Չկա · %s' % plain('shop', 'hy'), plain('desc_shop', 'hy'), snippet, v, robots=False, url=SHARE_URL, css='sale-v1') + body + script(v)
 
 
