@@ -100,6 +100,21 @@ import stanok_schema     # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 E2 = ROOT / 'e2'
+
+
+def ensure_ffmpeg():
+    """CHKA_FFMPEG не задан → ffmpeg ищется так же, как в build_video.py: ROOT/_bin, /opt/homebrew/bin, /usr/local/bin, затем PATH.
+    Находка пишется только в os.environ этого процесса (его читает stanok_actor.ffmpeg()); PATH и среда команд не меняются."""
+    if os.environ.get('CHKA_FFMPEG'):
+        return os.environ['CHKA_FFMPEG']
+    path = os.pathsep.join([str(ROOT / '_bin'), '/opt/homebrew/bin', '/usr/local/bin', os.environ.get('PATH', '')])
+    found = shutil.which('ffmpeg', path=path)
+    if found:
+        os.environ['CHKA_FFMPEG'] = found
+    return found
+
+
+ensure_ffmpeg()
 CFG_NAME = 'building.e2.json'
 # Слова, которые в исходниках e2 разрешены только в core/clock.js (гейт G6а). Исключения — с причиной.
 TIME_WORDS = ('Date.now', 'new Date', 'performance.now', 'setTimeout', 'setInterval', 'Math.random', 'requestAnimationFrame')
