@@ -1,0 +1,22 @@
+{
+  "_": "Типы первого кадра (27.11, закон: _private/content-calendar.md правила 7–9). Сцена объявляет meta.opening; первый план обязан совпасть с описанием: key (+ open у приёма open), вид картинок (meta.kinds) — из kinds. Читают tools/build_video.py и шаблон.",
+  "types": {
+    "photo-full": {"key": "open", "open": "photo-full", "kinds": ["archive"], "about": "архивное фото на весь экран, вопрос на плашке у края"},
+    "clipping": {"key": "open", "open": "clipping", "kinds": ["newspaper"], "about": "старая газета / вырезка"},
+    "phone": {"key": "screen", "kinds": ["today"], "about": "телефон с камерой на это место сегодня"},
+    "map": {"key": "open", "open": "map", "kinds": ["map"], "about": "карта Еревана, приближение к точке"},
+    "hands": {"key": "open", "open": "hands", "kinds": ["archive", "newspaper"], "about": "руки кладут фото на стол"},
+    "split": {"key": "split", "kinds": ["archive", "today", "newspaper"], "about": "сплит «тогда | сейчас»"}
+  },
+  "kinds": ["drawn", "archive", "newspaper", "today", "map", "prop"],
+  "infer_": "вид файла по пути (регулярки, по порядку); не узнан — объявить в meta.kinds {\"путь\": \"вид\"}",
+  "infer": [
+    ["prop", "hands|/prop"],
+    ["newspaper", "newspaper|gazet|clipping"],
+    ["map", "(^|[/_-])map([/_.-]|$)"],
+    ["drawn", "(^|/)tests/[^/]+/frames/"],
+    ["today", "content/raw/|/today/|\\.mp4$"],
+    ["archive", "/ref/|archive|pastvu"]
+  ],
+  "limits": {"same_file_max_plans": 2, "drawn_share_max": 0.4, "archive_min": 5}
+}

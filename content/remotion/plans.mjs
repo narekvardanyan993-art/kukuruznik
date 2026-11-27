@@ -91,7 +91,10 @@ export const KEYS = {
   compare: { tin: 'cut', tout: 'cut', box: FRAME, mode: 'line', need: ['src', 'src2'] },
   loupe:   { tin: 'cut', tout: 'cut', box: FRAME, mode: 'line', need: ['src'] },
   orbit:   { tin: 'cut', tout: 'cut', box: null, mode: 'line', need: ['srcs3'] },
+  // 27.11: первые кадры без «плашка сверху + рисунок в рамке» — приём open с видом "open" (OPEN_KINDS); законом — openings.json + tools/build_video.py
+  open:    { tin: 'cut', tout: 'cut', box: FRAME, mode: 'line', need: ['src', 'open'] },
 };
+export const OPEN_KINDS = ['photo-full', 'clipping', 'map', 'hands'];
 export const KEY_NAMES = Object.keys(KEYS);
 const TIN = { iris: 0.4, slide: 0.3, zoomin: 0.25, fade: 0.2, wipe: 0.3, cut: 0 };
 const TOUT = { squash: 0.12, zoom: 0.3, slide: 0.15, cut: 0 };
@@ -285,7 +288,8 @@ export const compilePlans = (S, ctx) => {
     if (q.key === 'gather' && words(q.text).length > 6) errors.push(`${name}: слов ${words(q.text).length} — слетаются не больше 6`);
     if (q.key === 'slam' && String(q.text ?? '').match(/\*[^*]+\*/)?.[0]?.split(/\s+/).length > 3) errors.push(`${name}: крупно больше 3 слов`);
     // место картинки
-    const box = q.box === 'bleed' ? BLEED : Array.isArray(q.box) ? q.box : (K.box ?? FRAME);
+    if (q.key === 'open' && !OPEN_KINDS.includes(q.open)) errors.push(`${name}: open «${q.open}» — есть: ${OPEN_KINDS.join(', ')}`);
+    const box = q.box === 'bleed' || (q.key === 'open' && q.open === 'photo-full' && !q.box) ? BLEED : Array.isArray(q.box) ? q.box : (K.box ?? FRAME);
     P.box = box;
     P.bleed = box[0] <= 0 && box[2] >= W && box[1] <= 0 && box[3] >= H;
     // рамка и тень (R16): у каждой картинки плана — паспарту и мягкая тень; "mat" можно сделать шире, но не убрать

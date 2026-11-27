@@ -672,10 +672,90 @@ const OrbitK: React.FC<KP> = ({ P, t }) => {
   );
 };
 
+/** 27.11: первые кадры, не похожие друг на друга (openings.json; закон — tools/build_video.py). Вид — P.p.open:
+ *  photo-full — архивное фото на весь экран, вопрос на бумажной плашке у края (tpos);
+ *  clipping — газетная вырезка: серая, рваный край, наклон, шапка "head" набрана кодом;
+ *  map — карта, камера (cam) наезжает на точку, булавка и круг-пульс кодом;
+ *  hands — фото ложится на стол, руки (cut — PNG с прозрачностью, рисунок Gemini) вводят и убирают его. */
+const TORN = 'polygon(0% 2%, 6% 0%, 14% 1.5%, 23% 0%, 33% 1.2%, 44% 0%, 55% 1.6%, 66% 0%, 77% 1.3%, 88% 0%, 100% 1.5%, 99% 14%, 100% 27%, 98.8% 41%, 100% 55%, 99% 69%, 100% 83%, 98.6% 100%, 90% 98.6%, 79% 100%, 68% 98.8%, 57% 100%, 46% 98.5%, 35% 100%, 24% 98.7%, 12% 100%, 0% 98.8%, 1.2% 85%, 0% 71%, 1% 57%, 0% 43%, 1.2% 29%, 0% 15%)';
+const Plate: React.FC<KP> = ({ P, t }) => {
+  const b = P.text!.box, u = OUT(clamp01((t - 0.02) / 0.3));
+  const pad = 26;
+  return (
+    <div style={{ position: 'absolute', left: b[0] - pad, top: b[1] - pad + (1 - u) * -40, width: b[2] - b[0] + 2 * pad, height: b[3] - b[1] + 2 * pad, opacity: u,
+      borderRadius: 16, background: PAPER_MAT, boxShadow: frameShadow(0.5), border: `1.5px solid ${BRAND.ink}` }} />
+  );
+};
+const OpenK: React.FC<KP> = ({ P, t }) => {
+  const kind = String(P.p.open);
+  const cam = camAt(P.cam, t);
+  if (kind === 'photo-full') {
+    return (
+      <>
+        {P.src ? <Pic im={P.src} box={[0, 0, W, H]} cam={cam} t={t} /> : null}
+        <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(180deg, rgba(20,14,8,0.28) 0%, rgba(20,14,8,0) 30%, rgba(20,14,8,0) 70%, rgba(20,14,8,0.28) 100%)' }} />
+        {P.text ? <><Plate P={P} t={t} /><Words P={P} t={t} /></> : null}
+      </>
+    );
+  }
+  if (kind === 'clipping') {
+    const b = P.box, e = OUT(clamp01(t / 0.35));
+    const rot = lerp(-6, -2.4, e) + 0.4 * Math.sin(t * 1.2);
+    const head = String(P.p.head ?? '');
+    const hh = head ? 74 : 0;
+    return (
+      <>
+        <div style={{ position: 'absolute', left: b[0], top: b[1], width: b[2] - b[0], height: b[3] - b[1], transform: `translateY(${lerp(120, 0, e)}px) rotate(${rot}deg)`, opacity: clamp01(t / 0.12),
+          filter: `drop-shadow(0 22px 26px ${sh(0.42)})` }}>
+          <div style={{ position: 'absolute', inset: 0, clipPath: TORN, background: '#E8DFC8', overflow: 'hidden' }}>
+            {head ? <div style={{ position: 'absolute', left: 0, right: 0, top: 0, height: hh, borderBottom: `3px double ${BRAND.ink}`, display: 'flex', alignItems: 'center', justifyContent: 'center',
+              font: `700 34px/1 ${SERIF}`, letterSpacing: 4, color: BRAND.ink, textTransform: 'uppercase' }}>{head}</div> : null}
+            {P.src ? <Pic im={{ ...P.src, look: { gray: 1, sepia: 0.35, ...(P.src.look ?? {}) } }} box={[14, hh + 14, b[2] - b[0] - 14, b[3] - b[1] - 14]} cam={cam} t={t} style={{ mixBlendMode: 'multiply' }} /> : null}
+            <div style={{ position: 'absolute', inset: 0, boxShadow: 'inset 0 0 70px rgba(90,60,20,0.35)' }} />
+          </div>
+        </div>
+        {P.text ? <Words P={P} t={t} /> : null}
+      </>
+    );
+  }
+  if (kind === 'map') {
+    const b = P.box, ib = innerOf(b, matOf(P));
+    const cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2 + (P.p.pin_dy ?? 0);
+    const pin = OUT(clamp01((t - P.dur * 0.45) / 0.3)), ring = ((t - P.dur * 0.45) % 1.1) / 1.1;
+    return (
+      <>
+        <Mat box={b} mat={matOf(P)}>
+          {P.src ? <Pic im={P.src} box={ib} cam={cam} t={t} /> : null}
+          {t > P.dur * 0.45 ? (
+            <>
+              <div style={{ position: 'absolute', left: cx - 70, top: cy - 70, width: 140, height: 140, borderRadius: '50%', border: `6px solid ${P.accent}`, opacity: (1 - ring) * 0.9, transform: `scale(${lerp(0.3, 1.5, ring)})` }} />
+              <div style={{ position: 'absolute', left: cx - 22, top: cy - 22 - lerp(80, 0, pin), width: 44, height: 44, borderRadius: '50% 50% 50% 0', background: P.accent, transform: 'rotate(-45deg)', opacity: pin, boxShadow: frameShadow(0.3) }}>
+                <div style={{ position: 'absolute', left: 14, top: 14, width: 16, height: 16, borderRadius: '50%', background: BRAND.paper2 }} />
+              </div>
+            </>
+          ) : null}
+        </Mat>
+        {P.text ? <Words P={P} t={t} /> : null}
+      </>
+    );
+  }
+  // hands: фото на столе (рамка), руки (P.cut) заходят снизу, кладут и уходят
+  const b = P.box, e = OUT(clamp01(t / 0.45)), away = IN(clamp01((t - 0.9) / 0.5));
+  return (
+    <>
+      <div style={{ position: 'absolute', inset: 0, transform: `translateY(${lerp(260, 0, e)}px) rotate(${lerp(4, -1.2, e)}deg)`, transformOrigin: '50% 60%', opacity: clamp01(t / 0.1) }}>
+        <Mat box={b} mat={matOf(P)} lift={0.6}>{P.src ? <Pic im={P.src} box={innerOf(b, matOf(P))} cam={cam} t={t} /> : null}</Mat>
+      </div>
+      {P.cut ? <Pic im={P.cut} box={[0, 0, W, H]} cam={{ cx: 0.5, cy: 0.5, z: 1 }} fit="cover" style={{ transform: `translateY(${lerp(H * 0.45, 0, e) + H * 0.6 * away}px)`, opacity: 1 - away * 0.4 }} /> : null}
+      {P.text ? <Words P={P} t={t} /> : null}
+    </>
+  );
+};
+
 const KEYS: Record<string, React.FC<KP>> = {
   slam: SlamK, gather: GatherK, ticker: TickerK, cutout: CutoutK, iris: IrisK, push: PushK, match: MatchK, panels: PanelsK,
   stack: StackK, tilt3d: Tilt3dK, screen: ScreenK, type: TypeK, inline: InlineK, count: CountK, split: SplitK,
-  compare: CompareK, loupe: LoupeK, orbit: OrbitK,
+  compare: CompareK, loupe: LoupeK, orbit: OrbitK, open: OpenK,
 };
 
 /** 26.11: фишка-подпись под рамкой (любой приём, "chip"): бумага, тушь, входит каплей 0,25 с. Место — frameChip (plans.mjs). */

@@ -117,7 +117,125 @@ def gate(S, calendar=None, stats=None):
         err.append(f'hook_text «{hook}» — не вопрос (нет ՞ или ?): первая секунда — ВОПРОС зрителю про знакомое место, не факт')
     elif k != '?' and k != kind:
         err.append(f'hook_text «{hook}» по словам — вопрос «{k}», а meta.hook_type «{kind}»')
-    return err + hook_seen_heard(S, hook) + law_final(S) + law_readable(S)
+    return err + hook_seen_heard(S, hook) + law_final(S) + law_readable(S) + law_opening(S, past) + law_pictures(S)
+
+
+# ---------- правила 7–9 (Нарек 27.11: «начало везде одинаковое… крутится одна и та же картинка»): начало, повторы, доли ----------
+OPENINGS_JSON = ROOT / 'content/remotion/openings.json'
+
+
+def _openings():
+    return json.loads(OPENINGS_JSON.read_text(encoding='utf-8'))
+
+
+def _scenes_dir():
+    return Path(os.environ.get('CHKA_SCENES') or ROOT / 'content/scenes')
+
+
+def _norm_file(f):
+    f = str((f.get('file') if isinstance(f, dict) else f) or '').strip()
+    return f[5:] if f.startswith('repo:') else f
+
+
+def plan_files(p):
+    """Все файлы картинок плана (src, src2, cut, isrc, srcs[]) без «repo:»; запись сайта — тоже файл."""
+    out = [_norm_file(p[k]) for k in ('src', 'src2', 'cut', 'isrc') if p.get(k)]
+    out += [_norm_file(x) for x in p.get('srcs') or [] if x]
+    return [f for f in out if f]
+
+
+def kind_of(f, S):
+    """Вид файла: meta.kinds[путь] или по пути (openings.json, infer); None — не узнан."""
+    kinds = (S.get('meta') or {}).get('kinds') or {}
+    for key in (f, 'repo:' + f):
+        if key in kinds:
+            return kinds[key]
+    for kind, rx in _openings()['infer']:
+        if re.search(rx, f):
+            return kind
+    return None
+
+
+def opening_of(S):
+    """Тип начала сцены: meta.opening; у старых сцен — по первому плану (open → его вид, screen → phone, split → split, иначе «рисунок:<приём>»)."""
+    m = (S.get('meta') or {}).get('opening')
+    if m:
+        return str(m).strip()
+    pl = (S.get('plans') or [None])[0]
+    if not pl:
+        return None
+    for name, d in _openings()['types'].items():
+        if d['key'] == pl.get('key') and d.get('open') == pl.get('open'):
+            return name
+    return f'рисунок:{pl.get("key")}'
+
+
+def law_opening(S, past):
+    """Правило 7: сцена объявляет meta.opening из 6 типов; первый план — именно он; тип не повторяет ни один из двух прошлых роликов."""
+    plans = S.get('plans') or []
+    if not plans:
+        return []
+    T = _openings()['types']
+    op = str((S.get('meta') or {}).get('opening') or '').strip()
+    if op not in T:
+        return [f'meta.opening «{op or "нет"}» — первый кадр объявляется одним из: {", ".join(T)} (content/remotion/openings.json). '
+                'Плашка-вопрос сверху + рисунок в рамке — не начало']
+    err, d, p0 = [], T[op], plans[0]
+    if p0.get('key') != d['key'] or (d.get('open') and p0.get('open') != d['open']):
+        err.append(f'начало «{op}»: первый план — приём «{d["key"]}»' + (f' с "open": "{d["open"]}"' if d.get('open') else '')
+                   + f', а в сцене «{p0.get("key")}»' + (f' / open «{p0.get("open")}»' if p0.get('open') else ''))
+    for f in plan_files(p0):
+        k = kind_of(f, S)
+        if k in ('prop', None):
+            continue
+        if k not in d['kinds']:
+            err.append(f'начало «{op}»: в первом плане {f} — «{k}», нужны: {", ".join(d["kinds"])} (рисованный кадр в первом плане — не начало)')
+    for r in past[-2:]:
+        sp = _scenes_dir() / f'{r["файл"]}.json'
+        if not sp.exists():
+            continue
+        try:
+            po = opening_of(json.loads(sp.read_text(encoding='utf-8')))
+        except (ValueError, OSError):
+            continue
+        if po == op:
+            err.append(f'тип начала «{op}» — как у ролика {r["дата"]} {r["файл"]} ({r["ролик"]}): среди двух прошлых он уже был — правило 7')
+    return err
+
+
+def law_pictures(S):
+    """Правила 8–9: один файл — не больше чем в 2 планах; рисованных ≤ 40 % длительности; разных архивных фото (и газет) ≥ 5."""
+    plans = S.get('plans') or []
+    if not plans:
+        return []
+    L = _openings()['limits']
+    err, uses, kinds = [], {}, {}
+    total = sum(float(p.get('dur') or 0) for p in plans) or 1.0
+    drawn = 0.0
+    for i, p in enumerate(plans, 1):
+        fs = plan_files(p)
+        for f in dict.fromkeys(fs):
+            uses.setdefault(f, []).append(i)
+        ks = []
+        for f in fs:
+            k = kinds.setdefault(f, kind_of(f, S))
+            if k not in (None, 'prop'):
+                ks.append(k)
+        if ks:
+            drawn += float(p.get('dur') or 0) * ks.count('drawn') / len(ks)
+    for f, k in kinds.items():
+        if k is None:
+            err.append(f'вид картинки {f} не определён — запишите в meta.kinds (путь → {"/".join(_openings()["kinds"])})')
+    for f, ps in uses.items():
+        if len(ps) > L['same_file_max_plans']:
+            err.append(f'один файл {f} в {len(ps)} планах ({", ".join(map(str, ps))}) — не больше {L["same_file_max_plans"]}: нужны другие архивные фото')
+    if drawn / total > L['drawn_share_max'] + 1e-9:
+        err.append(f'рисованных кадров {drawn / total:.0%} длительности ({drawn:.1f} из {total:.1f} с) — не больше {L["drawn_share_max"]:.0%}; '
+                   'остальное — архивные фото, газеты, сегодня')
+    arch = sorted(f for f, k in kinds.items() if k in ('archive', 'newspaper'))
+    if len(arch) < L['archive_min']:
+        err.append(f'разных архивных фото (и газет) {len(arch)} — нужно не меньше {L["archive_min"]}')
+    return err
 
 
 # ---------- три правила 25.11: финал, читаемость, пустота ----------
@@ -186,12 +304,17 @@ def _hit(a, b):
     return min(a[2], b[2]) - max(a[0], b[0]) > 4 and min(a[3], b[3]) - max(a[1], b[1]) > 4
 
 
+def _plate_open(p):
+    """photo-full: вопрос лежит на собственной бумажной плашке поверх фото на весь экран — так задумано (Plans.tsx, OpenK)."""
+    return p.get('key') == 'open' and p.get('open') == 'photo-full'
+
+
 def law_readable(S):
     """Правило 2: текст подписи не лежит поверх рисунка/фото (пересечение рамки картинки). Плашки в шаблоне нет — только вне рамки.
     По геометрии сцены: рамка — plan.box (или рамка приёма по умолчанию), место текста — plan.tpos (или по умолчанию)."""
     err = []
     for i, p in enumerate(S.get('plans') or []):
-        if not p.get('text'):
+        if not p.get('text') or _plate_open(p):
             continue
         box = p.get('box')
         if box == 'bleed':
@@ -219,7 +342,7 @@ def law_readable_motion(S, skip=()):
     for f in fr['frames']:
         k = f['plan']
         p = S['plans'][k - 1]
-        if k in seen or not (p.get('src') or p.get('srcs') or p.get('cut') or p.get('src2')):
+        if k in seen or _plate_open(p) or not (p.get('src') or p.get('srcs') or p.get('cut') or p.get('src2')):
             continue   # план без картинки (текст на бумаге) — как в статической проверке
         for tx in f['texts']:
             hit = next((r for r in f['pics'] if _hit(r, tx['r'])), None)

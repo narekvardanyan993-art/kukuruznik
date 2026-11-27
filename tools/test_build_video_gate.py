@@ -31,6 +31,10 @@ def setup(past=PAST):
         rows.append(r)
     vl.write_stats(rows, st)
     os.environ['CHKA_CALENDAR'], os.environ['CHKA_STATS'] = str(cal), str(st)
+    os.environ['CHKA_SCENES'] = str(TMP / 'scenes')   # прошлые сцены (для типа начала) — свои, не рабочая копия
+    (TMP / 'scenes').mkdir(exist_ok=True)
+    for f in (TMP / 'scenes').glob('*.json'):
+        f.unlink()
     return cal, st
 
 
@@ -50,12 +54,13 @@ def r6_scene():
             {'id': 'now', 'at': 5.6, 'dur': 3.0, 'caption': 'Այսօր՝ *դատարկ* տեղ', 'vo': 'Այսօր այստեղ արձան չկա։'},
             {'id': 'motto', 'at': 8.6, 'dur': 1.6, 'caption': '*Չկա*, բայց կա', 'vo': 'Չկա, բայց կա։'},
             {'id': 'here', 'at': 10.2, 'dur': 1.6, 'caption': '*chka.am*'}]},
-        'plans': [{'key': 'loupe', 'dur': 2.2, 'text': 'Լենինի արձանը *հիշո՞ւմ* ես'},
-                  {'key': 'compare', 'dur': 3.4, 'text': '1940՝ *Մերկուրովի* արձանը'},
-                  {'key': 'push', 'dur': 3.0, 'text': 'Այսօր՝ *դատարկ* տեղ'},
+        'plans': [{'key': 'open', 'open': 'photo-full', 'dur': 2.2, 'src': 'repo:work/lenin/ref/a1.jpg', 'text': 'Լենինի արձանը *հիշո՞ւմ* ես'},
+                  {'key': 'compare', 'dur': 3.4, 'tpos': 'high', 'src': 'repo:work/lenin/ref/a2.jpg', 'src2': 'repo:work/lenin/ref/a3.jpg', 'text': '1940՝ *Մերկուրովի* արձանը'},
+                  {'key': 'push', 'dur': 1.5, 'tpos': 'high', 'src': 'repo:work/lenin/ref/a4.jpg', 'text': 'Այսօր՝ *դատարկ* տեղ'},
+                  {'key': 'push', 'dur': 1.5, 'tpos': 'high', 'src': 'repo:work/lenin/ref/a5.jpg', 'text': 'Այսօր՝ *դատարկ* տեղ'},
                   {'key': 'slam', 'dur': 1.6, 'text': '*Չկա*, բայց կա'},
                   {'key': 'slam', 'dur': 1.6, 'text': '*chka.am*'}],
-        'meta': {'release': 'r6', 'format': '01', 'hook_type': 'помнишь?', 'hook_text': HOOK}})
+        'meta': {'release': 'r6', 'format': '01', 'hook_type': 'помнишь?', 'hook_text': HOOK, 'opening': 'photo-full'}})
 
 
 def has(errs, word):
@@ -553,6 +558,81 @@ def t_build_no_squeeze():
     r = subprocess.run(['node', str(ROOT / 'content/remotion/build.mjs'), str(f), '--check'], capture_output=True, text=True, cwd=ROOT,
                        env=dict(bv._env(), CHKA_LAW_OK='1'))
     assert r.returncode != 0 and 'vo.max_gap запрещён' in (r.stdout + r.stderr), (r.returncode, r.stdout[-600:])
+
+
+# ---------- 27.11: правила 7–9 — начало, повторы картинок, доля рисунков, архив ----------
+def _past_scene(name, opening=None, plans=None):
+    S = {'name': name, 'plans': plans or [{'key': 'iris', 'dur': 2, 'src': 'repo:tests/x/frames/a.webp'}]}
+    if opening:
+        S['meta'] = {'opening': opening}
+    (TMP / 'scenes' / f'{name}.json').write_text(json.dumps(S, ensure_ascii=False), encoding='utf-8')
+
+
+def t_r9_now_fails():
+    """Нынешний r9 (плашка + рисунок в рамке, один дед в 4 планах, 63 % рисунков, архива нет) — красный по каждому из правил 7–9."""
+    setup()
+    S = scene('g-r9')
+    e = bv.law_opening(S, []) + bv.law_pictures(S)
+    has(e, 'meta.opening')
+    has(e, 'один файл tests/surb-nikolay/frames/nikolay_d.webp в 4 планах')
+    has(e, 'рисованных кадров')
+    has(e, 'разных архивных фото')
+
+
+def t_opening_six_types():
+    """Каждый из шести типов с верным первым планом — зелёный; не тот приём / рисунок в первом плане / неизвестный тип — красный."""
+    setup()
+    first = {'photo-full': ({'key': 'open', 'open': 'photo-full'}, 'work/x/ref/a.jpg'),
+             'clipping': ({'key': 'open', 'open': 'clipping'}, 'work/x/ref/newspaper-1.jpg'),
+             'phone': ({'key': 'screen'}, 'content/raw/site-tour-01.mp4'),
+             'map': ({'key': 'open', 'open': 'map'}, 'work/x/ref/map-yerevan.jpg'),
+             'hands': ({'key': 'open', 'open': 'hands'}, 'work/x/ref/a.jpg'),
+             'split': ({'key': 'split'}, 'work/x/ref/a.jpg')}
+    assert len(first) >= 6
+    for op, (p, f) in first.items():
+        S = {'meta': {'opening': op}, 'plans': [dict(p, dur=2, src='repo:' + f)]}
+        assert bv.law_opening(S, []) == [], (op, bv.law_opening(S, []))
+        other = {'meta': {'opening': op}, 'plans': [{'key': 'iris', 'dur': 2, 'src': 'repo:' + f}]}
+        has(bv.law_opening(other, []), 'первый план')
+        drawn = {'meta': {'opening': op}, 'plans': [dict(p, dur=2, src='repo:tests/x/frames/a.webp')]}
+        has(bv.law_opening(drawn, []), 'рисованный кадр в первом плане')
+    has(bv.law_opening({'meta': {'opening': 'рамка'}, 'plans': [{'key': 'iris', 'dur': 2}]}, []), 'meta.opening')
+
+
+def t_opening_repeat_two_past():
+    """Тип начала как у одного из двух прошлых (объявленный или по первому плану старой сцены) — красный; у третьего назад — можно."""
+    setup()
+    r = [{'дата': '2026-11-24', 'ролик': 'r4', 'файл': 'g-r4'}, {'дата': '2026-11-25', 'ролик': 'r5', 'файл': 'g-r5'}]
+    _past_scene('g-r4', 'photo-full')
+    _past_scene('g-r5', 'clipping')
+    S = r6_scene()
+    has(bv.law_opening(S, r), 'тип начала «photo-full» — как у ролика 2026-11-24 g-r4')
+    _past_scene('g-r4', None, [{'key': 'open', 'open': 'photo-full', 'dur': 2, 'src': 'repo:work/x/ref/a.jpg'}])   # без meta — по первому плану
+    has(bv.law_opening(S, r), 'как у ролика 2026-11-24 g-r4')
+    _past_scene('g-r4', 'map')
+    _past_scene('g-r3', 'photo-full')
+    assert bv.law_opening(S, [{'дата': '2026-11-23', 'ролик': 'r3', 'файл': 'g-r3'}] + r) == []
+    _past_scene('g-r5', 'photo-full')
+    has(bv.gate(S), 'как у ролика 2026-11-25 g-r5')
+
+
+def t_pictures_rules():
+    setup()
+    assert bv.law_pictures(r6_scene()) == []
+    S = r6_scene()
+    for p in S['plans'][2:4]:
+        p['src'] = 'repo:work/lenin/ref/a1.jpg'
+    has(bv.law_pictures(S), 'один файл work/lenin/ref/a1.jpg в 3 планах')
+    S = r6_scene(); S['plans'][2]['src'] = 'repo:tests/lenin/frames/l.webp'; S['plans'][3]['src'] = 'repo:tests/lenin/frames/m.webp'
+    S['plans'][1]['dur'] = 6   # рисунки 3 из 14,4 с — зелёное; ниже — 40 %+
+    has(bv.law_pictures(S), 'разных архивных фото')
+    S = r6_scene(); S['plans'][1]['src'] = 'repo:tests/lenin/frames/l.webp'; S['plans'][1]['src2'] = 'repo:tests/lenin/frames/m.webp'
+    S['plans'][2]['src'] = 'repo:tests/lenin/frames/n.webp'
+    has(bv.law_pictures(S), 'рисованных кадров 4')
+    S = r6_scene(); S['plans'][2]['src'] = 'repo:content/out/x.jpg'
+    has(bv.law_pictures(S), 'вид картинки content/out/x.jpg не определён')
+    S['meta']['kinds'] = {'content/out/x.jpg': 'archive'}
+    assert bv.law_pictures(S) == []
 
 
 if __name__ == '__main__':
