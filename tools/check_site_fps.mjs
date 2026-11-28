@@ -53,13 +53,16 @@ export function pageDeps(root, pageRel) {
 // Отпечаток просмотрщика: страница, всё, от чего она зависит, и (на случай адресов, собранных в коде) все файлы папки frames/ здания.
 // Пути — относительно папки здания для её собственных файлов, иначе от корня: пара beta/kukuruznik ⇄ kukuruznik сравнима.
 const ICON_RE = /(^|\/)(favicon[^/]*|apple-touch-icon[^/]*|icon-\d+[^/]*|icons\/[^/]+)\.(png|ico|svg|webp)$/i;
+// 28.11: счётчик assets/chka-count.js подключён и у живых зданий, а едет с выкладкой главной; под navigator.webdriver (check_site)
+// он не грузится вовсе — на fps не влияет, значит, и в отпечаток не входит.
+const COUNTER_RE = /(^|\/)assets\/chka-count\.js$/;
 export function viewerFingerprint(root, target) {
   root = path.resolve(root);
   const dir = target.url.replace(/^\/+|\/+$/g, '');
   const page = dir ? `${dir}/index.html` : 'index.html';
   if (!isFile(path.join(root, page))) return null;
   // значки вкладки и «на экран Домой» (favicon, icon-180, icons/…) на кадр не влияют, а едут с выкладкой главной — не в отпечаток
-  const files = new Set(pageDeps(root, page).filter((f) => !ICON_RE.test(f)));
+  const files = new Set(pageDeps(root, page).filter((f) => !ICON_RE.test(f) && !COUNTER_RE.test(f)));
   const walk = (d) => { let es; try { es = fs.readdirSync(path.join(root, d), { withFileTypes: true }); } catch { return; }
     for (const e of es) { const r = `${d}/${e.name}`; if (e.isDirectory()) walk(r); else if (e.isFile()) files.add(r); } };
   walk(dir ? `${dir}/frames` : 'frames');
