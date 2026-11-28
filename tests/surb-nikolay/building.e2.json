@@ -163,6 +163,19 @@
           "video": "vid_a_coachman_rain.mp4",
           "mask": "vid_a_coachman_rain_mask.png"
          }
+        ],
+        "night": [
+         {
+          "name": "vid_a_coachman_night",
+          "rect": [
+           0.28516,
+           0.66667,
+           0.74089,
+           0.81099
+          ],
+          "video": "vid_a_coachman_night.mp4",
+          "mask": "vid_a_coachman_night_mask.png"
+         }
         ]
        }
       }
