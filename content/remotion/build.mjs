@@ -367,7 +367,7 @@ const analyzeVoice = () => {
   });
   // речь, слоги, тишина внутри — на шкале ролика
   const toT = (r, x) => r.at + (x - r.file_from) / r.tempo;
-  const speech = [], onsets = [], inside = [], cache = {};
+  const speech = [], onsets = [], inside = [], cache = {}, phraseEnds = [];
   phrases.forEach((p, k) => {
     const r = rep[k];
     cache[p.file] = cache[p.file] ?? { fine: silencesOf(p.file, -35, 0.05), long: silencesOf(p.file, -35, 0.3) };
@@ -391,6 +391,8 @@ const analyzeVoice = () => {
       if (al?.characters) al.characters.forEach((ch, k) => { if (!/\s/.test(ch) && (k === 0 || /\s/.test(al.characters[k - 1]))) st.push(al.character_start_times_seconds[k]); });
       else if (J.words) st = J.words.map((w) => w.start);
       if (st.length) { onsets.length = 0; st.forEach((x) => onsets.push(+toT(rep[0], x).toFixed(3))); wordSrc = 'with-timestamps'; }
+      // концы фраз (слово с . ։ ? ! …) — по словам ElevenLabs, не по тишине mp3: хвост слова в −35 дБ тише порога (R11: конец вопроса)
+      if (J.words) J.words.forEach((w) => { if (/[։.!?…]$/.test(w.w)) phraseEnds.push(+toT(rep[0], w.end).toFixed(3)); });
     } catch (e) { warn(`голос: ${path.relative(REPO, wf)} не читается — слова по паузам mp3`); }
   }
   const gaps = [];
@@ -401,8 +403,8 @@ const analyzeVoice = () => {
   }
   const src = [...new Set(phrases.map((p) => p.file))];
   const json = { name, voice: src.map((f) => path.relative(REPO, f)), split: whole ? 'whole' : many.length ? 'files' : cfg.cuts ? 'cuts' : 'auto', words_from: wordSrc,
-    phrases: rep, first: onsets[0] ?? null, speech, onsets, silences_inside: inside, gaps };
-  return { has: true, phrases, rep, src, json, first: onsets[0] ?? null, onsets, speech };
+    phrases: rep, first: onsets[0] ?? null, phraseEnds, speech, onsets, silences_inside: inside, gaps };
+  return { has: true, phrases, rep, src, json, first: onsets[0] ?? null, onsets, speech, phraseEnds };
 };
 const VOICE = CHECK && !V3 ? { has: false, json: null, onsets: [] } : analyzeVoice();
 
@@ -700,6 +702,26 @@ if (flag('--still')) {
   run(remotion, ['still', 'src/index.ts', 'promo', png, '--frame', String(Math.round(sec * fps)), ...common], { cwd: HERE });
   log(`кадр: ${path.relative(REPO, png)}`);
   process.exit(0);
+}
+
+// ---------- текст не вылезает: покадровая проверка по DOM браузера (пункт 1 починки монтажа, 28.11) ----------
+// В КАЖДОМ кадре (появление, удержание, исчезание) буквы внутри плашки, внутри рамок-обрезок и в безопасном кадре TikTok. Красное = сборка красная
+// (код 1, как ритм v3); --draft — предупреждения. Отчёт — content/out/<имя>-textaudit.json (его читает --publish-check). Только проверка: --text-audit.
+if (!flag('--audio-only') || flag('--text-audit')) {
+  const ta = path.join(OUT, `${name}-textaudit.json`);
+  const args = [path.join(HERE, 'audit_text.mjs'), propsFile, '--out', ta, ...(browser ? ['--browser', browser] : []), ...(opt('--audit-every') ? ['--every', opt('--audit-every')] : [])];
+  log('текст в кадре (покадрово, DOM браузера)…');
+  const r = spawnSync('node', args, { encoding: 'utf8', maxBuffer: 1 << 26 });
+  let res = null;
+  try { res = JSON.parse(fs.readFileSync(ta, 'utf8')); } catch { res = null; }
+  if (r.status === 2 || !res) { console.error(`ОШИБКА: проверка текста не отработала: ${String(r.stderr).trim().split('\n').slice(-3).join(' | ')}`); process.exit(1); }
+  if (res.verdict === 'green') log(`текст в кадре: зелёная — ${res.frames} кадров, ни одна буква не вылезает за плашку, рамку и безопасный кадр`);
+  else {
+    const lines = res.groups.map((g) => `${g.what}: «${g.s}» с ${g.from} по ${g.to} с, на ${g.over} px — плашка/окно tpos меньше, фраза короче или рамку ниже`);
+    if (V3 && !DRAFT) { console.log('ОШИБКА СБОРКИ (текст в кадре, пункт 1 починки монтажа):\n- ' + lines.join('\n- ')); process.exit(1); }
+    for (const l of lines) warn(`текст: ${l}`);
+  }
+  if (flag('--text-audit')) process.exit(res.verdict === 'green' || DRAFT ? 0 : 1);
 }
 
 const mp4 = path.join(OUT, `${name}.mp4`);

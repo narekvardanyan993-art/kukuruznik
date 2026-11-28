@@ -13,7 +13,9 @@
 //              (строкой или {type, dur, at: [x, y], dir}); "tod": true — смена времени суток (растворение можно).
 //   sfx — "none" (без звуков) или список [{at, type, gain}] вместо звуков по умолчанию; accent: true — глухой акцент (один на ролик).
 //   label / num — мелкий декор (год, место / номер); corners, particles — false, чтобы убрать.
+import { zoneOf } from './zone.mjs';
 export const W = 1080, H = 1920;
+const LABEL_H = 44;
 
 // места текста внутри зоны TikTok (zone.mjs): x 110–970 (+отступ 13), y 270–1440, на высотах 820–1440 — не правее 840
 export const TPOS = {
@@ -267,6 +269,7 @@ export const compilePlans = (S, ctx) => {
   const n = raw.length;
 
   const plans = [], events = [], facts = [], zoneItems = [], zoneCards = [];
+  const ZN = (() => { try { return zoneOf(S); } catch { return null; } })();
   raw.forEach((q, i) => {
     const K = KEYS[q.key];
     const name = `план ${i + 1} (${q.key})`;
@@ -289,9 +292,38 @@ export const compilePlans = (S, ctx) => {
     if (q.key === 'slam' && String(q.text ?? '').match(/\*[^*]+\*/)?.[0]?.split(/\s+/).length > 3) errors.push(`${name}: крупно больше 3 слов`);
     // место картинки
     if (q.key === 'open' && !OPEN_KINDS.includes(q.open)) errors.push(`${name}: open «${q.open}» — есть: ${OPEN_KINDS.join(', ')}`);
-    const box = q.box === 'bleed' || (q.key === 'open' && q.open === 'photo-full' && !q.box) ? BLEED : Array.isArray(q.box) ? q.box : (K.box ?? FRAME);
+    let box = q.box === 'bleed' || (q.key === 'open' && q.open === 'photo-full' && !q.box) ? BLEED : Array.isArray(q.box) ? q.box : (K.box ?? FRAME);
     P.box = box;
     P.bleed = box[0] <= 0 && box[2] >= W && box[1] <= 0 && box[3] >= H;
+    // 28.11, пункт 1 починки монтажа: подпись под рамкой (фишка, «до / после») лежит в безопасном кадре TikTok (низ ≤ zone.bottom).
+    // Ниже 1440 её закрывает интерфейс (имя, описание, звук). Фишка подтягивается вверх; не помещается под рамкой — рамка поджимается
+    // снизу (она и так «под обрез» в кадре, ей не важна высота); подписи «до / после» — не помещаются под рамкой, ложатся на её верхние углы.
+    if (ZN && !P.bleed && (P.src || P.srcs || P.cut)) {
+      // фишка/подпись под рамкой — в безопасном кадре (≤ lim). Не помещается — chip_y подтягивается вверх, рамка поджимается снизу;
+      // чтобы кадр не пустел (правило «пустота», порог 1/3), поджатая рамка расширяется вбок с сохранением площади — до безопасных полей
+      if (q.chip) {
+        const h = FRAME_CHIP_FONT + 26, lim = ZN.bottom - ZN.pad - 2;
+        const y = q.chip_y ?? P.box[3] + 28;
+        if (y + h > lim) {
+          if (q.chip_y !== undefined) P.p.chip_y = lim - h;
+          const nb = lim - h - (q.key === 'tilt3d' ? 48 : 24);   // низ рамки: фишка под ней; tilt3d качается — запас 48, у остальных 24 (читаемость: фишка не наезжает на фото)
+          if (nb < P.box[1] + 400) errors.push(`план ${i + 1} (${q.key}): фишка «${q.chip}» не лезет в безопасный кадр (низ ${lim}) — рамка стала бы ниже 400 px`);
+          else if (nb < P.box[3]) {
+            const [bx0, by0, bx1, by1] = P.box, area = (bx1 - bx0) * (by1 - by0), nh = nb - by0;
+            const xmin = ZN.crop[0] + (ZN.sliver ?? 48) + 25, xmax = ZN.crop[1] - (ZN.sliver ?? 48) - 25;   // боковые карточки зоны: край ≥ crop + sliver (zone.mjs)
+            const cx = (bx0 + bx1) / 2;
+            const nw = q.key === 'tilt3d' ? bx1 - bx0 : Math.min(xmax - xmin, area / nh);   // tilt3d сам раздувает картинку на ~12 % (R21) — не расширять   // рамка только растёт: прежние края остаются, где они уже шире безопасных
+            P.box = [Math.round(Math.min(bx0, Math.max(xmin, cx - nw / 2))), by0, Math.round(Math.max(bx1, Math.min(xmax, cx + nw / 2))), nb];
+            P.p.box_squeezed = true;
+            ctx.warn?.(`план ${i + 1} (${q.key}): фишка «${q.chip}» в безопасном кадре — рамка поджата до y ${nb}, шире до ${P.box[2] - P.box[0]} px (площадь сохранена)`);
+          }
+        }
+      }
+      if (q.key === 'compare' && q.labels) {
+        if (P.box[3] + 14 + LABEL_H > ZN.bottom - ZN.pad - 2) P.p.labels_in = true;   // подписи — на верхние углы рамки (Plans.tsx CompareK)
+      }
+    }
+    box = P.box;
     // рамка и тень (R16): у каждой картинки плана — паспарту и мягкая тень; "mat" можно сделать шире, но не убрать
     const pics = ['src', 'src2', 'cut', 'isrc'].filter((f) => P[f]).length + (P.srcs?.length ?? 0);
     const picOnBg = (q.key === 'slam' || q.key === 'gather') && !!P.src;   // размытая картинка фоном — без рамки

@@ -22,7 +22,7 @@ export type PlanP = {
   cam?: (number | string)[][];        // [t, cx, cy, z, кривая?] — камера главной картинки (t от начала плана)
   box: number[];                      // где лежит главная картинка [x0, y0, x1, y1] (кадр целиком = «под обрез»)
   bleed: boolean;
-  text?: { words: PWord[]; box: number[]; mode: string; size: number; big: number; color?: string };
+  text?: { words: PWord[]; box: number[]; mode: string; size: number; big: number; color?: string; fault?: number };
   decor: { corners?: number[]; label?: string; label2?: string; particles?: boolean; num?: string };
   lane?: { word: string; y: number; size: number; speed: number; o: number; dir: number };
   accent: string;
@@ -94,50 +94,69 @@ const matOf = (P: PlanP) => P.frame?.mat ?? 16;
 // ---------- слова: мелкое связующее + крупное ключевое (slam / gather / line), раскладка по строкам с подгонкой ----------
 const measure = (() => { let cv: CanvasRenderingContext2D | null = null; return (s: string, font: string) => { cv = cv ?? document.createElement('canvas').getContext('2d')!; cv.font = font; return cv.measureText(s).width; }; })();
 type Line = { words: (PWord & { k: number })[]; big: boolean; size: number; h: number };
-const layout = (tx: NonNullable<PlanP['text']>, ready: number) => {
+// 28.11, пункт 1 починки монтажа («текст вылезает за плашку»): плашка и текст считаются ВМЕСТЕ с движением слоя —
+// поля 34 / 18 px, зазоры между словами, дрейф (наезд до +7 %, подъём до 36 px) входят в расчёт, а не добавляются сверху.
+// Слово не выходит за плашку ни в одном кадре; плашка вместе с дрейфом лежит в своём окне tpos. Не помещается — дрейф слабеет (q),
+// ещё не помещается — шрифт меньше. Проверка в сборке — покадровая, по DOM: audit_text.mjs (build.mjs гонит её перед рендером).
+export const TXT = { padX: 34, padY: 18, gap: 0.14, drift: 0.07, shift: 36, qMin: 0.35, subH: 36 };
+const layout = (tx: NonNullable<PlanP['text']>, ready: number, sub: boolean) => {
   const [x0, y0, x1, y1] = tx.box; const bw = x1 - x0, bh = y1 - y0;
-  const lines: Line[] = [];
-  let cur: Line | null = null;
-  tx.words.forEach((w, k) => {
-    if (w.big) { lines.push({ words: [{ ...w, k }], big: true, size: tx.big, h: 0 }); cur = null; return; }
-    const sm = tx.size;
-    const wd = (ws: PWord[]) => measure(ws.map((q) => q.s).join(' '), `${TYPE.small.weight} ${sm}px ${TYPE.small.font}`) + (ws.some((q) => q.img) ? sm * 1.5 : 0);
-    if (cur && wd([...cur.words, w]) <= bw) cur.words.push({ ...w, k });
-    else { cur = { words: [{ ...w, k }], big: false, size: sm, h: 0 }; lines.push(cur); }
-  });
-  // крупное слово — до ширины окна; всё вместе — в высоту окна
-  for (const l of lines) if (l.big) {
-    const wd = measure(l.words[0].s, `${TYPE.big.weight} 100px ${TYPE.big.font}`) || 1;
-    l.size = Math.min(tx.big, (bw / wd) * 100 * 0.82);   // запас 18 %: слой плывёт (×1,11 и ±50 px) — буквы не уходят из зоны TikTok
-  }
-  const hOf = () => lines.reduce((a, l) => a + l.size * (l.big ? 1.02 : 1.25), 0);
-  const k = Math.min(1, bh / Math.max(1, hOf()));
-  for (const l of lines) { l.size *= k; l.h = l.size * (l.big ? 1.02 : 1.25); }
-  return { lines, total: hOf(), ready };
+  const availW = bw / (1 + TXT.drift * TXT.qMin) - 2 * TXT.padX;   // ширина строки, с которой дрейф ещё не меньше qMin
+  const lineW = (ws: PWord[], sm: number) => measure(ws.map((q) => q.s).join(' '), `${TYPE.small.weight} ${sm}px ${TYPE.small.font}`) + ws.length * 2 * TXT.gap * sm + (ws.some((q) => q.img) ? sm * 1.5 : 0);
+  const build = (k: number) => {
+    const lines: Line[] = [];
+    let cur: Line | null = null;
+    tx.words.forEach((w, i) => {
+      if (w.big) { lines.push({ words: [{ ...w, k: i }], big: true, size: tx.big, h: 0 }); cur = null; return; }
+      const sm = tx.size;
+      if (cur && lineW([...cur.words, w], sm) <= availW) cur.words.push({ ...w, k: i });
+      else { cur = { words: [{ ...w, k: i }], big: false, size: sm, h: 0 }; lines.push(cur); }
+    });
+    // крупное слово — до ширины окна (с зазорами)
+    for (const l of lines) if (l.big) {
+      const wd = measure(l.words[0].s, `${TYPE.big.weight} 100px ${TYPE.big.font}`) || 1;
+      l.size = Math.min(tx.big, availW / (wd / 100 + 2 * TXT.gap));
+    }
+    for (const l of lines) { l.size *= k; l.h = l.size * (l.big ? 1.02 : 1.25); }
+    const wMax = Math.max(...lines.map((l) => (l.big ? measure(l.words[0].s, `${TYPE.big.weight} ${l.size}px ${TYPE.big.font}`) + 2 * TXT.gap * l.size : lineW(l.words, l.size))));
+    const W = wMax + 2 * TXT.padX, H = lines.reduce((a, l) => a + l.h, 0) + 2 * TXT.padY + (sub ? TXT.subH : 0);
+    // сколько дрейфа помещается: ширина и высота окна
+    const qw = (bw / W - 1) / TXT.drift, qh = (bh - H) / (TXT.shift + TXT.drift * H);
+    return { lines, W, H, q: Math.max(0, Math.min(1, qw, qh)), k };
+  };
+  let r = build(1);
+  for (let k = 0.97; r.q < TXT.qMin && k > 0.3; k *= 0.97) r = build(k);
+  return { ...r, ready };
 };
 
 const Words: React.FC<{ P: PlanP; t: number; inline?: React.ReactNode }> = ({ P, t, inline }) => {
   const ready = useContext(FontCtx);
   const tx = P.text!;
-  const L = useMemo(() => layout(tx, ready), [tx, ready]);
+  const L = useMemo(() => layout(tx, ready, !!P.p.sub), [tx, ready, P.p.sub]);
   const [x0, y0, x1, y1] = tx.box;
   const mode = tx.mode;
   // слой текста живёт весь план: лёгкий наезд и дрейф (у референсов текст не замирает)
   // замер v3-test 18.11: дрейф 3,5 % / 10 px давал «мёртвое» удержание — теперь 7 % и 36 px, строки едут навстречу друг другу
   const u = clamp01(t / Math.max(0.3, P.dur));
-  const drift = 1 + 0.07 * u;
+  // дрейф слабеет по q (сколько помещается в окно tpos вместе с плашкой, см. layout); старт ниже на половину хода — ход симметричен вокруг окна
+  const drift = 1 + TXT.drift * L.q * u;
+  const dy = TXT.shift * L.q * (0.5 - u);
+  // само поле плана плывёт (Body: масштаб z0 → z0 + 0,04, подъём 30 px) — текст это движение гасит, иначе плашка у верха уезжает за безопасный кадр
+  const fl = P.p.float === false ? 0 : 1, uf = clamp01(t / Math.max(0.3, P.dur)), sf = (P.bleed ? 1.06 : 1) + 0.04 * uf;
+  const comp = fl ? `translate(540px, 960px) translate(0px, ${(30 * uf) / sf}px) scale(${1 / sf}) translate(-540px, -960px)` : undefined;
   const seedOf = (k: number) => { const x = Math.sin((k + 1) * 91.7 + P.i * 13.1) * 43758.5; return x - Math.floor(x); };
   // 25.11 (лист r6): плашка без слов («пустая фишка») не стоит — входит вместе с первым словом
   const w0 = Math.min(...tx.words.map((w) => w.at));
   const plq = clamp01((t - w0 + 0.04) / 0.1);
   if (plq <= 0) return null;
   return (
+    <div style={{ position: 'absolute', inset: 0, transform: comp, transformOrigin: '0 0' }}>
     <div style={{ position: 'absolute', left: x0, top: y0, width: x1 - x0, height: y1 - y0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
-      transform: `scale(${drift}) translateY(${-36 * u}px)` }}>
-      <div style={{ position: 'relative', opacity: plq, padding: '14px 34px', background: 'linear-gradient(170deg, #fffdf6 0%, #fbf6ea 60%, #f3e9d3 100%)', borderRadius: 18, boxShadow: frameShadow(0.2), border: `2px solid rgba(42, 36, 32, 0.22)`, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', maxWidth: '96%' }}>
+      transform: `translateY(${dy}px) scale(${drift})` }}>
+      <div data-plate="1" style={{ position: 'relative', opacity: plq, padding: `${TXT.padY}px ${TXT.padX}px`, background: 'linear-gradient(170deg, #fffdf6 0%, #fbf6ea 60%, #f3e9d3 100%)', borderRadius: 18, boxShadow: frameShadow(0.2), border: `2px solid rgba(42, 36, 32, 0.22)`, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', whiteSpace: 'nowrap' }}>
         {L.lines.map((l, li) => (
           <div key={li} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: l.h, whiteSpace: 'nowrap',
-            transform: `translateX(${(li % 2 ? 1 : -1) * (P.i % 2 ? -1 : 1) * 40 * (u - 0.5) * 0.5}px)` }}>
+            transform: `translateX(${(li % 2 ? 1 : -1) * (P.i % 2 ? -1 : 1) * 40 * (u - 0.5) * 0.5 * L.q}px)` }}>
             {l.words.map((w) => {
               const u = t - w.at;
               if (u < 0) return <span key={w.k} style={{ display: 'inline-block', width: 0 }} />;
@@ -145,15 +164,18 @@ const Words: React.FC<{ P: PlanP; t: number; inline?: React.ReactNode }> = ({ P,
               if (mode === 'gather') {
                 // слова врассыпную (±300 px, наклон ±8°, размытие 10 px) → слетаются за 0,3 с, задержки 0–0,08 с
                 const d = clamp01((u - seedOf(w.k) * 0.08) / 0.3), e = OUT(d);
-                const dx = (seedOf(w.k + 7) - 0.5) * 600, dy = (seedOf(w.k + 3) - 0.5) * 600, r = (seedOf(w.k + 5) - 0.5) * 16;
+                // 28.11: слова слетаются ВНУТРИ плашки (раньше ±300 px и поворот ±8° — буквы летали вне плашки и кадра): сдвиг в пределах её полей, наклон ±2°
+                const dx = (seedOf(w.k + 7) - 0.5) * 2 * (TXT.padX - 12), dy = (seedOf(w.k + 3) - 0.5) * 2 * (TXT.padY - 8), r = (seedOf(w.k + 5) - 0.5) * 4;
                 tf = `translate(${lerp(dx, 0, e)}px, ${lerp(dy, 0, e)}px) rotate(${lerp(r, 0, e)}deg)`; bl = lerp(10, 0, e); o = clamp01(d * 4);
               } else {
                 // удар: 0,18 с — масштаб 1,15 → 1, размытие 8 → 0, сдвиг 20 px (slam); мягче у подписей других приёмов
                 const dd = mode === 'slam' ? 0.18 : 0.22, e = OUT(clamp01(u / dd));
-                tf = `translateY(${lerp(20, 0, e)}px) scale(${lerp(mode === 'slam' ? 1.15 : 1.08, 1, e)})`; bl = lerp(8, 0, e); o = clamp01(u / 0.06);
+                // 28.11: слово вырастает ДО места (0,9 → 1), а не «выше места» (1,15 → 1): удар не выходит за плашку; подъём 8 px — в пределах поля
+                tf = `translateY(${lerp(8, 0, e)}px) scale(${lerp(mode === 'slam' ? 0.9 : 0.94, 1, e)})`; bl = lerp(8, 0, e); o = clamp01(u / 0.06);
               }
               const color = w.acc ? P.accent : tx.color ?? BRAND.ink;
-              const font = l.big ? `${TYPE.big.weight} ${l.size}px/1 ${TYPE.big.font}` : `${TYPE.small.weight} ${l.size}px/1.1 ${TYPE.small.font}`;
+              const fz = l.size * (tx.fault ?? 1);   // fault — ТОЛЬКО для test_textaudit.mjs: шрифт раздут после раскладки, проверка обязана покраснеть
+              const font = l.big ? `${TYPE.big.weight} ${fz}px/1 ${TYPE.big.font}` : `${TYPE.small.weight} ${fz}px/1.1 ${TYPE.small.font}`;
               return (
                 <span key={w.k} style={{ position: 'relative', display: 'inline-block', margin: `0 ${l.size * 0.14}px`, font, color, opacity: o, transform: tf, filter: bl > 0.3 ? `blur(${bl}px)` : undefined,
                   textShadow: inkShadow(l.big ? 1.4 : 1), letterSpacing: l.big ? '-0.01em' : '0' }}>
@@ -167,6 +189,7 @@ const Words: React.FC<{ P: PlanP; t: number; inline?: React.ReactNode }> = ({ P,
         ))}
         {P.p.sub ? <div style={{ font: `700 28px/1.2 ${SANS}`, color: BRAND.ink2, marginTop: 8 }}>{P.p.sub}</div> : null}
       </div>
+    </div>
     </div>
   );
 };
@@ -523,7 +546,7 @@ const CountK: React.FC<KP> = ({ P, t }) => {
             <span style={{ position: 'absolute', left: 0, right: 0, textAlign: 'center', transform: `translateY(${y}px) scaleY(${1 + 0.18 * bl / 7})`, opacity: o, filter: bl > 0.3 ? `blur(${bl}px)` : undefined }}>{s}</span>
           );
           return (
-            <span key={d} style={{ position: 'relative', display: 'inline-block', width: sz * 0.62, height: sz * 1.1, overflow: 'hidden', font: `${TYPE.count.weight} ${sz}px/1.1 ${SERIF}`, color: d >= len - 2 ? P.accent : BRAND.ink, textShadow: inkShadow(1.5) }}>
+            <span key={d} data-noaudit="1" style={{ position: 'relative', display: 'inline-block', width: sz * 0.62, height: sz * 1.1, overflow: 'hidden', font: `${TYPE.count.weight} ${sz}px/1.1 ${SERIF}`, color: d >= len - 2 ? P.accent : BRAND.ink, textShadow: inkShadow(1.5) }}>
               {roll ? <>{cell(a, -sz * 1.1 * e, 1 - e)}{cell(b, sz * 1.1 * (1 - e), e)}</> : cell(b, 0, 1)}
             </span>
           );
@@ -587,6 +610,7 @@ const CompareK: React.FC<KP> = ({ P, t }) => {
   const X = x0 + (x1 - x0) * hx, Y = y1 - (y1 - y0) * hx;
   const cam = camAt(P.cam, t);
   const [bx0, by0, bx1, by1] = P.box;
+  const lab_in = !!P.p.labels_in;   // 28.11: под рамкой подпись ушла бы ниже безопасного кадра — лежит на верхних углах рамки (низ рамки может быть ниже безопасного кадра)
   return (
     <>
       <Mat box={P.box} mat={matOf(P)}>
@@ -599,10 +623,10 @@ const CompareK: React.FC<KP> = ({ P, t }) => {
         display: 'flex', alignItems: 'center', justifyContent: 'center', font: `900 38px/1 ${SANS}`, color: BRAND.ink, transform: up ? 'rotate(90deg)' : undefined }}>‹ ›</div>
       {P.p.labels ? (
         <>
-          <div style={{ position: 'absolute', left: bx0 + 20, top: by1 + 14, background: BRAND.paper2, borderRadius: 10, padding: '6px 18px', font: `700 28px/1 ${SANS}`, color: BRAND.ink, boxShadow: frameShadow(0.2), border: `1.5px solid ${BRAND.ink}` }}>
+          <div style={{ position: 'absolute', left: bx0 + (lab_in ? matOf(P) + 14 : 20), top: lab_in ? by0 + matOf(P) + 14 : by1 + 14, background: BRAND.paper2, borderRadius: 10, padding: '6px 18px', font: `700 28px/1 ${SANS}`, color: BRAND.ink, boxShadow: frameShadow(0.2), border: `1.5px solid ${BRAND.ink}` }}>
             {P.p.labels[0]}
           </div>
-          <div style={{ position: 'absolute', right: 1080 - bx1 + 20, top: by1 + 14, background: BRAND.paper2, borderRadius: 10, padding: '6px 18px', font: `700 28px/1 ${SANS}`, color: BRAND.ink, boxShadow: frameShadow(0.2), border: `1.5px solid ${BRAND.ink}` }}>
+          <div style={{ position: 'absolute', right: 1080 - bx1 + (lab_in ? matOf(P) + 14 : 20), top: lab_in ? by0 + matOf(P) + 14 : by1 + 14, background: BRAND.paper2, borderRadius: 10, padding: '6px 18px', font: `700 28px/1 ${SANS}`, color: BRAND.ink, boxShadow: frameShadow(0.2), border: `1.5px solid ${BRAND.ink}` }}>
             {P.p.labels[1]}
           </div>
         </>
@@ -792,7 +816,7 @@ const Lane: React.FC<KP> = ({ P, t }) => {
   const L = P.lane!;
   const x0 = L.dir < 0 ? 40 : -1700;
   return (
-    <div style={{ position: 'absolute', left: x0, top: L.y - L.size * 0.55, whiteSpace: 'nowrap', font: `${TYPE.big.weight} ${L.size}px/1.1 ${SANS}`, color: BRAND.ink, opacity: L.o,
+    <div data-noaudit="1" style={{ position: 'absolute', left: x0, top: L.y - L.size * 0.55, whiteSpace: 'nowrap', font: `${TYPE.big.weight} ${L.size}px/1.1 ${SANS}`, color: BRAND.ink, opacity: L.o,
       transform: `translateX(${L.dir * L.speed * t}px)` }}>{`${L.word}   ${L.word}   ${L.word}`}</div>
   );
 };
@@ -824,7 +848,7 @@ const Body: React.FC<KP> = ({ P, t }) => {
   const z0 = P.bleed ? 1.06 : 1;   // картинка под обрез: запас масштаба, чтобы сдвиг не открыл край бумаги
   const base = fl ? `translate(540px, 960px) translate(0px, ${-30 * u}px) scale(${z0 + 0.04 * u}) translate(-540px, -960px)` : '';
   return (
-    <div style={{ position: 'absolute', inset: 0, transform: tf || undefined, transformOrigin: '0 0', opacity: o, filter: blur > 0.3 ? `blur(${blur}px)` : undefined, clipPath: clip, overflow: 'hidden' }}>
+    <div data-body="1" data-trans={tf || clip || o < 1 ? '1' : undefined} style={{ position: 'absolute', inset: 0, transform: tf || undefined, transformOrigin: '0 0', opacity: o, filter: blur > 0.3 ? `blur(${blur}px)` : undefined, clipPath: clip, overflow: 'hidden' }}>
       {P.lane ? <Lane P={P} t={t} /> : null}
       <div style={{ position: 'absolute', inset: 0, transform: base || undefined, transformOrigin: '0 0' }}>
         {K ? <K P={P} t={t} /> : null}

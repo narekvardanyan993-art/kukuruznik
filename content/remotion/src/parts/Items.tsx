@@ -339,7 +339,7 @@ export const Counter: React.FC<{ it: ItemP; T: number; fps: number }> = ({ it, T
         padding: `${fs * 0.2}px ${fs * 0.36}px`, background: paperBg, borderRadius: fs * 0.14, boxShadow: paperShadow(1 - clamp01(p)),
       }}>
         <PencilBox r={fs * 0.1} />
-        <div style={{ position: 'relative', width: fs * wch, height: fs * 1.08, overflow: 'hidden' }}>
+        <div data-noaudit="1" style={{ position: 'relative', width: fs * wch, height: fs * 1.08, overflow: 'hidden' }}>
           {digit(it.from ?? '', lerp(0, -fs * 1.1, clamp01(k)), 1 - clamp01(k))}
           {still ? null : digit(it.to ?? '', lerp(fs * 1.1, 0, k), clamp01(k * 1.5))}
         </div>

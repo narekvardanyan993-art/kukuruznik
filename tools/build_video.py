@@ -853,6 +853,20 @@ def voice_publish_errors(mp4):
     return []
 
 
+def text_publish_errors(mp4):
+    """Текст в кадре (пункт 1 починки монтажа, 28.11): покадровая проверка content/remotion/audit_text.mjs, отчёт <имя>-textaudit.json.
+    Красный отчёт — не публиковать. Отчёта нет — ошибка у роликов, где проверка уже есть в сборке (релиз r11 и дальше); старые rN без неё."""
+    mp4 = Path(mp4)
+    f = mp4.parent / f'{mp4.stem}-textaudit.json'
+    if not f.exists():
+        m = re.match(r'g-r(\d+)$', mp4.stem)
+        return [f'текст в кадре не проверен: нет {f.name} (пересобрать: python3 tools/build_video.py content/scenes/{mp4.stem}.json)'] if m and int(m.group(1)) >= 11 else []
+    R = json.loads(f.read_text(encoding='utf-8'))
+    if R.get('verdict') != 'green':
+        return [f'текст вылезает: {g["what"]} «{g["s"]}» с {g["from"]} по {g["to"]} с (на {g["over"]} px)' for g in R.get('groups', [])] or ['текст в кадре красный']
+    return []
+
+
 def main(argv):
     if '--publish-check' in argv:
         i = argv.index('--publish-check')
@@ -865,7 +879,7 @@ def main(argv):
             print('--publish-check: нужен content/out/<имя>.mp4 или content/scenes/<имя>.json', file=sys.stderr)
             return 4
         cov = argv[argv.index('--cover') + 1] if '--cover' in argv else None
-        bad = publish_check(mp4, cov) + voice_publish_errors(mp4)
+        bad = publish_check(mp4, cov) + voice_publish_errors(mp4) + text_publish_errors(mp4)
         if bad:
             print(f'СТОП: {Path(mp4).name} не публикуется — обложка / голос:', file=sys.stderr)
             for b in bad:
@@ -873,6 +887,8 @@ def main(argv):
             return 4
         print(f'обложка: зелёная — {Path(mp4).with_name(Path(mp4).stem + "-cover.jpg")} (1080×1920, первый кадр ролика = обложка)')
         print(f'голос: зелёный — {voice_path(Path(mp4).stem).name} (темп 1,000, паузы не резаны, повторов нет; тот же mp4)')
+        if (Path(mp4).parent / f'{Path(mp4).stem}-textaudit.json').exists():
+            print('текст в кадре: зелёный — ни одна буква не вылезает за плашку, рамку и безопасный кадр ни в одном кадре')
         return 0
     if '--voice-check' in argv:   # python3 tools/build_video.py --voice-check content/scenes/<имя>.json [content/out/<имя>.mp4]
         scene_p = next((a for a in argv if a.endswith('.json')), None)
@@ -920,6 +936,14 @@ def main(argv):
         print('нужен сценарий: python3 tools/build_video.py content/scenes/<имя>.json', file=sys.stderr)
         return 2
     env = _env()
+    if not any(a in argv for a in ('--gate-only', '--check', '--rhythm', '--still', '--voice-check', '--silences', '--measure')):
+        mb = sweep_stale_tmp()
+        if mb:
+            print(f'место: убраны брошенные бандлы Remotion в temp, {mb} МБ')
+        stop = need_space('сборка ролика')
+        if stop:
+            print(stop, file=sys.stderr)
+            return 8
     video = scene and not any(a in argv for a in NO_VIDEO) and '--audio-only' not in argv
     extra = []
     if video:
@@ -954,6 +978,8 @@ def main(argv):
             print(f'голос: зелёный — темп ×{rep.get("tempo")}, сдвиг кусков ≤ {rep.get("drift_max")} с, '
                   f'найден на {rep.get("found_share")} кусков, повторов нет')
     if rc == 0 and scene and not any(a in argv for a in NO_VIDEO):
+        mb = cleanup_build(S.get('name') or Path(scene).stem)
+        print(f'место: временные файлы сборки убраны, освобождено {mb} МБ; свободно {free_gb(OUT):.1f} ГБ')
         row = vl.add(scene)
         print(f'журнал роликов: {vl.stats_path()} ← {row["дата"]} {row["ролик"]} {row["файл"]} {row["формат"]} «{row["тип вопроса"]}»')
     return rc
@@ -961,5 +987,3 @@ def main(argv):
 
 if __name__ == '__main__':
     sys.exit(main(sys.argv[1:]))
-        mb = cleanup_build(S.get('name') or Path(scene).stem)
-        print(f'место: временные файлы сборки убраны, освобождено {mb} МБ; свободно {free_gb(OUT):.1f} ГБ')

@@ -4,6 +4,7 @@ import { Paper } from './parts/Paper';
 import { CardP, CardSeq } from './parts/Card';
 import { FontCtx, Item, ItemP } from './parts/Items';
 import { PlanP, PlanView } from './parts/Plans';
+import { TextAudit } from './parts/Audit';
 
 export type PromoProps = {
   fps: number; width: number; height: number; durationInFrames: number;
@@ -15,6 +16,7 @@ export type PromoProps = {
   plans?: PlanP[];         // монтаж v3 (plans.mjs): план = приём азбуки MOTION-V3 §4
   shakes: { t: number; amp: number }[];
   showSafe?: boolean;
+  audit?: boolean;         // покадровая проверка текста (audit_text.mjs); в обычном рендере выключена
   // безопасный кадр TikTok (zone.mjs): видимая ширина на высоком экране, верх и низ интерфейса, колонка кнопок
   zone?: { crop: [number, number]; top: number; bottom: number; rail: { x: number; y0: number; y1: number }; pad: number };
 };
@@ -78,7 +80,8 @@ export const Promo: React.FC<PromoProps> = (P) => {
   const sh = shakeAt(g);
   const free = P.items.filter((i) => !i.on && i.kind !== 'sfx');
   return (
-    <AbsoluteFill style={{ overflow: 'hidden' }}>
+    <AbsoluteFill data-root="1" style={{ overflow: 'hidden' }}>
+      {P.audit && fontsReady ? <TextAudit frame={g} zone={P.zone} /> : null}
       <Defs />
       <Paper paper={P.bg.paper} grid={P.bg.grid} />
       {P.plans?.length ? (

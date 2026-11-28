@@ -120,6 +120,162 @@ def voice_rules(phrases):
     return out, notes
 
 
+# ---------- словарь произношения (пункт 9 починки монтажа, 28.11) ----------
+# content/remotion/assets/pronunciation.json: как ПИСАТЬ слово для голоса, чтобы ElevenLabs читал его верно.
+# Применяется само при каждой озвучке (vo_say писать руками для чисел и адреса больше не нужно).
+PRON_FILE = os.path.join(REPO, "content", "remotion", "assets", "pronunciation.json")
+_U = {1: "մեկ", 2: "երկու", 3: "երեք", 4: "չորս", 5: "հինգ", 6: "վեց", 7: "յոթ", 8: "ութ", 9: "ինը"}
+_T = {2: "քսան", 3: "երեսուն", 4: "քառասուն", 5: "հիսուն", 6: "վաթսուն", 7: "յոթանասուն", 8: "ութսուն", 9: "իննսուն"}
+_AL = r"[Ա-Ֆա-ֆև]"
+
+
+def num_words(n):
+    """0 < n < 1 000 000 → слова восточноармянского: 1931 → «հազար ինը հարյուր երեսունմեկ». Десятки и единицы слитно."""
+    if n <= 0 or n >= 1000000:
+        raise ValueError(n)
+
+    def below100(k):
+        if k < 10:
+            return _U[k]
+        if k == 10:
+            return "տասը"
+        if k < 20:
+            return "տասն" + _U[k - 10]
+        t, u = divmod(k, 10)
+        return _T[t] + (_U[u] if u else "")
+
+    def below1000(k):
+        h, r = divmod(k, 100)
+        out = []
+        if h:
+            out.append(("" if h == 1 else _U[h] + " ") + "հարյուր")
+        if r:
+            out.append(below100(r))
+        return " ".join(out)
+
+    th, r = divmod(n, 1000)
+    out = []
+    if th:
+        out.append("հազար" if th == 1 else below1000(th) + " հազար")
+    if r:
+        out.append(below1000(r))
+    return " ".join(out)
+
+
+def with_suffix(words, suf):
+    """Слова числа + падежное окончание слитно: ...երեսուն+ին → երեսունին, ...ինը+ի → իննի, ...տասը+ին → տասին."""
+    if words.endswith("ինը"):
+        words = words[:-1] + "ն"           # ինը → ինն: իննի
+    elif words.endswith("տասը"):
+        words = words[:-1]                 # տասը → տաս(ն): с «ին» — տասին (как в r11 «2010-ին»), с «ի» — տասնի
+        words += "" if suf == "ին" else "ն"
+    return words + suf
+
+
+_NUM = re.compile(r"(?<![\d.])(\d{1,3}(?:[  ]\d{3})+|\d{1,6})(?:[-–](ին|ի|ը|ն|ից|ում|ով))?(?![\d])")
+
+
+def spell_numbers(text):
+    """Цифры в тексте голоса → слова (с окончанием, если оно после дефиса). -> (текст, [(было, стало)])."""
+    seen = []
+
+    def rep(m):
+        raw = m.group(1)
+        n = int(re.sub(r"\D", "", raw))
+        if n <= 0 or n >= 1000000:
+            return m.group(0)
+        w = num_words(n)
+        suf = m.group(2)
+        if suf in ("ին", "ի"):
+            w = with_suffix(w, suf)
+        elif suf:
+            w = w + suf
+        seen.append((m.group(0), w))
+        return w
+    return _NUM.sub(rep, text), seen
+
+
+def load_pron(path=None):
+    """Словарь: {"words": [{"written", "voice", "status": "ok|watch", "note"}]}. Нет файла — пустой."""
+    p = path or PRON_FILE
+    if not os.path.exists(p):
+        return []
+    with open(p, encoding="utf-8") as f:
+        J = json.load(f)
+    return J.get("words", [])
+
+
+def _word_re(written, stem):
+    # слово целиком по границам армянских букв; stem — ещё и с окончаниями («Էջմիածին» → «Էջմիածնին» не ловит: окончания пишут отдельной записью)
+    return re.compile(r"(?<!" + _AL + r")" + re.escape(written) + (r"" if stem else r"(?!" + _AL + r")"), re.I)
+
+
+def apply_pron(text, words=None):
+    """Подмена слов по словарю (status ok) + пометки «слово из списка наблюдения» (status watch, текст не меняется).
+    -> (текст, [строки для лога])."""
+    log = []
+    for e in sorted(load_pron() if words is None else words, key=lambda e: -len(e.get("written") or "")):   # длинные записи первыми
+        w, v = e.get("written"), e.get("voice")
+        if not w:
+            continue
+        rx = _word_re(w, e.get("stem"))
+        if not rx.search(text):
+            continue
+        if e.get("status", "ok") == "watch" or not v or v == w:
+            log.append(f"слово «{w}» в списке наблюдения (голос мог ошибаться): {e.get('note', '')}".strip())
+            continue
+        text = rx.sub(v, text)
+        log.append(f"словарь: «{w}» → «{v}»")
+    return text, log
+
+
+def pron_rules(phrases, words=None):
+    """Цифры → слова, словарь. -> (фразы, заметки). Вызывается из main() после voice_rules."""
+    out, notes = [], []
+    for p in phrases:
+        q, sp = spell_numbers(p)
+        for a, b in sp:
+            notes.append(f"число: «{a}» → «{b}»")
+        q, lg = apply_pron(q, words)
+        notes += lg
+        out.append(q)
+    return out, notes
+
+
+def pron_lint(phrases):
+    """Что в тексте голоса ещё не годится для диктора: цифры, латиница. -> список строк."""
+    bad = []
+    for p in phrases:
+        if re.search(r"\d", p):
+            bad.append(f"цифры в тексте голоса: «{p}»")
+        if re.search(r"[A-Za-z]{2,}", p):
+            bad.append(f"латиница в тексте голоса: «{p}» — записать армянскими буквами в словаре")
+    return bad
+
+
+def pron_add(spec, note=None, path=None):
+    """«слово=как писать для голоса» → запись в словаре (status ok; то же слово — обновляется). Ключ и сеть не нужны."""
+    if "=" not in spec:
+        die("формат: --pron-add 'слово=как писать для голоса'")
+    w, v = [x.strip() for x in spec.split("=", 1)]
+    if not w or not v:
+        die("и слово, и написание для голоса должны быть непустыми")
+    p = path or PRON_FILE
+    J = json.load(open(p, encoding="utf-8")) if os.path.exists(p) else {"words": []}
+    J.setdefault("words", [])
+    e = next((x for x in J["words"] if x.get("written") == w), None)
+    if e is None:
+        e = {"written": w}
+        J["words"].append(e)
+    e.update({"voice": v, "status": "ok"})
+    if note:
+        e["note"] = note
+    with open(p, "w", encoding="utf-8") as f:
+        json.dump(J, f, ensure_ascii=False, indent=2)
+        f.write("\n")
+    print(f"словарь: «{w}» → «{v}» ({os.path.relpath(p, REPO)})")
+
+
 def load_text(name, scene):
     """-> (phrases, откуда)"""
     txt = os.path.join(REPO, "content", "vo", f"{name}.txt")
@@ -412,7 +568,40 @@ def measure(mp3, n, noise=-35):
     return [round((cut[k][0] if k < len(cut) else tail) - (cut[k - 1][1] if k else head), 3) for k in range(n)]
 
 
+def phrases_from_words(wj):
+    """Фразы по словам ElevenLabs (words.json): конец фразы там, где слово кончается на ։ . ! ? …"""
+    W = json.load(open(wj, encoding="utf-8")).get("words") or []
+    ph, cur = [], []
+    for w in W:
+        cur.append(w)
+        if re.search(r"[։.!?…]$", w["w"]):
+            ph.append(cur)
+            cur = []
+    if cur:
+        ph.append(cur)
+    return ph
+
+
+def measure_words(wj, n):
+    """Длины n фраз по границам из words.json (конец последнего слова − начало первого). Нет файла или фраз не n — None."""
+    if not os.path.exists(wj):
+        return None
+    ph = phrases_from_words(wj)
+    if len(ph) != n:
+        return None
+    return [round(p[-1]["end"] - p[0]["start"], 3) for p in ph]
+
+
 # ---------- подгонка шагов ----------
+
+def step_dur(scene, i):
+    """Длина шага i: свой "dur", иначе — до начала следующего шага (последний — до конца ролика)."""
+    steps = scene["story"]["steps"]
+    if steps[i].get("dur") is not None:
+        return steps[i]["dur"]
+    end = steps[i + 1]["at"] if i + 1 < len(steps) else scene.get("dur", steps[i]["at"])
+    return round(end - steps[i]["at"], 3)
+
 
 def shift_after(scene, T, d, skip_steps):
     """Всё, что начинается около/после T, едет на d; то, что накрывает T, — растягивается на d."""
@@ -433,7 +622,7 @@ def shift_after(scene, T, d, skip_steps):
     for s in scene["story"]["steps"]:
         if id(s) not in skip_steps and s["at"] >= T - 0.011:
             s["at"] = round(s["at"] + d, 3)
-    scene["dur"] = round(scene["dur"] + d, 3)
+    scene["dur"] = round(scene.get("dur", T) + d, 3)
 
 
 def split_words(text, parts=2):
@@ -467,6 +656,9 @@ def split_step(steps, i, total):
 
 def fit(scene, lens, lead):
     steps = scene["story"]["steps"]
+    for i, st_ in enumerate(steps):     # шаги без "dur" (длина — до следующего) получают её явно, иначе не на чем считать сдвиги
+        if st_.get("dur") is None:
+            st_["dur"] = step_dur(scene, i)
     log = []
     groups = vsteps_of(steps)
     k = 0
@@ -595,8 +787,14 @@ def main():
     ap.add_argument("--models", help="для --casting: model_id через запятую")
     ap.add_argument("--transcribe", metavar="ЗВУК", help="распознать звук (mp3/wav/mp4): слова с секундами")
     ap.add_argument("--heard", metavar="ЗВУК", help="каждая фраза сценария <имя> звучит в ЗВУКЕ ровно один раз (код 3 — нет)")
+    ap.add_argument("--pron-add", metavar="СЛОВО=КАК", help="внести слово в словарь произношения (content/remotion/assets/pronunciation.json); без ключа и сети")
+    ap.add_argument("--pron-note", help="для --pron-add: что было не так (какую ошибку слышали)")
     ap.add_argument("--out", help="для --transcribe/--heard: куда записать JSON")
     a = ap.parse_args()
+
+    if a.pron_add:
+        pron_add(a.pron_add, a.pron_note)
+        return
 
     if a.transcribe or a.heard:
         try:
@@ -670,9 +868,18 @@ def main():
             scene = json.load(f)
     mp3 = os.path.join(REPO, "content", "vo", f"{a.name}.mp3")
 
+    if a.times:
+        # --times только читает лежащий mp3 и words.json: ни ключ, ни API, ни запись файлов (26.11: раньше уходил в синтез и жёг дубли)
+        if not os.path.exists(mp3):
+            die(f"нет {os.path.relpath(mp3, REPO)} — --times читает готовый голос, синтезировать не умеет")
+        print_phrase_times(scene or {}, mp3)
+        return
+
     if not a.fit_only:
         phrases, src = load_text(a.name, scene)
         phrases, notes = voice_rules(phrases)
+        phrases, pn = pron_rules(phrases)
+        notes += pn + pron_lint(phrases)
         for n_ in dict.fromkeys(notes):
             print(n_, file=sys.stderr)
         text = (" [pause] " if tag else " ").join(phrases)
@@ -730,9 +937,6 @@ def main():
             print_phrase_times(scene, mp3)
             return
 
-    if a.times:
-        print_phrase_times(scene, mp3)
-        return
     if a.no_fit:
         return
     if not scene:
@@ -741,7 +945,11 @@ def main():
     if not os.path.exists(mp3):
         die(f"нет {os.path.relpath(mp3, REPO)} — подгонять не под что")
     n = len(vsteps_of(scene["story"]["steps"]))
-    lens = measure(mp3, n)
+    lens = measure_words(mp3.replace(".mp3", "-words.json"), n)     # границы фраз — из words.json; нет их — по паузам mp3
+    if lens:
+        print(f"длины фраз: по {a.name}-words.json")
+    else:
+        lens = measure(mp3, n)
     if not lens:
         die(f"в {os.path.relpath(mp3, REPO)} пауз меньше, чем нужно для {n} фраз — подгонка невозможна (нужна пауза ≥ 0,5 с между фразами)")
     lead = (scene.get("vo") or {}).get("lead", 0.25)
