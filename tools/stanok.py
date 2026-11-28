@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Станок chka.am — конвейер и гейты движка e2 (docs/STANOK.md). Путь здания: пакет → init → intake → layers → insert → build → check → бета.
-Гейты G1, G2, G3, G5, G6, G7, G8, G9, G10, G12, G13, G14, G15, G16, G17, G18, G19, G20 + гейт пакета, паритет, сверка шоу.
+Гейты G1, G2, G3, G5, G6, G7, G8, G9, G10, G12, G13, G14, G15, G16, G17, G18, G19, G20, G21 + гейт пакета, паритет, сверка шоу.
 
   python3 tools/stanok.py check   --story surb-nikolay [--selftest]   # гейт пакета buildings-next/<slug>/ (tools/stanok_pack.py)
   python3 tools/stanok.py init    surb-nikolay [--spare] [--force]    # пакет → tests/<slug>/building.e2.json (заготовка), zones.json, work/<slug>/
@@ -995,11 +995,19 @@ def gate_g6b(site, page, chrome, frames='0', work=None, states=None):
     return probs
 
 
+LIFE_LOOP = 'life=loop'    # e2.0.32: герои живут по расписанию (ролик → рисунок → пауза). Гейты тона и видимости героя (G7 G10 G16 G17 G19)
+                           # меряют его В ИГРЕ — со старой петлёй без пауз; само расписание (паузы, варианты, не синхронно) меряет G21 без ключа.
+
+
+def life_q(query=None):
+    return '&'.join(q for q in (LIFE_LOOP, query) if q)
+
+
 def g7_run(site, page, chrome, out, frames=None, buttons=None, query=None):
     """Прогон tools/stanok_g7.mjs. Возвращает список проблем (пустой — зелёный)."""
     out = Path(out)
     args = ['node', str(ROOT / 'tools' / 'stanok_g7.mjs'), '--site', str(site), '--page', page, '--out', str(out), '--chrome', chrome]
-    for k, v in (('frames', frames), ('buttons', buttons), ('query', query)):
+    for k, v in (('frames', frames), ('buttons', buttons), ('query', life_q(query))):
         if v:
             args += ['--' + k, str(v)]
     r = run_node(args, 'G7' + (' ?' + query if query else ''))
@@ -1054,7 +1062,7 @@ def g10_run(site, page, chrome, out, frames=None, query=None, states=None):
     """Прогон tools/stanok_g10.mjs (живость и изюминки). Возвращает список проблем (пустой — зелёный)."""
     out = Path(out)
     args = ['node', str(ROOT / 'tools' / 'stanok_g10.mjs'), '--site', str(site), '--page', page, '--out', str(out), '--chrome', chrome]
-    for k, v in (('frames', frames), ('query', query), ('states', states)):
+    for k, v in (('frames', frames), ('query', life_q(query)), ('states', states)):
         if v:
             args += ['--' + k, str(v)]
     r = run_node(args, 'G10' + (' ?' + query if query else ''))
@@ -1110,7 +1118,7 @@ def g16_run(site, page, chrome, out, frames=None, query=None, tods=None, wx=None
     for fr in fl:
         o = out / ('f%s' % fr) if fr is not None and len(fl) > 1 else out
         args = ['node', str(ROOT / 'tools' / 'stanok_g16.mjs'), '--site', str(site), '--page', page, '--out', str(o), '--chrome', chrome]
-        for k, v in (('frames', fr), ('query', query), ('tods', tods), ('wx', wx), ('engine', engine)):
+        for k, v in (('frames', fr), ('query', life_q(query)), ('tods', tods), ('wx', wx), ('engine', engine)):
             if v:
                 args += ['--' + k, str(v)]
         r = run_node(args, 'G16' + (' WebKit' if engine == 'webkit' else '') + (' кадр ' + str(int(fr) + 1) if fr is not None else '') + (' ?' + query if query else ''), cap=G16_RUN_CAP_S)
@@ -1174,7 +1182,7 @@ def g17_run(site, page, chrome, out, frames=None, query=None, tods=None, parts=N
     for fr in fl:
         o = out / ('f%s' % fr) if fr is not None and len(fl) > 1 else out
         args = ['node', str(ROOT / 'tools' / 'stanok_g17.mjs'), '--site', str(site), '--page', page, '--out', str(o), '--chrome', chrome]
-        for k, v in (('frames', fr), ('query', query), ('tods', tods), ('parts', parts), ('engine', engine)):
+        for k, v in (('frames', fr), ('query', life_q(query)), ('tods', tods), ('parts', parts), ('engine', engine)):
             if v:
                 args += ['--' + k, str(v)]
         r = run_node(args, 'G17' + (' WebKit' if engine == 'webkit' else '') + (' кадр ' + str(int(fr) + 1) if fr is not None else '') + (' ?' + query if query else ''), cap=G17_RUN_CAP_S)
@@ -1246,7 +1254,7 @@ def g19_run(site, page, chrome, out, query=None, parts=None, engine=None):
     Возвращает список проблем (пустой — зелёный)."""
     out = Path(out)
     args = ['node', str(ROOT / 'tools' / 'stanok_g19.mjs'), '--site', str(site), '--page', page, '--out', str(out), '--chrome', chrome]
-    for k, v in (('query', query), ('parts', parts), ('engine', engine)):
+    for k, v in (('query', life_q(query)), ('parts', parts), ('engine', engine)):
         if v:
             args += ['--' + k, str(v)]
     r = run_node(args, 'G19' + (' WebKit' if engine == 'webkit' else '') + (' ?' + query if query else ''))
@@ -1265,6 +1273,56 @@ G19_CASES = [('break=fit-cover', 'fit', 'огромный', '?break=fit-cover �
              ('break=show-slow', 'show', 'падает FPS', '?break=show-slow — сборка шоу ночью как в e2.0.25 (×13 дня)'),
              ('break=show-ghost', 'show', 'тень здания', '?break=show-ghost — земля под снесённым ночью одним тоном (e2.0.25: «тень здания»)'),
              ('break=fail-silent', 'fail', 'не появилась', '?break=fail-silent — страница не загрузилась молча, пустой экран (до e2.0.28; отчёт 1d: «404 молча ведёт на главную»)')]
+
+
+def g21_run(site, page, chrome, out, frames=None, query=None, secs=None):
+    """Прогон tools/stanok_g21.mjs (живой слой: паузы, варианты, не синхронно, первый кадр = рисунок). БЕЗ ?life=loop — меряется
+    настоящее расписание героев. Возвращает список проблем (пустой — зелёный)."""
+    out = Path(out)
+    args = ['node', str(ROOT / 'tools' / 'stanok_g21.mjs'), '--site', str(site), '--page', page, '--out', str(out), '--chrome', chrome]
+    for k, v in (('frames', frames), ('query', query), ('secs', secs)):
+        if v:
+            args += ['--' + k, str(v)]
+    r = run_node(args, 'G21' + (' ?' + query if query else ''))
+    if r.returncode == 124:
+        return [r.stdout.strip().split('\n')[0]]
+    jp = out / 'g21.json'
+    if not jp.is_file():
+        return ['прогон G21 не дал отчёта: ' + (r.stdout + r.stderr).strip()[-300:]]
+    return json.loads(jp.read_text(encoding='utf-8'))['problems']
+
+
+def gate_g21(bdir, site, page, chrome, out, frames=None):
+    """G21 «живой слой» (docs/STANOK.md §4.6.1): (а) файлы — движение каждого ролика героя целиком внутри окна и маски (фотограф 28.11:
+    тело за краем окна, там стоит рисунок — двойник); (б) браузер — расписание: ролик → рисунок → пауза → другой вариант, не синхронно."""
+    names = [f['name'] for i, f in enumerate(read_building(bdir)[0]['frames']) if str(i) in frames.split(',')] if frames else None
+    probs, rows = stanok_actor.gate_window(bdir, names)
+    note = ' (роликов героев по окну и маске: %d' % len(rows)
+    if chrome:
+        probs += g21_run(site, page, chrome, Path(out), frames)
+        note += '; расписание в браузере: %s)' % out
+    else:
+        note += '; расписание ПРОПУЩЕНО: нет Chrome)'
+    return probs, note
+
+
+def selftest_g21(bdir, site, page, chrome):
+    res = stanok_actor.selftest_window(bdir)
+    if not chrome:
+        return res + [('G21', 'расписание в браузере ПРОПУЩЕНО: нет Chrome', None)]
+    fr = [i for i, f in enumerate(read_building(bdir)[0]['frames']) if (f.get('effects', {}).get('actors') or {}).get('list')]
+    if not fr:
+        return res + [('G21', 'у здания нет героев — самопроверка расписания ПРОПУЩЕНА', None)]
+    probs = g21_run(site, page, chrome, tempfile.mkdtemp(prefix='stanok-g21-self-'), str(fr[0]), 'break=life-loop', 45)
+    res.append(('G21', 'петля без пауз (?break=life-loop, e2.0.31)', any('пауз нет' in p for p in probs)))
+    multi = [i for i, f in enumerate(read_building(bdir)[0]['frames']) for a in (f.get('effects', {}).get('actors') or {}).get('list', [])
+             if any(isinstance(m, list) and len(m) >= 2 for k, m in a.get('media', {}).items() if k == 'day')]
+    if multi:
+        probs = g21_run(site, page, chrome, tempfile.mkdtemp(prefix='stanok-g21-self-'), str(multi[0]), 'break=life-repeat')
+        res.append(('G21', 'тот же вариант подряд (?break=life-repeat)', any('дважды подряд' in p for p in probs)))
+    else:
+        res.append(('G21', 'у здания нет героя с двумя дневными вариантами — случай «повтор» ПРОПУЩЕН', None))
+    return res
 
 
 def selftest_g19(bdir, site, page, chrome):
@@ -1580,6 +1638,9 @@ def selftest(bdir, gates, chrome, e1site=None):
     if 'G20' in gates:
         gate_clock('G20 самопроверка')
         res += selftest_g20(bdir, site, page, chrome)
+    if 'G21' in gates:
+        gate_clock('G21 самопроверка')
+        res += selftest_g21(bdir, site, page, chrome)
     if 'G12' in gates:
         gate_clock('G12 самопроверка')
         res += selftest_g12(bdir, site, page, chrome)
@@ -1854,6 +1915,11 @@ def check(bdir, gates, chrome, do_selftest, frames=None, out=None, e1site=None):
                 show('G20 WebKit', g20_run(site, page, chrome, g20out / 'webkit', engine='webkit'), ' (то же в движке Safari, iPhone 15: %s)' % (g20out / 'webkit'))
             else:
                 wk_skip.append('G20')
+    if 'G21' in gates:
+        gate_clock('G21')
+        g21out = (Path(out) / 'g21') if out else Path(tempfile.mkdtemp(prefix='stanok-g21-'))
+        probs, note = gate_g21(bdir, site, page, chrome, g21out, frames)
+        show('G21', probs, note)
     if 'G12' in gates:
         gate_clock('G12')
         if chrome:
@@ -2341,11 +2407,56 @@ def cmd_vcmp(a, b):
     return 1 if probs else 0
 
 
+MIN_FREE_GB = 10                                  # меньше свободного места — тяжёлую работу не начинаем (28.11: диск Мака переполнился)
+TMP_PREFIXES = ('stanok-', 'chka-beta-e2-', 'chka-live-e2-')   # временные папки самого станка (mkdtemp выше)
+LIGHT_CMDS = ('reap', 'status', 'init', 'vcmp', 'channel')     # лёгкие команды — без проверки места
+
+
+def sweep_stale_tmp(max_age_h=3):
+    """Убирает ТОЛЬКО свои брошенные временные папки станка (stanok-*, chka-beta-e2-*, chka-live-e2-*) старше max_age_h часов:
+    проверки с mkdtemp без --out их не удаляли. Живой прогон моложе. Возвращает (сколько папок, МБ)."""
+    import time
+    n, size = 0, 0
+    for q in Path(tempfile.gettempdir()).glob('*'):
+        if not q.name.startswith(TMP_PREFIXES) or not q.is_dir():
+            continue
+        try:
+            if time.time() - q.stat().st_mtime < max_age_h * 3600:
+                continue
+            size += sum(f.stat().st_size for f in q.rglob('*') if f.is_file())
+            shutil.rmtree(q, ignore_errors=True)
+            n += 1
+        except OSError:
+            pass
+    return n, size // 1048576
+
+
+def need_space():
+    """Текст СТОП, если на диске < MIN_FREE_GB; иначе ''."""
+    try:
+        free = shutil.disk_usage(tempfile.gettempdir()).free / 1024 ** 3
+        free = min(free, shutil.disk_usage(ROOT).free / 1024 ** 3)
+    except OSError:
+        return ''
+    if free < MIN_FREE_GB:
+        return ('СТОП: мало места — свободно %.1f ГБ, нужно не меньше %d ГБ. Станок не запускаю, чтобы не упасть посреди работы. '
+                'Освободи диск и запусти снова.' % (free, MIN_FREE_GB))
+    return ''
+
+
 def main(argv):
     if not argv or argv[0] in ('-h', '--help'):
         print(__doc__)
         return 0
     cmd, rest = argv[0], argv[1:]
+    if cmd not in LIGHT_CMDS:
+        n, mb = sweep_stale_tmp()
+        if n:
+            print('уборка: убрано %d брошенных временных папок станка, %d МБ' % (n, mb))
+        stop = need_space()
+        if stop:
+            print(stop, file=sys.stderr)
+            return 8
     opt = {}
     pos = []
     i = 0
@@ -2407,56 +2518,11 @@ def main(argv):
     elif cmd == 'live':
         return publish_live_e2(bdir, dry=bool(opt.get('dry-run')), message=opt.get('message'))
     elif cmd == 'check':
-MIN_FREE_GB = 10                                  # меньше свободного места — тяжёлую работу не начинаем (28.11: диск Мака переполнился)
-TMP_PREFIXES = ('stanok-', 'chka-beta-e2-', 'chka-live-e2-')   # временные папки самого станка (mkdtemp выше)
-LIGHT_CMDS = ('reap', 'status', 'init', 'vcmp', 'channel')     # лёгкие команды — без проверки места
-
-
-def sweep_stale_tmp(max_age_h=3):
-    """Убирает ТОЛЬКО свои брошенные временные папки станка (stanok-*, chka-beta-e2-*, chka-live-e2-*) старше max_age_h часов:
-    проверки с mkdtemp без --out их не удаляли. Живой прогон моложе. Возвращает (сколько папок, МБ)."""
-    import time
-    n, size = 0, 0
-    for q in Path(tempfile.gettempdir()).glob('*'):
-        if not q.name.startswith(TMP_PREFIXES) or not q.is_dir():
-            continue
-        try:
-            if time.time() - q.stat().st_mtime < max_age_h * 3600:
-                continue
-            size += sum(f.stat().st_size for f in q.rglob('*') if f.is_file())
-            shutil.rmtree(q, ignore_errors=True)
-            n += 1
-        except OSError:
-            pass
-    return n, size // 1048576
-
-
-def need_space():
-    """Текст СТОП, если на диске < MIN_FREE_GB; иначе ''."""
-    try:
-        free = shutil.disk_usage(tempfile.gettempdir()).free / 1024 ** 3
-        free = min(free, shutil.disk_usage(ROOT).free / 1024 ** 3)
-    except OSError:
-        return ''
-    if free < MIN_FREE_GB:
-        return ('СТОП: мало места — свободно %.1f ГБ, нужно не меньше %d ГБ. Станок не запускаю, чтобы не упасть посреди работы. '
-                'Освободи диск и запусти снова.' % (free, MIN_FREE_GB))
-    return ''
-
-
-        gates = opt.get('gate', 'G1,G2,G3,G5,G6,G7,G8,G9,G10,G12,G13,G14,G15,G16,G17,G18,G19,G20').split(',')
+        gates = opt.get('gate', 'G1,G2,G3,G5,G6,G7,G8,G9,G10,G12,G13,G14,G15,G16,G17,G18,G19,G20,G21').split(',')
         return check(bdir, gates, chrome, bool(opt.get('selftest')), opt.get('frames'), opt.get('out'), opt.get('e1site'))
     elif cmd == 'parity':
         return parity(bdir, opt.get('out', tempfile.mkdtemp(prefix='stanok-parity-')), chrome, opt.get('frames'), opt.get('states', 'day,sunset,night,rain,snow'),
                       float(opt['delta']) if 'delta' in opt else None, float(opt['share']) if 'share' in opt else None, opt.get('tilts', 'L,C,R'),
-    if cmd not in LIGHT_CMDS:
-        n, mb = sweep_stale_tmp()
-        if n:
-            print('уборка: убрано %d брошенных временных папок станка, %d МБ' % (n, mb))
-        stop = need_space()
-        if stop:
-            print(stop, file=sys.stderr)
-            return 8
                       sky=opt.get('sky') == '1', settle=opt.get('settle'))
     elif cmd == 'showcmp':
         return show_parity(bdir, opt.get('out', tempfile.mkdtemp(prefix='stanok-show-')), chrome, opt.get('frames'))

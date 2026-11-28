@@ -136,16 +136,49 @@
           ],
           "video": "vid_a_coachman.mp4",
           "mask": "vid_a_coachman_mask.png"
+         },
+         {
+          "name": "vid_a_coachman_b",
+          "rect": [
+           0.28516,
+           0.66667,
+           0.74089,
+           0.81099
+          ],
+          "video": "vid_a_coachman_b.mp4",
+          "mask": "vid_a_coachman_b_mask.png"
+         },
+         {
+          "name": "vid_a_coachman_c",
+          "rect": [
+           0.28516,
+           0.66667,
+           0.74089,
+           0.81099
+          ],
+          "video": "vid_a_coachman_c.mp4",
+          "mask": "vid_a_coachman_c_mask.png"
+         },
+         {
+          "name": "vid_a_coachman_d",
+          "rect": [
+           0.28516,
+           0.66667,
+           0.74089,
+           0.81099
+          ],
+          "video": "vid_a_coachman_d.mp4",
+          "mask": "vid_a_coachman_d_mask.png"
          }
         ],
         "snow": [
          {
           "name": "vid_a_coachman_snow",
           "rect": [
-           0.28516,
-           0.66667,
-           0.74089,
-           0.81099
+           0.2474,
+           0.64469,
+           0.79427,
+           0.81758
           ],
           "video": "vid_a_coachman_snow.mp4",
           "mask": "vid_a_coachman_snow_mask.png"
@@ -155,10 +188,10 @@
          {
           "name": "vid_a_coachman_rain",
           "rect": [
-           0.28516,
-           0.66667,
-           0.74089,
-           0.81099
+           0.2474,
+           0.64469,
+           0.79427,
+           0.81758
           ],
           "video": "vid_a_coachman_rain.mp4",
           "mask": "vid_a_coachman_rain_mask.png"
@@ -175,6 +208,31 @@
           ],
           "video": "vid_a_coachman_night.mp4",
           "mask": "vid_a_coachman_night_mask.png"
+         }
+        ]
+       }
+      },
+      {
+       "id": "a-dog",
+       "emotion": false,
+       "rect": [
+        0.0,
+        0.84249,
+        0.33333,
+        0.94799
+       ],
+       "media": {
+        "day": [
+         {
+          "name": "vid_a_dog_g76",
+          "rect": [
+           0.0,
+           0.84249,
+           0.33333,
+           0.94799
+          ],
+          "video": "vid_a_dog_g76.mp4",
+          "mask": "vid_a_dog_g76_mask.png"
          }
         ]
        }

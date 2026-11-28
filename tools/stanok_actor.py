@@ -608,6 +608,9 @@ def actor(bdir, name, clip_path, window, aid, slot='day', vname=None, back_path=
         seq = [('o', k) for k in range(k_end + 1)] + [None] * int(round(away * fps)) + [('r', k) for k in range(len(HB.WG))]
         hard = np.max(np.stack([H.AL[k] for k in range(k_end + 1)] + HB.AL), 0) > 0.3
     rep['frames'], rep['len_s'] = len(seq), round(len(seq) / fps, 3)
+    if kind == 'hero':                                            # G21 при приёме: движение героя целиком внутри окна (фотограф 28.11)
+        p, rep['window_motion'] = window_motion(clip, None, free)
+        probs += p
     rep['problems'] = probs
     if probs:
         raise ActorError('герой «%s», кадр %s — гейты красные, ничего не записано:\n   - %s' % (aid, name, '\n   - '.join(probs)), who)
@@ -1189,6 +1192,110 @@ def gate_timing(bdir, frames=None, cfg=None):
                         if abs(mw / mh - vi['size'][0] / vi['size'][1]) > 0.02:
                             probs.append('кадр %s, герой «%s»: маска %s (%d×%d) не того соотношения, что ролик (%d×%d)' % (nm, a.get('id'), q['mask'], mw, mh, vi['size'][0], vi['size'][1]))
     return probs, n
+
+
+WIN_MOVE_THR = 40       # G21: точка «движется» — серый (размытый 5×5) отличается от первого кадра ролика больше чем на столько уровней
+WIN_PART_MIN = 0.01     # G21: движение считается частью героя, если связное пятно ≥ 1 % окна (штрихи Veo, капли, шум — мельче)
+WIN_EDGE_RUN = 0.05     # G21: пятно движения лежит на крае окна сплошным отрезком ≥ 5 % стороны — герой продолжается за окном (фотограф 28.11: 28 %)
+WIN_EDGE_BAND = 0.03    # G21: полоса края окна, доля высоты окна
+WIN_OUT_MAX = 0.10      # G21: у пятна движения вне маски (маска < 0,5) не больше 10 % точек — иначе маска режет движение (двойник)
+
+
+def window_motion(clip, mask=None, free=(False, False, False, False)):
+    """G21 «движение героя целиком внутри окна и маски» (отзыв Нарека 28.11: фотограф наклоняется, а его верх остаётся на месте — тело
+    ходит за краем окна, там стоит рисунок). clip — кадры ролика героя (BGR, окно целиком), mask — маска 0..1 размера кадра или None,
+    free — стороны окна, прижатые к краю кадра (там продолжение не видно). Возвращает (проблемы, числа)."""
+    H, W = clip[0].shape[:2]
+    G = np.stack([cv2.GaussianBlur(cv2.cvtColor(f, cv2.COLOR_BGR2GRAY), (5, 5), 0) for f in clip[::2]]).astype(F32)
+    mv = (np.abs(G - G[0]).max(0) > WIN_MOVE_THR).astype(np.uint8)
+    mv = cv2.morphologyEx(mv, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))
+    n, lab, stats, _ = cv2.connectedComponentsWithStats(mv, 8)
+    big = np.zeros((H, W), bool)
+    parts = [i for i in range(1, n) if stats[i, 4] >= WIN_PART_MIN * H * W]
+    for i in parts:
+        big |= lab == i
+    b = max(3, int(round(WIN_EDGE_BAND * H)))
+
+    def run(v):
+        best = cur = 0
+        for x in v:
+            cur = cur + 1 if x else 0
+            best = max(best, cur)
+        return best / max(1, len(v))
+    sides = {'слева': (big[:, :b].any(1), free[0]), 'сверху': (big[:b].any(0), free[1]), 'справа': (big[:, -b:].any(1), free[2]), 'снизу': (big[-b:].any(0), free[3])}
+    num = {'move': round(float(big.mean()), 4), 'edge': {k: round(run(v), 3) for k, (v, _) in sides.items()}}
+    if big.any():
+        yy, xx = np.where(big)
+        num['box'] = [int(xx.min()), int(yy.min()), int(xx.max()) + 1, int(yy.max()) + 1]
+        num['row'] = int(big.sum(1).argmax())                         # строка, где пятно движения шире всего
+    probs = []
+    for k, (v, fr) in sides.items():
+        if not fr and num['edge'][k] >= WIN_EDGE_RUN:
+            probs.append('движение героя упирается в край окна %s (сплошь %.0f %% стороны, можно < %.0f %%) — герой продолжается за окном, '
+                         'там стоит рисунок: двойник. Окно — по полному размаху движения (новый вход Veo во весь рост), не уже'
+                         % (k, 100 * num['edge'][k], 100 * WIN_EDGE_RUN))
+    if mask is not None and parts:
+        outs = []
+        for i in parts:
+            q = lab == i
+            outs.append(float((mask[q] < 0.5).mean()))
+        num['out'] = round(max(outs), 3)
+        if num['out'] > WIN_OUT_MAX:
+            probs.append('маска режет движение: %.0f %% точек движущегося пятна вне маски (можно ≤ %.0f %%) — там виден неподвижный рисунок'
+                         % (100 * num['out'], 100 * WIN_OUT_MAX))
+    return probs, num
+
+
+def gate_window(bdir, frames=None, cfg=None):
+    """G21 (файлы): каждый ролик героя в frames/ — движение целиком внутри окна и маски (window_motion). Возвращает (проблемы, строки)."""
+    cfg = cfg or load_cfg(bdir)[0]
+    fdir = si.frames_dir(bdir)
+    probs, rows = [], []
+    for f in cfg.get('frames', []):
+        nm = f.get('name')
+        if frames and nm not in frames:
+            continue
+        for a in ((f.get('effects') or {}).get('actors') or {}).get('list', []):
+            for sl, m in (a.get('media') or {}).items():
+                for q in ([m] if isinstance(m, dict) else (m if isinstance(m, list) else [])):
+                    if not q.get('video') or not (fdir / q['video']).is_file():
+                        continue
+                    clip, _ = read_clip(fdir / q['video'], None, 'G21')
+                    H, W = clip[0].shape[:2]
+                    mk = None
+                    if q.get('mask') and (fdir / q['mask']).is_file():
+                        mk = np.array(Image.open(fdir / q['mask']).convert('L').resize((W, H), Image.BILINEAR)).astype(F32) / 255
+                    r = q.get('rect') or a.get('rect')
+                    free = (r[0] <= 0.001, r[1] <= 0.001, r[2] >= 0.999, r[3] >= 0.999)
+                    p, num = window_motion(clip, mk, free)
+                    rows.append(dict(num, frame=nm, actor=a.get('id'), slot=sl, name=q.get('name')))
+                    probs += ['кадр %s, герой «%s», %s (%s): %s' % (nm, a.get('id'), sl, q.get('name'), x) for x in p]
+    return probs, rows
+
+
+def selftest_window(bdir):
+    """Красные случаи G21 без браузера: (1) окно режет героя — ролик, где движущееся пятно уходит за верх окна (верхняя половина
+    настоящего ролика здания, сдвинутая вверх: пятно ложится на край); (2) маска режет движение — маска обнулена на половине окна."""
+    cfg = load_cfg(bdir)[0]
+    fdir = si.frames_dir(bdir)
+    for f in cfg.get('frames', []):
+        for a in ((f.get('effects') or {}).get('actors') or {}).get('list', []):
+            q = next((v for v in (a.get('media') or {}).get('day') or [] if isinstance(v, dict) and v.get('video')), None)
+            if not q or not (fdir / q['video']).is_file():
+                continue
+            clip, _ = read_clip(fdir / q['video'], None, 'G21')
+            H, W = clip[0].shape[:2]
+            num = window_motion(clip, None)[1]
+            if not num.get('box'):
+                continue
+            top = num['row']                                          # всё, что выше самой широкой строки движения, уходит за окно
+            cut = [np.ascontiguousarray(x[top:]) for x in clip]       # кадр начинается с верха движения — герой «за окном» сверху
+            res = [('G21', 'окно режет героя сверху (ролик %s обрезан по самой широкой строке движения)' % q['name'], any('край окна сверху' in p for p in window_motion(cut, None)[0]))]
+            mk = np.ones((H, W), F32)
+            mk[:, : W // 2] = 0
+            res.append(('G21', 'маска обнулена на левой половине окна (%s)' % q['name'], any('маска режет' in p for p in window_motion(clip, mk)[0])))
+            return res
+    return [('G21', 'у здания нет роликов героев — самопроверка ПРОПУЩЕНА', None)]
 
 
 def selftest_timing(bdir):

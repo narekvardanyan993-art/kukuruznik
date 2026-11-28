@@ -1,7 +1,7 @@
-/* chka.am — движок e2 e2.0.31. СОБРАННЫЙ ФАЙЛ: не править. Исходники — e2/src/, сборка — tools/build_engine.py. */
+/* chka.am — движок e2 e2.0.32. СОБРАННЫЙ ФАЙЛ: не править. Исходники — e2/src/, сборка — tools/build_engine.py. */
 (function () {
 'use strict';
-var E2 = { version: 'e2.0.31', fx: [], effect: function (e) { E2.fx.push(e); return e; } };
+var E2 = { version: 'e2.0.32', fx: [], effect: function (e) { E2.fx.push(e); return e; } };
 window.E2 = E2;
 
 // ===== core/util.js =====
@@ -1924,7 +1924,14 @@ E2.effect({
 // Условие (слот): дождь или снег (если на кадре есть погода) → ночь (ночной рисунок лёг больше чем наполовину) → день; закат берёт дневные
 // ролики. Ночь без своего ночного ролика (нет media.night или "drawing") — тот же дневной ролик в ночном тоне (e2.0.25: герой ночью живёт,
 // непрозрачно — compose); до e2.0.25 «drawing» значил «герой = ночной рисунок, неподвижен» (?break=actors-nightdrawing).
-// Несколько роликов в слоте — по концу ролика следующий (случайный по часам движка, другой); один — по кругу. Смена — мягкая (fadeS).
+// ЖИВОЙ СЛОЙ (e2.0.32, отзыв Нарека 28.11 «у фаэтонщика одна и та же петля по кругу — глаз устаёт», docs/STANOK.md §4.6.1): герой не крутит
+// петлю. Расписание: ролик один раз → возврат в рисунок (последний кадр петли = рисунок, вес мягко гаснет) → пауза случайной длины REST_S →
+// следующий вариант слота (случайный по часам движка, не тот же подряд; один вариант — он же после паузы). Первый выход — после своей
+// задержки FIRST_S (у каждого героя кадра своя: герои не синхронны; первый кадр здания = рисунок, как и раньше). Смена условия
+// (дождь, снег, ночь) и тап — ролик сразу. ?life=loop — старое (петля без пауз, e2.0.31): так гейты тона и видимости (G7 G10 G16 G17 G19)
+// меряют героя в игре; расписание меряет G21 без этого ключа. ?break=life-loop — то же как красный случай G21 «пауз нет»;
+// ?break=life-repeat — тот же вариант подряд (красный случай G21 «повтор»).
+// Смена ролика и условия — мягкая (fadeS).
 // Время ролика — от часов движка: в проверках (?vt=1) ролик не играет сам, а ставится на свой момент (G6, G10); __e2.fx('actors').pending
 // говорит, сколько роликов ещё не встали на нужный кадр.
 // ?off=actors — героев нет (рисунок как есть); ?break=actors-sunset — герои гаснут на закате (старая ошибка e1: «актёр пропал на «Закате»»,
@@ -1934,6 +1941,9 @@ E2.effect({
 E2.effect({
   name: 'actors',
   low: 'on',            // изюминки отключаются последними (§5.1)
+  REST_S: [3, 11],      // пауза героя в рисунке между роликами, секунд (случайно по часам движка, своя у каждого выхода)
+  FIRST_S: [0.6, 5],    // первый выход героя после показа кадра — своя задержка у каждого героя (не синхронно)
+  loopMode: function () { return E2.query('life') === 'loop' || E2.brk('life-loop'); },
   RELIGHT: [24, 64],    // отличие ролика от дневного рисунка (0..255, наибольший канал): ниже — тон «отличием» (дождь, блики), выше — пиксель ролика в тоне версии (силуэт сдвинулся; e2.0.20)
   init: function (cfg) {
     this.C = cfg.effects.actors;
@@ -2092,16 +2102,19 @@ E2.effect({
     }
     return p;
   },
-  start: function (A, V, st) {
+  start: function (A, V, st, at) {   // at — момент выхода по часам движка (конец паузы), если его заметили позже (ролик догружался)
     if (A.cur === V) return;
-    var now = E2.Clock.now();
+    var now = at === undefined ? E2.Clock.now() : Math.min(at, E2.Clock.now());
+    if (A.prev === V) { A.prev = null; A.pw = 0; }     // тот же ролик ещё гаснет после паузы-нуля — не держать его дважды
     if (A.cur && A.cw > 0.01) { if (A.prev && A.prev !== A.cur) this.stopVid(A.prev); A.prev = A.cur; A.pw0 = A.cw; A.tp = now; } else if (A.cur) this.stopVid(A.cur);
-    A.cur = V; A.cw = 0; A.tc = now; V.t0 = now; V.ended = false; V.vT = -1; V.want = -1;
+    A.cur = V; A.cw = 0; A.tc = now; V.t0 = now; V.ended = false; V.endAt = 0; V.vT = -1; V.want = -1;
+    A.phase = 'play'; A.lastV = V; A.plays = (A.plays || 0) + 1;
     if (V.vid && !E2.Clock.virtual) { try { V.vid.currentTime = 0; } catch (e) {} }
     st.dirty = true;
   },
   stopVid: function (V) { if (V && V.vid && !V.vid.paused) { try { V.vid.pause(); } catch (e) {} } },
   pick: function (A, pool, st, avoid) {   // следующий ролик слота: случайный по часам движка, по возможности другой
+    if (E2.brk('life-repeat')) avoid = null;      // красный случай G21: тот же вариант подряд
     var c = pool.length > 1 && avoid ? pool.filter(function (V) { return V !== avoid; }) : pool;
     A.n++;
     return c[Math.floor(E2.hash(st.idx * 131 + A.k, A.n) * c.length) % c.length];
@@ -2133,15 +2146,45 @@ E2.effect({
     if (off !== st.off) { st.off = off; st.dirty = true; }
     var slot = this.slotNow(f), mute = st.showMute || 0;
     st.pending = 0;
+    var loopMode = this.loopMode();
+    function rest(A, ms, at) {                     // возврат в рисунок: ролик мягко гаснет (его последний кадр = рисунок), пауза до restTo
+      at = at === undefined ? now : at;            // от момента конца ролика по часам движка, а не от шага, где конец заметили (G6:
+      if (A.cur) { if (A.prev && A.prev !== A.cur) self.stopVid(A.prev); A.prev = A.cur; A.pw0 = A.cw; A.tp = at; A.cur = null; A.cw = 0; }   // ролик мог догрузиться позже)
+      A.phase = 'rest'; A.restTo = at + ms; A.rests = (A.rests || 0) + 1;
+    }
+    function span(q, k) { return (q[0] + (q[1] - q[0]) * k) * 1000; }
     st.actors.forEach(function (A) {
       if (slot !== A.slot) {                       // условие сменилось — новый ролик слота (старый мягко гаснет)
+        var first = A.slot === null;
         A.slot = slot; A.pool = self.poolOf(A, slot);
-        if (A.pool.length) self.start(A, self.pick(A, A.pool, st, null), st);
-        else if (A.cur) { A.prev = A.cur; A.pw0 = A.cw; A.tp = now; A.cur = null; A.cw = 0; }
+        if (!A.pool.length) rest(A, 0);
+        else if (first && !loopMode) rest(A, span(self.FIRST_S, E2.hash(st.idx * 131 + A.k, 7919)));   // первый выход — после своей задержки
+        else self.start(A, self.pick(A, A.pool, st, null), st);
       }
       if (A.want) { var wv = A.want; A.want = null; if (!wv.bad) { self.start(A, wv, st); A.tapOn = true; } }
       var V = A.cur;
-      if (V && V.ended && (A.pool.length > 1 || A.tapOn)) { A.tapOn = false; if (A.pool.length) self.start(A, self.pick(A, A.pool, st, V), st); }
+      if (loopMode) {
+        if (V && V.ended && (A.pool.length > 1 || A.tapOn)) {
+          A.tapOn = false;
+          // стык двух петель: последний кадр старой = рисунок = первый кадр новой — смена сразу, без затухания (иначе герой полсекунды
+          // «полупрозрачный»: вес нового ролика 0,2 — G10 «пропала»)
+          if (A.pool.length) { self.start(A, self.pick(A, A.pool, st, V), st, Math.min(now, V.endAt || now)); A.tc -= C.fadeS * 1000; if (A.prev === V) { self.stopVid(V); A.prev = null; A.pw = 0; } }
+        }
+      } else {
+        // конец → пауза → выход — за один проход (G6: перерисовка того же момента состояние не меняет; конец, замеченный поздно,
+        // кладётся на свой момент по часам движка: endAt, restTo)
+        for (var it = 0; it < 6; it++) {
+          V = A.cur;
+          if (V && V.ended) {                      // ролик кончился → в рисунок, пауза случайной длины
+            A.tapOn = false;
+            rest(A, span(self.REST_S, E2.hash(st.idx * 131 + A.k + 17, A.n + 1)), Math.min(now, V.endAt || now));
+            continue;
+          }
+          if (!V && A.phase === 'rest' && A.pool.length && now >= A.restTo) self.start(A, self.pick(A, A.pool, st, A.lastV), st, A.restTo);
+          break;
+        }
+        V = A.cur;
+      }
       var k = self.reduced ? 0 : 1;
       if (E2.brk('actors-sunset') && tod) k *= 1 - tod.state.sun;
       k *= 1 - mute * (A.cfg.underShow === false ? 0 : 1);
@@ -2163,12 +2206,16 @@ E2.effect({
     V.seen = now;
     if (!vd) return;
     if (w <= 0.002 && V !== A.cur) { this.stopVid(V); return; }
-    var dur = vd.duration, loop = A.pool.length <= 1 && !A.tapOn;
+    var dur = vd.duration, loop = this.loopMode() && A.pool.length <= 1 && !A.tapOn;   // живой слой: ролик идёт один раз (петля — только ?life=loop)
     var frozen = E2.brk('actors-wxfreeze') && (slot === 'rain' || slot === 'snow');
     if (E2.Clock.virtual) {
       if (!(vd.readyState >= 1) || !(dur > 0)) { st.pending++; return; }
       var tt = frozen ? 0 : (now - V.t0) / 1000;
-      if (!loop && tt >= dur - 0.05) { V.ended = true; tt = dur - 0.05; }
+      if (!loop && tt >= dur - 0.05) {
+        // конец замечен только сейчас (ролик догрузился) — состояние героя сменится на следующей перерисовке: проверки ждут (pending)
+        if (!V.ended) { V.endAt = V.t0 + (dur - 0.05) * 1000; if (V === A.cur) { st.pending++; st.dirty = true; } }
+        V.ended = true; tt = dur - 0.05;
+      }
       if (loop) tt = tt % Math.max(0.1, dur - 0.05);
       tt = Math.round(tt * 30) / 30;
       // новая перемотка — только когда прежняя закончилась: длинный advance() идёт без событий браузера, и перематывать на каждом шаге
@@ -2181,7 +2228,7 @@ E2.effect({
     vd.loop = loop;
     if (frozen) { this.stopVid(V); return; }
     if (vd.paused && !V.ended) { var pr = vd.play(); if (pr && pr.catch) pr.catch(function () {}); }
-    if (!loop && (vd.ended || (dur > 0 && vd.currentTime >= dur - 0.06))) V.ended = true;
+    if (!loop && now - V.t0 > 500 && (vd.ended || (dur > 0 && vd.currentTime >= dur - 0.06))) { V.ended = true; V.endAt = now; }   // 0,5 с — перемотка на 0 после повтора ещё идёт
     if (vd.readyState >= 2 && !vd.seeking && vd.currentTime !== V.vT) this.grab(V, st, vd.currentTime);
   },
   grab: function (V, st, t) {
@@ -2290,7 +2337,8 @@ E2.effect({
         }
         return { id: c.id, emotion: c.emotion, rect: c.rect, hit: c.hit || null, figure: fig, pts: pts, slot: A.slot,
           cur: A.cur ? A.cur.cfg.name : null, kind: A.cur ? (A.cur.cfg.video ? 'clip' : 'image') : (A.slot === 'night' && c.media.day && (c.media.night === undefined || c.media.night === 'drawing') && E2.brk('actors-nightdrawing') ? 'drawing' : 'none'),
-          w: +(A.cw || 0).toFixed(3), vT: A.cur ? A.cur.vT : null, tap: !!A.tapOn, pool: A.pool.map(function (V) { return V.cfg.name; }) };
+          w: +(A.cw || 0).toFixed(3), vT: A.cur ? A.cur.vT : null, tap: !!A.tapOn, pool: A.pool.map(function (V) { return V.cfg.name; }),
+          phase: A.phase || null, restTo: A.restTo === undefined ? null : A.restTo, plays: A.plays || 0, rests: A.rests || 0, last: A.lastV ? A.lastV.cfg.name : null };
       })
     };
   }
