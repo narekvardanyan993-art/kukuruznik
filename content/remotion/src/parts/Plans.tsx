@@ -9,7 +9,7 @@ import { keyed } from './Card';
 // @ts-ignore — геометрия шаблона одна на сборку и проверки (plans.mjs)
 import { CHIP_FONT, FRAME_CHIP_FONT, frameChip, splitChip } from '../../plans.mjs';
 import { FontCtx } from './Items';
-import { AccentBar, AccentDisc, BRAND, Corners, Label, Particles, SANS, SERIF, TYPE, Underline, frameShadow, inkShadow } from './brand';
+import { AccentBar, AccentDisc, BRAND, CORNER_GAP, Corners, FRAME_R, Label, Particles, SANS, SERIF, TYPE, Underline, frameShadow, inkShadow, innerR } from './brand';
 
 export type PImg = { path: string; w: number; h: number; kind?: 'image' | 'seq'; frames?: number; fps?: number; look?: { sepia?: number; gray?: number; dim?: number; blur?: number };
   under?: PImg; blend?: string };   // слой станка поверх подложки: снег (_snow — белое на чёрном) = {"file": …_snow, "under": …день, "blend": "screen"}
@@ -23,10 +23,11 @@ export type PlanP = {
   box: number[];                      // где лежит главная картинка [x0, y0, x1, y1] (кадр целиком = «под обрез»)
   bleed: boolean;
   text?: { words: PWord[]; box: number[]; mode: string; size: number; big: number; color?: string; fault?: number };
-  decor: { corners?: number[]; label?: string; label2?: string; particles?: boolean; num?: string };
+  decor: { corners?: number[]; tiltCorners?: boolean; label?: string; label2?: string; particles?: boolean; num?: string };
   lane?: { word: string; y: number; size: number; speed: number; o: number; dir: number };
   accent: string;
   frame?: { mat: number; radius: number };   // паспарту и скругление рамки (plans.mjs, R16)
+  frame_fault?: 'mat' | 'radius' | 'gap' | 'corner';   // ТОЛЬКО для test_textaudit.mjs: рамку портим после раскладки — проверка рамок обязана покраснеть
   p: Record<string, any>;             // параметры приёма (§4)
   blur: number[][];                   // отрезки [от, до] (секунды плана), где включено размытие движения
 };
@@ -55,17 +56,18 @@ const camAt = (keys: (number | string)[][] | undefined, t: number) => {
 };
 
 /** Картинка в окне [x0,y0,x1,y1] по камере (cover, без полос фона); размер картинки постоянный — приближение только transform. */
-const Pic: React.FC<{ im: PImg; box: number[]; cam: { cx: number; cy: number; z: number }; t?: number; radius?: number; shadow?: string; fit?: 'cover' | 'contain'; style?: React.CSSProperties; clip?: string }> = ({ im, box, cam, t = 0, radius = 0, shadow, fit = 'cover', style, clip }) => {
+const Pic: React.FC<{ im: PImg; box: number[]; cam: { cx: number; cy: number; z: number }; t?: number; radius?: number; shadow?: string; fit?: 'cover' | 'contain'; style?: React.CSSProperties; clip?: string; part?: boolean }> = ({ im, box, cam, t = 0, radius = 0, shadow, fit = 'cover', style, clip, part }) => {
+  if (FAULT === 'gap' && fit === 'cover') box = [box[0] + 9, box[1], box[2], box[3]];   // только самотест: окно картинки уже окна рамки
   const bw = box[2] - box[0], bh = box[3] - box[1];
   const s0 = fit === 'contain' ? Math.min(bw / im.w, bh / im.h) : Math.max(bw / im.w, bh / im.h);
   const dw = im.w * s0 * cam.z, dh = im.h * s0 * cam.z;
   let left = bw / 2 - cam.cx * dw, top = bh / 2 - cam.cy * dh;
   if (fit === 'cover') { left = Math.min(0, Math.max(bw - dw, left)); top = Math.min(0, Math.max(bh - dh, top)); }
   return (
-    <div style={{ position: 'absolute', left: box[0], top: box[1], width: bw, height: bh, overflow: 'hidden', borderRadius: radius, boxShadow: shadow, clipPath: clip, isolation: 'isolate', ...style }}>
+    <div data-pic={fit} data-part={part ? '1' : undefined} style={{ position: 'absolute', left: box[0], top: box[1], width: bw, height: bh, overflow: 'hidden', borderRadius: radius, boxShadow: shadow, clipPath: clip, isolation: 'isolate', ...style }}>
       {im.under ? <Img src={url(im.under, t)} style={{ position: 'absolute', left: 0, top: 0, width: dw / cam.z, height: dh / cam.z, maxWidth: 'none',
         transform: `translate(${left}px, ${top}px) scale(${cam.z})`, transformOrigin: '0 0', filter: lookOf(im.under.look) }} /> : null}
-      <Img src={url(im, t)} style={{ position: 'absolute', left: 0, top: 0, width: dw / cam.z, height: dh / cam.z, maxWidth: 'none',
+      <Img data-img="1" src={url(im, t)} style={{ position: 'absolute', left: 0, top: 0, width: dw / cam.z, height: dh / cam.z, maxWidth: 'none',
         transform: `translate(${left}px, ${top}px) scale(${cam.z})`, transformOrigin: '0 0', filter: lookOf(im.look), mixBlendMode: (im.blend as any) ?? undefined }} />
     </div>
   );
@@ -75,13 +77,16 @@ const Pic: React.FC<{ im: PImg; box: number[]; cam: { cx: number; cy: number; z:
 // Рамка стоит на месте (едет только вместе со всем полем плана), картинка зумится и едет ВНУТРИ неё.
 // Дети рисуются в координатах кадра (1080×1920), видно только окно рамки — так любой приём кладёт картинку в рамку без пересчёта.
 const PAPER_MAT = 'linear-gradient(170deg, #fffdf6 0%, #fbf6ea 60%, #f3e9d3 100%)';
-const Mat: React.FC<{ box: number[]; mat?: number; radius?: number; lift?: number; style?: React.CSSProperties; innerClip?: string; children?: React.ReactNode }> = ({ box, mat = 16, radius = 22, lift = 0, style, innerClip, children }) => {
+// 28.11, пункт 2 починки монтажа: скругление картинки концентрично рамке (innerR = радиус − поле), поле одинаково по всему краю и в углах;
+// data-frame / data-frame-in — метки для покадровой проверки (Audit.tsx: поле, скругления, картинка закрывает окно без щелей, уголки по краю).
+let FAULT: string | undefined;   // PlanView ставит P.frame_fault (только самотест)
+const Mat: React.FC<{ box: number[]; mat?: number; radius?: number; lift?: number; style?: React.CSSProperties; innerClip?: string; children?: React.ReactNode }> = ({ box, mat = 16, radius = FRAME_R, lift = 0, style, innerClip, children }) => {
   const [x0, y0, x1, y1] = box;
   const ix0 = x0 + mat, iy0 = y0 + mat;
   return (
-    <div style={{ position: 'absolute', left: x0, top: y0, width: x1 - x0, height: y1 - y0, ...style }}>
+    <div data-frame={mat} style={{ position: 'absolute', left: x0, top: y0, width: x1 - x0, height: y1 - y0, ...style }}>
       <div style={{ position: 'absolute', inset: 0, borderRadius: radius, background: PAPER_MAT, boxShadow: frameShadow(lift) }} />
-      <div style={{ position: 'absolute', left: mat, top: mat, width: x1 - x0 - 2 * mat, height: y1 - y0 - 2 * mat, overflow: 'hidden', borderRadius: Math.max(4, radius - mat * 0.6), background: '#e9dcc0', clipPath: innerClip, isolation: 'isolate' }}>
+      <div data-frame-in="1" style={{ position: 'absolute', left: mat + (FAULT === 'mat' ? 7 : 0), top: mat, width: x1 - x0 - 2 * mat, height: y1 - y0 - 2 * mat, overflow: 'hidden', borderRadius: FAULT === 'radius' ? 0 : innerR(radius, mat), background: '#e9dcc0', clipPath: innerClip, isolation: 'isolate' }}>
         <div style={{ position: 'absolute', left: -ix0, top: -iy0, width: W, height: H }}>{children}</div>
         <div style={{ position: 'absolute', inset: 0, borderRadius: 'inherit', boxShadow: `inset 0 0 0 1px ${sh(0.18)}, inset 0 0 40px ${sh(0.12)}`, pointerEvents: 'none' }} />
       </div>
@@ -328,7 +333,7 @@ const PanelsK: React.FC<KP> = ({ P, t }) => {
           const clip = `inset(0 ${x1 - (x0 + (k + 1) * sw)}px 0 ${k * sw}px)`;
           return (
             <div key={k} style={{ position: 'absolute', inset: 0, transform: `translateY(${from * (1 - u) * (y1 - y0)}px)` }}>
-              <Pic im={im} box={ib} cam={{ ...cam, cy: cam.cy + 0.01 * k * Math.sin(t * 2) }} clip={clip} />
+              <Pic im={im} box={ib} cam={{ ...cam, cy: cam.cy + 0.01 * k * Math.sin(t * 2) }} clip={clip} part />
             </div>
           );
         })}
@@ -366,7 +371,7 @@ const StackK: React.FC<KP> = ({ P, t }) => {
           <div key={k} style={{ position: 'absolute', left: x0, top: y0, width: bw, height: bh, transform: `translate(${lerp(from[0], dx, e)}px, ${lerp(from[1], dy, e)}px) rotate(${lerp(rot * 3, rot, e)}deg) scale(${sc})`,
             filter: e < 0.98 ? `blur(${lerp(6, 0, e)}px)` : undefined }}>
             <div style={{ position: 'absolute', inset: 0, background: BRAND.paper2, borderRadius: 14, boxShadow: frameShadow(1 - e + 0.25 * above), padding: 16, boxSizing: 'border-box' }}>
-              <Pic im={im} box={[16, 16, bw - 16, bh - 16]} cam={{ cx: 0.5, cy: 0.5, z: 1 + 0.04 * clamp01(u / 1.5) }} radius={6} />
+              <Pic im={im} box={[16, 16, bw - 16, bh - 16]} cam={{ cx: 0.5, cy: 0.5, z: 1 + 0.04 * clamp01(u / 1.5) }} radius={innerR(14, 16)} />
               {P.p.labels?.[k] ? (
                 <div style={{ position: 'absolute', left: 24, ...(ladder ? { top: 24 } : { bottom: 24 }), background: BRAND.paper2, borderRadius: 8, padding: ladder ? '8px 18px' : '6px 14px', font: `700 ${ladder ? 32 : 24}px/1 ${SANS}`, color: BRAND.ink, boxShadow: frameShadow(0.2), border: ladder ? `1.5px solid ${BRAND.ink}` : undefined }}>
                   {P.p.labels[k]}
@@ -396,18 +401,19 @@ const Tilt3dK: React.FC<KP> = ({ P, t }) => {
           {P.src2 ? (
             <>
               <div style={{ position: 'absolute', left: 0, top: 0, width: bw, height: bh * 0.49, borderRadius: 18, background: PAPER_MAT, boxShadow: frameShadow(0.5) }}>
-                <Pic im={P.src!} box={[matOf(P), matOf(P), bw - matOf(P), bh * 0.49 - matOf(P)]} cam={camAt(P.cam, t)} radius={12} />
+                <Pic im={P.src!} box={[matOf(P), matOf(P), bw - matOf(P), bh * 0.49 - matOf(P)]} cam={camAt(P.cam, t)} radius={innerR(18, matOf(P))} />
               </div>
               <div style={{ position: 'absolute', left: 0, top: bh * 0.51, width: bw, height: bh * 0.49, borderRadius: 18, background: PAPER_MAT, boxShadow: frameShadow(0.5) }}>
-                <Pic im={P.src2!} box={[matOf(P), matOf(P), bw - matOf(P), bh * 0.49 - matOf(P)]} cam={{ cx: 0.5, cy: 0.5, z: 1.05 }} radius={12} />
+                <Pic im={P.src2!} box={[matOf(P), matOf(P), bw - matOf(P), bh * 0.49 - matOf(P)]} cam={{ cx: 0.5, cy: 0.5, z: 1.05 }} radius={innerR(18, matOf(P))} />
               </div>
             </>
           ) : (
             <>
-              <div style={{ position: 'absolute', inset: 0, borderRadius: 22, background: PAPER_MAT, boxShadow: frameShadow(0.6) }} />
-              <Pic im={P.src!} box={[matOf(P), matOf(P), bw - matOf(P), bh - matOf(P)]} cam={camAt(P.cam, t)} radius={12} />
+              <div style={{ position: 'absolute', inset: 0, borderRadius: FRAME_R, background: PAPER_MAT, boxShadow: frameShadow(0.6) }} />
+              <Pic im={P.src!} box={[matOf(P), matOf(P), bw - matOf(P), bh - matOf(P)]} cam={camAt(P.cam, t)} radius={innerR(FRAME_R, matOf(P))} />
             </>
           )}
+          {P.decor.tiltCorners ? <Corners box={[0, 0, bw, bh]} t={t} r={FRAME_R} tilted /> : null}
         </div>
       </div>
       {P.text ? <Words P={P} t={t} /> : null}
@@ -803,7 +809,7 @@ const Decor: React.FC<KP> = ({ P, t }) => {
   return (
   <>
     {P.decor.particles ? <Particles t={t + P.at} seed={P.i + 1} color={dark ? BRAND.paper2 : BRAND.ink} /> : null}
-    {P.decor.corners ? <Corners box={P.decor.corners} t={t} color={dark ? BRAND.paper2 : BRAND.ink} /> : null}
+    {P.decor.corners ? <Corners box={P.decor.corners} t={t} r={FRAME_R} gap={FAULT === 'corner' ? CORNER_GAP + 14 : CORNER_GAP} color={dark ? BRAND.paper2 : BRAND.ink} /> : null}
     {P.decor.label ? <Label x={150} y={300} text={P.decor.label} t={t} delay={0.08} color={dark ? BRAND.paper2 : BRAND.ink2} /> : null}
     {P.decor.num ? <Label x={930} y={300} text={P.decor.num} t={t} delay={0.14} color={dark ? BRAND.paper2 : BRAND.ink2} align="right" /> : null}
     <FrameChip P={P} t={t} />
@@ -862,6 +868,7 @@ const Body: React.FC<KP> = ({ P, t }) => {
 export const PlanView: React.FC<{ P: PlanP; T: number; fps: number }> = ({ P, T, fps }) => {
   const t = T - P.at;
   if (t < 0 || T > P.vis) return null;
+  FAULT = P.frame_fault;
   const on = P.blur.some(([a, b]) => t >= a && t <= b);
   if (!on) return <Body P={P} t={t} />;
   const N = 6, span = 1 / fps;

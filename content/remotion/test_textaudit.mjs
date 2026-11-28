@@ -33,6 +33,14 @@ t(b.res?.verdict === 'red', 'шрифт раздут после раскладк
 const high = withText((tx) => { tx.box = [123, 60, 957, 200]; });
 const h = run('high', high);
 t(h.res?.verdict === 'red' && h.res.groups.some((x) => x.k === 'zone'), 'текст выше безопасного кадра — красная (zone)', h.res ? h.res.groups.slice(0, 2).map((x) => `${x.what} «${x.s}»`).join('; ') : h.err);
-console.log(fail ? `ПРОВАЛ: ${fail}` : 'все проверки текста: красные там, где надо, зелёные там, где надо');
+// пункт 2 починки монтажа (28.11): рамки и уголки. Рычаг `frame_fault` у плана портит рамку ПОСЛЕ раскладки — каждая поломка обязана покраснеть своим пунктом
+const withFrame = (fault) => { const p = JSON.parse(JSON.stringify(base)); p.plans.forEach((q) => { q.frame_fault = fault; }); return p; };
+for (const [fault, k, what] of [['mat', 'frame-mat', 'поле рамки кривое (неравномерное паспарту)'], ['radius', 'frame-radius', 'квадратные углы у картинки в скруглённой рамке'],
+  ['gap', 'frame-gap', 'щель между фото и рамкой'], ['corner', 'corner', 'уголок не по краю рамки']]) {
+  const r = run(`frame-${fault}`, withFrame(fault));
+  t(r.res?.verdict === 'red' && r.res.groups.some((x) => x.k === k), `${what} — красная (${k})`, r.res ? r.res.groups.slice(0, 2).map((x) => `${x.what} «${x.s}» ${x.from}–${x.to}`).join('; ') : r.err);
+}
+t(g.res?.frame_checked === 2, 'отчёт помечен frame_checked: 2 (publish-check у r11+ без метки — стоп)');
+console.log(fail ? `ПРОВАЛ: ${fail}` : 'все проверки текста и рамок: красные там, где надо, зелёные там, где надо');
 fs.rmSync(tmp, { recursive: true, force: true });
 process.exit(fail ? 1 : 0);

@@ -5,12 +5,85 @@
 // Разметка шаблона: data-plate — плашка текста; data-body — поле плана (обрезка кадром — не нарушение); data-trans — план в переходе
 // (въезжает/уезжает целиком: безопасный кадр не проверяется, плашка и обрезка — проверяются); data-noaudit — декор (лента-слово, ролики цифр).
 import React, { useLayoutEffect } from 'react';
+import { CORNER_GAP } from './brand';
 
 export type AuditZone = { crop: [number, number]; top: number; bottom: number; rail: { x: number; y0: number; y1: number }; pad: number };
 export const AUDIT_PAD = 6;        // текст внутри плашки не ближе 6 px к её краю (внутренний отступ плашки 14 / 34 px — запас большой)
 export const AUDIT_TOL = 1.5;      // допуск округления
 
-type Hit = { k: 'plate' | 'clip' | 'zone'; s: string; over: number; r: number[] };
+type Hit = { k: 'plate' | 'clip' | 'zone' | 'frame-mat' | 'frame-radius' | 'frame-gap' | 'corner'; s: string; over: number; r: number[] };
+
+// ---------- пункт 2 починки монтажа (28.11): рамки и уголки — точно по краю фото, без щелей и чёрных квадратных углов ----------
+// Разметка шаблона: data-frame=<поле, px> — внешняя рамка (паспарту), в ней data-frame-in — окно картинки; data-pic — окно Pic, data-img — сама картинка;
+// data-corner (+ data-corner-pt: квадрат 1×1 в вершине скобки) — уголки. Рамки с поворотом (наклон, качание руками) не проверяются: у них уголков нет.
+//  frame-mat    — поле паспарту одинаково по четырём сторонам (допуск 1,2 px с учётом масштаба плана);
+//  frame-radius — скругление окна картинки концентрично рамке: max(3, R − поле) — в углах поле не толще, чем по сторонам;
+//  frame-gap    — окно Pic закрывает окно рамки, а картинка закрывает окно Pic: между фото и рамкой нет щели (виден фон #e9dcc0 или бумага);
+//  corner       — в покое вершина скобки стоит ровно на CORNER_GAP (12 px) от края рамки по обеим осям, при въезде — не ближе; скобка без рамки — нарушение.
+const TOL_F = 1.2, TOL_C = 1.5;
+const visible = (el: Element) => { let o = 1; for (let e: Element | null = el; e && e !== document.body; e = e.parentElement) o *= parseFloat(getComputedStyle(e).opacity || '1'); return o >= 0.08; };
+const rotated = (el: Element) => {
+  for (let e: Element | null = el; e && e !== document.body; e = e.parentElement) {
+    const cs = getComputedStyle(e);
+    if (cs.perspective !== 'none') return true;
+    if (cs.transform && cs.transform !== 'none') { const m = new DOMMatrix(cs.transform); if (Math.abs(m.b) > 0.002 || Math.abs(m.c) > 0.002 || !m.is2D) return true; }
+  }
+  return false;
+};
+const frameHits = (hits: Hit[]) => {
+  const rr = (b: DOMRect) => [b.left, b.top, b.right, b.bottom].map(Math.round);
+  for (const f of Array.from(document.querySelectorAll('[data-frame]'))) {
+    const inn = f.querySelector('[data-frame-in]');
+    if (!inn || f.closest('[data-noaudit]') || !visible(f) || rotated(f)) continue;
+    const fb = f.getBoundingClientRect(), ib = inn.getBoundingClientRect();
+    if (fb.width < 20 || fb.height < 20) continue;
+    const cs = getComputedStyle(f);
+    const kx = fb.width / parseFloat(cs.width), ky = fb.height / parseFloat(cs.height);
+    const mat = +(f.getAttribute('data-frame') ?? 16);
+    const d = Math.max(Math.abs(ib.left - fb.left - mat * kx), Math.abs(ib.top - fb.top - mat * ky), Math.abs(fb.right - ib.right - mat * kx), Math.abs(fb.bottom - ib.bottom - mat * ky));
+    if (d > TOL_F) hits.push({ k: 'frame-mat', s: `поле рамки ${mat} px`, over: +d.toFixed(1), r: rr(fb) });
+    const ro = parseFloat(getComputedStyle(f.firstElementChild as Element).borderTopLeftRadius), ri = parseFloat(getComputedStyle(inn).borderTopLeftRadius);
+    const want = Math.max(3, ro - mat);
+    if (Math.abs(ri - want) > 0.6) hits.push({ k: 'frame-radius', s: `скругление ${ro}/${ri} px`, over: +Math.abs(ri - want).toFixed(1), r: rr(fb) });
+    for (const p of Array.from(inn.querySelectorAll('[data-pic="cover"]'))) {
+      if (!visible(p)) continue;
+      const pb = p.getBoundingClientRect();
+      if (pb.width < 20 || pb.height < 20) continue;
+      const g = Math.max(pb.left - ib.left, pb.top - ib.top, ib.right - pb.right, ib.bottom - pb.bottom);
+      if (g > TOL_F && !p.hasAttribute('data-part')) hits.push({ k: 'frame-gap', s: 'окно картинки не закрывает рамку', over: +g.toFixed(1), r: rr(pb) });
+      for (const im of Array.from(p.querySelectorAll('[data-img]'))) {
+        const mb = im.getBoundingClientRect();
+        const g2 = Math.max(mb.left - pb.left, mb.top - pb.top, pb.right - mb.right, pb.bottom - mb.bottom);
+        if (g2 > TOL_F) hits.push({ k: 'frame-gap', s: 'картинка не закрывает своё окно', over: +g2.toFixed(1), r: rr(mb) });
+      }
+    }
+  }
+  for (const c of Array.from(document.querySelectorAll('[data-corner]'))) {
+    // 'tilted' — скобки внутри наклонного 3D-контейнера tilt3d: они наклонены вместе с карточкой, по осям экрана их не сверить (форма — та же Corners)
+    if (!visible(c) || c.getAttribute('data-corner') === 'tilted') continue;
+    const pt = c.querySelector('[data-corner-pt]');
+    if (!pt) continue;
+    const pb = pt.getBoundingClientRect(), px = (pb.left + pb.right) / 2, py = (pb.top + pb.bottom) / 2;
+    const gap = CORNER_GAP;   // эталон — константа шаблона, а не то, что нарисовано (иначе проверка не поймает сдвинутый уголок)
+    const body = c.closest('[data-body]') ?? document.body;
+    let best: { d: number; ex: number; ey: number; fb: DOMRect; k: number } | null = null;
+    for (const f of Array.from(body.querySelectorAll('[data-frame]'))) {
+      if (rotated(f) || !visible(f)) continue;
+      const fb = f.getBoundingClientRect();
+      const k = fb.width / parseFloat(getComputedStyle(f).width);
+      const sx = px < (fb.left + fb.right) / 2 ? -1 : 1, sy = py < (fb.top + fb.bottom) / 2 ? -1 : 1;
+      const ex = (sx < 0 ? fb.left : fb.right) + sx * gap * k, ey = (sy < 0 ? fb.top : fb.bottom) + sy * gap * k;
+      const d = Math.hypot(px - ex, py - ey);
+      if (!best || d < best.d) best = { d, ex, ey, fb, k };
+    }
+    if (!best) { hits.push({ k: 'corner', s: 'уголок без рамки', over: 0, r: [Math.round(px), Math.round(py), Math.round(px), Math.round(py)] }); continue; }
+    const rest = c.getAttribute('data-corner') === 'rest';
+    const dx = px - best.ex, dy = py - best.ey;
+    const sx = px < (best.fb.left + best.fb.right) / 2 ? -1 : 1, sy = py < (best.fb.top + best.fb.bottom) / 2 ? -1 : 1;
+    const o = rest ? Math.max(Math.abs(dx), Math.abs(dy)) : Math.max(-sx * dx, -sy * dy);   // при въезде скобка не ближе рамки (внутрь — нельзя)
+    if (o > TOL_C) hits.push({ k: 'corner', s: rest ? `уголок не на ${gap} px от рамки` : 'уголок заехал на рамку', over: +o.toFixed(1), r: rr(best.fb) });
+  }
+};
 
 export const TextAudit: React.FC<{ frame: number; zone?: AuditZone }> = ({ frame, zone }) => {
   useLayoutEffect(() => {
@@ -49,6 +122,7 @@ export const TextAudit: React.FC<{ frame: number; zone?: AuditZone }> = ({ frame
         if (o > AUDIT_TOL) hits.push({ k: 'zone', s: short, over: +o.toFixed(1), r: r.map(Math.round) });
       }
     }
+    frameHits(hits);
     if (hits.length) console.log('TXAUDIT ' + JSON.stringify({ f: frame, hits }));
   }, [frame, zone]);
   return null;

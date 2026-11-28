@@ -715,10 +715,11 @@ if (!flag('--audio-only') || flag('--text-audit')) {
   let res = null;
   try { res = JSON.parse(fs.readFileSync(ta, 'utf8')); } catch { res = null; }
   if (r.status === 2 || !res) { console.error(`ОШИБКА: проверка текста не отработала: ${String(r.stderr).trim().split('\n').slice(-3).join(' | ')}`); process.exit(1); }
-  if (res.verdict === 'green') log(`текст в кадре: зелёная — ${res.frames} кадров, ни одна буква не вылезает за плашку, рамку и безопасный кадр`);
+  if (res.verdict === 'green') log(`текст в кадре: зелёная — ${res.frames} кадров, ни одна буква не вылезает за плашку, рамку и безопасный кадр; рамки и уголки по краю фото, без щелей и квадратных углов`);
   else {
-    const lines = res.groups.map((g) => `${g.what}: «${g.s}» с ${g.from} по ${g.to} с, на ${g.over} px — плашка/окно tpos меньше, фраза короче или рамку ниже`);
-    if (V3 && !DRAFT) { console.log('ОШИБКА СБОРКИ (текст в кадре, пункт 1 починки монтажа):\n- ' + lines.join('\n- ')); process.exit(1); }
+    const isFr = (g) => /^(frame|corner)/.test(g.k);   // пункт 2 починки (28.11): рамки и уголки идут тем же отчётом
+    const lines = res.groups.map((g) => `${g.what}: «${g.s}» с ${g.from} по ${g.to} с, на ${g.over} px — ${isFr(g) ? 'править шаблон (brand.tsx Corners / Plans.tsx Mat), не порог' : 'плашка/окно tpos меньше, фраза короче или рамку ниже'}`);
+    if (V3 && !DRAFT) { console.log('ОШИБКА СБОРКИ (текст, рамки и уголки в кадре, пункты 1–2 починки монтажа):\n- ' + lines.join('\n- ')); process.exit(1); }
     for (const l of lines) warn(`текст: ${l}`);
   }
   if (flag('--text-audit')) process.exit(res.verdict === 'green' || DRAFT ? 0 : 1);

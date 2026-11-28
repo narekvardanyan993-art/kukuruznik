@@ -863,7 +863,11 @@ def text_publish_errors(mp4):
         return [f'текст в кадре не проверен: нет {f.name} (пересобрать: python3 tools/build_video.py content/scenes/{mp4.stem}.json)'] if m and int(m.group(1)) >= 11 else []
     R = json.loads(f.read_text(encoding='utf-8'))
     if R.get('verdict') != 'green':
-        return [f'текст вылезает: {g["what"]} «{g["s"]}» с {g["from"]} по {g["to"]} с (на {g["over"]} px)' for g in R.get('groups', [])] or ['текст в кадре красный']
+        # группы текста и рамок идут одним отчётом (пункт 2 починки монтажа, 28.11): у рамок k = frame-* / corner
+        return [f'{"рамка/уголок" if str(g.get("k", "")).startswith(("frame", "corner")) else "текст вылезает"}: {g["what"]} «{g["s"]}» с {g["from"]} по {g["to"]} с (на {g["over"]} px)' for g in R.get('groups', [])] or ['текст в кадре красный']
+    m = re.match(r'g-r(\d+)$', mp4.stem)
+    if m and int(m.group(1)) >= 11 and int(R.get('frame_checked') or 0) < 2:
+        return [f'рамки и уголки не проверены: в {f.name} нет frame_checked ≥ 2 (пересобрать: python3 tools/build_video.py content/scenes/{mp4.stem}.json)']
     return []
 
 
@@ -889,6 +893,7 @@ def main(argv):
         print(f'голос: зелёный — {voice_path(Path(mp4).stem).name} (темп 1,000, паузы не резаны, повторов нет; тот же mp4)')
         if (Path(mp4).parent / f'{Path(mp4).stem}-textaudit.json').exists():
             print('текст в кадре: зелёный — ни одна буква не вылезает за плашку, рамку и безопасный кадр ни в одном кадре')
+            print('рамки и уголки: зелёные — поле паспарту ровное, скругления концентричны, щелей между фото и рамкой нет, уголки на 12 px от края рамки')
         return 0
     if '--voice-check' in argv:   # python3 tools/build_video.py --voice-check content/scenes/<имя>.json [content/out/<имя>.mp4]
         scene_p = next((a for a in argv if a.endswith('.json')), None)

@@ -398,8 +398,12 @@ export const compilePlans = (S, ctx) => {
     if (q.key === 'count' && q.box_year) P.p.box = q.box_year;
     // декор
     const framed = !P.bleed && (P.src || P.srcs || P.cut);
+    // 28.11, пункт 2 починки монтажа: уголки садятся ровно на внешний край рамки (box = рамка, отступ CORNER_GAP и дуга — в brand.tsx Corners);
+    // у карточек, которые наклонены или качаются (stack, tilt3d, open/hands), уголков нет — прямые скобки не сходятся с наклонным краем.
+    const tiltedFrame = q.key === 'stack' || q.key === 'tilt3d' || (q.key === 'open' && q.open === 'hands');
     P.decor = {
-      corners: q.corners === false || !framed || q.key === 'stack' || q.key === 'screen' ? undefined : [box[0] - 24, box[1] - 24, box[2] + 24, box[3] + 24],
+      corners: q.corners === false || !framed || tiltedFrame || q.key === 'screen' ? undefined : [box[0], box[1], box[2], box[3]],
+      tiltCorners: q.key === 'tilt3d' && q.corners !== false && framed ? true : undefined,   // уголки tilt3d наклонены вместе с карточкой (внутри 3D-контейнера)
       label: q.label, num: q.num,
       particles: q.particles ?? (!P.bleed),
     };

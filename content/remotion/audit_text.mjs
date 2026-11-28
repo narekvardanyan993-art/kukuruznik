@@ -22,7 +22,11 @@ const props = { ...JSON.parse(fs.readFileSync(path.resolve(propsFile), 'utf8')),
 const every = Math.max(1, +opt('--every', 1));
 const browserExecutable = opt('--browser', process.env.REMOTION_CHROME) ?? null;
 
-const ROWS = { plate: 'вылезает за плашку', clip: 'обрезан рамкой', zone: 'вне безопасного кадра TikTok' };
+const ROWS = {
+  plate: 'вылезает за плашку', clip: 'обрезан рамкой', zone: 'вне безопасного кадра TikTok',
+  // пункт 2 починки монтажа (28.11): рамки и уголки (src/parts/Audit.tsx, frameHits)
+  'frame-mat': 'рамка: поле паспарту неравномерное', 'frame-radius': 'рамка: скругление картинки не концентрично', 'frame-gap': 'рамка: щель между фото и рамкой', corner: 'уголок не по краю рамки',
+};
 const hits = [];                       // {f, k, s, over, r}
 const log = (m) => console.error(`[audit_text] ${m}`);
 // bundle() копирует public/ целиком (~1 ГБ) во временную папку системы и сам её не убирает: 28.11 шесть запусков забили диск Мака до 117 МБ.
@@ -56,7 +60,7 @@ try {
   }
   const groups = [...new Set(by.values())].map((g) => ({ k: g.k, what: ROWS[g.k], s: g.s, from: +(g.first / fps).toFixed(2), to: +(g.last / fps).toFixed(2), over: +g.over.toFixed(1), r: g.r }))
     .sort((a, b) => a.from - b.from);
-  const res = { verdict: groups.length ? 'red' : 'green', frames: comp.durationInFrames, every, groups };
+  const res = { verdict: groups.length ? 'red' : 'green', frames: comp.durationInFrames, every, frame_checked: 2, groups };   // frame_checked: версия проверки рамок (2 = пункт 2 починки); --publish-check у r11+ без неё — стоп
   if (opt('--out')) fs.writeFileSync(path.resolve(opt('--out')), JSON.stringify(res, null, 1));
   log(`кадров ${comp.durationInFrames}, ${groups.length ? `нарушений ${groups.length}` : 'зелёная'}`);
   for (const g of groups) log(`${g.what}: «${g.s}» с ${g.from} по ${g.to} с, на ${g.over} px (${g.r.join(',')})`);

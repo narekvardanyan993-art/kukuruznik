@@ -32,7 +32,18 @@ export const TYPE = {
 export const inkShadow = (k = 1) => `0 1px 0 rgba(255,253,246,0.8), 0 ${3 * k}px ${5 * k}px ${sh(0.14)}, 0 ${10 * k}px ${26 * k}px ${sh(0.2)}`;
 
 // ---------- уголки рамки: 4 «L» вокруг прямоугольника, входят лесенкой (3–5 кадров), живут с параллаксом ----------
-export const Corners: React.FC<{ box: number[]; t: number; color?: string; len?: number; w?: number; drift?: number }> = ({ box, t, color = BRAND.ink, len = 46, w = 5, drift = 1 }) => {
+// ---------- рамка: единая геометрия (пункт 2 починки монтажа, 28.11; отзыв Нарека «рамки не сходятся, чёрные квадратные углы») ----------
+// Рамка = паспарту светлой бумаги (поле mat) со скруглением FRAME_R; картинка внутри — скругление КОНЦЕНТРИЧНО (FRAME_R − mat),
+// поле одинаково толстое на всей длине и в углах. Уголки-скобки лежат на расстоянии CORNER_GAP от края рамки и повторяют её
+// скругление (дуга радиусом FRAME_R + CORNER_GAP), а не стоят «L» в воздухе (было: box ± 24 px, «дыхание» ±6 px у каждого угла
+// по-своему, прямой угол). Проверка — по DOM в каждом кадре (parts/Audit.tsx).
+export const FRAME_R = 22;
+export const CORNER_GAP = 12;
+export const innerR = (R: number, mat: number) => Math.max(3, R - mat);
+
+// box — ВНЕШНИЙ край рамки (паспарту), r — её скругление. Скобка входит снаружи (сдвиг 26 → 0 за 0,25 с) и садится ровно на CORNER_GAP;
+// в покое не «дышит». Невидимый квадрат 1×1 `data-corner-pt` стоит в вершине скобки — по нему проверка меряет положение в кадре.
+export const Corners: React.FC<{ box: number[]; t: number; color?: string; len?: number; w?: number; r?: number; gap?: number; tilted?: boolean }> = ({ box, t, color = BRAND.ink, len = 46, w = 5, r = FRAME_R, gap = CORNER_GAP, tilted }) => {
   const [x0, y0, x1, y1] = box;
   const pts: [number, number, number, number][] = [[x0, y0, 1, 1], [x1, y0, -1, 1], [x1, y1, -1, -1], [x0, y1, 1, -1]];
   return (
@@ -40,12 +51,14 @@ export const Corners: React.FC<{ box: number[]; t: number; color?: string; len?:
       {pts.map(([x, y, sx, sy], k) => {
         const p = OUT(clamp01((t - 0.05 - k * 0.06) / 0.25));
         if (p <= 0) return null;
-        // живут: лёгкое «дыхание» наружу и дрейф (слой декора двигается со своей скоростью)
-        const b = 6 * Math.sin(t * 2.2 + k) * drift + lerp(26, 0, p);
-        const X = x - sx * b, Y = y - sy * b, L = len * p;
+        const b = gap + lerp(26, 0, p);                 // расстояние от края рамки: в покое ровно gap
+        const rr = r + b, L = Math.max(len, rr + 12);   // дуга скобки концентрична рамке; ножки длиннее дуги
+        const X = x - sx * b, Y = y - sy * b;
+        const sweep = sx * sy > 0 ? 1 : 0;
         return (
-          <svg key={k} style={{ position: 'absolute', left: 0, top: 0, width: 1, height: 1, overflow: 'visible', opacity: p }}>
-            <path d={`M${X} ${Y + sy * L} L${X} ${Y} L${X + sx * L} ${Y}`} fill="none" stroke={color} strokeWidth={w} strokeLinecap="round" strokeLinejoin="round" />
+          <svg key={k} data-corner={tilted ? 'tilted' : p >= 0.999 ? 'rest' : 'in'} data-gap={gap} style={{ position: 'absolute', left: 0, top: 0, width: 1, height: 1, overflow: 'visible', opacity: p }}>
+            <path d={`M${X} ${Y + sy * L} L${X} ${Y + sy * rr} A${rr} ${rr} 0 0 ${sweep} ${X + sx * rr} ${Y} L${X + sx * L} ${Y}`} fill="none" stroke={color} strokeWidth={w} strokeLinecap="round" strokeLinejoin="round" />
+            <rect data-corner-pt="1" x={X - 0.5} y={Y - 0.5} width={1} height={1} fill="none" />
           </svg>
         );
       })}
