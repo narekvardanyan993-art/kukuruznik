@@ -168,7 +168,7 @@ export const legacyFacts = (cards, items, dur) => {
 };
 
 // ---------- R1–R7, R11, R14, R15 по планам ----------
-export const checkPlanRules = ({ facts, dur, events = [], voice = null, steps = [] }) => {
+export const checkPlanRules = ({ facts, dur, events = [], voice = null, steps = [], noVoice = false }) => {
   const e = [];
   const add = (r, m) => e.push({ r, m: `${r} ${RULE_NAMES[r]}: ${m}` });
   const P = facts, n = P.length;
@@ -233,7 +233,8 @@ export const checkPlanRules = ({ facts, dur, events = [], voice = null, steps = 
     else if (P[1].at > R.R11.firstCut + 1e-6 && P[0].live0 === false) add('R11', `первый план ${f2(P[1].at)} с > ${f2(R.R11.firstCut)} с без движения с кадра 0 — камера или шторка должны идти сразу`);
   }
   if (n === 1) add('R11', 'план один — смены нет');
-  if (!voice?.has) add('R11', 'голоса нет — первое слово ≤ 0,3 с не проверить (ролик без голоса к посту не готов)');
+  // "voice": "none" (ролик без голоса, Нарек 28.11 23:07): крючок несёт текст — он уже проверен выше (≤ 0,3 с), первое слово голоса не меряется
+  if (!voice?.has) { if (!noVoice) add('R11', 'голоса нет — первое слово ≤ 0,3 с не проверить (ролик без голоса к посту не готов)'); }
   else if (voice.first > R.R11.voice + 1e-6) add('R11', `первое слово голоса на ${f2(voice.first)} с > ${f2(R.R11.voice)} с`);
   // R14
   const iv = P.filter((p) => p.text).map((p) => [Math.max(0, p.text.from), Math.min(dur, p.text.to)]).sort((a, b) => a[0] - b[0]);
@@ -356,9 +357,11 @@ export const checkSoftSounds = (events, probe) => {
 };
 
 // ---------- R12 по -vo.json ----------
-export const checkVoiceRules = (vo) => {
+// noVoice — сцена объявила "voice": "none" (ролик без голоса, решение Нарека 28.11 23:07): проверять нечего, кроме того, что голоса и нет.
+export const checkVoiceRules = (vo, { noVoice = false } = {}) => {
   const e = [];
   const add = (m) => e.push({ r: 'R12', m: `R12 ${RULE_NAMES.R12}: ${m}` });
+  if (noVoice) { if (vo?.voice?.length) add(`сцена объявила "voice": "none", а голос лежит (${vo.voice.join(', ')}) — убрать файл или поле`); return e; }
   if (!vo || !vo.voice) { add('голоса нет (content/vo/<имя>.mp3) — ролик без голоса к посту не готов'); return e; }
   for (const s of vo.silences_inside ?? []) if (s.dur > R.R12.gap + 1e-6) add(`тишина внутри голоса ${f2(s.dur)} с на ${f2(s.at)} с ролика > ${f2(R.R12.gap)} с (silencedetect −35 dB) — дубль с робот-паузой: переозвучить (резать паузы нельзя)`);
   for (const g of vo.gaps ?? []) if (g.dur > R.R12.gap + 1e-6) add(`между фразами ${g.from} и ${g.to} — ${f2(g.dur)} с тишины > ${f2(R.R12.gap)} с`);

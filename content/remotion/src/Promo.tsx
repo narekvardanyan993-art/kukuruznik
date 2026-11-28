@@ -14,6 +14,7 @@ export type PromoProps = {
   cards: CardP[];
   items: ItemP[];
   plans?: PlanP[];         // монтаж v3 (plans.mjs): план = приём азбуки MOTION-V3 §4
+  bgs?: { from: number; to: number; tint: string; first: boolean; last: boolean; fade: number }[];   // фон по частям (plans.mjs BG)
   shakes: { t: number; amp: number }[];
   showSafe?: boolean;
   audit?: boolean;         // покадровая проверка текста (audit_text.mjs); в обычном рендере выключена
@@ -84,6 +85,14 @@ export const Promo: React.FC<PromoProps> = (P) => {
       {P.audit && fontsReady ? <TextAudit frame={g} zone={P.zone} /> : null}
       <Defs />
       <Paper paper={P.bg.paper} grid={P.bg.grid} />
+      {(P.bgs ?? []).map((b, k) => {
+        // фон части ролика (plans.mjs BG): налёт на бумагу, растворение на стыке планов (половина до, половина после)
+        const h = b.fade / 2;
+        const a = b.first ? 1 : Math.min(1, Math.max(0, (T - (b.from - h)) / b.fade));
+        const z = b.last ? 1 : Math.min(1, Math.max(0, ((b.to + h) - T) / b.fade));
+        const o = Math.min(a, z);
+        return o > 0 ? <AbsoluteFill key={`bg${k}`} style={{ background: b.tint, mixBlendMode: 'multiply', opacity: o }} /> : null;
+      })}
       {P.plans?.length ? (
         <FontCtx.Provider value={fontsReady}>{P.plans.map((p) => <PlanView key={p.id} P={p} T={T} fps={P.fps} />)}</FontCtx.Provider>
       ) : null}

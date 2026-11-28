@@ -1,0 +1,204 @@
+{
+ "name": "zagadka-01",
+ "meta": {
+  "release": "zagadka-01",
+  "format": "06",
+  "hook_type": "знаешь, что стояло?",
+  "hook_text": "Գիտե՞ս՝ ինչ էր կանգնած այստեղ",
+  "type": "загадка без голоса: вопрос → 3 подсказки → «пиши в комментариях, ответ завтра»; ответ (Никольский собор) НЕ показывается",
+  "cover_src": "repo:work/today-places/shaumyan-square/02_shahumyan_square_overview_2018.jpg",
+  "opening": "today",
+  "kinds": {
+   "repo:work/today-places/shaumyan-square/02_shahumyan_square_overview_2018.jpg": "today",
+   "repo:content/out/zagadka-01-archive-1923.jpg": "archive",
+   "repo:content/out/zagadka-01-archive-1920.jpg": "archive",
+   "repo:content/out/zagadka-01-archive-1928.jpg": "archive",
+   "repo:content/out/zagadka-01-archive-dome.jpg": "archive",
+   "repo:content/out/zagadka-01-archive-1931.jpg": "archive",
+   "repo:content/brand/avatar-1080.png": "prop"
+  }
+ },
+ "engine": "remotion",
+ "template": "v3d",
+ "voice": "none",
+ "build": "node content/remotion/build.mjs content/scenes/zagadka-01.json (CHKA_LAW_OK=1: закон build_video.py пока требует голос и строку календаря — см. content/scripts/zagadka-01.md)",
+ "title": "Загадка без голоса №1: «Что стояло здесь?» — площадь Шаумяна сегодня → 3 подсказки → ответ в комментариях, завтра. Сценарий — content/scripts/zagadka-01.md.",
+ "format": "06 загадка (без ответа, без голоса)",
+ "hook": "Գիտե՞ս՝ ինչ էր կանգնած այստեղ",
+ "fps": 60,
+ "size": [1080, 1920],
+ "zone": "tiktok-2026",
+ "seed": 29,
+ "dur": 15.0,
+ "source": "Сегодня: площадь Шаумяна, 2018 — Tiia Monto, Wikimedia Commons, CC BY-SA 3.0 (work/today-places/shaumyan-square/02_shahumyan_square_overview_2018.jpg; не перерисовано). Архив (пул work/archive-pool/surb-nikolay.md, PD; полоса pastvu срезана → content/out/zagadka-01-archive-*.jpg): Соборная площадь с арбой, 1920–1921 (PastVu 433205); зимняя улица у площади, 1928 (PastVu 434413); караван верблюдов на рынке Гантар у Соборной площади, 1923 (PastVu 1391003); купола — вырезка из открытки фот. Г. Тарвердяна, 1900–1906 (PastVu 1370700; надписи открытки не попали); площадь сразу после разборки собора, 1931 (PastVu 1358521). Знак музея — content/brand/avatar-1080.png. Голоса нет (решение Нарека 28.11 23:07: ролики без голоса тоже можно). Музыка: content/music/stone-memory.mp3 (Eleven Music). Звуки: content/sfx/ (SOURCES.md).",
+ "bg": {
+  "paper": "repo:engine/paper/old-paper-1.webp",
+  "grid": 60
+ },
+ "fonts": [
+  {
+   "file": "repo:engine/fonts/NotoSerif-latin.woff2",
+   "range": "U+0000-00FF, U+0131, U+0152-0153, U+2000-206F, U+2190-21FF"
+  },
+  {
+   "file": "repo:engine/fonts/NotoSerifArmenian-armenian.woff2",
+   "range": "U+0530-058F, U+FB13-FB17"
+  }
+ ],
+ "brand": {
+  "accent": "#A3262E"
+ },
+ "soft": {
+  "lowpass": 4500
+ },
+ "music": {
+  "file": "repo:content/music/stone-memory.mp3",
+  "db": -6,
+  "offset": 9,
+  "fade_in": 0.5,
+  "fade_out": 1.6
+ },
+ "story": {
+  "message": "Загадка: что стояло на месте памятника Шаумяну — напиши в комментариях, ответ покажем завтра.",
+  "path": "вопрос над сегодняшней площадью Шаумяна → подсказка 1: 100 лет назад (караван у площади) → подсказка 2: купол (размыт) → подсказка 3: 1931 (площадь уже пустая) → пиши в комментариях, ответ завтра + знак Չկա",
+  "stranger": {
+   "1": "Вопрос: что раньше стояло здесь, на площади Шаумяна?",
+   "3": "Это загадка — сейчас дадут подсказки.",
+   "10": "Подсказки: 100 лет назад, какой-то купол, 1931 — угадать и написать в комментариях; ответ завтра."
+  },
+  "steps": [
+   {
+    "id": "hook",
+    "thought": "Знаешь, что стояло здесь (площадь Шаумяна сегодня)?",
+    "caption": "*Գիտե՞ս*՝ ինչ էր կանգնած այստեղ",
+    "caption_ru": "Знаешь, что стояло здесь?",
+    "vo": "Գիտե՞ս՝ ինչ էր կանգնած այստեղ։",
+    "vo_ru": "Знаешь, что стояло здесь? (не озвучивается)",
+    "at": 0,
+    "dur": 2.5
+   },
+   {
+    "id": "hint1",
+    "thought": "Подсказка 1: это было 100 лет назад.",
+    "caption": "Հուշում 1՝ *100 տարի* առաջ",
+    "caption_ru": "Подсказка 1: 100 лет назад",
+    "vo": "Հուշում 1՝ 100 տարի առաջ։",
+    "vo_ru": "Подсказка 1: 100 лет назад (не озвучивается)",
+    "at": 2.5,
+    "dur": 3.0
+   },
+   {
+    "id": "hint2",
+    "thought": "Подсказка 2: купол (размыт, кусок).",
+    "caption": "Հուշում 2՝ *գմբեթ*",
+    "caption_ru": "Подсказка 2: купол",
+    "vo": "Հուշում 2՝ գմբեթ։",
+    "vo_ru": "Подсказка 2: купол (не озвучивается)",
+    "at": 5.5,
+    "dur": 3.0
+   },
+   {
+    "id": "hint3",
+    "thought": "Подсказка 3: 1931 — площадь уже другая.",
+    "caption": "Հուշում 3՝ *1931*",
+    "caption_ru": "Подсказка 3: 1931",
+    "vo": "Հուշում 3՝ 1931։",
+    "vo_ru": "Подсказка 3: 1931 (не озвучивается)",
+    "at": 8.5,
+    "dur": 3.0
+   },
+   {
+    "id": "ask",
+    "thought": "Напиши в комментариях — ответ завтра (знак Չկա).",
+    "caption": "Գրիր մեկնաբանություններում 👇 Պատասխանը՝ վաղը",
+    "caption_ru": "Напиши в комментариях 👇 Ответ — завтра",
+    "vo": "Գրիր մեկնաբանություններում՝ պատասխանը վաղը։",
+    "vo_ru": "Напиши в комментариях — ответ завтра (не озвучивается)",
+    "at": 11.5,
+    "dur": 3.5
+   }
+  ]
+ },
+ "plans": [
+  {
+   "key": "tilt3d",
+   "word": "Գիտե՞ս",
+   "why": "панорама: площадь Шаумяна сегодня целиком лежит карточкой — глаз ищет, что было на месте памятника",
+   "src": "repo:work/today-places/shaumyan-square/02_shahumyan_square_overview_2018.jpg",
+   "box": [170, 600, 910, 1450],
+   "rx": 14,
+   "ry": -6,
+   "slide": 0,
+   "cam": [[0, 0.5, 0.5, 1.0], [2.5, 0.5, 0.46, 1.1, "lin"]],
+   "chip": "Այսօր",
+   "chip_at": 0.5,
+   "text": "*Գիտե՞ս*՝ ինչ էր կանգնած այստեղ",
+   "tpos": [123, 285, 957, 465],
+   "dur": 2.5
+  },
+  {
+   "key": "stack",
+   "word": "տարի",
+   "why": "событие: три снимка жизни у этой площади в 1920-х — арба, зима, караван: так здесь было 100 лет назад",
+   "bg": "cool",
+   "srcs": [
+    {"file": "repo:content/out/zagadka-01-archive-1920.jpg", "look": {"sepia": 0.35}},
+    {"file": "repo:content/out/zagadka-01-archive-1928.jpg", "look": {"sepia": 0.35}},
+    {"file": "repo:content/out/zagadka-01-archive-1923.jpg", "look": {"sepia": 0.35}}
+   ],
+   "box": [165, 600, 915, 1560],
+   "boxes": [[165, 600, 895, 1100], [185, 760, 915, 1290], [175, 960, 905, 1560]],
+   "times": [0, 0.9, 1.8],
+   "chip": "1920-ականներ",
+   "chip_at": 0.5,
+   "chip_x": 185,
+   "chip_y": 1588,
+   "text": "Հուշում 1՝ *100 տարի* առաջ",
+   "tpos": [123, 415, 957, 580],
+   "dur": 3.0
+  },
+  {
+   "key": "iris",
+   "word": "գմբեթ",
+   "why": "вопрос: из размытого круга проступает только купол — чей он?",
+   "bg": "cool",
+   "src": {"file": "repo:content/out/zagadka-01-archive-dome.jpg", "look": {"sepia": 0.45, "blur": 7}},
+   "box": [190, 560, 890, 1500],
+   "iris_at": [540, 1000],
+   "cam": [[0, 0.5, 0.5, 1.0], [3.0, 0.5, 0.44, 1.12, "lin"]],
+   "chip": "?",
+   "chip_at": 0.6,
+   "text": "Հուշում 2՝ *գմբեթ*",
+   "tpos": [123, 285, 957, 465],
+   "dur": 3.0
+  },
+  {
+   "key": "loupe",
+   "word": "1931",
+   "why": "место: площадь в 1931-м — лупа ходит по пустому месту, где что-то было",
+   "bg": "cool",
+   "src": {"file": "repo:content/out/zagadka-01-archive-1931.jpg", "look": {"sepia": 0.55}},
+   "box": [170, 600, 910, 1400],
+   "point": [0.42, 0.42],
+   "mag": 1.7,
+   "loupe_at": 0.5,
+   "cam": [[0, 0.5, 0.5, 1.0], [3.0, 0.5, 0.45, 1.1, "lin"]],
+   "text": "Հուշում 3՝ *1931*",
+   "tpos": [123, 415, 957, 580],
+   "dur": 3.0
+  },
+  {
+   "key": "gather",
+   "word": "Գրիր",
+   "why": "слово: призыв ответить в комментариях — ответ покажем завтра",
+   "bg": "ink",
+   "text": "Գրիր *մեկնաբանություններում* 👇 Պատասխանը՝ վաղը",
+   "tpos": [123, 470, 957, 800],
+   "lane": false,
+   "logo": "repo:content/brand/avatar-1080.png",
+   "logo_box": [390, 880, 690, 1180],
+   "logo_at": 0.9,
+   "dur": 3.5
+  }
+ ]
+}

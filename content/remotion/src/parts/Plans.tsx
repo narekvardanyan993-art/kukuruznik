@@ -4,7 +4,7 @@
 // запись сайта. Графика вокруг (уголки, полосы, круг акцента, подписи) — brand.tsx.
 import React, { useContext, useMemo } from 'react';
 import { Img, staticFile } from 'remotion';
-import { IN, INOUT, IOS, OUT, clamp01, lerp, sh } from './ease';
+import { IN, INOUT, IOS, OUT, clamp01, drop, lerp, sh } from './ease';
 import { keyed } from './Card';
 // @ts-ignore — геометрия шаблона одна на сборку и проверки (plans.mjs)
 import { CHIP_FONT, FRAME_CHIP_FONT, frameChip, splitChip } from '../../plans.mjs';
@@ -802,6 +802,22 @@ const FrameChip: React.FC<KP> = ({ P, t }) => {
   );
 };
 
+/** 29.11 (zagadka-01): знак музея «Չկա» — аватар канала (content/brand/avatar-1080.png), плитка со скруглением и мягкой тенью;
+ *  "logo": "repo:…", "logo_box": [x0, y0, x1, y1] (квадрат), "logo_at" — когда садится (капля, звук — plans.mjs). Это знак, а не картинка-экспонат. */
+const Logo: React.FC<KP> = ({ P, t }) => {
+  const im = P.p.logo as PImg | undefined;
+  if (!im?.path) return null;
+  const [x0, y0, x1, y1] = (P.p.logo_box as number[]) ?? [390, 1130, 690, 1430];
+  const d = drop(t - (P.p.logo_at ?? 0.5));
+  if (d.o <= 0) return null;
+  return (
+    <div style={{ position: 'absolute', left: x0, top: y0, width: x1 - x0, height: y1 - y0, borderRadius: 34, overflow: 'hidden', opacity: d.o,
+      transform: `translateY(${d.y}px) scale(${d.sx}, ${d.sy})`, boxShadow: frameShadow(t < 0.6 ? 1 - t / 0.6 : 0) }}>
+      <Img src={staticFile(im.path)} style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+    </div>
+  );
+};
+
 /** Декор плана: уголки вокруг картинки, мелкая подпись (год, место), номер, пылинки — входят лесенкой. */
 const TEXT_ONLY = new Set(['slam', 'gather', 'type', 'count', 'inline', 'orbit']);
 const Decor: React.FC<KP> = ({ P, t }) => {
@@ -813,6 +829,7 @@ const Decor: React.FC<KP> = ({ P, t }) => {
     {P.decor.label ? <Label x={150} y={300} text={P.decor.label} t={t} delay={0.08} color={dark ? BRAND.paper2 : BRAND.ink2} /> : null}
     {P.decor.num ? <Label x={930} y={300} text={P.decor.num} t={t} delay={0.14} color={dark ? BRAND.paper2 : BRAND.ink2} align="right" /> : null}
     <FrameChip P={P} t={t} />
+    <Logo P={P} t={t} />
   </>
   );
 };

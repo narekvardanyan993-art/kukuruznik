@@ -463,7 +463,7 @@ const props = {
   fps, width: W, height: H, durationInFrames: Math.round(dur * fps), safe: S.safe ?? [250, 600, 160],
   bg: { paper: S.bg?.paper ? publish(resolveSrc(S.bg.paper)) : '', grid: S.bg?.grid ?? 60 },
   fonts: fontList, cards, items, shakes, showSafe: flag('--still') || flag('--safe'),
-  ...(PL ? { plans: PL.plans } : {}),
+  ...(PL ? { plans: PL.plans, bgs: PL.bgs } : {}),
   ...(Z ? { zone: Z } : {}),
 };
 
@@ -630,11 +630,11 @@ const sfxProbe = (() => {
   try { return JSON.parse(String(r.stdout).trim().split('\n').pop()); } catch { return null; }
 })();
 const rErr = [
-  ...checkPlanRules({ facts, dur, events: ev, voice: VOICE.has ? VOICE : null, steps: STEPS }),
+  ...checkPlanRules({ facts, dur, events: ev, voice: VOICE.has ? VOICE : null, steps: STEPS, noVoice: S.voice === 'none' }),
   ...(V3D ? checkV3dRules({ facts, voice: VOICE.has ? VOICE : null, steps: STEPS }) : []),
   ...(PL ? checkSoundScheme(facts, ev) : []),
   ...(PL ? checkSoftSounds(ev, sfxProbe) : []),
-  ...checkVoiceRules(VOICE.json),
+  ...checkVoiceRules(VOICE.json, { noVoice: S.voice === 'none' }),
   ...VOICE_ERR.map((m) => ({ r: 'R12', m: `R12 голос в своей скорости: ${m}` })),
   ...checkSoundRules(evJson, VOICE.json, dur),
 ];

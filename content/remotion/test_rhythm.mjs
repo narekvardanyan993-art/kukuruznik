@@ -221,5 +221,26 @@ const rhythm = (scene, mp4) => {
   say(bl.some((e) => e.r === 'R16'), 'краснеет R16 | push под обрез после open — как раньше', bl.map((e) => `${e.r} ${e.m}`).join(' / '));
 }
 
+// 29.11 (zagadka-01): ролик без голоса — "voice": "none" (Нарек 28.11 23:07); фон по частям "bg" — не слепит проверку пустоты
+{
+  const img = () => ({ kind: 'image', path: 'x.webp', w: 1364, h: 2210 });
+  const plans = (bg5) => [
+    { key: 'tilt3d', dur: 2.5, src: 'a', text: '*Գիտե՞ս*՝ ինչ', tpos: [123, 285, 957, 465], why: 'панорама: площадь сегодня целиком' },
+    { key: 'iris', dur: 3, src: 'b', bg: 'cool', text: 'Հուշում *1*', why: 'вопрос: кусок купола проступает из круга' },
+    { key: 'gather', dur: 3, bg: bg5, text: 'Գրիր *մեկնաբանություններում*', why: 'слово: призыв ответить в комментариях' },
+  ];
+  const run = (S) => { const PL = compilePlans({ template: 'v3d', ...S }, { img, warn: () => {}, fps: 60, onsets: [], crop: [97, 983] }); return { PL, e: [...checkPlanRules({ facts: PL.facts, dur: PL.total, voice: null, steps: [], noVoice: S.voice === 'none' }), ...checkVoiceRules(null, { noVoice: S.voice === 'none' })] }; };
+  const nv = run({ voice: 'none', plans: plans('ink') }).e.filter((x) => x.r === 'R12' || (x.r === 'R11' && /голоса нет/.test(x.m)));
+  say(nv.length === 0, 'зелёная R11/R12 | "voice": "none" — голоса нет по замыслу, крючок несёт текст', nv.map((x) => x.m).join(' / '));
+  const wv = run({ plans: plans('ink') }).e.filter((x) => x.r === 'R12' || (x.r === 'R11' && /голоса нет/.test(x.m)));
+  say(wv.length >= 2, 'краснеет R11+R12 | без "voice": "none" ролик без голоса — как раньше', wv.map((x) => x.m).join(' / '));
+  const both = checkVoiceRules({ voice: ['content/vo/x.mp3'] }, { noVoice: true });
+  say(both.some((x) => x.r === 'R12'), 'краснеет R12 | "voice": "none", а файл голоса лежит', both.map((x) => x.m).join(' / '));
+  const ok = run({ voice: 'none', plans: plans('ink') }).PL;
+  say(!ok.errors.length && ok.bgs.length === 2 && ok.bgs[1].last, 'фон | cool у середины и ink у последнего плана — без ошибок, два слоя фона', JSON.stringify(ok.bgs));
+  const dark = compilePlans({ plans: [{ ...plans()[0], bg: 'ink' }, plans()[1], plans()[2]] }, { img, warn: () => {}, fps: 60, onsets: [] });
+  say(dark.errors.some((m) => /проверка пустоты/.test(m)), 'краснеет | тёмный фон ink не у последнего плана — проверка пустоты его не узнала бы', dark.errors.join(' / '));
+}
+
 console.log(bad ? `\nПРОВАЛ: ${bad} из ${n}` : `\nвсе ${n} случаев как ожидалось`);
 process.exit(bad ? 1 : 0);

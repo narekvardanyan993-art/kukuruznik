@@ -313,6 +313,35 @@ export const gridBox = (q, P, ZN) => {
 const words = (text) => String(text ?? '').split(/\s+/).filter(Boolean);
 const accentsOf = (text) => (String(text ?? '').match(/\*[^*]+\*/g) ?? []).length;
 
+// ---------- фон по частям ролика (29.11, ролик zagadka-01; отзыв Нарека 28.11: «фон иногда меняется») ----------
+// У плана "bg": имя из BG — бумага сайта под цветным налётом (multiply), смена с растворением BG_FADE на стыке планов.
+// Проверка пустоты по mp4 (tools/build_video.py, empty_profile) узнаёт бумагу по цвету (±45 к PAPER_RGB): фон, который она
+// не узнает, ослепил бы её. Поэтому у всех планов, кроме последнего (экран финала проверка пустоты и так не меряет),
+// налёт обязан оставить бумагу в пределах BG_TOL — иначе ошибка сборки. Тёмные фоны ("ink") — только у последнего плана.
+export const PAPER_RGB = [239, 226, 198];
+export const BG = {
+  paper: null,                       // как было: бумага сайта без налёта
+  cool: '#E6EAEA',                   // холодная серо-голубая бумага (архивная папка)
+  sand: '#F2E6D2',                   // тёплый песок
+  ink: '#3A3029',                    // тёмная тушь — только финал
+};
+export const BG_TOL = 40, BG_FADE = 0.35;
+const hexRgb = (h) => [1, 3, 5].map((k) => parseInt(String(h).slice(k, k + 2), 16));
+export const bgShift = (tint) => (tint ? Math.max(...hexRgb(tint).map((c, k) => Math.abs(PAPER_RGB[k] * c / 255 - PAPER_RGB[k]))) : 0);
+const planBackgrounds = (raw, errors) => {
+  const out = [];
+  raw.forEach((p, i) => {
+    if (p.bg === undefined) return;
+    if (!(p.bg in BG)) { errors.push(`план ${i + 1} (${p.key}): фон «${p.bg}» — есть: ${Object.keys(BG).join(', ')}`); return; }
+    const tint = BG[p.bg];
+    if (i < raw.length - 1 && bgShift(tint) >= BG_TOL) errors.push(`план ${i + 1} (${p.key}): фон «${p.bg}» уводит бумагу на ${Math.round(bgShift(tint))} > ${BG_TOL} — проверка пустоты его не узнает; такой фон — только у последнего плана`);
+    const prev = out[out.length - 1];
+    if (tint && prev && prev.tint === tint && Math.abs(prev.to - p.at) < 0.011) { prev.to = p.at + p.dur; prev.last = i === raw.length - 1; }
+    else if (tint) out.push({ from: p.at, to: p.at + p.dur, tint, first: i === 0, last: i === raw.length - 1, fade: BG_FADE });
+  });
+  return out;
+};
+
 /**
  * @param S сценарий; ctx: {img(spec) → {path,w,h,kind,frames,fps,look}, warn(msg), fps, onsets?: [t…] (слова голоса, для «snap»)}
  * @returns {plans, events, facts, zoneItems, zoneCards, errors}
@@ -345,6 +374,7 @@ export const compilePlans = (S, ctx) => {
   const n = raw.length;
 
   const plans = [], events = [], facts = [], zoneItems = [], zoneCards = [];
+  const bgs = planBackgrounds(raw, errors);
   const ZN = (() => { try { return zoneOf(S); } catch { return null; } })();
   raw.forEach((q, i) => {
     const K = KEYS[q.key];
@@ -356,6 +386,7 @@ export const compilePlans = (S, ctx) => {
     const P = { id: `plan${i + 1}`, key: q.key, i, n, at: q.at, dur: q.dur, accent, p: { ...q }, blur: [] };
     for (const f of ['src', 'src2', 'cut', 'isrc']) if (q[f]) P[f] = im(q[f]);
     if (q.srcs) P.srcs = q.srcs.map(im);
+    if (q.logo) P.p.logo = im(q.logo);   // знак музея (Plans.tsx Logo) — не картинка плана: рамки и сетки не получает
     for (const nd of K.need) {
       const ok = nd === 'srcs2' ? (q.srcs?.length ?? 0) >= 2 : nd === 'srcs3' ? (q.srcs?.length ?? 0) >= 3 : nd === 'srcOrCut' ? !!(q.src || q.cut) : q[nd] !== undefined && q[nd] !== '';
       if (!ok) errors.push(`${name}: нужен «${nd.replace(/\d$/, '')}» (${nd === 'srcs2' ? '≥ 2 картинок' : nd === 'srcs3' ? '3–6 картинок' : nd === 'srcOrCut' ? 'src или cut' : 'поле'}) — §4 MOTION-V3`);
@@ -510,6 +541,7 @@ export const compilePlans = (S, ctx) => {
     }
     if (P.tout.type !== 'cut') V(q.dur - P.tout.dur, P.tout.type === 'zoom' ? 'move' : 'out', `уход «${P.tout.type}»`);
     if (q.chip) V(q.chip_at ?? 0.35, 'in', 'фишка-подпись');
+    if (q.logo) V(q.logo_at ?? 0.5, 'in', 'знак музея');
     switch (q.key) {
       case 'slam': if (txt) { const a = txt.words.find((w) => w.acc); if (a && a.at > 0.15) V(a.at, 'inner', `слово «${a.s}»`); } break;
       case 'gather': V(0.32, 'inner', 'строка собралась'); break;
@@ -633,5 +665,5 @@ export const compilePlans = (S, ctx) => {
     const nx = plans[k + 1];
     P.vis = nx ? +(nx.at + (nx.tin.type === 'cut' ? 0 : nx.tin.dur) + 0.001).toFixed(4) : total + 1;
   });
-  return { plans, events, facts, zoneItems, zoneCards, errors, total };
+  return { plans, events, facts, zoneItems, zoneCards, errors, total, bgs };
 };

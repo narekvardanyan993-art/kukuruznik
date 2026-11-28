@@ -6,7 +6,8 @@
     "phone": {"key": "screen", "kinds": ["today"], "about": "телефон с камерой на это место сегодня"},
     "map": {"key": "open", "open": "map", "kinds": ["map"], "about": "карта Еревана, приближение к точке"},
     "hands": {"key": "open", "open": "hands", "kinds": ["archive", "newspaper"], "about": "руки кладут фото на стол"},
-    "split": {"key": "split", "kinds": ["archive", "today", "newspaper"], "about": "сплит «тогда | сейчас»"}
+    "split": {"key": "split", "kinds": ["archive", "today", "newspaper"], "about": "сплит «тогда | сейчас»"},
+    "today": {"key": "tilt3d", "kinds": ["today"], "about": "сегодняшнее фото места (work/today-places, CC BY/BY-SA — автор в подпись поста, ИИ не перерисовывает) карточкой с лёгким 3D-наклоном; Нарек 28.11 23:00 «тогда и сейчас», первый ролик — zagadka-01"}
   },
   "kinds": ["drawn", "archive", "newspaper", "today", "map", "prop"],
   "infer_": "вид файла по пути (регулярки, по порядку); не узнан — объявить в meta.kinds {\"путь\": \"вид\"}",
