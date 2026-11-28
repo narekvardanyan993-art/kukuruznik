@@ -141,7 +141,7 @@ def ex2_pos(sid, zoom=None):
 STR = {
     'shop':      ('Թանգարանի խանութ', 'Лавка музея', 'Museum shop'),
     'shop_k':    ('Խանութի տեսականի · աշուն 2026', 'Каталог лавки · осень 2026', 'Shop catalogue · autumn 2026'),
-    'shop_sub':  ('Գրություններ նկարի մեջ և հին Երևանի պաստառներ։', 'Надписи в рисунке и обои старого Еревана.', 'Inscriptions in the drawing and wallpapers of old Yerevan.'),
+    'shop_sub':  ('Գրություններ նկարում և հին Երևանի պաստառներ։', 'Надписи в рисунке и обои старого Еревана.', 'Inscriptions in the drawing and wallpapers of old Yerevan.'),
     'desc_shop': ('Գրություն Պողոս-Պետրոսի նկարում և հին Երևանի պաստառներ։ «Չկա» թանգարանի խանութ։',
                   'Надпись в рисунке Погос-Петроса и обои старого Еревана. Лавка музея «Չկա».',
                   'A name in the drawing of Poghos-Petros and wallpapers of old Yerevan. The Չկա museum shop.'),
@@ -231,7 +231,7 @@ STR = {
     'alt_w':     ('Պաստառ՝ հին Երևանի նկար', 'Обои: рисунок старого Еревана', 'Wallpaper: a drawing of old Yerevan'),
     'alt_lock':  ('Պաստառը հեռախոսի կողպված էկրանին', 'Обои на экране блокировки телефона', 'The wallpaper on a phone lock screen'),
     'ph_name':   ('ԱՆԻ', 'АНЯ', 'ANI'),
-    # --- лавка V1 «Бумага и чернила» (21.11; строки макета work/shop-insc-v3/common/data.js) — hy ВЫЧИТАТЬ (HY_NEW) ---
+    # --- лавка V1 «Бумага и чернила» (21.11; строки макета work/shop-insc-v3/common/data.js) — hy вычитан 28.11 (g69) ---
     'title2':    ('Թող անունդ հին Երևանում', 'Оставь имя в старом Ереване', 'Leave your name in old Yerevan'),
     'w_meta':    ('{total} տեղ Պողոս-Պետրոսի նկարում · ազատ՝ {left}', '{total} мест в рисунке Погос-Петроса · свободно {left}', '{total} spots in the drawing of Poghos-Petros · {left} free'),
     'w_cta':     ('Ընտրել տեղը · $15', 'Выбрать место · $15', 'Choose a spot · $15'),
@@ -254,18 +254,16 @@ STR = {
     'mail':      ('Պատրաստ գրության հղումը կգա էլ. փոստով։', 'Ссылка на готовую надпись придёт письмом.', 'The link to your finished inscription arrives by email.'),
     # --- лавка sa (28.11): карточки-открытки; hy ВЫЧИТАТЬ ---
     'p_insc':    ('Անուն քարի վրա · Պողոս-Պետրոս', 'Имя в камне · Погос-Петрос', 'Your name in stone · Poghos-Petros'),
-    'p_wall':    ('Պաստառներ՝ Կորսված Երևանը', 'Обои: Потерянный Ереван', 'Wallpapers: Lost Yerevan'),
+    'p_wall':    ('Պաստառներ՝ Կորսված Երևան', 'Обои: Потерянный Ереван', 'Wallpapers: Lost Yerevan'),
     'postcard':  ('Բացիկ № {n}', 'Открытка № {n}', 'Postcard No. {n}'),
     'price':     ('Գինը՝ {p}', 'Цена: {p}', 'Price: {p}'),
     'pick':      ('Ընտրել', 'Выбрать', 'Choose'),
     'shop_btn':  ('Խանութ', 'Лавка', 'Shop'),
-    'end_cat':   ('Կատալոգի վերջ', 'Конец каталога', 'End of the catalogue'),
+    'end_cat':   ('Տեսականու ավարտ', 'Конец каталога', 'End of the catalogue'),
     'back_exp':  ('← Վերադառնալ ցուցադրությանը', '← Вернуться к экспозиции', '← Back to the exhibition'),
     'bonus':     ('Երբ գրությունը հայտնվի, վրան երբեմն թիթեռ կնստի։', 'Когда надпись появится, на неё иногда будет садиться бабочка.', 'Once it appears, a butterfly will sometimes land on it.'),
 }
-HY_NEW = ('p_insc', 'p_wall', 'postcard', 'price', 'pick', 'shop_btn', 'end_cat', 'back_exp', 'title2', 'w_meta', 'w_cta', 'soon_l', 'of', 'plate', 'lock', 'm_stone', 'm_wood', 'm_plate', 'm_lock', 'lim2', 'pay_s', 'alt_ex',
-          'paid', 'museum', 'cert', 'lead', 'when', 'mail', 'bonus',
-          'wp_short', 'w_cta2', 'step_of', 'st1', 'st1h', 'st2', 'st2h', 'st3', 'st3h', 'next', 'prev', 'sum_place', 'sum_name')   # новые строки V1 — на вычитку (--hy-lines помечает «ВЫЧИТАТЬ»)
+HY_NEW = ()   # вычитано 28.11 (g69): все ключи V1 приняты, новых строк на вычитку нет
 
 
 def esc(s):
