@@ -23,7 +23,9 @@ export const R = {
   R8: { mean: 2.0 },
   R9: { live: 0.05, dead: 0.35, liveAt: 5, deadAt: 1 },
   R10: { share: 0.20, still: 0.15, maxRun: 1.0, tail: 2.5 },
-  R11: { text: 0.3, firstCut: 2.5, voice: 0.3 },
+  // 26.11 (решение советника): первый план — до конца фразы-вопроса + qTail, но не дольше qMax (естественный вопрос 2,8–3,2 с не влезал в 2,5);
+  // не короче прежних 2,5 с (порог не ужесточается); внутри длинного первого плана движение с кадра 0 обязательно (камера / шторка / размытие входа).
+  R11: { text: 0.3, firstCut: 2.5, voice: 0.3, qTail: 0.3, qMax: 3.5 },
   // 26.11 (r6, «голос ускоряется»): было 0,3 с — под него паузы голоса резали, речь слипалась. Паузы теперь свои, как записал
   // генератор; красное — только робот-пауза > 0,9 с (eleven_v3 + [pause] давал 2,3 с): переозвучить, а не резать.
   R12: { gap: 0.9 },
@@ -216,7 +218,15 @@ export const checkPlanRules = ({ facts, dur, events = [], voice = null, steps = 
   if (P[0].tin?.type === 'fade') add('R11', 'кадр 0 проявляется растворением — кадр 0 должен уже двигаться');
   const t0 = Math.min(...P.filter((p) => p.text).map((p) => p.text.from));
   if (!(t0 <= R.R11.text + 1e-6)) add('R11', `первый текст на ${Number.isFinite(t0) ? f2(t0) : '—'} с > ${f2(R.R11.text)} с`);
-  if (n > 1 && P[1].at > R.R11.firstCut + 1e-6) add('R11', `первая смена плана на ${f2(P[1].at)} с > ${f2(R.R11.firstCut)} с`);
+  if (n > 1) {
+    const isQ = /[՞?]/.test(steps[0]?.vo ?? steps[0]?.caption ?? '');
+    // конец вопроса — по словам ElevenLabs (words.json), нет их — по паузам mp3
+    const qEnd = !isQ ? null : voice?.phraseEnds?.[0] ?? (voice?.speech?.length ? phrasesOf(voice, steps)?.phrases[0].to : null) ?? null;
+    const PH1 = qEnd === null ? null : { phrases: [{ to: qEnd }] };
+    const lim = PH1 ? Math.min(R.R11.qMax, Math.max(R.R11.firstCut, qEnd + R.R11.qTail)) : R.R11.firstCut;
+    if (P[1].at > lim + 1e-6) add('R11', `первая смена плана на ${f2(P[1].at)} с > ${f2(lim)} с${PH1 ? ` (конец вопроса ${f2(PH1.phrases[0].to)} с + ${f2(R.R11.qTail)} с, не дольше ${f2(R.R11.qMax)} с)` : ''}`);
+    else if (P[1].at > R.R11.firstCut + 1e-6 && P[0].live0 === false) add('R11', `первый план ${f2(P[1].at)} с > ${f2(R.R11.firstCut)} с без движения с кадра 0 — камера или шторка должны идти сразу`);
+  }
   if (n === 1) add('R11', 'план один — смены нет');
   if (!voice?.has) add('R11', 'голоса нет — первое слово ≤ 0,3 с не проверить (ролик без голоса к посту не готов)');
   else if (voice.first > R.R11.voice + 1e-6) add('R11', `первое слово голоса на ${f2(voice.first)} с > ${f2(R.R11.voice)} с`);
@@ -259,6 +269,8 @@ export const checkPlanRules = ({ facts, dur, events = [], voice = null, steps = 
   // R16 (18.11): картинка на фоне — всегда в паспарту и с тенью (под обрез и размытым фоном — нельзя)
   for (const p of P) {
     if (p.framed === undefined) continue;   // старые сценарии: рамку рисует карточка
+    // 28.11: начало photo-full (первый план, правило 7) — фото на весь экран по замыслу, без рамки; R21 проверяет, что оно закрывает кадр целиком
+    if (p.bleed && p.openFull) continue;
     if (p.bleed) add('R16', `план ${p.i + 1} (${p.key}): картинка под обрез, без рамки и тени`);
     else if (p.picOnBg) add('R16', `план ${p.i + 1} (${p.key}): картинка фоном без рамки (убрать src или взять приём с карточкой)`);
     else if (!p.framed) add('R16', `план ${p.i + 1} (${p.key}): рамка уже ${R.R16.mat} px`);

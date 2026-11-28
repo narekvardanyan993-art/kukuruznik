@@ -36,7 +36,7 @@ export const MAT = 16, MAT_RADIUS = 22;
 // why — «<смысл>: <причина>» у каждого плана (R22). Приём ставится только ради смысла: смысл → какие приёмы ему служат.
 // Проезд вбок (картинка или карточка едет влево-вправо) — только у смысла «панорама», ≤ 1 на 10 с и не подряд (R20).
 export const SENSE = {
-  'вопрос':      { keys: ['slam', 'push', 'iris', 'gather'], what: 'загадка-крючок: глаз ищет ответ' },
+  'вопрос':      { keys: ['slam', 'push', 'iris', 'gather', 'open'], what: 'загадка-крючок: глаз ищет ответ (open — первый кадр-вопрос, правило 7 календаря)' },
   'целое':       { keys: ['push', 'iris', 'cutout'], what: 'показать предмет целиком: «вот он»' },
   'деталь':      { keys: ['loupe', 'push', 'split'], what: 'материал, надпись, окно — часть крупно' },
   'части':       { keys: ['split'], what: 'из чего состоит: две части, у каждой подпись' },
@@ -446,6 +446,8 @@ export const compilePlans = (S, ctx) => {
     const keyMotion = extra.length > 0 || P.blur.length > 0;
     const staticCenter = !!P.src && !keyMotion && !txt && !P.lane && zoomRange <= 0.15 && pan <= 0.15;
     const firstWord = txt ? txt.words[0].at : null;
+    // R11: движение с кадра 0 — первый отрезок камеры меняет сдвиг/зум, либо вход шторкой/сдвигом, либо размытие с 0
+    const live0 = (cam.length > 1 && [1, 2, 3].some((j) => Math.abs(+cam[1][j] - +cam[0][j]) >= 0.005)) || P.tin.type !== 'cut' || P.blur.some((b) => b[0] === 0);
     // R17: быстрых движений камеры внутри плана (отрезок ключей не «lin», зум ≥ 5 % или сдвиг ≥ 0,05) — одно
     let moves = 0;
     for (let j = 1; j < cam.length; j++) {
@@ -474,16 +476,22 @@ export const compilePlans = (S, ctx) => {
     if (cxs0.length && q.key !== 'stack' && q.key !== 'match') cardPx = Math.max(...cxs0) - Math.min(...cxs0);
     const crop = ctx.crop ?? [0, W];
     let edge = null;
+    // 28.11: начало «архивное фото на весь экран» (правило 7 календаря, только первый план) — рамки у него нет по замыслу,
+    // край кадра — это край фото. Проверка та же по смыслу «пустого края не видно», но наоборот: фото обязано
+    // закрывать ВЕСЬ кадр (0–1080 × 0–1920) в каждый момент плана; не закрывает — красное R21.
+    const openFull = i === 0 && q.key === 'open' && q.open === 'photo-full' && P.bleed;
     for (const { t, r } of rectsT) for (const x of r) {
-      const side = x[0] < crop[0] - 0.5 ? `слева x ${Math.round(x[0])} < ${crop[0]}` : x[2] > crop[1] + 0.5 ? `справа x ${Math.round(x[2])} > ${crop[1]}` : x[1] < -0.5 ? `сверху y ${Math.round(x[1])}` : x[3] > H + 0.5 ? `снизу y ${Math.round(x[3])} > ${H}` : null;
+      const side = openFull
+        ? (x[0] > 0.5 ? `фото на весь экран: слева пусто x ${Math.round(x[0])} > 0` : x[2] < W - 0.5 ? `фото на весь экран: справа пусто x ${Math.round(x[2])} < ${W}` : x[1] > 0.5 ? `фото на весь экран: сверху пусто y ${Math.round(x[1])}` : x[3] < H - 0.5 ? `фото на весь экран: снизу пусто y ${Math.round(x[3])} < ${H}` : null)
+        : x[0] < crop[0] - 0.5 ? `слева x ${Math.round(x[0])} < ${crop[0]}` : x[2] > crop[1] + 0.5 ? `справа x ${Math.round(x[2])} > ${crop[1]}` : x[1] < -0.5 ? `сверху y ${Math.round(x[1])}` : x[3] > H + 0.5 ? `снизу y ${Math.round(x[3])} > ${H}` : null;
       if (side && !edge) edge = { t: +t.toFixed(2), side };
     }
     const panW = win[2] - win[0];
     const panFact = { px: +panPx.toFixed(0), card: +cardPx.toFixed(0), on: panPx >= 0.05 * panW || cardPx >= 30 };
     facts.push({
       v3: true, why: q.why ?? null, whyP: why, word: q.word ?? null, cutLayer: !!P.cut, pan: panFact, edge, zmin: Number.isFinite(zmin) ? zmin : null, vis: vis.map((v) => ({ ...v, t: +(q.at + v.dt).toFixed(3) })),
-      i, key: q.key, at: q.at, dur: q.dur, end: q.at + q.dur, tin: P.tin, tout: P.tout, tod: !!q.tod, layers, static: staticCenter,
-      pics, framed: pics === 0 || (!P.bleed && !picOnBg && P.frame.mat >= MAT), bleed: P.bleed && pics > 0, picOnBg, moves, inner,
+      live0, i, key: q.key, at: q.at, dur: q.dur, end: q.at + q.dur, tin: P.tin, tout: P.tout, tod: !!q.tod, layers, static: staticCenter,
+      pics, framed: pics === 0 || (!P.bleed && !picOnBg && P.frame.mat >= MAT), bleed: P.bleed && pics > 0, picOnBg, moves, inner, openFull,
       src: q.src ?? null, src2: q.src2 ?? null,
       screenCam: q.key === 'screen' && pan + zoomRange > 0.02,
       text: txt ? { from: q.at + firstWord, to: q.at + q.dur, box: txt.box, accents: accentsOf(q.text) } : (q.key === 'type' || q.key === 'count') ? { from: q.at + 0.12, to: q.at + q.dur, box: q.field ?? q.box_year ?? [123, 820, 827, 1180], accents: q.key === 'count' ? 1 : 0 } : null,

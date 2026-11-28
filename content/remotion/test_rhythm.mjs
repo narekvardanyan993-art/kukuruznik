@@ -60,6 +60,11 @@ const cases = [
   ['растворение 0,7 с (R7)', edit((S) => { plan(S, 4).in = { type: 'fade', dur: 0.7 }; }), 'R7'],
   ['растворение 0,7 с при смене времени суток — можно', editC((S) => { plan(S, 4).in = { type: 'fade', dur: 0.7 }; plan(S, 4).tod = true; }), null],
   ['первый текст на 0,6 с (R11)', edit((S) => { plan(S, 1).text_at = 0.6; }), 'R11'],
+  // 26.11 (решение советника): первый план = конец вопроса + ≤ 0,3 с, не дольше 3,5 с; внутри — движение с кадра 0
+  ['R11: первый план 2,87 с под вопрос 2,8 с, камера идёт с кадра 0 — зелёный (g-r7)', editD((S) => {}), null],
+  ['R11: первый план 3,6 с > 3,5 с (вопрос не оправдывает)', editD((S) => { move(S, 1, 0.73); }), 'R11'],
+  ['R11: первый план 2,87 с без движения с кадра 0', editD((S) => { plan(S, 1).cam = [[0, 0.5, 0.5, 1], [plan(S, 1).dur, 0.5, 0.5, 1, 'lin']]; }), 'R11'],
+  ['R11: первая фраза не вопрос — прежний порог 2,5 с', editD((S) => { S.story.steps[0].vo = S.story.steps[0].vo.replace('՞', ''); }), 'R11'],
   ['два слова-акцента в плане (R14)', edit((S) => { plan(S, 3).text = '*Պղինձ* և *գրանիտ*'; }), 'R14'],
   ['три приёма на весь ролик (R3)', edit((S) => { const ks = ['push', 'iris', 'tilt3d', 'iris', 'push', 'iris', 'tilt3d', 'iris', 'push']; S.plans.forEach((p, k) => { Object.assign(p, { key: ks[k], src: typeof p.src === 'string' ? p.src : 'repo:tests/lenin/frames/lenin_1.webp', text: p.text ?? 'բառ *մեկ*' }); for (const f of ['srcs', 'typed', 'src2', 'dir']) delete p[f]; }); }), 'R3'],
   ['картинка под обрез (R16)', edit((S) => { plan(S, 8).box = 'bleed'; }), 'R16'],
@@ -190,6 +195,26 @@ const rhythm = (scene, mp4) => {
   const P2 = compilePlans(S2, { img, warn: () => {}, fps: 60, onsets: [] });
   say(!P2.plans[7].bleed, 'по умолчанию | iris без box — карточка в рамке, не под обрез', JSON.stringify(P2.plans[7].box));
   say(R.R1.min === 2.0 && R.R1.median === 4.2 && R.R2.per10max === 4.0 && R.R5.maxLen === 1.0 && R.R8.mean === 2.0 && R.R9.live === 0.05 && R.R9.dead === 0.35, 'пороги | R1 ≥ 2,0 с, медиана ≤ 4,2 · R2 ≤ 4 на 10 с · R5 1,0 · R8 2,0 · R9 живых 5 % / мёртвых 35 % — MOTION-V3 §5 (18.11)', '');
+}
+
+// 28.11: приём open (начало, правило 7): photo-full — фото на весь экран по замыслу; R16/R21/R22 для остальных приёмов прежние
+{
+  const img = () => ({ kind: 'image', path: 'x.webp', w: 1364, h: 2210 });
+  const card = { key: 'push', dur: 3, src: 'b', why: 'целое: фасад церкви видно целиком' };
+  const open = (o = {}) => ({ key: 'open', open: 'photo-full', dur: 3, src: 'a', text: 'Q?', tpos: [123, 285, 957, 465], why: 'вопрос: улица старого Еревана у церкви', cam: [[0, 0.5, 0.5, 1.0], [3, 0.5, 0.45, 1.1, 'lin']], ...o });
+  const rs = (plans) => { const PL = compilePlans({ template: 'v3d', plans }, { img, warn: () => {}, fps: 60, onsets: [], crop: [97, 983] }); return checkPlanRules({ facts: PL.facts, dur: 6, voice: { has: false }, steps: [] }).filter((e) => ['R16', 'R21', 'R22'].includes(e.r)); };
+  const g = rs([open(), card]);
+  say(g.length === 0, 'зелёная R16/R21/R22 | первый план open photo-full: фото на весь экран, смысл «вопрос»', g.map((e) => `${e.r} ${e.m}`).join(' / '));
+  const b2 = rs([card, open()]);
+  say(b2.some((e) => e.r === 'R16'), 'краснеет R16 | photo-full не первым планом — под обрез, как раньше', b2.map((e) => `${e.r} ${e.m}`).join(' / '));
+  const z = rs([open({ cam: [[0, 0.5, 0.5, 0.9], [3, 0.5, 0.5, 0.92, 'lin']] }), card]);
+  say(z.some((e) => e.r === 'R21'), 'краснеет R21 | photo-full с камерой ×0,9 — фото меньше кадра, край пустой', z.map((e) => `${e.r} ${e.m}`).join(' / '));
+  const box = rs([open({ box: [140, 0, 940, 1920] }), card]);
+  say(box.some((e) => e.r === 'R21' || e.r === 'R16'), 'краснеет | open «photo-full» в узкой рамке — не на весь экран', box.map((e) => `${e.r} ${e.m}`).join(' / '));
+  const w = rs([open({ why: 'дата: тысяча девятьсот пятнадцатый год' }), card]);
+  say(w.some((e) => e.r === 'R22'), 'краснеет R22 | open со смыслом «дата» — не служит', w.map((e) => `${e.r} ${e.m}`).join(' / '));
+  const bl = rs([open(), { ...card, box: 'bleed' }]);
+  say(bl.some((e) => e.r === 'R16'), 'краснеет R16 | push под обрез после open — как раньше', bl.map((e) => `${e.r} ${e.m}`).join(' / '));
 }
 
 console.log(bad ? `\nПРОВАЛ: ${bad} из ${n}` : `\nвсе ${n} случаев как ожидалось`);
