@@ -47,7 +47,32 @@
   ],
   "sunSide": "left"
  },
- "effects": {},
+ "effects": {
+  "weather": {
+   "sprites": {
+    "flakes": [
+     "show_flake_1.png",
+     "show_flake_2.png",
+     "show_flake_3.png",
+     "show_flake_4.png",
+     "show_flake_5.png",
+     "show_flake_6.png",
+     "show_flake_7.png",
+     "show_flake_8.png"
+    ],
+    "rain": [
+     "show_rain_1.png",
+     "show_rain_2.png",
+     "show_rain_3.png",
+     "show_rain_4.png",
+     "show_rain_5.png",
+     "show_rain_6.png",
+     "show_rain_7.png",
+     "show_rain_8.png"
+    ]
+   }
+  }
+ },
  "frames": [
   {
    "name": "nikolay_a",
@@ -142,6 +167,38 @@
        }
       }
      ]
+    },
+    "original": {
+     "photo": {
+      "year": "1906",
+      "approx": true,
+      "credit": {
+       "hy": "G. Tarverdyan / PastVu",
+       "ru": "G. Tarverdyan / PastVu",
+       "en": "G. Tarverdyan / PastVu"
+      },
+      "fit": [
+       -0.3667,
+       -0.0492,
+       1.0375,
+       0.452
+      ],
+      "how": "auto",
+      "size": [
+       1400,
+       888
+      ],
+      "center": [
+       0.5,
+       0.5
+      ],
+      "license": "PD",
+      "url": "https://pastvu.com/p/1370700",
+      "score": 0.288
+     }
+    },
+    "weather": {
+     "snowMask": true
     }
    }
   },
@@ -174,6 +231,38 @@
       ]
      },
      "sunsetPicture": false
+    },
+    "original": {
+     "photo": {
+      "year": "1901",
+      "approx": true,
+      "credit": {
+       "hy": "G. Tarverdyan / PastVu",
+       "ru": "G. Tarverdyan / PastVu",
+       "en": "G. Tarverdyan / PastVu"
+      },
+      "fit": [
+       -0.2583,
+       0.2061,
+       1.0792,
+       0.7541
+      ],
+      "how": "auto",
+      "size": [
+       1400,
+       1021
+      ],
+      "center": [
+       0.6,
+       0.5
+      ],
+      "license": "PD",
+      "url": "https://pastvu.com/p/422684",
+      "score": 0.449
+     }
+    },
+    "weather": {
+     "snowMask": true
     }
    }
   },
@@ -193,6 +282,38 @@
      },
      "sun": null,
      "sunsetPicture": false
+    },
+    "original": {
+     "photo": {
+      "year": "1899",
+      "approx": true,
+      "credit": {
+       "hy": "հեղինակն անհայտ է / PastVu",
+       "ru": "автор неизвестен / PastVu",
+       "en": "author unknown / PastVu"
+      },
+      "fit": [
+       -0.0083,
+       0.0796,
+       1.0917,
+       0.6276
+      ],
+      "how": "auto",
+      "size": [
+       1000,
+       885
+      ],
+      "center": [
+       0.45,
+       0.62
+      ],
+      "license": "PD",
+      "url": "https://pastvu.com/p/1358009",
+      "score": 0.5
+     }
+    },
+    "weather": {
+     "snowMask": true
     }
    }
   },
@@ -234,6 +355,38 @@
       0.28,
       0.7
      ]
+    },
+    "original": {
+     "photo": {
+      "year": "1919",
+      "approx": false,
+      "credit": {
+       "hy": "հեղինակն անհայտ է / Library of Congress",
+       "ru": "автор неизвестен / Library of Congress",
+       "en": "author unknown / Library of Congress"
+      },
+      "fit": [
+       -0.25,
+       0.3232,
+       1.1542,
+       0.9204
+      ],
+      "how": "auto",
+      "size": [
+       932,
+       705
+      ],
+      "center": [
+       0.54,
+       0.4
+      ],
+      "license": "PD",
+      "url": "https://pastvu.com/p/1380370",
+      "score": 0.362
+     }
+    },
+    "weather": {
+     "snowMask": true
     }
    }
   },
@@ -268,7 +421,7 @@
      "sunsetPicture": false
     },
     "wind": {
-     "on": true,
+     "on": false,
      "box": [
       0.27,
       0.3,
@@ -330,6 +483,38 @@
        }
       }
      ]
+    },
+    "original": {
+     "photo": {
+      "year": "1913",
+      "approx": true,
+      "credit": {
+       "hy": "հեղինակն անհայտ է / PastVu",
+       "ru": "автор неизвестен / PastVu",
+       "en": "author unknown / PastVu"
+      },
+      "fit": [
+       -0.1042,
+       -0.0468,
+       1.425,
+       0.6019
+      ],
+      "how": "auto",
+      "size": [
+       1400,
+       1058
+      ],
+      "center": [
+       0.45,
+       0.55
+      ],
+      "license": "PD",
+      "url": "https://pastvu.com/p/422706",
+      "score": 0.324
+     }
+    },
+    "weather": {
+     "snowMask": true
     }
    }
   }

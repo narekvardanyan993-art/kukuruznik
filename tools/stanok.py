@@ -789,7 +789,7 @@ def bad_configs(good):
     sky = next(i for i, f in enumerate(good['frames']) if f['effects']['tod'].get('sun'))
     return [
         ('неизвестный ключ эффекта здания', mod(lambda b: b['effects'].setdefault('parallax', {}).update({'shiftXX': 0.01})), 'shiftXX'),
-        ('неизвестный ключ эффекта кадра', mod(lambda b: f0(b)['effects']['parallax'].update({'ampl': 1})), 'ampl'),
+        ('неизвестный ключ эффекта кадра', mod(lambda b: f0(b)['effects'].setdefault('parallax', {}).update({'ampl': 1})), 'ampl'),
         ('неизвестный ключ кадра', mod(lambda b: f0(b).update({'wind': 1.2})), 'wind'),
         ('неизвестный ключ верхнего уровня (старый tuning)', mod(lambda b: b.update({'tuning': {'NO_SWAY': True}})), 'tuning'),
         ('неизвестный эффект', mod(lambda b: b['effects'].update({'fountain': {}})), 'fountain'),
@@ -803,12 +803,12 @@ def bad_configs(good):
         ('format не 2', mod(lambda b: b.update({'format': 1})), 'format'),
         ('имя кадра повторяется', mod(lambda b: b['frames'].append(json.loads(json.dumps(b['frames'][0])))), 'повторяется'),
         ('неизвестный kind', mod(lambda b: f0(b).update({'kind': 'panorama'})), 'panorama'),
-        ('тени облаков в интерьере', mod(lambda b: (f0(b).update({'kind': 'interior'}), f0(b)['effects']['parallax'].update({'tilt': 0.2}), f0(b)['effects']['tod'].update({'sun': None}), f0(b)['effects']['tod']['sky'].update({'end': 0.01}), f0(b)['effects'].update({'weather': {}, 'sky': {'shadow': 0.15}}))), 'неба нет'),
+        ('тени облаков в интерьере', mod(lambda b: (f0(b).update({'kind': 'interior'}), f0(b)['effects'].setdefault('parallax', {}).update({'tilt': 0.2}), f0(b)['effects']['tod'].update({'sun': None}), f0(b)['effects']['tod']['sky'].update({'end': 0.01}), f0(b)['effects'].update({'weather': {}, 'sky': {'shadow': 0.15}}))), 'неба нет'),
         ('прямоугольник плывущих облаков не от верха кадра', mod(lambda b: f0(b)['effects'].setdefault('sky', {}).update({'drift': {'box': [0, 0.3, 1, 0.5], 'px': 20, 'periodS': 80}})), 'от верха кадра'),
         ('героев с эмоцией меньше двух', mod(lambda b: [a.update({'emotion': False}) for f in b['frames'][1:] for a in (f['effects'].get('actors') or {}).get('list', [])]), 'не меньше двух'),
         ('у изюминки нет варианта в снег', mod(lambda b: next(a for f in b['frames'] for a in (f['effects'].get('actors') or {}).get('list', []) if a.get('emotion'))['media'].pop('snow')), 'снег'),
         ('ролик героя без маски', mod(lambda b: next(a for f in b['frames'] for a in (f['effects'].get('actors') or {}).get('list', []) if a.get('emotion'))['media']['day'][0].pop('mask')), 'маски'),
-        ('крупный план с полным наклоном', mod(lambda b: (f0(b).update({'kind': 'close'}), f0(b)['effects']['parallax'].update({'tilt': 1}))), 'почти плоские'),
+        ('крупный план с полным наклоном', mod(lambda b: (f0(b).update({'kind': 'close'}), f0(b)['effects'].setdefault('parallax', {}).update({'tilt': 1}))), 'почти плоские'),
     ] + p5_bad_configs(good, mod)
 
 
