@@ -29,6 +29,20 @@ export const TPOS = {
 const FRAME = [190, 600, 890, 1300];      // картинка «на бумаге»: бока ≥ 145 px от края кадра с тенью и рамкой (zone.mjs, sliver; 150–930 краснело)
 const TALL = [190, 560, 890, 1500];       // высокая карточка (статуя, рисунок 9:16) — тоже в рамке
 const BLEED = [0, 0, W, H];
+// ---------- 28.11, пункт 3 починки монтажа «пустота» (отзыв Нарека: «нормальные отступы, пустых мест много») ----------
+// Сетка зон кадра (только сцены с "zone"): T — плашка текста (окно tpos), M — главная картинка, F — фишка-подпись.
+// Карточка плана сама дорастает до зоны M: по бокам до безопасных полей (x 170–910: с «плаванием» поля ×1,04 и качанием 0,6° высокой карточки край ≥ crop + sliver, zone.mjs),
+// по высоте — от плашки (+ GAP) до GRID.bottom, а если плашка внизу — от GRID.top до плашки. Фишка-подпись ("chip") в сетке
+// стоит НАД рамкой слева, между плашкой и карточкой (под рамкой её место съедал безопасный кадр: рамка поджималась до y 1345).
+// Не «всё на весь экран»: поля по бокам и снизу остаются, фото режется не больше чем до GRID.show своей ширины (cover).
+// Только растёт (меньше, чем дал сценарий, не делает). Проверка — R27 (rhythm.mjs) по геометрии и пустота по готовому mp4 (build_video.py).
+export const FIELD = [110, 285, 970, 1700];   // поле контента: = EMPTY_ZONE в tools/build_video.py (между полями TikTok, от плашки до низа обрезки 3:4)
+// soft — сетка не растягивает фото сильнее ×soft (с зумом камеры), если сценарий сам не растянул сильнее (мыло: архив 898×660 в рамке 1000 px — ×1,76)
+export const GRID = { x0: 170, x1: 910, top: 285, bottom: 1600, gap: 24, chipGap: 12, show: 0.5, showTilt: 0.4, soft: 1.6 };
+// приёмы, у которых карточку растит сетка: у stack (карточки влетают снизу на 420 px с наклоном до 9° — R21), screen, orbit, count своя раскладка,
+// у open — руки/газета/карта лежат по своей картинке
+export const GRID_KEYS = new Set(['push', 'iris', 'match', 'panels', 'compare', 'loupe', 'cutout', 'ticker', 'tilt3d']);
+const VIDEO_RE = /\.(mp4|mov|webm|m4v)$/i;
 // 18.11 отзыв Нарека: «картинка без рамки на фоне при зуме и прокрутке — ужасно». Любая картинка (фото, рисунок, запись)
 // лежит в паспарту MAT px светлой бумаги со скруглением и мягкой тенью — в покое, в зуме и в прокрутке; зум — ВНУТРИ рамки.
 // Под обрез (box "bleed") и картинка фоном у slam / gather — запрещены (проверка R16).
@@ -234,6 +248,68 @@ export const textRects = (P, t) => {
   return out.map((o) => ({ ...o, r: floatRect(o.r, cl01(t / Math.max(0.3, P.dur)), P.bleed) }));
 };
 
+// 28.11, пункт 3: рамка карточки по сетке зон (GRID). Возвращает {box, chip: [x, y] | null} или null (текст посреди карточки — сетка не трогает).
+export const gridBox = (q, P, ZN) => {
+  const b = P.box, cy = (b[1] + b[3]) / 2;
+  const tb = q.text ? (Array.isArray(q.tpos) ? q.tpos : TPOS[q.tpos ?? 'top'] ?? TPOS.top) : null;
+  let y0 = GRID.top, y1 = GRID.bottom;
+  if (tb) {
+    if (tb[3] <= cy) y0 = Math.max(y0, tb[3] + GRID.gap);        // плашка над карточкой
+    else if (tb[1] >= cy) y1 = Math.min(y1, tb[1] - GRID.gap);   // плашка под карточкой
+    else return null;
+  }
+  const chipH = FRAME_CHIP_FONT + 26, textLow = !!tb && tb[1] >= cy;
+  // фишка над рамкой слева: место под неё — между плашкой (или верхом сетки) и карточкой
+  const chipUp = q.chip ? chipH + GRID.chipGap + 2 : 0;
+  if (q.chip) y0 += (textLow ? 0 : GRID.chipGap - GRID.gap) + chipUp;
+  // tilt3d сам раздувает картинку наклоном (~12 %, R21) — сетка его не расширяет, только по высоте
+  const x0 = q.key === 'tilt3d' ? b[0] : Math.min(b[0], GRID.x0), x1 = q.key === 'tilt3d' ? b[2] : Math.max(b[2], GRID.x1);
+  // высота, которую карточка из сценария получила бы на деле: фишка под рамкой поджимает её до безопасного кадра (старое правило ниже)
+  const lim = ZN.bottom - ZN.pad - 2;
+  const realH = q.chip && (q.chip_y ?? b[3] + 28) + chipH > lim ? lim - chipH - (q.key === 'tilt3d' ? 48 : 24) - b[1] : b[3] - b[1];
+  // фото режется (cover) не больше чем до GRID.show своей ширины — у широкого фото карточка ниже
+  const I = q.key === 'match' ? P.src2 ?? P.src : q.key === 'panels' ? null : P.src;
+  // только картинка (у видео в rects.mjs размера нет — геометрия сборки и проверок закона обязана совпасть)
+  const ar = I?.w && I?.h && I.kind !== 'seq' && !VIDEO_RE.test(I.path ?? '') ? I.w / I.h : null;
+  let h = y1 - y0;
+  if (ar) {
+    // tilt3d: плоскость на столе едет по картинке (slide / камера) — режем до GRID.showTilt ширины (g-r11 план 3: фото 2012 16:9 при 0,5 — 35 % пустоты)
+    h = Math.min(h, (x1 - x0) / (ar * (q.key === 'tilt3d' ? GRID.showTilt : GRID.show)));
+    // мыло: окно картинки (минус поле рамки) × зум камеры не больше ×soft от источника — или не больше, чем уже было в рамке сценария
+    const m = MAT, zs = (q.cam ?? []).map((k) => +k[3]).filter((z, j) => !(q.key === 'push' && (q.dir ?? 'out') === 'out' && j === 0 && (q.cam ?? []).length > 2));
+    const zmax = zs.length ? Math.max(...zs) : 1.12;
+    const was = Math.max((b[2] - b[0] - 2 * m) / I.w, (b[3] - b[1] - 2 * m) / I.h) * zmax;
+    const lim = Math.max(GRID.soft, was) / zmax;
+    if ((x1 - x0 - 2 * m) / I.w < lim) h = Math.min(h, I.h * lim + 2 * m);
+  }
+  if (q.key === 'tilt3d') h = Math.min(h, (x1 - x0) * 1.4);       // плоскость лежит на столе — не выше 1,4 ширины
+  if (h <= realH + 1) {
+    // только растёт: выше не вышло (мыло / пропорции / фишка) — карточка хотя бы шире до полей сетки, если это не добавляет мыла
+    // (при cover-обрезе по высоте ширина источник не растягивает)
+    if (q.chip || (x0 >= b[0] && x1 <= b[2])) return null;
+    const ws = I?.w ? (x1 - x0 - 2 * MAT) / I.w : 0, hs = I?.h ? (b[3] - b[1] - 2 * MAT) / I.h : 0;
+    if (ar && ws > hs + 1e-6 && ws * 1.12 > GRID.soft) return null;
+    return { box: [x0, b[1], x1, b[3]].map(Math.round), chip: null };
+  }
+  const top = textLow ? y1 - h : y0;
+  const box = [x0, top, x1, top + h];
+  if (q.key === 'tilt3d') {
+    // проекция наклона (ry, slide) смещена вбок от рамки — сдвинуть рамку так, чтобы проекция в середине плана стояла по центру кадра;
+    // край рамки не ближе GRID.x0 − 5 к краю (проверка безопасных полей zone.mjs по рамке)
+    // (весь ход плана: плоскость едет на slide и растёт к зрителю — центруется размах проекции, а не один момент)
+    // чем выше плоскость, тем шире её низ у зрителя: размах проекции × «плавание» 1,04 не шире видимого кадра TikTok минус 2×12 px (R21)
+    const span = () => { const rs = Array.from({ length: 11 }, (_, k) => tiltRect(box, { ...q, slide: q.slide ?? 0 }, (P.dur * k) / 10, P.dur)); return { rs, w: Math.max(...rs.map((r) => r[2])) - Math.min(...rs.map((r) => r[0])) }; };
+    const vis = (ZN.crop[1] - ZN.crop[0] - 24) / (1 + FLOAT.zoom);
+    while (span().w > vis && box[2] - box[0] > 480) { box[0] += 5; box[2] -= 5; }   // уже — не ниже: высота даёт заполнение, ширину съедает перспектива
+    if (span().w > vis) return null;
+    const { rs } = span();
+    const want = W / 2 - (Math.min(...rs.map((r) => r[0])) + Math.max(...rs.map((r) => r[2]))) / 2;
+    const dx = Math.max(GRID.x0 - 5 - box[0], Math.min(W - GRID.x0 + 5 - box[2], want));
+    box[0] += dx; box[2] += dx;
+  }
+  return { box: box.map(Math.round), chip: q.chip ? [GRID.x0 + 20, Math.round(top - chipUp)] : null };
+};
+
 const words = (text) => String(text ?? '').split(/\s+/).filter(Boolean);
 const accentsOf = (text) => (String(text ?? '').match(/\*[^*]+\*/g) ?? []).length;
 
@@ -298,7 +374,12 @@ export const compilePlans = (S, ctx) => {
     // 28.11, пункт 1 починки монтажа: подпись под рамкой (фишка, «до / после») лежит в безопасном кадре TikTok (низ ≤ zone.bottom).
     // Ниже 1440 её закрывает интерфейс (имя, описание, звук). Фишка подтягивается вверх; не помещается под рамкой — рамка поджимается
     // снизу (она и так «под обрез» в кадре, ей не важна высота); подписи «до / после» — не помещаются под рамкой, ложатся на её верхние углы.
-    if (ZN && !P.bleed && (P.src || P.srcs || P.cut)) {
+    // 28.11, пункт 3: сетка зон — карточка дорастает до зоны M (GRID), фишка — над рамкой
+    if (ZN && !P.bleed && (P.src || P.srcs || P.cut) && GRID_KEYS.has(q.key) && q.grid !== false) {
+      const g = gridBox(q, P, ZN);
+      if (g) { P.box = g.box; P.p.grid = true; if (g.chip) { P.p.chip_x = g.chip[0]; P.p.chip_y = g.chip[1]; P.p.chip_above = true; } }
+    }
+    if (ZN && !P.bleed && (P.src || P.srcs || P.cut) && !P.p.chip_above) {
       // фишка/подпись под рамкой — в безопасном кадре (≤ lim). Не помещается — chip_y подтягивается вверх, рамка поджимается снизу;
       // чтобы кадр не пустел (правило «пустота», порог 1/3), поджатая рамка расширяется вбок с сохранением площади — до безопасных полей
       if (q.chip) {
@@ -319,9 +400,9 @@ export const compilePlans = (S, ctx) => {
           }
         }
       }
-      if (q.key === 'compare' && q.labels) {
-        if (P.box[3] + 14 + LABEL_H > ZN.bottom - ZN.pad - 2) P.p.labels_in = true;   // подписи — на верхние углы рамки (Plans.tsx CompareK)
-      }
+    }
+    if (ZN && !P.bleed && q.key === 'compare' && q.labels) {
+      if (P.box[3] + 14 + LABEL_H > ZN.bottom - ZN.pad - 2) P.p.labels_in = true;   // подписи — на верхние углы рамки (Plans.tsx CompareK)
     }
     box = P.box;
     // рамка и тень (R16): у каждой картинки плана — паспарту и мягкая тень; "mat" можно сделать шире, но не убрать
@@ -522,11 +603,24 @@ export const compilePlans = (S, ctx) => {
         : x[0] < crop[0] - 0.5 ? `слева x ${Math.round(x[0])} < ${crop[0]}` : x[2] > crop[1] + 0.5 ? `справа x ${Math.round(x[2])} > ${crop[1]}` : x[1] < -0.5 ? `сверху y ${Math.round(x[1])}` : x[3] > H + 0.5 ? `снизу y ${Math.round(x[3])} > ${H}` : null;
       if (side && !edge) edge = { t: +t.toFixed(2), side };
     }
+    // R27 (28.11, пункт 3 «пустота»): доля поля контента (FIELD — то же поле, что мерит пустоту build_video.py), закрытая картинками плана,
+    // в среднем по телу плана. Только сцены с "zone", план с картинкой в рамке; экран телефона (screen), кружки (orbit) и последний план (chka.am) — своя раскладка;
+    // стопка stack (влёт снизу на 420 px с наклоном — шире 600 px и выше нельзя, R21) — её меряет только пустота по готовому mp4 (build_video.py, порог 1/4).
+    // tilt3d меряется по проекции наклона (picRects → tiltRect).
+    let fill = null;
+    if (ZN && pics > 0 && !P.bleed && !picOnBg && !['screen', 'orbit', 'stack'].includes(q.key) && i < n - 1) {
+      const [fx0, fy0, fx1, fy1] = FIELD, st = 20;
+      let s = 0, c = 0;
+      for (const { r } of rectsT.filter((_, k) => k % 3 === 0)) {
+        for (let y = fy0 + st / 2; y < fy1; y += st) for (let x = fx0 + st / 2; x < fx1; x += st) { c++; if (r.some((a) => x >= a[0] && x <= a[2] && y >= a[1] && y <= a[3])) s++; }
+      }
+      fill = c ? +(s / c).toFixed(3) : null;
+    }
     const panW = win[2] - win[0];
     const panFact = { px: +panPx.toFixed(0), card: +cardPx.toFixed(0), on: panPx >= 0.05 * panW || cardPx >= 30 };
     facts.push({
       v3: true, why: q.why ?? null, whyP: why, word: q.word ?? null, cutLayer: !!P.cut, pan: panFact, edge, zmin: Number.isFinite(zmin) ? zmin : null, vis: vis.map((v) => ({ ...v, t: +(q.at + v.dt).toFixed(3) })),
-      live0, i, key: q.key, at: q.at, dur: q.dur, end: q.at + q.dur, tin: P.tin, tout: P.tout, tod: !!q.tod, layers, static: staticCenter,
+      fill, live0, i, key: q.key, at: q.at, dur: q.dur, end: q.at + q.dur, tin: P.tin, tout: P.tout, tod: !!q.tod, layers, static: staticCenter,
       pics, framed: pics === 0 || (!P.bleed && !picOnBg && P.frame.mat >= MAT), bleed: P.bleed && pics > 0, picOnBg, moves, inner, openFull,
       src: q.src ?? null, src2: q.src2 ?? null,
       screenCam: q.key === 'screen' && pan + zoomRange > 0.02,

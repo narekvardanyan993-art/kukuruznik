@@ -242,8 +242,10 @@ def law_pictures(S):
 MOTTO = 'Չկա, բայց կա'
 FINAL_SEC = 3.0          # «последние ~3 с»: девиз + экран chka.am
 FINAL_SLACK = 1.5        # допуск: девиз начинается не раньше, чем за FINAL_SEC + FINAL_SLACK до конца
-EMPTY_MAX = 1 / 3        # доля пустой бумаги в кадре
-EMPTY_SEC = 1.0          # дольше этого — сборка падает
+# 28.11, пункт 3 починки монтажа «пустота» (отзыв Нарека «пустых мест много»): строже — было 1/3 и 1,0 с. Карточки растит сетка зон
+# шаблона (content/remotion/plans.mjs GRID), каждый план проверяет R27 (картинка ≥ 55 % поля); здесь — итог по готовому mp4.
+EMPTY_MAX = 1 / 4        # доля пустой бумаги в поле контента
+EMPTY_SEC = 0.7          # дольше этого — сборка падает
 EMPTY_FPS = 4            # кадров в секунду при замере по готовому mp4
 # рамка картинки у приёмов без своего "box" (plans.mjs KEYS) и места текста (plans.mjs TPOS)
 _FRAME, _TALL = [190, 600, 890, 1300], [190, 560, 890, 1500]
@@ -395,10 +397,10 @@ def frame_rects(S, fps=None):
 EMPTY_ZONE = (110, 285, 970, 1700)
 
 
-def empty_runs(mp4, exempt=None, rects=None):
-    """Правило 3 по готовому mp4: пустая бумага > 1/3 поля контента (EMPTY_ZONE) дольше 1 с.
+def empty_profile(mp4, exempt=None, rects=None):
+    """Доля пустой бумаги в поле контента (EMPTY_ZONE) в каждом кадре замера (EMPTY_FPS к/с) готового mp4.
     Пустой блок (60×60 px кадра) — цвета бумаги, ровный и НЕ внутри картинки или места текста этого момента (rects — frame_rects:
-    светлое небо рисунка — не бумага). exempt — [(с, по)]: экран chka.am в конце. Возвращает [(с, по, доля макс.)]."""
+    светлое небо рисунка — не бумага). exempt — [(с, по)]: экран chka.am в конце (там 0)."""
     import numpy as np
     W, H, B = 108, 192, 6
     S_ = 1080 / W * B                       # сторона блока в px кадра (60)
@@ -424,18 +426,27 @@ def empty_runs(mp4, exempt=None, rects=None):
             for r in g['pics'] + [x['r'] for x in g['texts']]:
                 ok &= ~((cx >= r[0]) & (cx <= r[2]) & (cy >= r[1]) & (cy <= r[3]))
         fr_empty.append(float(ok[int(zr0):int(zr1), int(zc0):int(zc1)].mean()))
+    return fr_empty
+
+
+def _runs(fr_empty, lim, sec):
     runs, i = [], 0
     while i < len(fr_empty):
-        if fr_empty[i] > EMPTY_MAX:
+        if fr_empty[i] > lim:
             j = i
-            while j + 1 < len(fr_empty) and fr_empty[j + 1] > EMPTY_MAX:
+            while j + 1 < len(fr_empty) and fr_empty[j + 1] > lim:
                 j += 1
-            if (j - i + 1) / EMPTY_FPS > EMPTY_SEC:
+            if (j - i + 1) / EMPTY_FPS > sec:
                 runs.append((i / EMPTY_FPS, (j + 1) / EMPTY_FPS, max(fr_empty[i:j + 1])))
             i = j + 1
         else:
             i += 1
     return runs
+
+
+def empty_runs(mp4, exempt=None, rects=None):
+    """Правило 3 по готовому mp4: пустая бумага > EMPTY_MAX (1/4) поля контента (EMPTY_ZONE) дольше EMPTY_SEC (0,7 с). Возвращает [(с, по, доля макс.)]."""
+    return _runs(empty_profile(mp4, exempt, rects), EMPTY_MAX, EMPTY_SEC)
 
 
 def law_empty(mp4, S=None):
@@ -972,7 +983,7 @@ def main(argv):
             for b in bad:
                 print(f'  ✗ {b}', file=sys.stderr)
             return 6
-        print('пустота: зелёная — пустой бумаги ≤ 1/3 кадра дольше 1 с нигде нет')
+        print(f'пустота: зелёная — пустой бумаги больше {int(EMPTY_MAX * 100)} % поля дольше {EMPTY_SEC:g} с нигде нет')
         if S.get('plans'):
             bad, rep = voice_check(S, name)
             if bad:

@@ -292,10 +292,12 @@ def t_law_sheet_2511_stack_empty():
     setup()
     S = json.loads((FIX / 'g-r6-sheet-2511.json').read_text(encoding='utf-8'))
     e = bv.law_empty(_rects_mp4(S, TMP / 'stack-old', True), S)
-    assert e and all('план 7 «stack»' in x for x in e), e          # красное — только стопка, не весь ролик
+    # красное — стопка, не весь ролик. 28.11 (пункт 3, порог 1/4 вместо 1/3): краснеет и щель разреза split (план 6, 25 % ~1 с) — разрез
+    # в новых роликах запрещён (R24), щель между частями — и правда пустая бумага; остальные планы зелёные
+    assert any('план 7 «stack»' in x for x in e) and all('план 7 «stack»' in x or 'план 6 «split»' in x for x in e), e
     S['plans'][6].update(boxes=[[145, 555, 865, 1455], [180, 695, 900, 1595], [215, 835, 935, 1735]], times=[0, 2.15, 3.5])
-    e = bv.law_empty(_rects_mp4(S, TMP / 'stack-new', True), S)    # лесенка крупных карточек (как в новой g-r6) — зелёная
-    assert e == [], e
+    e = bv.law_empty(_rects_mp4(S, TMP / 'stack-new', True), S)    # лесенка крупных карточек (как в новой g-r6) — стопка зелёная
+    assert not [x for x in e if 'план 7' in x] and all('план 6 «split»' in x for x in e), e
 
 
 def _color_mp4(parts, out):
@@ -319,13 +321,40 @@ def t_law_empty():
     e = bv.law_empty(bad)
     assert len(e) == 1 and 'секунда 2' in e[0], e
     short = d / 'short.mp4'
-    _color_mp4([('0x335577', 2), ('0xefe2c6', 0.75), ('0x335577', 2)], short)   # ≤ 1 с — можно
+    _color_mp4([('0x335577', 2), ('0xefe2c6', 0.5), ('0x335577', 2)], short)    # ≤ 0,7 с — можно (28.11, пункт 3: было ≤ 1 с)
     assert bv.law_empty(short) == []
+    mid = d / 'mid.mp4'
+    _color_mp4([('0x335577', 2), ('0xefe2c6', 0.75), ('0x335577', 2)], mid)     # 0,75 с — по старому порогу (1 с) зелёная, теперь красная
+    e = bv.law_empty(mid)
+    assert len(e) == 1 and 'секунда 2' in e[0], e
     # экран chka.am в конце — исключение
     fin = d / 'fin.mp4'
     _color_mp4([('0x335577', 4), ('0xefe2c6', 1.6)], fin)
     S = r6_scene(); S['plans'] = [{'key': 'a', 'dur': 4.0}, {'key': 'slam', 'dur': 1.6, 'text': '*chka.am*'}]
     assert bv.law_empty(fin, S) == [] and bv.law_empty(fin) != []
+
+
+def _share_mp4(share, sec, out):
+    """mp4 108×192 4 к/с: в поле контента (EMPTY_ZONE) доля share — ровная бумага сверху, остальное — «картинка»."""
+    from PIL import Image, ImageDraw
+    d = out.with_suffix(''); d.mkdir(exist_ok=True)
+    x0, y0, x1, y1 = bv.EMPTY_ZONE
+    im = Image.new('RGB', (1080, 1920), (51, 85, 119))
+    ImageDraw.Draw(im).rectangle([x0, y0, x1, y0 + (y1 - y0) * share], fill=(239, 226, 198))
+    for k in range(int(sec * 4)):
+        im.resize((108, 192)).save(d / f'{k:04d}.png')
+    subprocess.run(['ffmpeg', '-y', '-v', 'error', '-framerate', '4', '-i', str(d / '%04d.png'), '-pix_fmt', 'yuv420p', '-c:v', 'libx264', str(out)], check=True, env=bv._env())
+    return out
+
+
+def t_law_empty_quarter():
+    """28.11, пункт 3 «пустота»: порог строже — бумаги > 1/4 поля дольше 0,7 с красное (было 1/3 и 1 с). 30 % поля 2 с — по старому
+    порогу зелёное, теперь красное; 20 % — зелёное."""
+    setup()
+    d = TMP / 'quarter'; d.mkdir(exist_ok=True)
+    e = bv.law_empty(_share_mp4(0.30, 2, d / 'q30.mp4'))
+    assert len(e) == 1 and 'порог 25%' in e[0], e
+    assert bv.law_empty(_share_mp4(0.20, 2, d / 'q20.mp4')) == []
 
 
 def t_build_mjs_direct_fails():
