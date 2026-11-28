@@ -38,3 +38,8 @@ _private/
 
 # Отчёты и снимки заходов в корне (тяжёлые PNG, архивы); отчёты зданий tests/<slug>/report/ — в git
 /report/
+
+# Сборка роликов: готовые mp4 и временное (чистит tools/build_video.py), в git не идут
+content/out/
+content/remotion/.props/
+content/remotion/public/_vid/

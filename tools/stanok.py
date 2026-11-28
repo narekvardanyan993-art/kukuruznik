@@ -2407,11 +2407,56 @@ def main(argv):
     elif cmd == 'live':
         return publish_live_e2(bdir, dry=bool(opt.get('dry-run')), message=opt.get('message'))
     elif cmd == 'check':
+MIN_FREE_GB = 10                                  # меньше свободного места — тяжёлую работу не начинаем (28.11: диск Мака переполнился)
+TMP_PREFIXES = ('stanok-', 'chka-beta-e2-', 'chka-live-e2-')   # временные папки самого станка (mkdtemp выше)
+LIGHT_CMDS = ('reap', 'status', 'init', 'vcmp', 'channel')     # лёгкие команды — без проверки места
+
+
+def sweep_stale_tmp(max_age_h=3):
+    """Убирает ТОЛЬКО свои брошенные временные папки станка (stanok-*, chka-beta-e2-*, chka-live-e2-*) старше max_age_h часов:
+    проверки с mkdtemp без --out их не удаляли. Живой прогон моложе. Возвращает (сколько папок, МБ)."""
+    import time
+    n, size = 0, 0
+    for q in Path(tempfile.gettempdir()).glob('*'):
+        if not q.name.startswith(TMP_PREFIXES) or not q.is_dir():
+            continue
+        try:
+            if time.time() - q.stat().st_mtime < max_age_h * 3600:
+                continue
+            size += sum(f.stat().st_size for f in q.rglob('*') if f.is_file())
+            shutil.rmtree(q, ignore_errors=True)
+            n += 1
+        except OSError:
+            pass
+    return n, size // 1048576
+
+
+def need_space():
+    """Текст СТОП, если на диске < MIN_FREE_GB; иначе ''."""
+    try:
+        free = shutil.disk_usage(tempfile.gettempdir()).free / 1024 ** 3
+        free = min(free, shutil.disk_usage(ROOT).free / 1024 ** 3)
+    except OSError:
+        return ''
+    if free < MIN_FREE_GB:
+        return ('СТОП: мало места — свободно %.1f ГБ, нужно не меньше %d ГБ. Станок не запускаю, чтобы не упасть посреди работы. '
+                'Освободи диск и запусти снова.' % (free, MIN_FREE_GB))
+    return ''
+
+
         gates = opt.get('gate', 'G1,G2,G3,G5,G6,G7,G8,G9,G10,G12,G13,G14,G15,G16,G17,G18,G19,G20').split(',')
         return check(bdir, gates, chrome, bool(opt.get('selftest')), opt.get('frames'), opt.get('out'), opt.get('e1site'))
     elif cmd == 'parity':
         return parity(bdir, opt.get('out', tempfile.mkdtemp(prefix='stanok-parity-')), chrome, opt.get('frames'), opt.get('states', 'day,sunset,night,rain,snow'),
                       float(opt['delta']) if 'delta' in opt else None, float(opt['share']) if 'share' in opt else None, opt.get('tilts', 'L,C,R'),
+    if cmd not in LIGHT_CMDS:
+        n, mb = sweep_stale_tmp()
+        if n:
+            print('уборка: убрано %d брошенных временных папок станка, %d МБ' % (n, mb))
+        stop = need_space()
+        if stop:
+            print(stop, file=sys.stderr)
+            return 8
                       sky=opt.get('sky') == '1', settle=opt.get('settle'))
     elif cmd == 'showcmp':
         return show_parity(bdir, opt.get('out', tempfile.mkdtemp(prefix='stanok-show-')), chrome, opt.get('frames'))

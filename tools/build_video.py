@@ -29,7 +29,7 @@
   (с отпечатком mp4); красное — код 7. --publish-check без зелёного -voice.json того же mp4 — код 4.
   --voice-check content/scenes/<имя>.json — только эта проверка по готовому mp4.
 """
-import json, os, re, subprocess, sys
+import json, os, re, shutil, subprocess, sys, time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -449,8 +449,94 @@ def law_empty(mp4, S=None):
             'крупнее картинка / плотнее кадр' for a, b, m in empty_runs(mp4, exempt, fr)]
 
 
-# ---------- обложка ----------
+# ---------- место на диске и уборка временного (28.11.2026: диск Мака переполнился, встали все агенты) ----------
 OUT = ROOT / 'content/out'
+MIN_FREE_GB = 10                       # меньше — сборку не начинаем
+PROPS = ROOT / 'content/remotion/.props'
+VID_CACHE = ROOT / 'content/remotion/public/_vid'
+VID_KEEP_DAYS = 5                      # кэш кадров из видео (build.mjs касается папки при каждом попадании) старше — убираем
+# промежуточное, которое сборка пишет в .props/<имя>-… и после готового ролика читать уже не нужно (build.mjs читает только своё же в этом прогоне)
+PROPS_TEMP = ('-final.wav', '-mix.wav', '-musstem.wav', '-vomeas.wav', '-vostem.wav', '-vostem-check.wav', '-vo-squeezed.wav', '-video.mp4')
+
+
+TMP_REMOTION = ('remotion-webpack-bundle-', 'remotion-v4-', 'react-motion-render')   # то, что оставляет рендер Remotion в temp (бандл = копия public/ ≈ 1 ГБ)
+
+
+def sweep_stale_tmp(max_age_h=1):
+    """Брошенные упавшей/убитой сборкой бандлы Remotion в системной temp (28.11: шесть штук ≈ 6 ГБ забили диск).
+    Только свои имена и только старше max_age_h часов — живой рендер моложе. Возвращает освобождённые МБ."""
+    import tempfile
+    freed, now = 0, time.time()
+    for p in Path(tempfile.gettempdir()).glob('*'):
+        if not p.name.startswith(TMP_REMOTION) or not p.is_dir():
+            continue
+        try:
+            if now - p.stat().st_mtime < max_age_h * 3600:
+                continue
+            freed += sum(f.stat().st_size for f in p.rglob('*') if f.is_file())
+            shutil.rmtree(p, ignore_errors=True)
+        except OSError:
+            pass
+    return freed // 1048576
+
+
+def free_gb(path):
+    p = Path(path)
+    while not p.exists() and p != p.parent:
+        p = p.parent
+    return shutil.disk_usage(p).free / 1024 ** 3
+
+
+def need_space(what):
+    """Тяжёлая работа не начинается, если свободно < MIN_FREE_GB. Возвращает текст СТОП или ''."""
+    try:
+        f = free_gb(OUT)
+    except OSError:
+        return ''
+    if f < MIN_FREE_GB:
+        return (f'СТОП: мало места — свободно {f:.1f} ГБ, нужно не меньше {MIN_FREE_GB} ГБ ({what}). '
+                f'Работу не начинаю, чтобы не упасть посреди. Освободи диск (отчёты проверок и временные файлы сборки чистятся сами, '
+                f'но сейчас их мало) и запусти снова.')
+    return ''
+
+
+def cleanup_build(name):
+    """После УСПЕШНОЙ сборки убирает только то, что сборщик сам создал как временное: промежуточные дорожки .props/<имя>-*,
+    черновики content/out/<имя>-tmp-*, устаревший кэш кадров public/_vid, чужие промежуточные .props старше суток
+    (если готовый ролик есть). Готовые файлы (mp4, обложка, отчёты, <имя>.json) не трогает. Возвращает освобождённые МБ."""
+    freed = 0
+    def rm(p):
+        nonlocal freed
+        try:
+            if p.is_dir():
+                freed += sum(f.stat().st_size for f in p.rglob('*') if f.is_file())
+                shutil.rmtree(p, ignore_errors=True)
+            elif p.exists():
+                freed += p.stat().st_size
+                p.unlink()
+        except OSError:
+            pass
+    for suf in PROPS_TEMP:
+        rm(PROPS / f'{name}{suf}')
+    for p in OUT.glob(f'{name}-tmp-*'):
+        rm(p)
+    now = time.time()
+    if PROPS.is_dir():
+        for p in PROPS.iterdir():
+            for suf in PROPS_TEMP:
+                if p.name.endswith(suf) and now - p.stat().st_mtime > 86400:
+                    base = p.name[:-len(suf)]
+                    if suf != '-video.mp4' or (OUT / f'{base}.mp4').exists():   # без ролика silent-видео нужно для --audio-only
+                        rm(p)
+                    break
+    if VID_CACHE.is_dir():
+        for d in VID_CACHE.iterdir():
+            if d.is_dir() and now - d.stat().st_mtime > VID_KEEP_DAYS * 86400:
+                rm(d)
+    return freed // 1048576
+
+
+# ---------- обложка ----------
 COVER_W, COVER_H = 1080, 1920
 COVER_HOLD = 0.3                       # столько секунд первый кадр ролика = обложка (потом растворение 0,15 с)
 COVER_BAD = ('sheet', 'check', 'tiktok', 'zoom', 'still', 'rhythm')   # служебные файлы — обложкой никогда
@@ -875,3 +961,5 @@ def main(argv):
 
 if __name__ == '__main__':
     sys.exit(main(sys.argv[1:]))
+        mb = cleanup_build(S.get('name') or Path(scene).stem)
+        print(f'место: временные файлы сборки убраны, освобождено {mb} МБ; свободно {free_gb(OUT):.1f} ГБ')

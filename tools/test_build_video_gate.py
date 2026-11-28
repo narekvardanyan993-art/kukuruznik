@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Тесты закона роликов в сборке: python3 tools/test_build_video_gate.py
 Старая сцена без meta — красная; сцена r6 с верной meta — зелёная; каждое правило календаря краснеет своим случаем."""
-import copy, json, os, subprocess, sys, tempfile
+import copy, json, os, shutil, subprocess, sys, tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -633,6 +633,36 @@ def t_pictures_rules():
     has(bv.law_pictures(S), 'вид картинки content/out/x.jpg не определён')
     S['meta']['kinds'] = {'content/out/x.jpg': 'archive'}
     assert bv.law_pictures(S) == []
+
+
+def t_cleanup_build():
+    """28.11: после сборки убираются ТОЛЬКО промежуточные .props/<имя>-*, <имя>-tmp-* и старый кэш _vid; готовое и чужое — нет;
+    мало места → понятный СТОП."""
+    import tempfile, time
+    d = Path(tempfile.mkdtemp(prefix='chka-test-cleanup-'))
+    old = (bv.PROPS, bv.OUT, bv.VID_CACHE, bv.MIN_FREE_GB)
+    try:
+        bv.PROPS, bv.OUT, bv.VID_CACHE = d / 'props', d / 'out', d / 'vid'
+        for q in (bv.PROPS, bv.OUT, bv.VID_CACHE / 'old', bv.VID_CACHE / 'new'):
+            q.mkdir(parents=True)
+        mk = lambda p, n=1000: p.write_bytes(b'x' * n)
+        for suf in bv.PROPS_TEMP:
+            mk(bv.PROPS / f'a{suf}'); mk(bv.PROPS / f'a-2{suf}')    # a и «a-2» — разные ролики: имя a не должно задеть a-2
+        mk(bv.PROPS / 'a.json'); mk(bv.OUT / 'a.mp4'); mk(bv.OUT / 'a-cover.jpg'); mk(bv.OUT / 'a-tmp-x.jpg'); mk(bv.OUT / 'a-2-tmp-x.jpg')
+        mk(bv.VID_CACHE / 'old' / '0001.jpg'); mk(bv.VID_CACHE / 'new' / '0001.jpg')
+        t = time.time() - 9 * 86400
+        os.utime(bv.VID_CACHE / 'old', (t, t))
+        mb = bv.cleanup_build('a')
+        assert not any((bv.PROPS / f'a{suf}').exists() for suf in bv.PROPS_TEMP), 'промежуточные .props/a-* остались'
+        assert all((bv.PROPS / f'a-2{suf}').exists() for suf in bv.PROPS_TEMP), 'задет чужой ролик a-2 (моложе суток)'
+        assert (bv.PROPS / 'a.json').exists() and (bv.OUT / 'a.mp4').exists() and (bv.OUT / 'a-cover.jpg').exists(), 'тронуто готовое'
+        assert not (bv.OUT / 'a-tmp-x.jpg').exists() and (bv.OUT / 'a-2-tmp-x.jpg').exists(), 'a-tmp-* / чужое tmp'
+        assert not (bv.VID_CACHE / 'old').exists() and (bv.VID_CACHE / 'new').exists(), 'кэш _vid: старый убрать, свежий оставить'
+        bv.MIN_FREE_GB = 10 ** 9
+        assert 'мало места' in bv.need_space('тест'), 'нет СТОП при нехватке места'
+    finally:
+        bv.PROPS, bv.OUT, bv.VID_CACHE, bv.MIN_FREE_GB = old
+        shutil.rmtree(d, ignore_errors=True)
 
 
 if __name__ == '__main__':

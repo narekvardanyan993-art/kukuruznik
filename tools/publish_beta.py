@@ -110,6 +110,31 @@ CI_MODE = os.environ.get('CHKA_CI') == '1'   # проверка в GitHub Action
 CI_ARGS = None
 
 
+TMP_PREFIXES = ('chka-publish-', 'chka-hub-pages-')   # временные папки наших publish_*.py (worktree и страницы)
+
+
+def sweep_stale_tmp(max_age_h=3):
+    """28.11: убитый/упавший публикатор оставлял в temp полную копию дерева (worktree). Убираем ТОЛЬКО свои папки
+    chka-publish-* / chka-hub-pages-* старше max_age_h часов (живой прогон моложе); остальное не трогаем."""
+    gone = []
+    now = time.time()
+    for p in Path(tempfile.gettempdir()).glob('chka-*'):
+        if not p.name.startswith(TMP_PREFIXES) or not p.is_dir():
+            continue
+        try:
+            if now - p.stat().st_mtime < max_age_h * 3600:
+                continue
+            subprocess.run(['git', '-C', str(ROOT), 'worktree', 'remove', '--force', str(p)], capture_output=True)
+            shutil.rmtree(p, ignore_errors=True)
+            gone.append(p.name)
+        except OSError:
+            pass
+    if gone:
+        subprocess.run(['git', '-C', str(ROOT), 'worktree', 'prune'], capture_output=True)
+        print('уборка: убраны брошенные временные папки публикаций: %s' % ', '.join(gone))
+    return gone
+
+
 def run_check(candidate, expect_change=False, strict=False, allow_extra=(), only=(), allow_only=None, twins=True):
     """Запускает tools/check_site.mjs: origin/main против собранного кандидата. True — зелёная проверка.
     strict — ни одна цель не может отличаться (publish_engine, publish_kukuruznik): даже бета обязана совпасть с сайтом;
@@ -138,6 +163,7 @@ def run_check(candidate, expect_change=False, strict=False, allow_extra=(), only
         CI_ARGS = cmd[4:]   # без node, пути к скрипту и --candidate DIR
         print('проверка уйдёт в GitHub Actions: ' + ' '.join(CI_ARGS))
         return True
+    sweep_stale_tmp()
     print('проверка: ' + ' '.join(cmd[1:]))
     r = subprocess.run(cmd, cwd=str(ROOT))
     if r.returncode == 0:

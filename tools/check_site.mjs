@@ -50,13 +50,14 @@ import { fileURLToPath } from 'url';
 import { SHARE_HOOK, CARD_DETERMINISM, phoneCardStep, cardTapSave, cardSheetClose } from './card_check.mjs';
 import { settleCaption, RANDOM_SRC, IMAGES_SRC, DEMO_OFF_SRC, PRESENT_SRC, presented, REFRESH_DOTS_SRC, refreshDots, REFRESH_PANEL_SRC, refreshPanel, clockSrc, settleAnimations, advanceSettled } from './check_site_settle.mjs';
 import { E2_NOTE, E2_QUERY, viewerEngineOf, waitE2Loaded, e2FrameCount, e2Settle, e2EngineErrors, isKnown } from './check_site_e2.mjs';
+import { requireSpace, pruneRuns, sweepStaleTmp, dropMatchedShots } from './check_site_disk.mjs';
 import { FPS_WARN, FPS_DROP, FPS_ROUNDS, viewerFingerprint, fpsToMeasure, judgeFps } from './check_site_fps.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const KITCHEN = path.join(os.homedir(), 'Documents', 'chka-kitchen');
 const OUT_ROOT = fs.existsSync(KITCHEN) ? path.join(KITCHEN, '_проверки') : path.join(os.tmpdir(), 'chka-check');
 const BASE_ROOT = fs.existsSync(KITCHEN) ? path.join(KITCHEN, '_эталоны') : path.join(os.tmpdir(), 'chka-check-baselines');
-const KEEP_RUNS = 5;                 // сколько последних прогонов держать в папке проверок
+const KEEP_RUNS = 2;                 // сколько последних прогонов держать в папке проверок (28.11: диск Мака переполнился отчётами)
 // Допуск на шум растеризации Chrome — ТОЛЬКО внутри областей панели и миниатюр на ПК (рамки записываются в снимок в момент съёмки).
 // Измерено по повторным прогонам одного и того же сайта: шум там до 109 пикселей с разницей до 48 из 255. Вне этих областей — строгий ноль.
 const NOISE_PX = 200, NOISE_DELTA = 60, REGION_PAD = 6;
@@ -947,7 +948,8 @@ details>summary{cursor:pointer;margin:.5em 0}
     }
     if (noise.length) h += `<details open><summary>Шум в панели/миниатюрах на ПК (в допуске, вне рамок — ноль): ${noise.length}</summary>` + noise.map((s) => `<div class="shot"><h4>${esc(s.name)} — ${s.diff} пикс., разница до ${s.maxDelta}; области: ${esc((s.regions || []).map((r) => `${r.label} x ${r.box[0]}–${r.box[2]}, y ${r.box[1]}–${r.box[3]}`).join('; '))}</h4><div class="row"><figure><img src="${rel('diff', ...s.fileB)}" loading="lazy"><figcaption>разница (синее — рамки допуска)</figcaption></figure></div></div>`).join('') + '</details>';
     if (same.length) {
-      h += `<details><summary>Без различий: ${same.length}</summary>` + same.map((s) => `<div class="shot phone"><h4>${esc(s.name)}${s.variant ? ` (вариант Chrome №${s.variant})` : ''}</h4><img src="${rel('B', ...s.fileB)}" loading="lazy"></div>`).join('') + '</details>';
+      // совпавшие побайтно снимки на диске не хранятся (28.11) — в отчёте только список; новая цель (нет «было») показывается картинками
+      h += `<details><summary>Без различий: ${same.length}</summary>` + same.map((s) => R.keepB && R.keepB.has('B/' + s.fileB.join('/')) ? `<div class="shot phone"><h4>${esc(s.name)}${s.variant ? ` (вариант Chrome №${s.variant})` : ''}</h4><img src="${rel('B', ...s.fileB)}" loading="lazy"></div>` : `<div class="shot phone"><h4>${esc(s.name)}${s.variant ? ` (вариант Chrome №${s.variant})` : ''} — совпал побайтно, снимок не хранится</h4></div>`).join('') + '</details>';
     }
   }
   h += `</main><script>document.querySelectorAll('img.flip').forEach(function(i){i.addEventListener('mousedown',function(){i.src=i.dataset.a});['mouseup','mouseleave'].forEach(function(e){i.addEventListener(e,function(){i.src=i.dataset.b})})})</script></html>`;
@@ -959,8 +961,11 @@ async function main() {
   const known = loadKnown();
   const stamp = new Date().toISOString().replace(/[:T]/g, '-').slice(0, 19);
   const out = opt.out || path.join(OUT_ROOT, stamp);
+  requireSpace(path.dirname(out)); requireSpace(os.tmpdir());   // < 10 ГБ свободно → понятный СТОП до начала работы
+  sweepStaleTmp();                                               // брошенные копии сайта упавших прогонов
   fs.mkdirSync(out, { recursive: true });
   fs.writeFileSync(path.join(out, '.check_site'), '');
+  if (!opt.out) pruneRuns(OUT_ROOT, KEEP_RUNS);   // в папке проверок — только KEEP_RUNS последних (считая этот)
   const tmps = [];
   const mk = (n) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), `chka-check-${n}-`)); tmps.push(d); return d; };
   let version;
@@ -1049,6 +1054,7 @@ async function main() {
 
     const R = { when: new Date().toLocaleString('ru-RU'), aLabel, bLabel, env, targets: {}, failures: [], warnings: [], notes: [], totalShots: 0, ok: true, seconds: 0, out };
     const fail = (m) => { R.failures.push(m); R.ok = false; };
+    const keepShots = new Set(); R.keepB = keepShots;
     // что с чем сравниваем: цель кандидата — с той же целью «как на сайте» или с парой из --compare-as
     const rows = [];
     for (const id of [...new Set([...Object.keys(resA), ...Object.keys(resB)])]) {
@@ -1083,6 +1089,9 @@ async function main() {
           item.regions = regions;
           if (item.noise) { T.noise++; regions.forEach((r) => regionSet.add(`${vp}: ${r.label} x ${r.box[0]}–${r.box[2]}, y ${r.box[1]}–${r.box[3]}`)); }
         }
+        // хранить только то, что нужно отчёту: отличающиеся снимки (было/стало) и снимки новой цели; совпавшие побайтно — нет
+        if (item.diff !== 0 && !item.noise) { keepShots.add('A/' + fileA.join('/')); keepShots.add('B/' + fileB.join('/')); }
+        else if (!a) keepShots.add('B/' + fileB.join('/'));
         T.list.push(item); T.total++; if (item.diff === 0) R.exact = (R.exact || 0) + 1;
         if (item.diff !== 0 && !item.noise) T.changed++;
       }
@@ -1113,6 +1122,7 @@ async function main() {
     R.regions = [...regionSet].sort();
     R.seconds = Math.round((Date.now() - T0) / 1000);
     writeReport(out, R);
+    { const d = dropMatchedShots(out, keepShots); log(`место: совпавшие побайтно снимки не храним — убрано ${d.n} файлов, ${d.mb} МБ; осталось только отличия и report.html`); }
     fs.writeFileSync(path.join(out, 'result.json'), JSON.stringify({ ok: R.ok, failures: R.failures, warnings: R.warnings, notes: R.notes, aLabel, bLabel, env, totalShots: R.totalShots, exact: R.exact || 0, regions: R.regions, seconds: R.seconds, targets: Object.fromEntries(Object.entries(R.targets).map(([k, v]) => [k, { status: v.status, total: v.total, changed: v.changed, problems: v.problems.length }])) }, null, 1));
     log(R.ok ? 'ЗЕЛЁНАЯ' : 'КРАСНАЯ');
     for (const [id, t] of Object.entries(R.targets)) log(`  ${id.padEnd(30)} ${t.status.padEnd(8)} снимков ${t.total}, отличаются ${t.changed}${t.noise ? ` (+${t.noise} шум в панели)` : ''}, проблем ${t.problems.length}${t.fpsNote ? ', fps ' + t.fpsNote : ''}${t.retried ? `, переснято и совпало ${t.retried}` : ''}${t.welcome ? ', заставка/кадры ' + Object.entries(t.welcome).filter(([, v]) => v).map(([k, v]) => `${k} ${(v.gone / 1000).toFixed(1)}/${(v.loaded / 1000).toFixed(1)} с`).join(' / ') : ''}`);
@@ -1125,13 +1135,11 @@ async function main() {
     for (const r of R.regions) log('  область допуска: ' + r);
     log('отчёт: file://' + encodeURI(path.join(out, 'report.html')));
     // старые прогоны убираем (только созданные этой проверкой)
-    if (!opt.out && fs.existsSync(OUT_ROOT)) {
-      const runs = fs.readdirSync(OUT_ROOT).map((n) => path.join(OUT_ROOT, n)).filter((d) => fs.existsSync(path.join(d, '.check_site'))).sort();
-      for (const d of runs.slice(0, Math.max(0, runs.length - KEEP_RUNS))) fs.rmSync(d, { recursive: true, force: true });
-    }
+    if (!opt.out) pruneRuns(OUT_ROOT, KEEP_RUNS);
     return R.ok ? 0 : 1;
   } finally {
     for (const d of tmps) fs.rmSync(d, { recursive: true, force: true });
+    fs.rmSync(path.join(os.tmpdir(), 'chka-check-retry-diff.png'), { force: true });
   }
 }
 

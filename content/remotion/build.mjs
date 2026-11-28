@@ -146,7 +146,7 @@ const videoToSeq = (abs, segs, id, crop, twos = false) => {
   const dir = path.join(PUB, rel);
   const total = segs.reduce((a, g) => a + g.len, 0);
   const need = Math.round(total * fps);
-  if (fs.existsSync(dir) && fs.readdirSync(dir).filter((f) => f.endsWith('.jpg')).length >= need) return rel;
+  if (fs.existsSync(dir) && fs.readdirSync(dir).filter((f) => f.endsWith('.jpg')).length >= need) { const n = new Date(); try { fs.utimesSync(dir, n, n); } catch { /* только метка «использовано» для уборки старого кэша */ } return rel; }
   fs.mkdirSync(dir, { recursive: true });
   const pr = probe(abs);
   let t = 0, done = 0;
