@@ -49,6 +49,7 @@ import { spawnSync } from 'child_process';
 import { fileURLToPath } from 'url';
 import { SHARE_HOOK, CARD_DETERMINISM, phoneCardStep, cardTapSave, cardSheetClose } from './card_check.mjs';
 import { settleCaption, RANDOM_SRC, IMAGES_SRC, DEMO_OFF_SRC, PRESENT_SRC, presented, REFRESH_DOTS_SRC, refreshDots, REFRESH_PANEL_SRC, refreshPanel, clockSrc, settleAnimations, advanceSettled } from './check_site_settle.mjs';
+import { E2_NOTE, E2_QUERY, viewerEngineOf, waitE2Loaded, e2FrameCount, e2Settle, e2EngineErrors, isKnown } from './check_site_e2.mjs';
 import { FPS_WARN, FPS_DROP, FPS_ROUNDS, viewerFingerprint, fpsToMeasure, judgeFps } from './check_site_fps.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -154,7 +155,7 @@ function discover(root) {
   if (has('index.html')) targets.push({ id: 'hub', kind: 'page', url: '/' });
   const dirs = fs.readdirSync(root, { withFileTypes: true }).filter((d) => d.isDirectory() && !d.name.startsWith('.') && !SKIP_DIRS.has(d.name)).map((d) => d.name).sort();
   const addDir = (dir) => {
-    if (isViewer(dir)) targets.push({ id: dir, kind: 'viewer', url: '/' + dir + '/' });
+    if (isViewer(dir)) targets.push({ id: dir, kind: 'viewer', engine: viewerEngineOf(root, dir), url: '/' + dir + '/' });   // engine: 'e2' — новый движок (check_site_e2.mjs), остальное — просмотрщик e1
     for (const pg of ['about', 'history']) if (has(`${dir}/${pg}.html`)) targets.push({ id: `${dir}/${pg}`, kind: 'page', url: `/${dir}/${pg}.html` });
   };
   const walkBeta = (dir, depth) => {   // beta/<здание>, beta/tests/<здание>, beta/tests/local/<здание>: любая папка с просмотрщиком
@@ -395,6 +396,47 @@ async function captureViewer(browser, origin, target, vpName, outDir) {
   const ext = P.external;
   await P.close();
   return { shots, problems, external: ext };
+}
+
+// ---------- снимки страницы нового движка (e2) ----------
+// Готовность — data-e2="all" (check_site_e2.mjs), время — только __e2.advance (?vt=1), сцена без интерфейса (?ui=0) и без «дыхания» камеры (?still=1):
+// два прогона одной и той же страницы дают одинаковые пиксели (так снимают гейты станка). Кадр × время суток × экран; в конце — ошибки самого движка.
+// Ни прогулки, ни структуры, ни fps старого просмотрщика здесь нет (E2_NOTE) — их заменяет станок.
+async function captureE2(browser, origin, target, vpName, outDir) {
+  const vp = VIEWPORTS[vpName];
+  const P = await newPage(browser, origin, vp, { virtual: false, mobile: vpName === 'phone' });
+  const { page, problems } = P;
+  const shots = {};
+  try {
+    await page.goto(origin + target.url + E2_QUERY, { waitUntil: 'load', timeout: 60000 });
+    await waitE2Loaded(page, target.id);
+    await page.evaluate(() => { const w = document.getElementById('welcome'); if (w) w.remove(); });   // приветствие идёт по реальным таймерам — в снимки не берём
+    await page.evaluate(() => document.fonts && document.fonts.ready);
+    const n = await e2FrameCount(page);
+    if (!n) throw new Error(`${target.id}: у движка e2 нет ни одного кадра`);
+    const frames = (opt.frames || [...Array(n).keys()]).filter((f) => f < n);
+    const snap = async (name) => {
+      await e2Settle(page);
+      await page.evaluate(() => { window.__e2.redraw(); const c = document.querySelector('#stage canvas'); const g = c && (c.getContext('webgl2') || c.getContext('webgl')); if (g) { g.finish(); const px = new Uint8Array(4); g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, px); } });
+      await sleep(60);
+      const buf = await page.screenshot({ type: 'png' });
+      fs.writeFileSync(path.join(outDir, name + '.png'), buf);
+      shots[name] = { sha: shotSha(buf), bytes: buf.length, regions: [] };
+    };
+    for (const tod of todNames) {
+      await page.evaluate((t) => window.__e2.setTod(t), tod);
+      for (const f of frames) {
+        await page.evaluate((i) => window.__e2.go(i), f);
+        await snap(`${tod}-f${f + 1}`);
+      }
+    }
+    for (const msg of await e2EngineErrors(page)) problems.push({ type: 'ошибка движка e2', msg });
+  } catch (e) {
+    problems.push({ type: 'сбой проверки', msg: String(e.message).slice(0, 300) });
+  }
+  const ext = P.external;
+  await P.close();
+  return { shots, problems, external: ext, welcomeMs: null };
 }
 
 // ---------- прогулка по кликам ----------
@@ -740,7 +782,6 @@ function loadKnown() {
   if (!fs.existsSync(f)) return [];
   return JSON.parse(fs.readFileSync(f, 'utf8')).known || [];
 }
-const isKnown = (known, targetId, p) => known.find((k) => (!k.target || k.target === targetId) && (!k.type || k.type === p.type) && (!k.msg || (p.msg || '').includes(k.msg)));
 
 // ---------- прогон одной копии сайта ----------
 // Каждая копия сайта снимается в СВОИХ свежих браузерах: если B снимать в браузере, который уже отработал A (и замер fps), память GPU и кэши
@@ -779,7 +820,7 @@ async function runSite(label, root, targets, outBase, guideRes, guideDir, fpsIds
   const res = {};
   try {
     for (const t of targets) {
-      res[t.id] = { kind: t.kind, shots: {}, problems: [], external: 0, fps: null, head: readHead(root, t) };
+      res[t.id] = { kind: t.kind, engine: t.engine || null, shots: {}, problems: [], external: 0, fps: null, head: readHead(root, t) };
       if (t.kind === 'viewer') res[t.id].fingerprint = viewerFingerprint(root, t);   // отпечаток файлов (страница + движок + кадры): решает, мерить ли fps (в эталоне — тоже)
       res[t.id].problems.push(...checkPreviewImages(root, res[t.id].head).map((p) => ({ ...p, vp: 'шапка' })));
       for (const vpName of vpNames) {
@@ -788,6 +829,7 @@ async function runSite(label, root, targets, outBase, guideRes, guideDir, fpsIds
         let r;
         if (t.kind === 'viewer') {
           const pass = async (d) => {
+            if (t.engine === 'e2') return captureE2(browsers.gl, origin, t, vpName, d);   // новый движок: только снимки (прогулка и структура e1 к нему не применяются)
             const x = await captureViewer(browsers.gl, origin, t, vpName, d);
             if (opt.walk) {
               const w = await captureWalk(browsers.gl, origin, t, vpName, d);
@@ -836,7 +878,7 @@ async function runSite(label, root, targets, outBase, guideRes, guideDir, fpsIds
       }
     }
     if (opt.structure) {
-      for (const t of targets.filter((x) => x.kind === 'viewer')) {
+      for (const t of targets.filter((x) => x.kind === 'viewer' && x.engine !== 'e2')) {   // e2: структура e1 (CONFIG, #dots) не применима — E2_NOTE
         const r = await checkStructure(browsers.gl, origin, t);
         res[t.id].problems.push(...r.problems);
         res[t.id].structure = r.info;
@@ -844,7 +886,7 @@ async function runSite(label, root, targets, outBase, guideRes, guideDir, fpsIds
       }
     }
     if (opt.fps) {
-      for (const t of targets.filter((x) => x.kind === 'viewer' && (!fpsIds || fpsIds.has(x.id)))) {
+      for (const t of targets.filter((x) => x.kind === 'viewer' && x.engine !== 'e2' && (!fpsIds || fpsIds.has(x.id)))) {   // fps e2 мерит станок (stanok.py perf)
         const f = await measureFps(browsers.gl, origin, t);
         res[t.id].fps = f.fps;
         res[t.id].problems.push(...f.problems.map((p) => ({ ...p, vp: 'fps' })));
@@ -880,6 +922,7 @@ details>summary{cursor:pointer;margin:.5em 0}
   for (const [id, t] of Object.entries(R.targets)) h += `<tr><td>${esc(id)}</td><td>${t.total}</td><td>${t.changed}</td><td>${t.noise || 0}</td><td>${t.problems.length}</td><td>${t.fpsNote || '—'}</td><td>${badge(t.status)}</td></tr>`;
   h += '</table>';
   if (R.failures.length) h += `<h2>Что не так</h2><ul>${R.failures.map((f) => `<li>${esc(f)}</li>`).join('')}</ul>`;
+  if (R.notes.length) h += `<h2>Пометки</h2><ul>${R.notes.map((f) => `<li>${esc(f)}</li>`).join('')}</ul>`;
   if (R.warnings.length) h += `<h2>Предупреждения (не стоп)</h2><ul>${R.warnings.map((f) => `<li>${esc(f)}</li>`).join('')}</ul>`;
   for (const [id, t] of Object.entries(R.targets)) {
     h += `<h2>${esc(id)} ${badge(t.status)}</h2>`;
@@ -964,7 +1007,7 @@ async function main() {
     // --- сравнение ---
     const tB = discover(bRoot);
     // fps — только у просмотрщиков, чьи файлы кандидат меняет (tools/check_site_fps.mjs); --fps-all — у всех
-    const fpsPairs = tB.filter((t) => t.kind === 'viewer').map((t) => ({ bId: t.id, aId: (pairFor(t.id) || { a: t.id }).a }));
+    const fpsPairs = tB.filter((t) => t.kind === 'viewer' && t.engine !== 'e2').map((t) => ({ bId: t.id, aId: (pairFor(t.id) || { a: t.id }).a }));
     const fpB = Object.fromEntries(tB.filter((t) => t.kind === 'viewer').map((t) => [t.id, viewerFingerprint(bRoot, t)]));
     let fpA = null;   // null — сверить не с чем (эталон старой проверки без отпечатков) → мерить всех
     if (aRoot) fpA = Object.fromEntries(tA.filter((t) => t.kind === 'viewer').map((t) => [t.id, viewerFingerprint(aRoot, t)]));
@@ -1004,7 +1047,7 @@ async function main() {
       }
     }
 
-    const R = { when: new Date().toLocaleString('ru-RU'), aLabel, bLabel, env, targets: {}, failures: [], warnings: [], totalShots: 0, ok: true, seconds: 0, out };
+    const R = { when: new Date().toLocaleString('ru-RU'), aLabel, bLabel, env, targets: {}, failures: [], warnings: [], notes: [], totalShots: 0, ok: true, seconds: 0, out };
     const fail = (m) => { R.failures.push(m); R.ok = false; };
     // что с чем сравниваем: цель кандидата — с той же целью «как на сайте» или с парой из --compare-as
     const rows = [];
@@ -1021,6 +1064,7 @@ async function main() {
       R.targets[id] = T;
       if (!b) { T.status = allowed ? 'changed' : 'fail'; if (!allowed) fail(`${id}: есть на сайте, но пропала у кандидата`); continue; }
       if (!a) { T.status = 'new'; }
+      if (b.engine === 'e2') { T.note = E2_NOTE; R.notes.push(`${id}: ${E2_NOTE}`); }
       if (b.welcomeMs) T.welcome = b.welcomeMs;
       if (b.retried) T.retried = b.retried;
       const keys = [...new Set([...Object.keys(a ? a.shots : {}), ...Object.keys(b.shots)])].sort();
@@ -1064,18 +1108,19 @@ async function main() {
         T.fpsNote = Object.values(j.rows).map((v) => `${v.b}`).join(' / ');
         R.warnings.push(...j.warns);
         if (j.fails.length) { T.status = 'fail'; j.fails.forEach(fail); }
-      } else if (opt.fps && b.kind === 'viewer') T.fpsNote = 'не мерился: файлы как на сайте';
+      } else if (opt.fps && b.kind === 'viewer' && b.engine !== 'e2') T.fpsNote = 'не мерился: файлы как на сайте';
     }
     R.regions = [...regionSet].sort();
     R.seconds = Math.round((Date.now() - T0) / 1000);
     writeReport(out, R);
-    fs.writeFileSync(path.join(out, 'result.json'), JSON.stringify({ ok: R.ok, failures: R.failures, warnings: R.warnings, aLabel, bLabel, env, totalShots: R.totalShots, exact: R.exact || 0, regions: R.regions, seconds: R.seconds, targets: Object.fromEntries(Object.entries(R.targets).map(([k, v]) => [k, { status: v.status, total: v.total, changed: v.changed, problems: v.problems.length }])) }, null, 1));
+    fs.writeFileSync(path.join(out, 'result.json'), JSON.stringify({ ok: R.ok, failures: R.failures, warnings: R.warnings, notes: R.notes, aLabel, bLabel, env, totalShots: R.totalShots, exact: R.exact || 0, regions: R.regions, seconds: R.seconds, targets: Object.fromEntries(Object.entries(R.targets).map(([k, v]) => [k, { status: v.status, total: v.total, changed: v.changed, problems: v.problems.length }])) }, null, 1));
     log(R.ok ? 'ЗЕЛЁНАЯ' : 'КРАСНАЯ');
     for (const [id, t] of Object.entries(R.targets)) log(`  ${id.padEnd(30)} ${t.status.padEnd(8)} снимков ${t.total}, отличаются ${t.changed}${t.noise ? ` (+${t.noise} шум в панели)` : ''}, проблем ${t.problems.length}${t.fpsNote ? ', fps ' + t.fpsNote : ''}${t.retried ? `, переснято и совпало ${t.retried}` : ''}${t.welcome ? ', заставка/кадры ' + Object.entries(t.welcome).filter(([, v]) => v).map(([k, v]) => `${k} ${(v.gone / 1000).toFixed(1)}/${(v.loaded / 1000).toFixed(1)} с`).join(' / ') : ''}`);
     for (const [id, t] of Object.entries(R.targets)) for (const d of (t.head || []).filter((x) => !x.strict)) log(`  шапка ${id}: ${d.k}: «${d.a ?? '—'}» → «${d.b ?? '—'}» (не превью — только в отчёт)`);
     for (const [id, t] of Object.entries(R.targets)) if (t.headNote) log(`  шапка ${id}: ${t.headNote}`);
     for (const f of R.failures) log('  ✗ ' + f);
     for (const w of R.warnings) log('  ! ' + w);
+    for (const w of R.notes) log('  ℹ ' + w);
     log(`снимков ${R.totalShots}, из них побайтно совпали ${R.exact || 0} (у страниц — с одним из вариантов Chrome: ${Object.values(R.targets).reduce((n, t) => n + (t.variantHits || 0), 0)}), шум в панели ПК (в допуске) ${Object.values(R.targets).reduce((n, t) => n + (t.noise || 0), 0)}, время ${R.seconds} с`);
     for (const r of R.regions) log('  область допуска: ' + r);
     log('отчёт: file://' + encodeURI(path.join(out, 'report.html')));
