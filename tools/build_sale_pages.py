@@ -491,13 +491,13 @@ LETTERS_SVG = (
     + '</g></pattern></defs><rect width="100%" height="100%" fill="url(#letters)"/></svg>\n')
 
 
-def shop_bar():
-    """Шапка лавки как на главной: полоса авиапочты, логотип, круглые «Лавка», «A+», язык (hy / ru / en)."""
+def shop_bar(shop_btn=False):
+    """Шапка лавки как на главной: полоса авиапочты, логотип, круглые «A+», язык (hy / ru / en). Круг «Лавка» — только если shop_btn (на самой /shop он вёл бы на себя)."""
     langs = ''.join('<button type="button" class="ctl" data-set-lang="%s" aria-pressed="%s" lang="%s">%s</button>' % (l, 'true' if l == 'hy' else 'false', l, LANG_LABEL[l]) for l in LANGS)
     return ('<header class="sbar"><a class="logo" href="/" aria-label="chka.am"><span>Չկա</span><i aria-hidden="true"></i></a>'
-            '<div class="nav-ctrls"><a class="ctl ctl-shop" href="/shop/" aria-current="page">%s</a>'
+            '<div class="nav-ctrls">%s'
             '<button type="button" class="ctl ctl-fs" data-fs aria-pressed="false" aria-label="A+">A+</button>'
-            '<div class="langs" role="group" aria-label="Language">%s</div></div></header>\n') % (tr('shop_btn'), langs)
+            '<div class="langs" role="group" aria-label="Language">%s</div></div></header>\n') % (('<a class="ctl ctl-shop" href="/shop/">%s</a>' % tr('shop_btn')) if shop_btn else '', langs)
 
 
 def product_card(n, p):
@@ -505,13 +505,12 @@ def product_card(n, p):
     w, h = p['size']
     price = '$%d' % p['usd']
     tid = 'p-%s' % p['key']
-    return ('<article class="card-a"><a class="card-a-pic" href="%s" tabindex="-1" aria-hidden="true"><img src="../%s" width="%d" height="%d" alt="" decoding="async" style="object-position:%s">'
-            '<span class="stamp-badge" role="img" aria-label="%s"><span class="stamp-core"><span class="stamp-hy">ՉԿԱ</span><span class="stamp-cost">%s</span></span></span></a>'
-            '<div class="card-a-body"><h2 class="card-title" id="%s"><a href="%s">%s</a></h2><p class="card-desc">%s</p>'
-            '<div class="card-foot"><span class="card-tag">%s</span><a class="btn-ring" href="%s" id="%s-b" aria-labelledby="%s-b %s">%s</a></div></div></article>') % (
+    return ('<a class="card-a" href="%s"><span class="card-a-pic"><img src="../%s" width="%d" height="%d" alt="" decoding="async" style="object-position:%s">'
+            '<span class="stamp-badge" role="img" aria-label="%s"><span class="stamp-core"><span class="stamp-hy">ՉԿԱ</span><span class="stamp-cost">%s</span></span></span></span>'
+            '<span class="card-a-body"><h2 class="card-title">%s</h2><span class="card-desc">%s</span>'
+            '<span class="card-foot"><span class="card-tag">%s</span><span class="btn-ring">%s</span></span></span></a>') % (
         p['href'], p['img'], w, h, p['pos'], esc(plain('price', 'hy').replace('{p}', price)), price,
-        tid, p['href'], tr(p['title']), tr(p['desc']),
-        tr('postcard', {'n': '%03d' % n}), p['href'], tid, tid, tid, tr('pick'))
+        tr(p['title']), tr(p['desc']), tr('postcard', {'n': '%03d' % n}), tr('pick'))
 
 
 def page_shop(sale, snippet, v):
