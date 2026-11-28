@@ -37,13 +37,25 @@ export async function waitE2Loaded(page, tag, { tries = 480, stepMs = 250, sleep
 // Сколько кадров у страницы e2: __e2.loaded(i) истинно, пока кадр есть (после последнего — ложь)
 export const e2FrameCount = (page, cap = 40) => page.evaluate((c) => { let n = 0; while (n < c && window.__e2.loaded(n)) n++; return n; }, cap);
 
-// Довести состояние до покоя виртуальными часами движка: переход времени суток закончен, ролики героев встали на свой момент.
-export async function e2Settle(page, { maxMs = 12000, stepMs = 200 } = {}) {
-  for (let t = 0; t <= maxMs; t += stepMs) {
-    const st = await page.evaluate((s) => { window.__e2.advance(s, 32); const td = window.__e2.tod(); return { busy: !!(td && td.busy), pending: window.__e2.pending(), fading: !!window.__e2.state().fading }; }, stepMs);
-    if (!st.busy && !st.pending && !st.fading) return t;
+// Довести состояние до покоя. Две фазы (причина «не пришёл в покой», 28.11): ролики героев в режиме ?vt=1 ставятся на свой момент НАСТОЯЩЕЙ перемоткой <video>
+// (seeked приходит событием браузера, e2/src/fx/actors.js: advance). Если гнать виртуальное время без пауз, цель перемотки сдвигается каждым шагом и pending
+// не доходит до нуля никогда. Поэтому: 1) виртуальное время идёт, пока не кончится переход времени суток и затухание кадра (число шагов зависит только
+// от движка, не от скорости Мака — A и B получают один и тот же виртуальный момент); 2) время СТОИТ (redraw того же момента), а мы ждём реальными паузами,
+// пока ролики встанут на кадр (pending = 0), и ещё один redraw — кадр собран.
+export async function e2Settle(page, { maxMs = 12000, stepMs = 200, realMs = 20000, pollMs = 40, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
+  let t = 0, last = null;
+  for (; t <= maxMs; t += stepMs) {
+    last = await page.evaluate((s) => { window.__e2.advance(s, 32); const td = window.__e2.tod(); return { busy: !!(td && td.busy), fading: !!window.__e2.state().fading }; }, stepMs);
+    if (!last.busy && !last.fading) break;
   }
-  throw new Error(`движок e2 не пришёл в покой за ${maxMs / 1000} с (виртуальных)`);
+  if (last && (last.busy || last.fading)) throw new Error(`движок e2 не пришёл в покой за ${maxMs / 1000} с (виртуальных): ${last.busy ? 'идёт смена времени суток' : 'кадр ещё гаснет'}`);
+  let pend = -1;
+  for (let r = 0; r <= realMs; r += pollMs) {
+    pend = await page.evaluate(() => { window.__e2.redraw(); return window.__e2.pending(); });
+    if (!pend) { await page.evaluate(() => window.__e2.redraw()); return t; }
+    await sleep(pollMs);
+  }
+  throw new Error(`движок e2 не пришёл в покой: ролики героев не встали на кадр за ${realMs / 1000} с (pending=${pend})`);
 }
 
 // Ошибки самого движка (__e2.errors()) — в проблемы страницы

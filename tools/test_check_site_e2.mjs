@@ -50,11 +50,29 @@ rec('e2: упавший evaluate (страница ещё грузится) не
 
 // ---- 3б. покой движка и число кадров ----
 {
-  let t = 0; const seq = [{ busy: true, pending: 0, fading: false }, { busy: false, pending: 2, fading: false }, { busy: false, pending: 0, fading: false }];
-  const page = { evaluate: async () => seq[Math.min(t++, seq.length - 1)] };
-  rec('e2Settle: ждёт, пока кончится переход суток и встанут ролики', (await rejects(() => e2Settle(page))) === null && t === 3, `шагов ${t}`);
-  const stuck = { evaluate: async () => ({ busy: true, pending: 0, fading: false }) };
-  rec('e2Settle: зависший переход — ошибка, не бесконечное ожидание', !!(await rejects(() => e2Settle(stuck, { maxMs: 1000, stepMs: 200 }))));
+  // Модель движка: tod занят первые 3 шага виртуального времени; ролик встаёт на кадр ТОЛЬКО когда время стоит (redraw) и прошло >= 3 реальных пауз.
+  // Если время всё ещё идёт (advance) — цель перемотки уходит и pending не падает (так вело себя старое ожидание: 12 с «виртуальных» без пауз).
+  const mk = () => { const E = { adv: 0, redraw: 0, still: 0, sleeps: 0 };
+    const win = { __e2: { advance: () => { E.adv++; E.still = 0; return true; }, redraw: () => { E.redraw++; E.still++; return true; },
+      tod: () => ({ busy: E.adv < 3 }), state: () => ({ fading: false }), pending: () => (E.still >= 4 ? 0 : 1) } };
+    const g = vm.createContext({ window: win });
+    return { E, page: { evaluate: async (fn, arg) => vm.runInContext(`(${fn})(${JSON.stringify(arg)})`, g) } }; };
+  const sl = (E) => async () => { E.sleeps++; };
+  { const { E, page } = mk();
+    const r = await rejects(() => e2Settle(page, { sleep: sl(E) }));
+    rec('e2Settle: время идёт, пока кончится переход суток, потом стоит, пока ролики встанут', r === null && E.adv === 3 && E.sleeps >= 2, `advance ${E.adv}, redraw ${E.redraw}, пауз ${E.sleeps}`);
+    const m2 = mk(); await rejects(() => e2Settle(m2.page, { sleep: sl(m2.E) }));
+    rec('e2Settle: число шагов виртуального времени не зависит от пауз (A и B — один момент)', m2.E.adv === E.adv); }
+  { const { E, page } = mk(); E.adv = -1e9;   // переход не кончается
+    const r = await rejects(() => e2Settle(page, { maxMs: 1000, stepMs: 200, sleep: sl(E) }));
+    rec('e2Settle: зависший переход суток — ошибка с причиной, не бесконечное ожидание', !!r && r.includes('не пришёл в покой') && r.includes('смена времени суток'), r); }
+  { const pg = { evaluate: async (fn) => (String(fn).includes('advance') ? { busy: false, fading: false } : 1) };
+    const r = await rejects(() => e2Settle(pg, { realMs: 200, pollMs: 40, sleep: async () => {} }));
+    rec('e2Settle: ролики не встали — ошибка с pending, не бесконечное ожидание', !!r && r.includes('pending=1'), r); }
+  { const pg = { evaluate: async (fn) => (String(fn).includes('advance') ? { busy: false, fading: true } : 0) };
+    const r = await rejects(() => e2Settle(pg, { maxMs: 400, stepMs: 200 }));
+    rec('e2Settle: кадр не гаснет до конца — ошибка', !!r && r.includes('гаснет'), r); }
+  rec('captureE2 зовёт e2Settle перед каждым снимком', /const snap = async[\s\S]*?await e2Settle\(page\)/.test(SRC));
   rec('e2FrameCount: считает кадры по __e2.loaded(i)', await (async () => { const g = vm.createContext({ window: { __e2: { loaded: (i) => i < 6 } } }); const pg = { evaluate: async (fn, arg) => vm.runInContext(`(${fn})(${arg})`, g) }; return (await e2FrameCount(pg)) === 6; })());
 }
 
