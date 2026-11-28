@@ -1,0 +1,578 @@
+{
+ "name": "g-r11",
+ "meta": {
+  "release": "r11",
+  "format": "03",
+  "hook_type": "помнишь?",
+  "hook_text": "Հիշո՞ւմ ես «Մոսկվա» կինոթատրոնի բացօթյա դահլիճը",
+  "cover_src": "repo:content/out/g-r11-archive-openair.jpg",
+  "opening": "hands",
+  "kinds": {
+   "repo:content/out/g-r11-archive-openair.jpg": "archive",
+   "repo:content/out/g-r11-archive-tram.jpg": "archive",
+   "repo:content/out/g-r11-archive-1936.jpg": "archive",
+   "repo:content/out/g-r11-archive-church.jpg": "archive",
+   "repo:content/out/g-r11-archive-today.jpg": "today",
+   "repo:pogos-petros/sources/commons/c_square_1960s.jpg": "archive",
+   "repo:pogos-petros/sources/commons/c_now_2012.jpg": "today"
+  }
+ },
+ "engine": "remotion",
+ "template": "v3d",
+ "build": "python3 tools/build_video.py content/scenes/g-r11.json",
+ "title": "Ролик r11: «18 000 подписей» — Погос-Петрос / открытый зал «Москвы». Формат 03 «герой», вопрос «помнишь?». Сценарий — content/scripts/r11.md.",
+ "format": "03 герой",
+ "hook": "тип «помнишь?»: Հիշո՞ւմ ես «Մոսկվա» կինոթատրոնի բացօթյա դահլիճը",
+ "fps": 60,
+ "size": [
+  1080,
+  1920
+ ],
+ "zone": "tiktok-2026",
+ "seed": 11,
+ "dur": 26.77,
+ "source": "Сценарий content/scripts/r11.md. Архив (пул work/archive-pool/pogos-petros.md, полоса pastvu обрезана → content/out/g-r11-archive-*.jpg, PD): летний зал кинотеатра «Москва» 1966 (PastVu 1333416); площадь и трамвай у кинотеатра 1939 (PastVu 1358519); кинотеатр в год постройки 1936 (PastVu 1367002); западный фасад и колокольня Погос-Петрос 1927 (PastVu 1958878). Площадь кинотеатра ночью, 1960-е — В. Тарасевич, Wikimedia Commons, CC BY-SA 4.0 (pogos-petros/sources/commons/c_square_1960s.jpg). Сегодня: кинотеатр «Москва» 2012 — Pandukht, Wikimedia Commons, CC BY-SA 3.0 (c_now_2012.jpg); фасад 2014 — Travis K. Witt, CC BY-SA 4.0 (pogos_20 → g-r11-archive-today.jpg). Герои chka.am (Veo по рисунку кадра F): tests/pogos-petros/frames/vid_f_pair_umbrella.mp4, vid_f_pair.mp4; рисунки pogos_f, pogos_f_ghost. Руки — content/remotion/assets/openings/hands-placing-photo.png (Gemini). Запись сайта: content/raw/site-tour-01.mp4 (кадр F, пара на площади). Голос: content/vo/g-r11.mp3 (ElevenLabs, Roger). Музыка: content/music/pogos-walk-110.mp3 (110 BPM).",
+ "bg": {
+  "paper": "repo:engine/paper/old-paper-1.webp",
+  "grid": 60
+ },
+ "fonts": [
+  {
+   "file": "repo:engine/fonts/NotoSerif-latin.woff2",
+   "range": "U+0000-00FF, U+0131, U+0152-0153, U+2000-206F, U+2190-21FF"
+  },
+  {
+   "file": "repo:engine/fonts/NotoSerifArmenian-armenian.woff2",
+   "range": "U+0530-058F, U+FB13-FB17"
+  }
+ ],
+ "brand": {
+  "accent": "#A3262E"
+ },
+ "soft": {
+  "lowpass": 4500
+ },
+ "vo": {
+  "at": 0.05,
+  "duck_threshold": 0.05,
+  "duck_ratio": 4
+ },
+ "music": {
+  "file": "repo:content/music/pogos-walk-110.mp3",
+  "db": -9,
+  "offset": 1.068,
+  "fade_in": 0.6,
+  "fade_out": 1.8,
+  "duck_threshold": 0.05,
+  "duck_ratio": 2,
+  "bpm": 109.97,
+  "beats": "content/music/pogos-walk-110.mp3.beats.json (content/remotion/beats.py; стыки в такт — beats.py --scene)"
+ },
+ "story": {
+  "message": "В 2010-м открытый зал «Москвы» хотели отдать под новую церковь — ровно там, где стояла старая Погос-Петрос; около 18 000 человек подписались, и план отменили.",
+  "path": "вопрос: помнишь открытый зал «Москвы»? → 2010: землю решили отдать под новую церковь → именно здесь стояла старая Погос-Петрос → около 18 000 подписей за зал → план отменили, зал остался → город хранят люди, а не камни → Չկա, բայց կա → chka.am",
+  "stranger": {
+   "1": "Вопрос про открытый зал «Москвы».",
+   "3": "В 2010-м его хотели отдать под церковь.",
+   "10": "На этом месте и стояла старая церковь, а 18 000 человек отстояли зал."
+  },
+  "steps": [
+   {
+    "id": "hook",
+    "thought": "Помнишь открытый зал «Москвы»?",
+    "caption": "*Հիշո՞ւմ* ես «Մոսկվա» կինոթատրոնի բացօթյա դահլիճը",
+    "caption_ru": "Помнишь открытый зал «Москвы»?",
+    "vo": "Հիշո՞ւմ ես «Մոսկվա» կինոթատրոնի բացօթյա դահլիճը։",
+    "vo_ru": "Помнишь открытый зал «Москвы»?",
+    "at": 0,
+    "dur": 3.29
+   },
+   {
+    "id": "church2010",
+    "thought": "В 2010-м его землю решили отдать Эчмиадзину под новую церковь.",
+    "caption": "2010՝ *նոր եկեղեցի*",
+    "caption_ru": "2010: новая церковь",
+    "vo": "2010-ին նրա տարածքը որոշեցին տալ Էջմիածնին՝ նոր եկեղեցու համար։",
+    "vo_say": "Երկու հազար տասին նրա տարածքը որոշեցին՝ տալ Էջմիածնին՝ նոր եկեղեցու համար։",
+    "vo_ru": "В 2010-м его землю решили отдать Эчмиадзину — под новую церковь.",
+    "inner": "second",
+    "at": 3.29,
+    "dur": 5.98
+   },
+   {
+    "id": "here",
+    "thought": "Именно здесь стояла старая Погос-Петрос.",
+    "caption": "Հենց այստեղ՝ *Պողոս-Պետրոսը*",
+    "caption_ru": "Именно здесь — Погос-Петрос",
+    "vo": "Իսկ գիտե՞ս՝ հենց այստեղ էր կանգնած հին Պողոս-Պետրոսը։",
+    "vo_ru": "А знаешь — именно здесь стояла старая Погос-Петрос.",
+    "at": 9.27,
+    "dur": 3.297
+   },
+   {
+    "id": "signs",
+    "thought": "Около 18 000 человек подписались за зал.",
+    "caption": "*18 000* ստորագրություն",
+    "caption_ru": "18 000 подписей",
+    "vo": "Մոտ 18 հազար մարդ ստորագրեց դահլիճի օգտին։",
+    "vo_say": "Մոտ տասնութ հազար մարդ ստորագրեց դահլիճի օգտին։",
+    "vo_ru": "Около 18 тысяч человек подписались за зал.",
+    "at": 12.567,
+    "dur": 3.819
+   },
+   {
+    "id": "cancel",
+    "thought": "План отменили, зал остался.",
+    "caption": "Ծրագիրը *չեղարկեցին*",
+    "caption_ru": "План отменили",
+    "vo": "Ու ծրագիրը չեղարկեցին՝ դահլիճը մնաց։",
+    "vo_ru": "И план отменили — зал остался.",
+    "at": 16.386,
+    "dur": 2.728
+   },
+   {
+    "id": "people",
+    "thought": "Город хранят люди, а не камни.",
+    "caption": "Քաղաքը պահում են *մարդիկ*",
+    "caption_ru": "Город хранят люди",
+    "vo": "Քաղաքը պահում են մարդիկ, ոչ թե քարերը։",
+    "vo_ru": "Город хранят люди, а не камни.",
+    "at": 19.114,
+    "dur": 3.274
+   },
+   {
+    "id": "final",
+    "thought": "Девиз музея и экран chka.am.",
+    "caption": "Չկա, բայց *կա*",
+    "caption_ru": "Нет, но есть",
+    "vo": "Չկա, բայց կա։",
+    "vo_ru": "Нет, но есть.",
+    "inner": "second",
+    "at": 22.388,
+    "dur": 4.382
+   }
+  ]
+ },
+ "plans": [
+  {
+   "key": "open",
+   "open": "hands",
+   "word": "Հիշո՞ւմ",
+   "why": "вопрос: руки кладут на стол снимок открытого зала 1966 — помнишь это место?",
+   "src": "repo:content/out/g-r11-archive-openair.jpg",
+   "cut": "repo:content/remotion/assets/openings/hands-placing-photo.png",
+   "box": [
+    165,
+    600,
+    915,
+    1500
+   ],
+   "cam": [
+    [
+     0,
+     0.5,
+     0.5,
+     1.0
+    ],
+    [
+     3.29,
+     0.5,
+     0.42,
+     1.35,
+     "lin"
+    ]
+   ],
+   "text": "*Հիշո՞ւմ* ես «Մոսկվա» կինոթատրոնի բացօթյա դահլիճը",
+   "tpos": [
+    123,
+    285,
+    957,
+    465
+   ],
+   "dur": 3.29
+  },
+  {
+   "key": "push",
+   "word": "Երկու",
+   "why": "вопрос: герои под зонтом крупно — где они сидят?",
+   "src": {
+    "file": "repo:tests/pogos-petros/frames/vid_f_pair_umbrella.mp4",
+    "segs": [
+     {
+      "from": 0,
+      "to": 4.838,
+      "rate": 1.25
+     }
+    ],
+    "interp": false
+   },
+   "box": [
+    170,
+    600,
+    910,
+    1370
+   ],
+   "cam": [
+    [
+     0,
+     0.48,
+     0.4,
+     1.12
+    ],
+    [
+     3.87,
+     0.5,
+     0.5,
+     1.0,
+     "lin"
+    ]
+   ],
+   "chip": "2010",
+   "chip_at": 0.5,
+   "chip_x": 185,
+   "chip_y": 1420,
+   "text": "2010՝ *նոր եկեղեցի*",
+   "tpos": [
+    123,
+    415,
+    957,
+    580
+   ],
+   "dur": 3.87
+  },
+  {
+   "key": "tilt3d",
+   "word": "եկեղեցու",
+   "why": "панорама: кинотеатр «Москва» и площадь с фонтаном в 2012-м",
+   "src": "repo:pogos-petros/sources/commons/c_now_2012.jpg",
+   "box": [
+    195,
+    590,
+    885,
+    1420
+   ],
+   "slide": 50,
+   "cam": [
+    [
+     0,
+     0.42,
+     0.5,
+     1.06
+    ],
+    [
+     2.11,
+     0.58,
+     0.5,
+     1.06,
+     "lin"
+    ]
+   ],
+   "chip": "2012",
+   "chip_at": 0.4,
+   "chip_x": 205,
+   "chip_y": 1460,
+   "text": "2010՝ *նոր եկեղեցի*",
+   "tpos": [
+    123,
+    285,
+    957,
+    465
+   ],
+   "dur": 2.11
+  },
+  {
+   "key": "compare",
+   "word": "այստեղ",
+   "why": "до-после: на месте площади встаёт старая церковь",
+   "src": "repo:tests/pogos-petros/frames/pogos_f.webp",
+   "src2": {
+    "file": "repo:tests/pogos-petros/frames/pogos_f_ghost.webp",
+    "under": "repo:tests/pogos-petros/frames/pogos_f.webp",
+    "blend": "screen"
+   },
+   "box": [
+    190,
+    590,
+    890,
+    1500
+   ],
+   "wipe_at": 0.6,
+   "wipe": 1.6,
+   "to": 0.98,
+   "labels": [
+    "Այսօր",
+    "Պողոս-Պետրոս"
+   ],
+   "cam": [
+    [
+     0,
+     0.5,
+     0.45,
+     1.0
+    ],
+    [
+     3.297,
+     0.5,
+     0.42,
+     1.08,
+     "lin"
+    ]
+   ],
+   "text": "Հենց այստեղ՝ *Պողոս-Պետրոսը*",
+   "tpos": [
+    123,
+    415,
+    957,
+    580
+   ],
+   "dur": 3.297
+  },
+  {
+   "key": "loupe",
+   "word": "ստորագրեց",
+   "why": "люди: горожане у кинотеатра «Москва» на снимке 1939",
+   "src": "repo:content/out/g-r11-archive-tram.jpg",
+   "box": [
+    165,
+    600,
+    915,
+    1380
+   ],
+   "point": [
+    0.6,
+    0.72
+   ],
+   "mag": 1.7,
+   "loupe_at": 0.5,
+   "cam": [
+    [
+     0,
+     0.5,
+     0.45,
+     1.0
+    ],
+    [
+     3.819,
+     0.5,
+     0.6,
+     1.1,
+     "lin"
+    ]
+   ],
+   "in": "zoomin",
+   "chip": "≈ 18 000",
+   "chip_at": 0.8,
+   "chip_x": 185,
+   "chip_y": 1430,
+   "text": "*18 000* ստորագրություն",
+   "tpos": [
+    123,
+    285,
+    957,
+    465
+   ],
+   "dur": 3.819
+  },
+  {
+   "key": "panels",
+   "word": "չեղարկեցին",
+   "why": "время: «Москва» в 1936-м, ночью в 1960-х и сегодня — зал на месте",
+   "srcs": [
+    "repo:content/out/g-r11-archive-1936.jpg",
+    "repo:pogos-petros/sources/commons/c_square_1960s.jpg",
+    "repo:content/out/g-r11-archive-today.jpg"
+   ],
+   "box": [
+    165,
+    600,
+    915,
+    1400
+   ],
+   "step": 0.6,
+   "cam": [
+    [
+     0,
+     0.5,
+     0.5,
+     1.0
+    ],
+    [
+     2.728,
+     0.5,
+     0.44,
+     1.22,
+     "lin"
+    ]
+   ],
+   "text": "Ծրագիրը *չեղարկեցին*",
+   "tpos": [
+    123,
+    415,
+    957,
+    580
+   ],
+   "dur": 2.728
+  },
+  {
+   "key": "iris",
+   "word": "մարդիկ",
+   "why": "целое: площадь с героями — круг раскрывается от пары на скамейке на всю площадь",
+   "src": "repo:tests/pogos-petros/frames/pogos_f.webp",
+   "box": [
+    220,
+    600,
+    860,
+    1500
+   ],
+   "iris_at": [
+    540,
+    1050
+   ],
+   "cam": [
+    [
+     0,
+     0.5,
+     0.8,
+     1.5
+    ],
+    [
+     3.274,
+     0.5,
+     0.58,
+     1.0,
+     "lin"
+    ]
+   ],
+   "text": "Քաղաքը պահում են *մարդիկ*",
+   "tpos": [
+    123,
+    285,
+    957,
+    465
+   ],
+   "dur": 3.274
+  },
+  {
+   "key": "push",
+   "word": "Չկա",
+   "why": "целое: старая Погос-Петрос в 1927-м — её нет, но она есть",
+   "src": "repo:content/out/g-r11-archive-church.jpg",
+   "box": [
+    230,
+    600,
+    850,
+    1555
+   ],
+   "cam": [
+    [
+     0,
+     0.5,
+     0.25,
+     1.6
+    ],
+    [
+     0.5,
+     0.5,
+     0.35,
+     1.25,
+     "out"
+    ],
+    [
+     2.182,
+     0.5,
+     0.5,
+     1.0,
+     "lin"
+    ]
+   ],
+   "chip": "1927",
+   "chip_at": 0.5,
+   "chip_x": 250,
+   "chip_y": 1600,
+   "text": "Չկա, բայց *կա*",
+   "tpos": [
+    123,
+    415,
+    957,
+    580
+   ],
+   "out": "cut",
+   "dur": 2.182
+  },
+  {
+   "key": "screen",
+   "word": "կա",
+   "why": "сайт: площадь «Москвы» с парой героев на chka.am",
+   "src": {
+    "file": "repo:content/raw/site-tour-01.mp4",
+    "crop": [
+     0,
+     150,
+     1180,
+     2406
+    ],
+    "segs": [
+     {
+      "from": 36.0,
+      "to": 38.2,
+      "rate": 1
+     }
+    ]
+   },
+   "cam": [
+    [
+     0,
+     0.5,
+     0.5,
+     1.0
+    ],
+    [
+     0.7,
+     0.5,
+     0.5,
+     1.0,
+     "lin"
+    ],
+    [
+     2.2,
+     0.5,
+     0.44,
+     1.16,
+     "lin"
+    ]
+   ],
+   "sfx": [
+    {
+     "at": 0,
+     "type": "pop_soft",
+     "gain": -27
+    },
+    {
+     "at": 0.7,
+     "type": "paper_",
+     "gain": -30
+    },
+    {
+     "at": 1.35,
+     "type": "tick",
+     "gain": -28
+    },
+    {
+     "at": 1.95,
+     "type": "tick",
+     "gain": -29
+    }
+   ],
+   "text": "*chka.am*",
+   "tpos": [
+    123,
+    285,
+    957,
+    465
+   ],
+   "underline": true,
+   "sub": "հղումը՝ պրոֆիլում",
+   "dur": 2.2
+  }
+ ]
+}
