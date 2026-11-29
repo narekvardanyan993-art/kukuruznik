@@ -76,6 +76,11 @@ export const R = {
   // Работают у сцен с "zone" и meta.release ≥ from (r11+); "backdrop": false у них запрещён.
   R30: { from: 11, parts: 3, partsLong: 4, families: 2, familiesLong: 3, long: 20, maxShare: 0.5, minPart: 2.0 },
   R31: { from: 11, perSec: 6, perSecMute: 8 },
+  // R32 (29.11, пункт 8 починки монтажа «разнообразие и начало»; Нарек: «однотипность — проблема №1»): стиль ролика (styles.json, выбирает и
+  // сверяет с прошлыми роликами tools/build_video.py law_style) обязан быть ВИДЕН в кадре, а не только записан: набор фонов — ≥ backdropShare
+  // длительности живого фона в семьях набора; набор переходов — маска стиля у ≥ transMin планов с картинкой в рамке (если таких планов хватает);
+  // набор звуков — ≥ sfxShare звуков событий (не своих списков "sfx") из набора стиля.
+  R32: { from: 11, backdropShare: 0.6, transMin: 2, sfxShare: 0.9 },
   R28: {
     base: 0.6, perWord: 0.28, accent: 0.3, from: 11, minPlans: 6,
     profiles: {
@@ -98,7 +103,7 @@ export const RULE_NAMES = {
   R21: 'край картинки в кадре', R22: 'смысл приёма (why)', R23: 'мягкий звук (без свиста)',
   R24: 'предмет целиком (не режется маской)', R25: 'музыка слышна весь ролик', R26: 'план привязан к слову голоса',
   R27: 'кадр заполнен (картинка крупно)', R28: 'темп (время прочитать, профиль формата)', R29: 'музыка из каталога или осознанно без неё',
-  R30: 'живой фон (части, семьи, мотивы)', R31: 'вещички по словам',
+  R30: 'живой фон (части, семьи, мотивы)', R31: 'вещички по словам', R32: 'стиль ролика виден в кадре',
 };
 const normW = (s) => String(s ?? '').toLowerCase().replace(/[*«»"“”՝,։.!?՞՛:;()\-–—]/g, ' ').replace(/\s+/g, ' ').trim();
 
@@ -561,6 +566,41 @@ export const checkBackdrop = ({ live, facts, dur, voice = null }) => {
     if (p.t < f.at - 1e-6 || p.t > f.end + 1e-6) add('R31', `${nm} на ${f2(p.t)} с — вне плана ${f2(f.at)}–${f2(f.end)} с`);
     const tb = f.text?.box;
     if (tb && p.rect && p.rect[0] < tb[2] && p.rect[2] > tb[0] && p.rect[1] < tb[3] && p.rect[3] > tb[1]) add('R31', `${nm}: лежит на плашке текста`);
+  }
+  return e;
+};
+
+// ---------- R32 (пункт 8 починки монтажа, 29.11): стиль ролика виден в кадре ----------
+// style: S.style (build.mjs из content/out/<имя>-style.json: оси + tables) | null; release — номер ролика; facts — планы; backdrop — PL.backdrop; events — звуки
+export const checkStyle = ({ style, release, facts, backdrop = null, events = [] }) => {
+  const e = [];
+  if (!(release >= R.R32.from) || !facts?.length) return e;
+  const add = (m) => e.push({ r: 'R32', m: `R32 ${RULE_NAMES.R32}: ${m}` });
+  const T = style?.tables;
+  if (!T) { add('стиля нет — content/out/<имя>-style.json пишет закон tools/build_video.py (оси: начало, фоны, палитра, переходы, звуки)'); return e; }
+  // фоны
+  const set = T.backdrop?.families ?? [];
+  const parts = backdrop?.parts ?? [];
+  if (set.length && parts.length) {
+    const all = parts.reduce((a, p) => a + (p.to - p.from), 0) || 1;
+    const own = parts.filter((p) => set.includes(p.family)).reduce((a, p) => a + (p.to - p.from), 0);
+    if (own / all < R.R32.backdropShare - 1e-6) add(`набор фонов «${style.backdrop}» (${set.join(', ')}) — ${Math.round((own / all) * 100)} % фона < ${Math.round(R.R32.backdropShare * 100)} %: части ${parts.map((p) => p.family).join(' → ')}`);
+  }
+  // переходы
+  const tr = T.transitions;
+  if (tr && tr.in && tr.in !== 'cut') {
+    const n = facts.length;
+    const cand = facts.filter((f) => f.i > 0 && f.i < n - 1 && (tr.keys ?? []).includes(f.key) && !f.bleed);
+    const styled = cand.filter((f) => f.tin?.style && f.tin.type === tr.in);
+    const need = Math.min(R.R32.transMin, cand.length);
+    if (styled.length < need) add(`набор переходов «${style.transitions}» (вход ${tr.in}) — у ${styled.length} планов из ${cand.length} подходящих < ${need}: свой "in" у плана перебивает стиль — убрать или сменить meta.style.transitions`);
+  }
+  // звуки
+  const sx = T.sfx;
+  if (sx) {
+    const auto = events.filter((x) => x.auto && x.v3 && sx[x.role]);
+    const ok = auto.filter((x) => sx[x.role].includes(x.type));
+    if (auto.length && ok.length / auto.length < R.R32.sfxShare - 1e-6) add(`набор звуков «${style.sfx}» — ${ok.length} из ${auto.length} звуков событий из набора (< ${Math.round(R.R32.sfxShare * 100)} %)`);
   }
   return e;
 };

@@ -12,7 +12,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { compilePlans } from './plans.mjs';
 import { loadCatalog, pickMusic, resolveMusic } from './music_pick.mjs';
-import { checkMusicChoice, checkMusic, checkMotionRules, checkPlanRules, checkSoftSounds, checkSoundRules, checkSoundScheme, checkVoiceEcho, checkVoiceRules, motionStats, phrasesOf, R } from './rhythm.mjs';
+import { checkStyle, checkMusicChoice, checkMusic,checkMotionRules, checkPlanRules, checkSoftSounds, checkSoundRules, checkSoundScheme, checkVoiceEcho, checkVoiceRules, motionStats, phrasesOf, R } from './rhythm.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)), REPO = path.resolve(HERE, '../..');
 // CHKA_LAW_OK: тест проверяет сами проверки кадра/ритма на синтетических сценах (без сборки) — закон роликов (build_video.py) тестируется в tools/test_build_video_gate.py
@@ -283,6 +283,33 @@ const rhythm = (scene, mp4) => {
   say(has(noProp, 'R31'), 'краснеет R31 | вещички выключены у всех планов', (noProp.out.match(/R31.*/) ?? [''])[0]);
   const old = build(g11((S) => { S.meta.release = 'r10'; S.backdrop = false; }));
   say(!has(old, 'R30') && !has(old, 'R31'), 'зелёная | до r11 R30/R31 не краснят старые ролики', '');
+}
+
+// R32 (пункт 8, 29.11): стиль ролика виден в кадре — фоны из набора, маска входа стиля, звуки набора; рычаги на g-r11 (стиль — content/out/g-r11-style.json)
+{
+  const g11 = (fn) => { const S = load('g-r11'); fn(S); return S; };
+  const has = (o, r) => new RegExp(`\\b${r}\\b`).test(o.out);
+  const STY = JSON.parse(fs.readFileSync(path.join(HERE, 'styles.json'), 'utf8'));
+  const tables = (b, t, s) => ({ backdrop: STY.backdrop[b], palette: STY.palette.teal, transitions: STY.transitions[t], sfx: STY.sfx[s] });
+  const mem = (b, t, s) => ({ opening: 'hands', backdrop: b, palette: 'teal', transitions: t, sfx: s, tables: tables(b, t, s) });
+  const ok = build(load('g-r11'));
+  say(!has(ok, 'R32'), 'зелёная R32 | g-r11 со своим стилем: фоны набора, маска входа, звуки набора', (ok.out.match(/R32.*/) ?? [''])[0]);
+  const nos = build(g11((S) => { S.name = 'g-r11-no-style-test'; }));
+  say(has(nos, 'R32') && /стиля нет/.test(nos.out), 'краснеет R32 | r11+ без файла стиля (шаблон не знает стиль)', (nos.out.match(/R32.*/) ?? [''])[0]);
+  const own = build(g11((S) => { S.style = mem('soft', 'iris', 'clicks'); S.plans.forEach((q, k) => { if (k) q.in = 'cut'; }); }));
+  say(has(own, 'R32') && /набор переходов/.test(own.out), 'краснеет R32 | свой "in" у всех планов перебил маску стиля', (own.out.match(/R32.*/) ?? [''])[0]);
+  const fam = build(g11((S) => { S.style = mem('archive', 'iris', 'clicks'); S.parts = [{ from_plan: 1, family: 'map' }, { from_plan: 3, family: 'fill' }, { from_plan: 6, family: 'map' }, { from_plan: 9, family: 'grid' }]; }));
+  say(has(fam, 'R32') && /набор фонов/.test(fam.out), 'краснеет R32 | части фона руками мимо набора «archive»', (fam.out.match(/R32.*/) ?? [''])[0]);
+  const mi = build(g11((S) => { S.style = mem('city', 'iris', 'clicks'); }));
+  say(!has(mi, 'R32') && !has(mi, 'R7') && !has(mi, 'R30'), 'зелёная | другой стиль в памяти (city / iris / clicks) — шаблон собирает его без красного', (mi.out.match(/R\d+ .*/) ?? [''])[0]);
+  const old = build(g11((S) => { S.meta.release = 'r10'; S.name = 'g-r11-no-style-test'; }));
+  say(!has(old, 'R32'), 'зелёная | до r11 R32 не краснит старые ролики', '');
+  // звуки: события не из набора (шаблон взял старые капли вместо набора стиля) — проверка по фактам, без сборки
+  const ev = [{ t: 1, role: 'in', type: 'pop_soft', auto: true, v3: true }, { t: 2, role: 'in', type: 'pop_drop-2', auto: true, v3: true }];
+  const cs = checkStyle({ style: { sfx: 'paper', tables: { sfx: STY.sfx.paper } }, release: 11, facts: [{ i: 0, key: 'open' }], events: ev });
+  say(cs.some((e) => /набор звуков/.test(e.m)), 'краснеет R32 | звуки событий не из набора стиля «paper»', cs.map((e) => e.m).join(' / '));
+  const cs2 = checkStyle({ style: { sfx: 'drops', tables: { sfx: STY.sfx.drops } }, release: 11, facts: [{ i: 0, key: 'open' }], events: ev });
+  say(!cs2.length, 'зелёная R32 | те же звуки при наборе «drops»', '');
 }
 
 console.log(bad ? `\nПРОВАЛ: ${bad} из ${n}` : `\nвсе ${n} случаев как ожидалось`);

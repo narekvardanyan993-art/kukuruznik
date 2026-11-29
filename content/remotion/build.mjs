@@ -19,7 +19,7 @@ import { fileURLToPath } from 'node:url';
 import { checkStory, checkZone, words as storyWords, zoneOf } from './zone.mjs';
 import { compilePlans, setPropDict } from './plans.mjs';
 import { loadCatalog, resolveMusic } from './music_pick.mjs';
-import { R, checkBackdrop, checkMusicChoice, checkMusic, checkV3dRules, checkMotionRules, checkPlanRules, checkSoftSounds, checkSoundRules, checkSoundScheme, checkVoiceEcho, checkVoiceRules, legacyFacts, measureMotion, summary } from './rhythm.mjs';
+import { R, checkBackdrop, checkStyle, checkMusicChoice, checkMusic, checkV3dRules, checkMotionRules, checkPlanRules, checkSoftSounds, checkSoundRules, checkSoundScheme, checkVoiceEcho, checkVoiceRules, legacyFacts, measureMotion, summary } from './rhythm.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, '../..');
@@ -67,6 +67,25 @@ if (!process.env.CHKA_LAW_OK) {
   if (g.status !== 0) { console.error((g.stderr || '') + (g.stdout || '') + 'СТОП: прямой запуск build.mjs — закон роликов красный, сборки нет'); process.exit(3); }
 }
 const S = JSON.parse(flag('--stdin') ?fs.readFileSync(0, 'utf8') : fs.readFileSync(path.resolve(scenePath), 'utf8'));
+// пункт 8 починки (29.11): стиль ролика — content/out/<имя>-style.json (пишет закон tools/build_video.py после зелёной проверки;
+// прямой запуск выше гонит ту же проверку). Шаблон берёт из него акцент, набор фонов, входы планов и звуки (plans.mjs S.style).
+{
+  const rel = /^r(\d+)$/i.exec(String(S.meta?.release ?? ''));
+  const sf = path.join(REPO, 'content/out', `${S.name ?? path.basename(String(scenePath), '.json')}-style.json`);
+  const STY = JSON.parse(fs.readFileSync(path.join(HERE, 'styles.json'), 'utf8'));
+  if (S.style !== undefined && !flag('--stdin')) { console.error('СТОП: "style" в сцене не пишется — оси стиля объявляются в meta.style, таблицы берутся из styles.json (закон tools/build_video.py)'); process.exit(3); }
+  if (flag('--stdin') && S.style?.tables) { /* самотест (test_rhythm.mjs): стиль подан в памяти — как есть */ }
+  else if (rel && +rel[1] >= STY.from && S.plans?.length) {
+    // --stdin (самотесты по копии сцены) — стиль той же сцены, если он уже выбран; нет файла — R32 краснеет «стиля нет»
+    if (!fs.existsSync(sf)) {
+      if (!flag('--stdin')) { console.error(`СТОП: нет стиля ролика ${path.relative(REPO, sf)} — его пишет tools/build_video.py (закон роликов)`); process.exit(3); }
+    } else {
+      const J = JSON.parse(fs.readFileSync(sf, 'utf8'));
+      S.style = { ...J.style, tables: J.tables };
+      if (J.source?.palette !== 'brand.accent') S.brand = { ...(S.brand ?? {}), accent: J.tables.palette.accent };   // свой brand.accent = выбор ближайшей палитры, цвет — его
+    }
+  }
+}
 // R29 (пункт 6 починки): "music": "auto" — трек из каталога по формату и настроению; "music": "none" — без музыки (где формат разрешает)
 const MUSIC_RAW = S.music;
 const MUSIC_CAT = fs.existsSync(path.join(REPO, 'content/music/catalog.json')) ? loadCatalog() : null;
@@ -648,6 +667,7 @@ const rErr = [
   ...(V3D ? checkV3dRules({ facts, voice: VOICE.has ? VOICE : null, steps: STEPS }) : []),
   ...(V3D ? MUSIC_CHOICE.err : []),
   ...(PL ? checkBackdrop({ live: { release: +String(S.meta?.release ?? '').replace(/\D/g, ''), zone: !!Z, optOut: S.backdrop === false, backdrop: PL.backdrop }, facts, dur, voice: VOICE.has ? VOICE : null }) : []),
+  ...(PL ? checkStyle({ style: S.style ?? null, release: +String(S.meta?.release ?? '').replace(/\D/g, ''), facts, backdrop: PL.backdrop, events: ev }) : []),
   ...(PL ? checkSoundScheme(facts, ev) : []),
   ...(PL ? checkSoftSounds(ev, sfxProbe) : []),
   ...checkVoiceRules(VOICE.json, { noVoice: S.voice === 'none' }),

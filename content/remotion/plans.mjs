@@ -555,6 +555,9 @@ const planBackdrop = (S, raw, plans, ctx, errors) => {
   }
   const total = end(n - 1), used = {};
   const rot = BACKDROP.families.map((_, k) => BACKDROP.families[(k + rel) % BACKDROP.families.length]);
+  // пункт 8: набор фонов стиля ролика (styles.json backdrop) — семьи берутся сначала из набора, по смыслу плана; чужие — только когда в наборе места нет
+  const SET = (S.style?.tables?.backdrop?.families ?? []).filter((f) => BACKDROP.families.includes(f));
+  const inSet = (L) => (SET.length ? [...L.filter((f) => SET.includes(f)), ...SET, ...L] : L);
   const out = [];
   cuts.forEach((a, k) => {
     const b = (cuts[k + 1] ?? n) - 1, from = raw[a].at, to = end(b), len = to - from;
@@ -567,7 +570,7 @@ const planBackdrop = (S, raw, plans, ctx, errors) => {
     if (fam === 'blur' && !photo) { errors.push(`parts ${k + 1}: семья blur — в части нет фото (картинки) для размытия`); fam = undefined; }
     if (!fam) {
       const sense = parseWhy(raw[a].why)?.sense;
-      fam = [...(FAMILY_BY_SENSE[sense] ?? []), ...rot].find(ok) ?? rot.find((f) => f !== prev?.family && f !== 'blur') ?? 'paper';
+      fam = [...inSet(FAMILY_BY_SENSE[sense] ?? []), ...inSet(rot)].find(ok) ?? rot.find((f) => f !== prev?.family && f !== 'blur') ?? 'paper';
     }
     used[fam] = (used[fam] ?? 0) + len;
     let motif = own?.motif;
@@ -615,6 +618,7 @@ export const compilePlans = (S, ctx) => {
   const plans = [], events = [], facts = [], zoneItems = [], zoneCards = [];
   const bgs = planBackgrounds(raw, errors);
   const ZN = (() => { try { return zoneOf(S); } catch { return null; } })();
+  const SNDS = { ...SND, ...(S.style?.tables?.sfx ?? {}) };   // пункт 8: звуки событий из набора стиля ролика (styles.json sfx)
   const LIVE = backdropOn(S, ZN), props = [];   // пункт 7: живой фон и вещички по словам
   let lastIcon = null;
   raw.forEach((q, i) => {
@@ -744,7 +748,12 @@ export const compilePlans = (S, ctx) => {
       if (o.at) { o.cx = o.at[0]; o.cy = o.at[1]; }
       return o;
     };
-    P.tin = tr(q.in, i === 0 && K.tin === 'slide' ? 'cut' : K.tin, TIN);
+    // пункт 8 (29.11): набор переходов стиля ролика (styles.json transitions) — вход резом у плана с картинкой в рамке без своего "in"
+    // меняется на маску стиля (iris / wipe: содержимое не едет и не растёт — текст не вылезает за рамку); первый и последний план — как были
+    const TS = S.style?.tables?.transitions;
+    const styleIn = TS && TS.in !== 'cut' && q.in === undefined && K.tin === 'cut' && i > 0 && i < n - 1 && (TS.keys ?? []).includes(q.key) && !P.bleed;
+    P.tin = styleIn ? { type: TS.in, dur: TS.dur ?? TIN[TS.in] ?? 0, style: true } : tr(q.in, i === 0 && K.tin === 'slide' ? 'cut' : K.tin, TIN);
+    if (styleIn && TS.in === 'iris' && P.box) { P.tin.cx = Math.round((P.box[0] + P.box[2]) / 2); P.tin.cy = Math.round((P.box[1] + P.box[3]) / 2); }
     if (P.tin.type === 'iris' && P.tin.cx === undefined) { const a = q.iris_at ?? [540, 900]; P.tin.cx = a[0]; P.tin.cy = a[1]; }
     const defOut = q.key === 'push' && (q.dir ?? 'out') === 'in' ? 'zoom' : K.tout;
     P.tout = tr(q.out, defOut, TOUT);
@@ -846,13 +855,13 @@ export const compilePlans = (S, ctx) => {
       if (near) { if (PRI.indexOf(v.role) < PRI.indexOf(near.role)) near.role = v.role; near.what += ` + ${v.what}`; continue; }
       snd.push({ dt: v.dt, role: v.role, what: v.what });
     }
-    const pick = (role, k) => { const L = SND[role] ?? SND.in; return L[k % L.length]; };
-    const ev = snd.map((x, k) => ({ dt: x.dt, role: x.role, type: pick(x.role, i + k), what: x.what, gain: SND_GAIN[x.role] ?? -26 }));
+    const pick = (role, k) => { const L = SNDS[role] ?? SNDS.in; return L[k % L.length]; };   // SNDS — набор звуков стиля (пункт 8)
+    const ev = snd.map((x, k) => ({ dt: x.dt, role: x.role, type: pick(x.role, i + k), what: x.what, gain: SND_GAIN[x.role] ?? -26, auto: true }));
     const list = q.sfx === 'none' ? [] : Array.isArray(q.sfx) ? q.sfx.map((e) => ({ dt: e.at ?? 0, role: e.role, type: e.type, what: e.what ?? `звук ${e.type}`, gain: e.gain ?? -24 })) : ev;
     const underVoice = (t) => (ctx.speech ?? []).some(([a, b]) => t >= a - 0.05 && t <= b + 0.05);
     for (const e of list) if (e.dt < q.dur + 1e-6) {
       const t = +(q.at + e.dt).toFixed(3), uv = underVoice(t);
-      events.push({ t, type: e.type, role: e.role, what: `${name}: ${e.what}`, gain_db: +(e.gain - (uv ? VO_DUCK : 0)).toFixed(1), under_voice: uv, plan: i + 1, v3: true });
+      events.push({ t, type: e.type, role: e.role, what: `${name}: ${e.what}`, gain_db: +(e.gain - (uv ? VO_DUCK : 0)).toFixed(1), under_voice: uv, plan: i + 1, v3: true, ...(e.auto ? { auto: true } : {}) });
     }
     if (q.accent) events.push({ t: +(q.at + (q.accent_at ?? 0)).toFixed(3), type: SND.accent[0], role: 'accent', what: `${name}: глухой акцент`, gain_db: SND_GAIN.accent, plan: i + 1, accent: true, v3: true });
 

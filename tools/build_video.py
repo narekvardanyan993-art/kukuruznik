@@ -117,7 +117,8 @@ def gate(S, calendar=None, stats=None):
         err.append(f'hook_text «{hook}» — не вопрос (нет ՞ или ?): первая секунда — ВОПРОС зрителю про знакомое место, не факт')
     elif k != '?' and k != kind:
         err.append(f'hook_text «{hook}» по словам — вопрос «{k}», а meta.hook_type «{kind}»')
-    return err + hook_seen_heard(S, hook) + law_final(S) + law_readable(S) + law_opening(S, past) + law_pictures(S)
+    return (err + hook_seen_heard(S, hook) + law_final(S) + law_readable(S) + law_opening(S, past) + law_pictures(S)
+            + law_first_second(S) + law_style(S, past))
 
 
 # ---------- правила 7–9 (Нарек 27.11: «начало везде одинаковое… крутится одна и та же картинка»): начало, повторы, доли ----------
@@ -236,6 +237,171 @@ def law_pictures(S):
     if len(arch) < L['archive_min']:
         err.append(f'разных архивных фото (и газет) {len(arch)} — нужно не меньше {L["archive_min"]}')
     return err
+
+
+# ---------- пункт 8 починки монтажа (29.11) «разнообразие и начало»: стиль ролика не повторяет прошлые ----------
+# Нарек 28.11 23:00: «однотипность — проблема №1… стиль текста и анимаций меняется от ролика к ролику». Стиль = 5 осей
+# (content/remotion/styles.json): начало + набор фонов + палитра + набор переходов + набор звуков. Сцена r11+ может объявить
+# meta.style; не объявила — ось выбирается сама (по кругу от номера ролика, мимо двух прошлых роликов журнала). Итог пишется
+# в content/out/<имя>-style.json — его берёт шаблон (build.mjs) и следующий ролик (как «прошлый»). Прошлый ролик без файла
+# стиля — стиль выводится из его сцены (старые: один лист, рез, капли).
+STYLES_JSON = ROOT / 'content/remotion/styles.json'
+OUT_DIR = Path(os.environ.get('CHKA_OUT') or ROOT / 'content/out')
+
+
+def _styles():
+    return json.loads(STYLES_JSON.read_text(encoding='utf-8'))
+
+
+def release_num(S):
+    m = re.fullmatch(r'r(\d+)', str((S.get('meta') or {}).get('release') or '').strip())
+    return int(m.group(1)) if m else 0
+
+
+def style_path(name):
+    return OUT_DIR / f'{name}-style.json'
+
+
+def _hex(c):
+    c = str(c).lstrip('#')
+    return tuple(int(c[k:k + 2], 16) for k in (0, 2, 4)) if re.fullmatch(r'[0-9a-fA-F]{6}', c) else None
+
+
+def palette_of_accent(acc, ST=None):
+    """Ближайшая палитра к цвету акцента (brand.accent сцены)."""
+    ST = ST or _styles()
+    a = _hex(acc)
+    pals = {k: v for k, v in ST['palette'].items() if not k.startswith('_')}
+    if not a:
+        return next(iter(pals))
+    return min(pals, key=lambda k: sum((x - y) ** 2 for x, y in zip(a, _hex(pals[k]['accent']))))
+
+
+def _choices(ST, axis):
+    return [k for k, v in ST[axis].items() if not k.startswith('_') and not (isinstance(v, dict) and v.get('legacy'))]
+
+
+def legacy_style(S, ST=None):
+    """Стиль старой сцены (до правила): из её начала и акцента; фон — один лист (живой — по семьям частей не узнать → «archive»), рез, капли."""
+    ST = ST or _styles()
+    live = release_num(S) >= int(ST['from']) or isinstance(S.get('parts'), list)
+    return {'opening': opening_of(S) or '—', 'backdrop': 'archive' if live and S.get('backdrop') is not False else 'sheet',
+            'palette': palette_of_accent((S.get('brand') or {}).get('accent') or '#8A2C33', ST), 'transitions': 'cut', 'sfx': 'drops'}
+
+
+def past_style(r, ST=None):
+    """Стиль прошлого ролика журнала: content/out/<файл>-style.json, иначе — из сцены; нет ни того, ни другого — None."""
+    f = style_path(r['файл'])
+    if f.exists():
+        try:
+            return json.loads(f.read_text(encoding='utf-8'))['style']
+        except (ValueError, KeyError, OSError):
+            pass
+    sp = _scenes_dir() / f'{r["файл"]}.json'
+    if not sp.exists():
+        return None
+    try:
+        return legacy_style(json.loads(sp.read_text(encoding='utf-8')), ST)
+    except (ValueError, OSError):
+        return None
+
+
+def style_of(S, past):
+    """(стиль {ось: значение}, откуда {ось: 'сцена'|'авто'|…}, ошибки). Авто — по кругу от номера ролика, мимо значений прошлых двух."""
+    ST = _styles()
+    own = (S.get('meta') or {}).get('style') or {}
+    err, st, src = [], {}, {}
+    if not isinstance(own, dict):
+        return {}, {}, [f'meta.style — объект {{backdrop, palette, transitions, sfx}}, а не «{own}»']
+    for k in own:
+        if k not in ST['axes']:
+            err.append(f'meta.style.{k} — нет такой оси стиля; есть: {", ".join(ST["axes"][1:])} (начало — meta.opening)')
+    st['opening'], src['opening'] = str((S.get('meta') or {}).get('opening') or '—'), 'meta.opening'
+    prev = [p for p in (past_style(r, ST) for r in past[-2:]) if p]
+    n = release_num(S)
+    for ax in ST['axes'][1:]:
+        ch = _choices(ST, ax)
+        v = own.get(ax)
+        if v is None and ax == 'palette' and (S.get('brand') or {}).get('accent'):
+            v, src[ax] = palette_of_accent(S['brand']['accent'], ST), 'brand.accent'
+        if v is not None:
+            if v not in ch:
+                err.append(f'meta.style.{ax} «{v}» — есть: {", ".join(ch)} (content/remotion/styles.json)')
+                v = None
+            else:
+                src.setdefault(ax, 'сцена')
+        if v is None:
+            rot = [ch[(n + k) % len(ch)] for k in range(len(ch))]
+            used1 = {p.get(ax) for p in prev[-1:]}
+            used2 = {p.get(ax) for p in prev}
+            v = next((c for c in rot if c not in used2), None) or next((c for c in rot if c not in used1), rot[0])
+            src[ax] = 'авто'
+        st[ax] = v
+    return st, src, err
+
+
+def law_style(S, past):
+    """Правило пункта 8: с прошлым роликом совпадает ≤ same_prev осей стиля из 5, с позапрошлым ≤ same_prev2. Действует с r11."""
+    ST = _styles()
+    if release_num(S) < int(ST['from']) or not S.get('plans'):
+        return []
+    st, src, err = style_of(S, past)
+    if err:
+        return err
+    lim = {1: int(ST['same_prev']), 2: int(ST['same_prev2'])}
+    for back, r in ((1, past[-1] if past else None), (2, past[-2] if len(past) > 1 else None)):
+        if not r:
+            continue
+        p = past_style(r, ST)
+        if not p:
+            continue
+        same = [ax for ax in ST['axes'] if p.get(ax) == st.get(ax)]
+        if len(same) > lim[back]:
+            who = 'прошлого' if back == 1 else 'позапрошлого'
+            err.append(f'стиль ролика как у {who} {r["дата"]} {r["файл"]} ({r["ролик"]}): совпадают {len(same)} из {len(ST["axes"])} осей '
+                       f'({", ".join(f"{ax} «{st[ax]}»" for ax in same)}) — можно не больше {lim[back]}. Поменять в meta.style '
+                       f'(или убрать явные значения — сборка выберет сама): {", ".join(ax for ax in same if src.get(ax) != "авто" and ax != "opening") or "meta.opening"}')
+    return err
+
+
+def law_first_second(S):
+    """Пункт 8: первая секунда — сильный кадр с вопросом: вопрос целиком в ПЕРВОМ плане, и в нём картинка (не голый текст). С r11."""
+    if release_num(S) < int(_styles()['from']) or not S.get('plans'):
+        return []
+    p0, hook = S['plans'][0], str((S.get('meta') or {}).get('hook_text') or '')
+    err = []
+    if vl.norm(hook) not in vl.norm(p0.get('text') or ''):
+        err.append(f'первая секунда: вопрос «{hook}» не в первом плане (там «{p0.get("text") or "нет текста"}») — сильный кадр = картинка + вопрос сразу')
+    if not plan_files(p0):
+        err.append('первая секунда: в первом плане нет картинки — голый текст не сильный кадр (начало из openings.json)')
+    return err
+
+
+def write_style(S, past, scene_path=None):
+    """content/out/<имя>-style.json: стиль, откуда каждая ось, и таблицы осей для шаблона (build.mjs читает этот файл)."""
+    ST = _styles()
+    if release_num(S) < int(ST['from']) or not S.get('plans'):
+        return None
+    st, src, err = style_of(S, past)
+    if err:
+        return None
+    name = S.get('name') or Path(scene_path).stem
+    J = {'name': name, 'release': S['meta']['release'], 'style': st, 'source': src,
+         'past': [{'файл': r['файл'], 'ролик': r['ролик'], 'style': past_style(r, ST)} for r in past[-2:]],
+         'tables': {ax: ST[ax][st[ax]] for ax in ST['axes'][1:]}}
+    p = style_path(name)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(J, ensure_ascii=False, indent=1) + '\n', encoding='utf-8')
+    return p
+
+
+def past_of(S, stats=None, calendar=None):
+    """Прошлые ролики журнала для сцены (как в gate)."""
+    try:
+        row = vl.read_calendar(calendar).get(str((S.get('meta') or {}).get('release') or ''))
+    except FileNotFoundError:
+        return []
+    return vl.previous(vl.read_stats(stats), row['date'], row['release']) if row and row['date'] else []
 
 
 # ---------- три правила 25.11: финал, читаемость, пустота ----------
@@ -732,6 +898,19 @@ def _paper():
     return im
 
 
+def cover_accent(S, name):
+    """Цвет слова-вопроса обложки: палитра стиля ролика (пункт 8 — обложки разные, как и ролики), иначе цвет сайта."""
+    f = style_path(name)
+    if release_num(S) >= 11 and f.exists():
+        try:
+            J = json.loads(f.read_text(encoding='utf-8'))
+            own = (S.get('brand') or {}).get('accent') if J['source'].get('palette') == 'brand.accent' else None
+            return _hex(own or J['tables']['palette']['accent']) or ACCENT
+        except (ValueError, KeyError, OSError):
+            pass
+    return ACCENT
+
+
 def make_cover(S, scene_path=None, out=None):
     """content/out/<имя>-cover.jpg 1080×1920. Возвращает путь."""
     from PIL import Image, ImageDraw, ImageFilter
@@ -770,6 +949,7 @@ def make_cover(S, scene_path=None, out=None):
     im.paste(card_a, (px, py), card_a)
     # --- вопрос: Chka Serif Bold, слово с вопросом (՞/?) — цветом сайта; 1–3 строки в x 120…960, y 300…650 ---
     d = ImageDraw.Draw(im)
+    acc = cover_accent(S, name)
     words = hook.split()
     for size in range(112, 50, -4):
         f = _font(HY_FONT, size, 700)
@@ -781,7 +961,7 @@ def make_cover(S, scene_path=None, out=None):
     for ln in lines:
         x = (COVER_W - _mixed(d, (0, 0), ln, f, measure=True)) / 2
         for w in ln.split(' '):
-            col = ACCENT if re.search('[՞?]', w) else INK
+            col = acc if re.search('[՞?]', w) else INK
             x += _mixed(d, (x, y), w, f, fill=col)
             x += d.textlength(' ', font=f)
         y += lh
@@ -975,6 +1155,11 @@ def main(argv):
                 B = json.loads(bg.read_text(encoding='utf-8'))
                 low = min([r['paper'] for r in B.get('stills') or []] or [1])
                 print(f'живой фон: зелёный — части {" → ".join(B.get("parts") or [])}; мотивы движутся не быстрее потолка; голый фон читается как бумага (мин. {int(low * 100)} %)')
+        sp = style_path(Path(mp4).stem)
+        if sp.exists():
+            J = json.loads(sp.read_text(encoding='utf-8'))
+            print('стиль ролика: ' + ' · '.join(f'{k} {v}' for k, v in J['style'].items()) + ' — не как у прошлых ('
+                  + ', '.join(x['файл'] for x in J.get('past') or []) + ')')
         return 0
     if '--voice-check' in argv:   # python3 tools/build_video.py --voice-check content/scenes/<имя>.json [content/out/<имя>.mp4]
         scene_p = next((a for a in argv if a.endswith('.json')), None)
@@ -1027,6 +1212,11 @@ def main(argv):
                 print(f'  ✗ {b}', file=sys.stderr)
             return 3
         print(f'закон роликов: зелёный ({S["meta"]["release"]}, формат {S["meta"]["format"]}, «{S["meta"]["hook_type"]}»)')
+        sp = write_style(S, past_of(S), scene)
+        if sp:
+            J = json.loads(sp.read_text(encoding='utf-8'))
+            print('стиль ролика: ' + ' · '.join(f'{k} {v}' + ('' if J['source'].get(k) in ('сцена', 'meta.opening') else f' ({J["source"][k]})') for k, v in J['style'].items())
+                  + ' — не как у прошлых: ' + ('; '.join(f'{x["файл"]} {"/".join(str(v) for v in (x["style"] or {}).values())}' for x in J['past']) or 'прошлых нет'))
         if '--gate-only' in argv:
             return 0
     elif not any(a in argv for a in NO_SCENE):

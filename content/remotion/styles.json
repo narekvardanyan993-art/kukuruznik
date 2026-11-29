@@ -1,0 +1,33 @@
+{
+  "_": "Стиль ролика (29.11, пункт 8 починки монтажа «разнообразие и начало»; Нарек 28.11 23:00: «однотипность — проблема №1»). Стиль = 5 осей: начало (meta.opening, openings.json) + набор фонов + палитра + набор переходов + набор звуков. Сцена r11+ может объявить оси в meta.style {backdrop, palette, transitions, sfx}; не объявила — сборка (tools/build_video.py style_of) выбирает сама: по кругу от номера ролика, мимо значений двух прошлых роликов журнала _private/content-stats.md. Итог — content/out/<имя>-style.json; шаблон (build.mjs → plans.mjs) берёт цвет, фоны, входы планов и звуки только оттуда. Закон law_style: с прошлым роликом совпадает не больше same_prev осей из 5, с позапрошлым — не больше same_prev2. Стили меняются ПОВЕРХ общей основы: проверки текста, рамок, пустоты, темпа, движения — для любого стиля.",
+  "from": 11,
+  "same_prev": 2,
+  "same_prev2": 3,
+  "axes": ["opening", "backdrop", "palette", "transitions", "sfx"],
+  "backdrop": {
+    "_": "набор семей живого фона (plans.mjs BACKDROP.families): части ролика берут семьи сначала из набора (по смыслу плана), чужие — только если в наборе места нет. sheet — старый один лист (ролики до r11), для r11+ не выбирается.",
+    "archive": {"families": ["news", "paper", "blur", "grid"], "about": "архивный стол: газета, бумага, размытое фото"},
+    "city": {"families": ["map", "grid", "fill", "blur"], "about": "город: карта, сетка улиц, заливка"},
+    "soft": {"families": ["fill", "blur", "paper", "map"], "about": "мягкий: цветная бумага и размытое фото"},
+    "sheet": {"families": [], "legacy": true, "about": "один лист бумаги (до пункта 7)"}
+  },
+  "palette": {
+    "_": "один акцент ролика (brand.tsx BRAND.accent): подчёркивание, круг, фишка, слово-вопрос обложки. brand.accent в сцене = явный выбор ближайшей палитры.",
+    "garnet": {"accent": "#8A2C33", "about": "гранат (цвет сайта)"},
+    "ochre": {"accent": "#94641C", "about": "охра, старая фотобумага"},
+    "teal": {"accent": "#2C6461", "about": "патина, бирюза туфа"},
+    "indigo": {"accent": "#34467A", "about": "чернила"}
+  },
+  "transitions": {
+    "_": "вход планов с картинкой в рамке, у которых приём входит резом (cut) и в сценарии нет своего \"in\"; первый и последний план не трогаются. Только маски (iris/wipe) — содержимое не едет и не растёт, текст не вылезает за рамку ни в одном кадре входа (пункт 1).",
+    "cut": {"in": "cut", "keys": [], "about": "резкий: рез, как в шаблоне (ролики до r11)"},
+    "iris": {"in": "iris", "dur": 0.36, "keys": ["push", "match", "loupe", "compare", "split", "cutout", "panels"], "about": "круг из центра картинки"},
+    "wipe": {"in": "wipe", "dur": 0.3, "keys": ["push", "match", "loupe", "compare", "split", "cutout", "panels"], "about": "шторка-лист слева направо"}
+  },
+  "sfx": {
+    "_": "звуки событий по ролям (plans.mjs SND): тип = начало имени файла в content/sfx/; все мягкие по sfx_check.py (R23). drops — как было до r11.",
+    "drops": {"in": ["pop_soft", "pop_drop-2"], "inner": ["tick_2", "tick_1"], "move": ["paper_"], "out": ["out_pop.mp3"], "about": "капли и мягкий поп"},
+    "clicks": {"in": ["click_tap", "pop_soft"], "inner": ["tick_2"], "move": ["paper_slide"], "out": ["out_pop-2.mp3"], "about": "тапы и щелчки как в iPhone"},
+    "paper": {"in": ["paper_card", "pop_drop-2"], "inner": ["tick_1", "tick_2"], "move": ["paper_slide"], "out": ["out_pop-2.mp3"], "about": "бумага: карточка ложится на стол"}
+  }
+}
