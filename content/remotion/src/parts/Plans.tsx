@@ -7,7 +7,7 @@ import { Img, staticFile } from 'remotion';
 import { IN, INOUT, IOS, OUT, clamp01, drop, lerp, sh } from './ease';
 import { keyed } from './Card';
 // @ts-ignore — геометрия шаблона одна на сборку и проверки (plans.mjs)
-import { CHIP_FONT, FRAME_CHIP_FONT, frameChip, splitChip } from '../../plans.mjs';
+import { CHIP_FONT, FRAME_CHIP_FONT, MOTION_CHECK, frameChip, splitChip, stackAbove } from '../../plans.mjs';
 import { FontCtx } from './Items';
 import { AccentBar, AccentDisc, BRAND, CORNER_GAP, Corners, FRAME_R, Label, Particles, SANS, SERIF, TYPE, Underline, frameShadow, inkShadow, innerR } from './brand';
 
@@ -27,6 +27,7 @@ export type PlanP = {
   lane?: { word: string; y: number; size: number; speed: number; o: number; dir: number };
   accent: string;
   frame?: { mat: number; radius: number };   // паспарту и скругление рамки (plans.mjs, R16)
+  motion_fault?: 'pan' | 'jerk' | 'fast';   // ТОЛЬКО для test_textaudit.mjs (пункт 4): движение портим после правила шаблона — проверка движения обязана покраснеть
   frame_fault?: 'mat' | 'radius' | 'gap' | 'corner';   // ТОЛЬКО для test_textaudit.mjs: рамку портим после раскладки — проверка рамок обязана покраснеть
   p: Record<string, any>;             // параметры приёма (§4)
   blur: number[][];                   // отрезки [от, до] (секунды плана), где включено размытие движения
@@ -52,11 +53,16 @@ const lookOf = (lk?: PImg['look']) => {
 const camAt = (keys: (number | string)[][] | undefined, t: number) => {
   if (!keys?.length) return { cx: 0.5, cy: 0.5, z: 1 };
   const K = keys.map(([kt, a, b, z, e]) => ({ t: +kt, a: +a, b: +b, z: +z, e: e as string | undefined }));
-  return { cx: keyed(K, t, (k) => k.a), cy: keyed(K, t, (k) => k.b), z: keyed(K, t, (k) => k.z) };
+  const c = { cx: keyed(K, t, (k) => k.a), cy: keyed(K, t, (k) => k.b), z: keyed(K, t, (k) => k.z) };
+  // только самотест (test_textaudit.mjs, пункт 4): портим движение ПОСЛЕ правила шаблона — проверка движения обязана покраснеть
+  if (MFAULT === 'pan') return { cx: 0.2 + 0.25 * t, cy: c.cy, z: 1.6 };                  // проезд вбок
+  if (MFAULT === 'jerk') return { ...c, z: 1.4, cx: 0.5 + (t > 1 ? 0.04 : 0) };           // рывок: скачок в один кадр
+  if (MFAULT === 'fast') return { ...c, z: 1.05 * Math.exp(0.6 * t) };                    // наезд быстрее потолка
+  return c;
 };
 
 /** Картинка в окне [x0,y0,x1,y1] по камере (cover, без полос фона); размер картинки постоянный — приближение только transform. */
-const Pic: React.FC<{ im: PImg; box: number[]; cam: { cx: number; cy: number; z: number }; t?: number; radius?: number; shadow?: string; fit?: 'cover' | 'contain'; style?: React.CSSProperties; clip?: string; part?: boolean }> = ({ im, box, cam, t = 0, radius = 0, shadow, fit = 'cover', style, clip, part }) => {
+const Pic: React.FC<{ im: PImg; box: number[]; cam: { cx: number; cy: number; z: number }; t?: number; radius?: number; shadow?: string; fit?: 'cover' | 'contain'; style?: React.CSSProperties; clip?: string; part?: boolean; nomo?: boolean }> = ({ im, box, cam, t = 0, radius = 0, shadow, fit = 'cover', style, clip, part, nomo }) => {
   if (FAULT === 'gap' && fit === 'cover') box = [box[0] + 9, box[1], box[2], box[3]];   // только самотест: окно картинки уже окна рамки
   const bw = box[2] - box[0], bh = box[3] - box[1];
   const s0 = fit === 'contain' ? Math.min(bw / im.w, bh / im.h) : Math.max(bw / im.w, bh / im.h);
@@ -64,11 +70,14 @@ const Pic: React.FC<{ im: PImg; box: number[]; cam: { cx: number; cy: number; z:
   let left = bw / 2 - cam.cx * dw, top = bh / 2 - cam.cy * dh;
   if (fit === 'cover') { left = Math.min(0, Math.max(bw - dw, left)); top = Math.min(0, Math.max(bh - dh, top)); }
   return (
-    <div data-pic={fit} data-part={part ? '1' : undefined} style={{ position: 'absolute', left: box[0], top: box[1], width: bw, height: bh, overflow: 'hidden', borderRadius: radius, boxShadow: shadow, clipPath: clip, isolation: 'isolate', ...style }}>
+    <div data-pic={fit} data-part={part ? '1' : undefined} data-mo={nomo ? undefined : im.path} style={{ position: 'absolute', left: box[0], top: box[1], width: bw, height: bh, overflow: 'hidden', borderRadius: radius, boxShadow: shadow, clipPath: clip, isolation: 'isolate', ...style }}>
       {im.under ? <Img src={url(im.under, t)} style={{ position: 'absolute', left: 0, top: 0, width: dw / cam.z, height: dh / cam.z, maxWidth: 'none',
         transform: `translate(${left}px, ${top}px) scale(${cam.z})`, transformOrigin: '0 0', filter: lookOf(im.under.look) }} /> : null}
-      <Img data-img="1" src={url(im, t)} style={{ position: 'absolute', left: 0, top: 0, width: dw / cam.z, height: dh / cam.z, maxWidth: 'none',
+      <Img src={url(im, t)} style={{ position: 'absolute', left: 0, top: 0, width: dw / cam.z, height: dh / cam.z, maxWidth: 'none',
         transform: `translate(${left}px, ${top}px) scale(${cam.z})`, transformOrigin: '0 0', filter: lookOf(im.look), mixBlendMode: (im.blend as any) ?? undefined }} />
+      {/* 29.11, пункт 4: невидимый двойник картинки с той же геометрией — покадровая проверка (Audit.tsx) идёт без картинок
+          (renderFrames imageFormat 'none' → Remotion <Img> не рисуется вовсе, и data-атрибуты он не передаёт); по нему меряются движение и «картинка закрывает окно» */}
+      <div data-img="1" style={{ position: 'absolute', left: 0, top: 0, width: dw / cam.z, height: dh / cam.z, transform: `translate(${left}px, ${top}px) scale(${cam.z})`, transformOrigin: '0 0', visibility: 'hidden', pointerEvents: 'none' }} />
     </div>
   );
 };
@@ -80,6 +89,7 @@ const PAPER_MAT = 'linear-gradient(170deg, #fffdf6 0%, #fbf6ea 60%, #f3e9d3 100%
 // 28.11, пункт 2 починки монтажа: скругление картинки концентрично рамке (innerR = радиус − поле), поле одинаково по всему краю и в углах;
 // data-frame / data-frame-in — метки для покадровой проверки (Audit.tsx: поле, скругления, картинка закрывает окно без щелей, уголки по краю).
 let FAULT: string | undefined;   // PlanView ставит P.frame_fault (только самотест)
+let MFAULT: string | undefined;  // PlanView ставит P.motion_fault (только самотест, пункт 4)
 const Mat: React.FC<{ box: number[]; mat?: number; radius?: number; lift?: number; style?: React.CSSProperties; innerClip?: string; children?: React.ReactNode }> = ({ box, mat = 16, radius = FRAME_R, lift = 0, style, innerClip, children }) => {
   const [x0, y0, x1, y1] = box;
   const ix0 = x0 + mat, iy0 = y0 + mat;
@@ -236,7 +246,7 @@ const TickerK: React.FC<KP> = ({ P, t }) => {
         {P.src ? <Pic im={P.src} box={ib} cam={cam} /> : null}
         <div style={{ position: 'absolute', left: x, top: y - sz * 0.55, whiteSpace: 'nowrap', font: `${TYPE.big.weight} ${sz}px/1.1 ${SANS}`, color: P.accent, opacity: P.p.o ?? 0.26,
           transform: `translateX(${dir < 0 ? -sp * t : sp * t}px)` }}>{`${word}  ${word}  ${word}`}</div>
-        {P.cut ? <Pic im={P.cut} box={ib} cam={{ ...cam, z: cam.z * (1 + 0.04 * clamp01(t / P.dur)) }} fit="cover" style={{ filter: `drop-shadow(0 18px 26px ${sh(0.35)})` }} /> : null}
+        {P.cut ? <Pic nomo im={P.cut} box={ib} cam={{ ...cam, z: cam.z * (1 + 0.04 * clamp01(t / P.dur)) }} fit="cover" style={{ filter: `drop-shadow(0 18px 26px ${sh(0.35)})` }} /> : null}
       </Mat>
       {P.text ? <Words P={P} t={t} /> : null}
     </>
@@ -265,7 +275,7 @@ const CutoutK: React.FC<KP> = ({ P, t }) => {
         <div style={{ position: 'absolute', left: ib[0], top: ib[1], width: ib[2] - ib[0], height: ib[3] - ib[1], background: PAPER_MAT }} />
         <AccentDisc x={wx} y={wy} r={r + 26} t={t} color={P.accent} o={0.95} />
         {P.src ? <Pic im={P.src} box={P.box} cam={cam} clip={clip} /> : null}
-        {P.cut ? <Pic im={P.cut} box={ib} cam={{ cx: 0.5, cy: 0.5, z: 1 + 0.05 * clamp01(t / P.dur) }} style={{ transform: `translateY(${lerp(40, 0, cq) - 70 * clamp01(t / P.dur) - 1400 * up}px)`, opacity: clamp01((t - 0.08) / 0.08), filter: `drop-shadow(0 20px 28px ${sh(0.4)})` }} /> : null}
+        {P.cut ? <Pic nomo im={P.cut} box={ib} cam={{ cx: 0.5, cy: 0.5, z: 1 + 0.05 * clamp01(t / P.dur) }} style={{ transform: `translateY(${lerp(40, 0, cq) - 70 * clamp01(t / P.dur) - 1400 * up}px)`, opacity: clamp01((t - 0.08) / 0.08), filter: `drop-shadow(0 20px 28px ${sh(0.4)})` }} /> : null}
       </Mat>
       {P.text ? <Words P={P} t={t} /> : null}
     </>
@@ -332,7 +342,7 @@ const PanelsK: React.FC<KP> = ({ P, t }) => {
           const from = k % 2 ? 1 : -1;   // через одну — сверху и снизу
           const clip = `inset(0 ${x1 - (x0 + (k + 1) * sw)}px 0 ${k * sw}px)`;
           return (
-            <div key={k} style={{ position: 'absolute', inset: 0, transform: `translateY(${from * (1 - u) * (y1 - y0)}px)` }}>
+            <div key={k} data-enter={t - k * step < strip + 0.05 ? '1' : undefined} style={{ position: 'absolute', inset: 0, transform: `translateY(${from * (1 - u) * (y1 - y0)}px)` }}>
               <Pic im={im} box={ib} cam={{ ...cam, cy: cam.cy + 0.01 * k * Math.sin(t * 2) }} clip={clip} part />
             </div>
           );
@@ -362,13 +372,13 @@ const StackK: React.FC<KP> = ({ P, t }) => {
         const u = t - tk(k);
         if (u < 0) return null;
         const e = OUT(clamp01(u / 0.25));
-        const above = S.filter((_, j) => j > k && t - tk(j) > 0).length;
+        const above = stackAbove(S.length, k, t, tk);   // 29.11, пункт 4: плавно (было целым — нижняя карточка прыгала в один кадр)
         const sc = (ladder ? 1 : Math.pow(0.94, above)) * lerp(ladder ? 1.06 : 1.12, 1, e);
         const rot = (ladder ? [-1.2, 1, -0.8, 1.1][k] : [-3, 2.4, -1.6, 3][k]) + 0.4 * Math.sin(t * 1.6 + k);
         const from = ladder ? [0, 120] : k % 2 ? [60, 380] : [-60, 420];   // лесенка: крупная карточка входит строго снизу — бок не уходит за край   // v3c: снизу и чуть вбок (было ±520 px — половина карточки за кадром); = STACK_FROM в plans.mjs
         const dx = ladder ? 0 : [-24, 22, -12, 16][k] - above * 8, dy = ladder ? 0 : [-18, 12, 20, -8][k] - above * 26;
         return (
-          <div key={k} style={{ position: 'absolute', left: x0, top: y0, width: bw, height: bh, transform: `translate(${lerp(from[0], dx, e)}px, ${lerp(from[1], dy, e)}px) rotate(${lerp(rot * 3, rot, e)}deg) scale(${sc})`,
+          <div key={k} data-enter={u < MOTION_CHECK.enter ? '1' : undefined} style={{ position: 'absolute', left: x0, top: y0, width: bw, height: bh, transform: `translate(${lerp(from[0], dx, e)}px, ${lerp(from[1], dy, e)}px) rotate(${lerp(rot * 3, rot, e)}deg) scale(${sc})`,
             filter: e < 0.98 ? `blur(${lerp(6, 0, e)}px)` : undefined }}>
             <div style={{ position: 'absolute', inset: 0, background: BRAND.paper2, borderRadius: 14, boxShadow: frameShadow(1 - e + 0.25 * above), padding: 16, boxSizing: 'border-box' }}>
               <Pic im={im} box={[16, 16, bw - 16, bh - 16]} cam={{ cx: 0.5, cy: 0.5, z: 1 + 0.04 * clamp01(u / 1.5) }} radius={innerR(14, 16)} />
@@ -582,7 +592,7 @@ const SplitK: React.FC<KP> = ({ P, t }) => {
       <div style={{ position: 'absolute', inset: 0, transform: `translateY(${top ? -g : g}px)` }}>
         <Mat box={boxPart} mat={mt} lift={0.2}>
           <Pic im={im} box={ibPart} cam={!top && P.p.cam2 ? camAt(P.p.cam2, t) : cam} />
-          {top && P.cut ? <Pic im={P.cut} box={ibPart} cam={cam} style={{ filter: `drop-shadow(0 16px 22px ${sh(0.35)})` }} /> : null}
+          {top && P.cut ? <Pic nomo im={P.cut} box={ibPart} cam={cam} style={{ filter: `drop-shadow(0 16px 22px ${sh(0.35)})` }} /> : null}
         </Mat>
       </div>
     );
@@ -622,8 +632,8 @@ const CompareK: React.FC<KP> = ({ P, t }) => {
       <Mat box={P.box} mat={matOf(P)}>
         <Pic im={P.src!} box={ib} cam={cam} />
         <Pic im={P.src2!} box={ib} cam={cam} clip={up ? `inset(${Y - y0}px 0 0 0)` : `inset(0 ${x1 - X}px 0 0)`} />
-        {up ? <div style={{ position: 'absolute', left: x0, top: Y - 4, width: x1 - x0, height: 8, background: BRAND.paper2, boxShadow: `0 0 16px ${sh(0.4)}` }} />
-          : <div style={{ position: 'absolute', left: X - 4, top: y0, width: 8, height: y1 - y0, background: BRAND.paper2, boxShadow: `0 0 16px ${sh(0.4)}` }} />}
+        {up ? <div data-wipe="y" style={{ position: 'absolute', left: x0, top: Y - 4, width: x1 - x0, height: 8, background: BRAND.paper2, boxShadow: `0 0 16px ${sh(0.4)}` }} />
+          : <div data-wipe="x" style={{ position: 'absolute', left: X - 4, top: y0, width: 8, height: y1 - y0, background: BRAND.paper2, boxShadow: `0 0 16px ${sh(0.4)}` }} />}
       </Mat>
       <div style={{ position: 'absolute', left: up ? (x0 + x1) / 2 - 40 : X - 40, top: up ? Y - 40 : (y0 + y1) / 2 - 40, width: 80, height: 80, borderRadius: '50%', background: BRAND.paper2, boxShadow: frameShadow(0.3),
         display: 'flex', alignItems: 'center', justifyContent: 'center', font: `900 38px/1 ${SANS}`, color: BRAND.ink, transform: up ? 'rotate(90deg)' : undefined }}>‹ ›</div>
@@ -696,7 +706,7 @@ const OrbitK: React.FC<KP> = ({ P, t }) => {
           </div>
         );
       })}
-      {P.cut ? <div style={{ position: 'absolute', inset: 0, zIndex: Math.round(cy) }}><Mat box={P.box} mat={matOf(P)}><Pic im={P.cut} box={innerOf(P.box, matOf(P))} cam={{ cx: 0.5, cy: 0.5, z: 1 + 0.04 * clamp01(t / P.dur) }} /></Mat></div> : null}
+      {P.cut ? <div style={{ position: 'absolute', inset: 0, zIndex: Math.round(cy) }}><Mat box={P.box} mat={matOf(P)}><Pic nomo im={P.cut} box={innerOf(P.box, matOf(P))} cam={{ cx: 0.5, cy: 0.5, z: 1 + 0.04 * clamp01(t / P.dur) }} /></Mat></div> : null}
       {P.text ? <Words P={P} t={t} /> : null}
     </>
   );
@@ -735,7 +745,7 @@ const OpenK: React.FC<KP> = ({ P, t }) => {
     const hh = head ? 74 : 0;
     return (
       <>
-        <div style={{ position: 'absolute', left: b[0], top: b[1], width: b[2] - b[0], height: b[3] - b[1], transform: `translateY(${lerp(120, 0, e)}px) rotate(${rot}deg)`, opacity: clamp01(t / 0.12),
+        <div data-enter={t < MOTION_CHECK.enter ? '1' : undefined} style={{ position: 'absolute', left: b[0], top: b[1], width: b[2] - b[0], height: b[3] - b[1], transform: `translateY(${lerp(120, 0, e)}px) rotate(${rot}deg)`, opacity: clamp01(t / 0.12),
           filter: `drop-shadow(0 22px 26px ${sh(0.42)})` }}>
           <div style={{ position: 'absolute', inset: 0, clipPath: TORN, background: '#E8DFC8', overflow: 'hidden' }}>
             {head ? <div style={{ position: 'absolute', left: 0, right: 0, top: 0, height: hh, borderBottom: `3px double ${BRAND.ink}`, display: 'flex', alignItems: 'center', justifyContent: 'center',
@@ -773,10 +783,10 @@ const OpenK: React.FC<KP> = ({ P, t }) => {
   const b = P.box, e = OUT(clamp01(t / 0.45)), away = IN(clamp01((t - 0.9) / 0.5));
   return (
     <>
-      <div style={{ position: 'absolute', inset: 0, transform: `translateY(${lerp(260, 0, e)}px) rotate(${lerp(4, -1.2, e)}deg)`, transformOrigin: '50% 60%', opacity: clamp01(t / 0.1) }}>
+      <div data-enter={t < MOTION_CHECK.enter ? '1' : undefined} style={{ position: 'absolute', inset: 0, transform: `translateY(${lerp(260, 0, e)}px) rotate(${lerp(4, -1.2, e)}deg)`, transformOrigin: '50% 60%', opacity: clamp01(t / 0.1) }}>
         <Mat box={b} mat={matOf(P)} lift={0.6}>{P.src ? <Pic im={P.src} box={innerOf(b, matOf(P))} cam={cam} t={t} /> : null}</Mat>
       </div>
-      {P.cut ? <Pic im={P.cut} box={[0, 0, W, H]} cam={{ cx: 0.5, cy: 0.5, z: 1 }} fit="cover" style={{ transform: `translateY(${lerp(H * 0.45, 0, e) + H * 0.6 * away}px)`, opacity: 1 - away * 0.4 }} /> : null}
+      {P.cut ? <Pic nomo im={P.cut} box={[0, 0, W, H]} cam={{ cx: 0.5, cy: 0.5, z: 1 }} fit="cover" style={{ transform: `translateY(${lerp(H * 0.45, 0, e) + H * 0.6 * away}px)`, opacity: 1 - away * 0.4 }} /> : null}
       {P.text ? <Words P={P} t={t} /> : null}
     </>
   );
@@ -871,7 +881,7 @@ const Body: React.FC<KP> = ({ P, t }) => {
   const z0 = P.bleed ? 1.06 : 1;   // картинка под обрез: запас масштаба, чтобы сдвиг не открыл край бумаги
   const base = fl ? `translate(540px, 960px) translate(0px, ${-30 * u}px) scale(${z0 + 0.04 * u}) translate(-540px, -960px)` : '';
   return (
-    <div data-body="1" data-trans={tf || clip || o < 1 ? '1' : undefined} style={{ position: 'absolute', inset: 0, transform: tf || undefined, transformOrigin: '0 0', opacity: o, filter: blur > 0.3 ? `blur(${blur}px)` : undefined, clipPath: clip, overflow: 'hidden' }}>
+    <div data-body="1" data-plan={P.id} data-trans={tf || clip || o < 1 ? '1' : undefined} style={{ position: 'absolute', inset: 0, transform: tf || undefined, transformOrigin: '0 0', opacity: o, filter: blur > 0.3 ? `blur(${blur}px)` : undefined, clipPath: clip, overflow: 'hidden' }}>
       {P.lane ? <Lane P={P} t={t} /> : null}
       <div style={{ position: 'absolute', inset: 0, transform: base || undefined, transformOrigin: '0 0' }}>
         {K ? <K P={P} t={t} /> : null}
@@ -886,13 +896,14 @@ export const PlanView: React.FC<{ P: PlanP; T: number; fps: number }> = ({ P, T,
   const t = T - P.at;
   if (t < 0 || T > P.vis) return null;
   FAULT = P.frame_fault;
+  MFAULT = P.motion_fault;
   const on = P.blur.some(([a, b]) => t >= a && t <= b);
   if (!on) return <Body P={P} t={t} />;
   const N = 6, span = 1 / fps;
   return (
     <>
       {Array.from({ length: N }, (_, k) => (
-        <div key={k} style={{ position: 'absolute', inset: 0, opacity: 1 / (k + 1) }}>
+        <div key={k} data-fly="1" style={{ position: 'absolute', inset: 0, opacity: 1 / (k + 1) }}>
           <Body P={P} t={t - span + (span * k) / (N - 1)} />
         </div>
       ))}

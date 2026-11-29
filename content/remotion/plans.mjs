@@ -137,6 +137,107 @@ const viewX = (im, win, c) => {
   const left = Math.min(0, Math.max(bw - dw, bw / 2 - c.cx * dw));
   return { u: (bw / 2 - left) / dw, dw };
 };
+// ---------- 29.11, пункт 4 починки монтажа: ДВИЖЕНИЕ ФОТО (отзыв Нарека: «зум архивных фото влево-вправо смотрится фигово, иногда слишком быстро») ----------
+// Правило шаблона (tameCam, ниже) — для ЛЮБОГО стиля ролика, поверх сценария:
+//  1) проезда вбок внутри рамки нет: камера тела плана (не пролёт) сдвигает картинку вбок не больше MOTION.panX px за отрезок;
+//     сдвиг, который даёт сам наезд от точки внутри окна (деталь → целое), — не проезд и не режется;
+//  2) камера не упирается в край картинки: ключи вписаны в допустимое поле (в Pic «зажим краем» давал излом — картинка шла и вдруг вставала);
+//  3) медленные отрезки ('lin') рисуются кривой 'drift' — мягкий разгон и торможение (скорость на краях ½ средней, без «мёртвых» концов);
+//  4) потолок скорости тела плана: наезд ≤ MOTION.zoom (доля в секунду, пик), вверх-вниз ≤ MOTION.panY px/с; быстрее — только пролёт
+//     (первый отрезок ≤ MOTION.flyMax с, кривая не 'lin') — он получает размытие движения сам;
+//  5) карточка-наклон tilt3d едет вбок не быстрее MOTION.card px/с; шторка «до/после» — не быстрее MOTION.wipe px/с.
+// Проверка — покадровая, по DOM браузера (src/parts/Audit.tsx motionSample + audit_text.mjs): пороги CHECK (с запасом над правилом шаблона).
+export const MOTION = { panX: 12, zoom: 0.17, panY: 55, card: 100, wipe: 950, flyMax: 0.6, anchor: 0.2, drift: 0.5 };
+export const MOTION_CHECK = { panX: 20, panXsum: 30, zoom: 0.2, panY: 70, cardX: 120, cardY: 160, wipe: 1100, jerkPan: 25, jerkZoom: 0.06, jerkCard: 45, enter: 0.45 };
+// кривые шаблона (= ease.ts / Card.tsx): cubic-bezier и 'drift'
+const bez = (x1, y1, x2, y2) => (x) => {
+  if (x <= 0) return 0; if (x >= 1) return 1;
+  let lo = 0, hi = 1, s = x;
+  for (let k = 0; k < 40; k++) { s = (lo + hi) / 2; const bx = 3 * (1 - s) * (1 - s) * s * x1 + 3 * (1 - s) * s * s * x2 + s * s * s; if (bx < x) lo = s; else hi = s; }
+  return 3 * (1 - s) * (1 - s) * s * y1 + 3 * (1 - s) * s * s * y2 + s * s * s;
+};
+export const DRIFT = (x) => (x <= 0 ? 0 : x >= 1 ? 1 : x - (MOTION.drift / (2 * Math.PI)) * Math.sin(2 * Math.PI * x));
+export const EASES = { inout: bez(0.45, 0.05, 0.25, 1), out: bez(0.16, 1, 0.3, 1), in: bez(0.4, 0, 0.9, 0.3), lin: (x) => x, drift: DRIFT, ios: bez(0.32, 0.72, 0, 1) };
+// пиковая скорость кривой (производная на [0, 1]) — во сколько раз пик быстрее среднего
+const peakOf = (() => { const memo = {}; return (name) => memo[name] ?? (memo[name] = (() => { const f = EASES[name] ?? EASES.inout; let m = 0; for (let k = 0; k < 400; k++) m = Math.max(m, (f((k + 1) / 400) - f(k / 400)) * 400); return m; })()); })();
+export const easePeak = peakOf;
+// допустимое поле центра камеры при приближении z (cover, окно bw×bh): картинка не отходит от края окна — Pic её не зажимает
+const camRange = (im, win, z) => {
+  const bw = win[2] - win[0], bh = win[3] - win[1];
+  if (!im?.w || !im?.h) return { x: [0.5, 0.5], y: [0.5, 0.5], dw: bw * z, dh: bh * z };
+  const s0 = Math.max(bw / im.w, bh / im.h), dw = im.w * s0 * z, dh = im.h * s0 * z;
+  const hx = Math.min(0.5, bw / (2 * dw)), hy = Math.min(0.5, bh / (2 * dh));
+  return { x: [hx, 1 - hx], y: [hy, 1 - hy], dw, dh };
+};
+const fitKey = (k, im, win) => {
+  const r = camRange(im, win, Math.max(1, +k[3]));
+  return [+k[0], Math.max(r.x[0], Math.min(r.x[1], +k[1])), Math.max(r.y[0], Math.min(r.y[1], +k[2])), Math.max(1, +k[3]), ...k.slice(4)];
+};
+// сдвиг картинки вбок (px окна) между ключами a → b, который НЕ объясняется наездом от точки внутри окна (поле anchor … 1 − anchor)
+export const panBetween = (a, b, im, win, axis = 0) => {
+  const bw = axis ? win[3] - win[1] : win[2] - win[0];
+  const ra = camRange(im, win, +a[3]), rb = camRange(im, win, +b[3]);
+  const da = axis ? ra.dh : ra.dw, db = axis ? rb.dh : rb.dw, ca = +a[1 + axis], cb = +b[1 + axis];
+  const La = bw / 2 - ca * da, Lb = bw / 2 - cb * db;
+  const d = (x) => Lb + ((x - La) / da) * db - x;   // куда уехала точка картинки, стоявшая в x окна
+  const x0 = MOTION.anchor * bw, x1 = (1 - MOTION.anchor) * bw, d0 = d(x0), d1 = d(x1);
+  return d0 * d1 <= 0 ? 0 : Math.abs(d0) < Math.abs(d1) ? d0 : d1;
+};
+/** Правило движения (пункт 4): камера плана → вписанная, без проезда вбок, с потолком скорости. Возвращает {cam, fly, notes}.
+ *  cam — ключи [t, cx, cy, z, кривая]; im/win — картинка и её окно; blur — уже назначенные пролёты [[от, до]]. */
+export const tameCam = (cam0, { im, win, blur = [] } = {}) => {
+  const notes = [];
+  if (!cam0?.length) return { cam: cam0, fly: null, notes };
+  const cam = cam0.map((k) => fitKey(k, im, win));
+  cam0.forEach((k, j) => { if (Math.abs(+k[1] - cam[j][1]) > 0.004 || Math.abs(+k[2] - cam[j][2]) > 0.004) notes.push(`ключ ${j + 1}: центр камеры вписан в картинку (${(+k[1]).toFixed(2)}, ${(+k[2]).toFixed(2)}) → (${cam[j][1].toFixed(2)}, ${cam[j][2].toFixed(2)}) — без упора в край`); });
+  let fly = null;
+  for (let j = 1; j < cam.length; j++) {
+    const a = cam[j - 1], b = cam[j], dt = Math.max(1e-3, b[0] - a[0]);
+    const ease = b[4] ?? 'inout';
+    const isFly = j === 1 && a[0] <= 1e-6 && dt <= MOTION.flyMax + 1e-6 && ease !== 'lin' && ease !== 'drift';
+    const blurred = blur.some(([s, e]) => s <= a[0] + 1e-6 && e >= b[0] - 1e-6);
+    const zr = Math.abs(Math.log(b[3] / a[3])) / dt * peakOf(ease === 'lin' ? 'drift' : ease);
+    const py = Math.abs(panBetween(a, b, im, win, 1)) / dt * peakOf(ease === 'lin' ? 'drift' : ease);
+    if (isFly && (blurred || zr > MOTION.zoom || py > MOTION.panY)) { fly = [a[0], b[0]]; continue; }   // пролёт — с размытием, вбок не режется (деталь → целое)
+    // 1) вбок: остаток сдвига, не объяснимый наездом, — не больше panX
+    let px = panBetween(a, b, im, win, 0);
+    if (Math.abs(px) > MOTION.panX) {
+      const was = b[1];
+      for (let it = 0; it < 30 && Math.abs(px) > MOTION.panX; it++) {
+        const r = camRange(im, win, b[3]);
+        b[1] = Math.max(r.x[0], Math.min(r.x[1], b[1] + (Math.abs(px) - MOTION.panX + 0.5) * Math.sign(px) / r.dw));
+        px = panBetween(a, b, im, win, 0);
+        if (Math.abs(px) > MOTION.panX && (b[1] <= r.x[0] + 1e-9 || b[1] >= r.x[1] - 1e-9)) b[3] = b[3] + (a[3] - b[3]) * 0.15;   // край картинки не пускает — наезд мягче
+      }
+      notes.push(`отрезок ${j}: проезд вбок убран (центр ${(+was).toFixed(2)} → ${b[1].toFixed(2)}${Math.abs(b[3] - cam0[j][3]) > 1e-3 ? `, приближение ×${(+cam0[j][3]).toFixed(2)} → ×${b[3].toFixed(2)}` : ''})`);
+    }
+    // 2) потолок скорости тела: наезд и вверх-вниз
+    const pk = peakOf(ease === 'lin' ? 'drift' : ease);
+    const zr2 = Math.abs(Math.log(b[3] / a[3])) / dt * pk;
+    if (zr2 > MOTION.zoom) {
+      const was = b[3];
+      b[3] = a[3] * Math.exp(Math.sign(Math.log(b[3] / a[3])) * MOTION.zoom * dt / pk);
+      const f = fitKey(b, im, win); b[1] = f[1]; b[2] = f[2];
+      notes.push(`отрезок ${j}: наезд ×${(+was).toFixed(2)} за ${dt.toFixed(2)} с быстрее потолка ${MOTION.zoom}/с → ×${b[3].toFixed(2)}`);
+    }
+    let pyy = panBetween(a, b, im, win, 1);
+    for (let it = 0; it < 30 && Math.abs(pyy) / dt * pk > MOTION.panY; it++) {
+      const r = camRange(im, win, b[3]);
+      b[2] = Math.max(r.y[0], Math.min(r.y[1], b[2] + (Math.abs(pyy) - MOTION.panY * dt / pk + 0.5) * Math.sign(pyy) / r.dh));
+      const np = panBetween(a, b, im, win, 1);
+      if (Math.abs(np) >= Math.abs(pyy) - 1e-6) { b[3] = b[3] + (a[3] - b[3]) * 0.15; }
+      pyy = panBetween(a, b, im, win, 1);
+      if (it === 29 || Math.abs(pyy) / dt * pk <= MOTION.panY) notes.push(`отрезок ${j}: вверх-вниз быстрее ${MOTION.panY} px/с — медленнее`);
+    }
+  }
+  return { cam, fly, notes };
+};
+/** Карточка-наклон tilt3d: вбок не быстрее MOTION.card px/с в пике (кривая inout). */
+export const tameSlide = (slide, dur) => Math.sign(slide) * Math.min(Math.abs(slide), (MOTION.card * dur) / peakOf('inout'));
+/** Шторка «до/после»: ручка проходит span ширины окна bw не быстрее MOTION.wipe px/с в пике (кривая ios); не длиннее, чем позволяет план. */
+export const WIPE_AT0 = 0.3;   // шторка не стартует раньше — план ещё входит
+export const tameWipe =(d, span, bw, room) => Math.max(d, Math.min(room, (peakOf('ios') * Math.abs(span) * bw) / MOTION.wipe));
+
 // углы прямоугольника после «поле плана плывёт» (Body): (p − центр) × z + центр + (dx, dy)
 const floatRect = (r, u, bleed) => {
   const z = (bleed ? 1.06 : 1) + FLOAT.zoom * u, dx = FLOAT.dx * (u - 0.5), dy = FLOAT.dy * u;
@@ -174,7 +275,7 @@ export const picRects = (P, t) => {
       S.forEach((_, k) => {
         const b = ladder ? q.boxes[k] ?? box : box, bw = b[2] - b[0], bh = b[3] - b[1];
         const u = t - tk(k); if (u < 0) return;
-        const e = OUTc(cl01(u / 0.25)), above = S.filter((_, j) => j > k && t - tk(j) > 0).length;
+        const e = OUTc(cl01(u / 0.25)), above = stackAbove(S.length, k, t, tk);
         const sc = (ladder ? 1 : Math.pow(0.94, above)) * lerp(ladder ? 1.06 : 1.12, 1, e), rot = (Math.abs((ladder ? [-1.2, 1, -0.8, 1.1] : [-3, 2.4, -1.6, 3])[k]) * lerp(3, 1, e) + 0.4) * Math.PI / 180;
         const from = ladder ? [0, 120] : STACK_FROM[k % 2], dx = lerp(from[0], ladder ? 0 : [-24, 22, -12, 16][k] - above * 8, e), dy = lerp(from[1], ladder ? 0 : [-18, 12, 20, -8][k] - above * 26, e);
         const hw = (bw / 2) * sc, hh = (bh / 2) * sc, ex = hw * Math.cos(rot) + hh * Math.sin(rot), ey = hw * Math.sin(rot) + hh * Math.cos(rot);
@@ -212,6 +313,10 @@ export const picRects = (P, t) => {
 export const STACK_FROM = [[-60, 420], [60, 380]];
 // когда ложится карточка k стопки: "times" (под слова голоса, 25.11) или k × step
 export const stackTime = (P, k) => +(P.p.times?.[k] ?? k * (P.p.step ?? 0.6));
+// 29.11, пункт 4: сколько карточек легло поверх карточки k — плавно (было целым числом: нижняя карточка в один кадр
+// прыгала на 8/26 px и сжималась на 6 % — «дёргается»). Каждая новая карточка оседает за STACK_SETTLE с по кривой inout.
+export const STACK_SETTLE = 0.6;
+export const stackAbove = (n, k, t, tk) => { let s = 0; for (let j = k + 1; j < n; j++) s += EASES.inout(cl01((t - tk(j)) / STACK_SETTLE)); return s; };
 // разрез (SplitK): насколько части разошлись (g) и линия реза (yc) в момент t плана
 export const splitAt = (P, t) => {
   const q = P.p, box = P.box, at = q.split_at ?? 0.15, gap = q.gap ?? 90, e = OUTc(cl01((t - at) / 0.3));
@@ -459,10 +564,42 @@ export const compilePlans = (S, ctx) => {
     // Замер v3-test 18.11: при зуме 1,00 → 1,08 удержание плана давало разницу кадров ≈ 0,5 (R9 «мёртвые полсекунды»).
     // 18.11 v3c (отзыв на v3b: «проезд влево-вправо почти в каждом кадре»): по умолчанию — медленный наезд по центру, вбок не едет
     if (!cam) cam = [[0, 0.5, 0.5, 1.04], [q.dur, 0.5, 0.48, 1.12, 'lin']];   // это НЕ «движение плана» для R5
-    P.cam = cam;
+    // 29.11, пункт 4: правило движения (tameCam) — вписать, убрать проезд вбок, потолок скорости; медленные отрезки — кривая 'drift'
+    // camQ — камера СЦЕНАРИЯ: по ней старые R20 (проезд вбок) и R21 (камера < ×1) судят сценарий, как до правила (иначе правило шаблона прятало бы плохой сценарий)
+    const camQ = cam;
+    {
+      const cIm = q.key === 'match' ? P.src2 : q.key === 'panels' ? P.srcs?.[0] : P.src;
+      const cm = P.frame.mat, cWin = q.key === 'screen' ? [box[0] + 22, box[1] + 22, box[2] - 22, box[3] - 22] : [box[0] + cm, box[1] + cm, box[2] - cm, box[3] - cm];
+      if (!['slam', 'gather', 'type', 'count', 'inline', 'orbit', 'stack'].includes(q.key) && q.motion !== 'raw') {
+        const tm = tameCam(cam, { im: cIm, win: cWin, blur: P.blur });
+        cam = tm.cam;
+        if (tm.fly && !P.blur.some(([s, e]) => s <= tm.fly[0] + 1e-6 && e >= tm.fly[1] - 1e-6)) P.blur.push(tm.fly);
+        for (const nt of tm.notes) ctx.warn?.(`${name}: движение — ${nt}`);
+      }
+    }
+    P.cam = cam.map((k) => (k[4] === 'lin' ? [...k.slice(0, 4), 'drift'] : k));
     const why = parseWhy(q.why);
-    // наклонная плоскость едет вбок только у панорамы; иначе стоит и медленно приближается
-    if (q.key === 'tilt3d') P.p.slide = q.slide ?? (why?.sense === 'панорама' ? 320 : 0);
+    // наклонная плоскость едет вбок только у панорамы; иначе стоит и медленно приближается. 29.11, пункт 4: не быстрее MOTION.card px/с
+    if (q.key === 'tilt3d') {
+      const sl = q.slide ?? (why?.sense === 'панорама' ? 320 : 0);
+      P.p.slide = tameSlide(sl, q.dur);
+      if (Math.abs(P.p.slide - sl) > 0.5) ctx.warn?.(`${name}: движение — карточка едет вбок ${sl} px за ${q.dur} с быстрее ${MOTION.card} px/с → ${Math.round(P.p.slide)} px`);
+    }
+    // шторка «до/после»: не быстрее MOTION.wipe px/с (пункт 4)
+    // план короче медленной шторки (g-r11 план 4: 3,3 с, нужно 2,6 с хода, а с 0,6 с старта влезало 2,45 → 1140 px/с):
+    // сначала шторка стартует раньше (не раньше WIPE_AT0 — после входа плана), потом проходит меньшую долю окна — но не быстрее потолка
+    if (q.key === 'compare') {
+      const at0 = q.wipe_at ?? 0.1, d0 = q.wipe ?? 0.6, ibw = (q.axis === 'up' ? box[3] - box[1] : box[2] - box[0]) - 2 * P.frame.mat;
+      const from = q.from ?? 0.04, to0 = q.to ?? 0.96, end = q.dur - 0.25;
+      const need = tameWipe(d0, to0 - from, ibw, Infinity);
+      let at = at0, to = to0, d = need;
+      if (at + d > end) at = Math.min(at0, Math.max(WIPE_AT0, end - d));
+      if (at + d > end) { d = Math.max(d0, end - at); to = from + Math.sign(to0 - from) * Math.min(Math.abs(to0 - from), (MOTION.wipe * d) / (easePeak('ios') * ibw)); }
+      if (Math.abs(d - d0) > 1e-3 || Math.abs(at - at0) > 1e-3 || Math.abs(to - to0) > 1e-3) {
+        P.p.wipe = +d.toFixed(3); P.p.wipe_at = +at.toFixed(3); P.p.to = +to.toFixed(3);
+        ctx.warn?.(`${name}: движение — шторка ${from}→${to0} за ${d0} с с ${at0} с быстрее ${MOTION.wipe} px/с → ${from}→${to.toFixed(2)} за ${d.toFixed(2)} с с ${at.toFixed(2)} с`);
+      }
+    }
     // переходы
     const tr = (v, def, table) => {
       const o = typeof v === 'string' ? { type: v } : { ...(v ?? {}) };
@@ -554,7 +691,7 @@ export const compilePlans = (S, ctx) => {
       case 'inline': { const w = txt?.words.find((x) => x.img); if (w) V(w.at, 'in', 'картинка в строке'); } break;
       case 'count': { const ys = q.years ?? []; for (let k = 1; k < ys.length; k++) V((q.count_at ?? 0.05) + k * innerStep, 'inner', `год ${ys[k]}`); break; }
       case 'split': V(q.split_at ?? 0.15, 'move', 'части разъезжаются'); if (q.labels) V((q.split_at ?? 0.15) + 0.2, 'inner', 'подписи частей'); if (q.close_at !== undefined) V(q.close_at, 'move', 'части съехались'); break;
-      case 'compare': V(q.wipe_at ?? 0.1, 'move', 'шторка поехала'); V((q.wipe_at ?? 0.1) + (q.wipe ?? 0.6), 'inner', 'шторка встала'); break;
+      case 'compare': V(P.p.wipe_at ?? q.wipe_at ?? 0.1, 'move', 'шторка поехала'); V((P.p.wipe_at ?? q.wipe_at ?? 0.1) + (P.p.wipe ?? 0.6), 'inner', 'шторка встала'); break;
       case 'loupe': V(q.loupe_at ?? 0.12, 'in', 'лупа'); break;
       case 'orbit': (q.srcs ?? []).slice(0, 6).forEach((_, k) => k && k % 2 === 0 && V(k * 0.09, 'in', `кружок ${k + 1}`)); break;
     }
@@ -616,9 +753,9 @@ export const compilePlans = (S, ctx) => {
     const m = P.frame.mat, win = q.key === 'screen' ? [box[0] + 22, box[1] + 22, box[2] - 22, box[3] - 22] : [box[0] + m, box[1] + m, box[2] - m, box[3] - m];
     let panPx = 0, cardPx = 0, zmin = Infinity;
     if (!NOCAM.has(q.key) && camIm) {
-      const us = ts.map((t) => viewX(camIm, win, camAtT(cam, t)));
+      const us = ts.map((t) => viewX(camIm, win, camAtT(camQ, t)));   // камера сценария (до правила движения, пункт 4) — R20 судит замысел
       panPx = (Math.max(...us.map((v) => v.u)) - Math.min(...us.map((v) => v.u))) * (us.reduce((a, v) => a + v.dw, 0) / us.length);
-      zmin = Math.min(...cam.map((k) => +k[3]));
+      zmin = Math.min(...camQ.map((k) => +k[3]));
     }
     const rectsT = ts.map((t) => ({ t, r: picRects(P, t) }));
     const cxs0 = rectsT.filter((x) => x.r.length).map((x) => (x.r[0][0] + x.r[0][2]) / 2);

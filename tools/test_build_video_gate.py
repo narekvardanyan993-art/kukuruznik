@@ -577,6 +577,24 @@ def t_voice_publish():
         bv.OUT = old_out
 
 
+def t_motion_publish():
+    """Пункт 4 починки монтажа (29.11): --publish-check у r11+ — отчёт текста без motion_checked ≥ 4 или с красным движением — стоп."""
+    d = TMP / 'pubm'; d.mkdir(exist_ok=True)
+    mp4 = d / 'g-r97.mp4'; mp4.write_bytes(b'mp4')
+    f = d / 'g-r97-textaudit.json'
+    f.write_text(json.dumps({'verdict': 'green', 'frame_checked': 2, 'groups': []}), encoding='utf-8')
+    has(bv.text_publish_errors(mp4), 'движение фото не проверено')
+    f.write_text(json.dumps({'verdict': 'green', 'frame_checked': 2, 'motion_checked': 4, 'groups': []}), encoding='utf-8')
+    assert bv.text_publish_errors(mp4) == []
+    f.write_text(json.dumps({'verdict': 'red', 'frame_checked': 2, 'motion_checked': 4, 'groups': [
+        {'k': 'motion-pan-x', 'what': 'движение: проезд вбок внутри рамки', 's': 'plan3 · c_now_2012.jpg', 'from': 7.6, 'to': 9.2, 'over': 132}]}), encoding='utf-8')
+    has(bv.text_publish_errors(mp4), 'движение фото: движение: проезд вбок')
+    # старые ролики (до r11) без метки — как раньше
+    old = d / 'g-r10.mp4'; old.write_bytes(b'mp4')
+    (d / 'g-r10-textaudit.json').write_text(json.dumps({'verdict': 'green', 'groups': []}), encoding='utf-8')
+    assert bv.text_publish_errors(old) == []
+
+
 def t_build_no_squeeze():
     """Сборка больше не режет паузы и не ускоряет голос: vo.max_gap / vo.max_tempo — красный R12 (build.mjs --check)."""
     src = (ROOT / 'content/remotion/build.mjs').read_text(encoding='utf-8')

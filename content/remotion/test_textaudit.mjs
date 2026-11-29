@@ -41,6 +41,13 @@ for (const [fault, k, what] of [['mat', 'frame-mat', 'поле рамки кри
   t(r.res?.verdict === 'red' && r.res.groups.some((x) => x.k === k), `${what} — красная (${k})`, r.res ? r.res.groups.slice(0, 2).map((x) => `${x.what} «${x.s}» ${x.from}–${x.to}`).join('; ') : r.err);
 }
 t(g.res?.frame_checked === 2, 'отчёт помечен frame_checked: 2 (publish-check у r11+ без метки — стоп)');
-console.log(fail ? `ПРОВАЛ: ${fail}` : 'все проверки текста и рамок: красные там, где надо, зелёные там, где надо');
+// пункт 4 починки монтажа (29.11): движение фото. Рычаг `motion_fault` портит камеру ПОСЛЕ правила шаблона (tameCam) — каждая поломка краснеет своим пунктом
+const withMotion = (fault) => { const p = JSON.parse(JSON.stringify(base)); p.plans.forEach((q) => { q.motion_fault = fault; }); return p; };
+for (const [fault, k, what] of [['pan', 'motion-pan-x', 'проезд вбок внутри рамки'], ['jerk', 'motion-jerk', 'рывок камеры в один кадр'], ['fast', 'motion-zoom', 'наезд быстрее потолка']]) {
+  const r = run(`motion-${fault}`, withMotion(fault));
+  t(r.res?.verdict === 'red' && r.res.groups.some((x) => x.k === k), `${what} — красная (${k})`, r.res ? r.res.groups.filter((x) => x.k.startsWith('motion')).slice(0, 2).map((x) => `${x.what} «${x.s}» ${x.from}–${x.to}`).join('; ') : r.err);
+}
+t(g.res?.motion_checked === 4, 'отчёт помечен motion_checked: 4 (publish-check у r11+ без метки — стоп)');
+console.log(fail ? `ПРОВАЛ: ${fail}` : 'все проверки текста, рамок и движения: красные там, где надо, зелёные там, где надо');
 fs.rmSync(tmp, { recursive: true, force: true });
 process.exit(fail ? 1 : 0);

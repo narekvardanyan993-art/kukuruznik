@@ -85,8 +85,36 @@ const frameHits = (hits: Hit[]) => {
   }
 };
 
+// ---------- пункт 4 починки монтажа (29.11): движение фото — замер каждого кадра, разбор в audit_text.mjs (motionGroups) ----------
+// Разметка шаблона: data-mo=<источник> — окно картинки (Pic), в нём data-img — сама картинка; data-plan — план; data-fly — копии плана
+// под размытием пролёта; data-trans — план во входе/уходе; data-enter — карточка ещё влетает (стопка, руки, вырезка); data-wipe — ручка шторки.
+// Строка: [ключ, окно x0,y0,x1,y1, картинка x0,y0,x1,y1, флаг] — флаг 1 = не мерить (пролёт, переход, влёт, почти прозрачно).
+const opac = (el: Element) => { let o = 1; for (let e: Element | null = el; e && e !== document.body; e = e.parentElement) o *= parseFloat(getComputedStyle(e).opacity || '1'); return o; };
+const motionSample = () => {
+  const out: (string | number)[][] = [];
+  const r4 = (b: DOMRect) => [b.left, b.top, b.right, b.bottom].map((v) => +v.toFixed(2));
+  for (const w of Array.from(document.querySelectorAll('[data-mo]'))) {
+    // картинка — невидимый двойник data-img в Pic (в проверке Remotion <Img> не рисуется: imageFormat 'none')
+    const im = w.querySelector(':scope > [data-img]');
+    if (!im) continue;
+    const wb = w.getBoundingClientRect();
+    if (wb.width < 300 || wb.height < 200) continue;   // кружки орбиты, мелкие окна — не «фото в рамке»
+    const plan = w.closest('[data-plan]')?.getAttribute('data-plan') ?? '?';
+    const skip = !!w.closest('[data-fly]') || !!w.closest('[data-trans]') || !!w.closest('[data-enter]') || opac(w) < 0.3 ? 1 : 0;
+    out.push([`${plan}|${w.getAttribute('data-mo')}`, ...r4(wb), ...r4(im.getBoundingClientRect()), skip]);
+  }
+  for (const h of Array.from(document.querySelectorAll('[data-wipe]'))) {
+    const plan = h.closest('[data-plan]')?.getAttribute('data-plan') ?? '?';
+    const b = h.getBoundingClientRect();
+    out.push([`${plan}|wipe-${h.getAttribute('data-wipe')}`, ...r4(b), 0, 0, 0, 0, h.closest('[data-fly]') || h.closest('[data-trans]') ? 1 : 0]);
+  }
+  return out;
+};
+
 export const TextAudit: React.FC<{ frame: number; zone?: AuditZone }> = ({ frame, zone }) => {
   useLayoutEffect(() => {
+    const mo = motionSample();
+    if (mo.length) console.log('TXMOTION ' + JSON.stringify({ f: frame, m: mo }));
     const hits: Hit[] = [];
     const tw = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     const rg = document.createRange();

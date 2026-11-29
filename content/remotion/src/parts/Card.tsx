@@ -2,6 +2,8 @@ import React from 'react';
 import { Img, OffthreadVideo, Sequence, staticFile, useCurrentFrame, useVideoConfig } from 'remotion';
 import { DROP_OUT, IN, INK, INOUT, IOS, OUT, clamp01, drop, lerp, seg, sh, soft, spr } from './ease';
 import { Item, ItemP } from './Items';
+// @ts-ignore — кривая 'drift' одна на шаблон и проверки (plans.mjs, пункт 4 починки монтажа)
+import { DRIFT } from '../../plans.mjs';
 
 export type Src = {
   kind: 'image' | 'seq' | 'video';
@@ -31,8 +33,8 @@ export type CardP = {
 
 export type PoseKey = { t: number; x?: number; y?: number; s?: number; r?: number; rx?: number; ry?: number; e?: string };
 // кривая отрезка «предыдущий ключ → этот»: inout (по умолчанию), in — разгон до склейки (камера не замирает перед стыком),
-// out — торможение после склейки, lin — ровно
-const EASE: Record<string, (x: number) => number> = { inout: INOUT, in: IN, out: OUT, lin: (x) => x };
+// out — торможение после склейки, lin — ровно; drift (29.11, пункт 4) — медленный дрейф тела плана с мягким разгоном и торможением
+const EASE: Record<string, (x: number) => number> = { inout: INOUT, in: IN, out: OUT, lin: (x) => x, drift: DRIFT };
 
 /** Значение по ключам [t, ...v]: между ключами — плавно (inout), до первого и после последнего — держится. */
 export const keyed = <K extends { t: number; e?: string }>(keys: K[], t: number, get: (k: K) => number) => {
