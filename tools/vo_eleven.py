@@ -253,6 +253,29 @@ def pron_lint(phrases):
     return bad
 
 
+def spoken_phrases(name, scene=None):
+    """Что реально уходит голосу: текст ролика → правила голоса → цифры/словарь. -> (фразы, заметки, lint). Без ключа и сети."""
+    phrases, _src = load_text(name, scene)
+    phrases, notes = voice_rules(phrases)
+    phrases, pn = pron_rules(phrases)
+    return phrases, notes + pn, pron_lint(phrases)
+
+
+def spoken_sha1(phrases):
+    import hashlib
+    return hashlib.sha1("\n".join(phrases).encode("utf-8")).hexdigest()
+
+
+def write_pron_record(name, phrases):
+    """content/vo/<имя>-pron.json: с какого текста (после словаря) озвучен mp3. Его читает build_video --publish-check."""
+    import hashlib
+    mp3 = os.path.join(REPO, "content", "vo", f"{name}.mp3")
+    rec = {"spoken_sha1": spoken_sha1(phrases), "mp3_sha1": hashlib.sha1(open(mp3, "rb").read()).hexdigest(),
+           "phrases": phrases, "date": time.strftime("%Y-%m-%d")}
+    with open(os.path.join(REPO, "content", "vo", f"{name}-pron.json"), "w", encoding="utf-8") as f:
+        json.dump(rec, f, ensure_ascii=False, indent=1)
+
+
 def pron_add(spec, note=None, path=None):
     """«слово=как писать для голоса» → запись в словаре (status ok; то же слово — обновляется). Ключ и сеть не нужны."""
     if "=" not in spec:
@@ -924,6 +947,7 @@ def main():
             bad = take_check(mp3, wj if align else None)
             if not bad:
                 good = True
+                write_pron_record(a.name, phrases)
                 print(f"дубль {take}: зелёный — повторов и лишней речи нет")
                 break
             for b in bad:

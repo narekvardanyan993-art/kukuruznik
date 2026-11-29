@@ -577,6 +577,34 @@ def t_voice_publish():
         bv.OUT = old_out
 
 
+def t_pron_publish():
+    """Пункт 9 починки монтажа (29.11): у r11+ цифры в голосе пишутся словами, озвучка совпадает со словарём — иначе --publish-check красный."""
+    import vo_eleven as VE
+    d = TMP / 'pron'; (d / 'content/vo').mkdir(parents=True, exist_ok=True); (d / 'content/scenes').mkdir(parents=True, exist_ok=True)
+    (d / 'content/vo/g-r96.txt').write_text('Սա 1931-ին էր։ [pause] ԽՍՀՄ-ում։ [pause] Չկա, բայց կա։\n', encoding='utf-8')
+    mp4 = d / 'g-r96.mp4'; mp4.write_bytes(b'x')
+    old = bv.ROOT, VE.REPO
+    bv.ROOT, VE.REPO = d, str(d)
+    try:
+        err, watch = bv.pron_errors('g-r96')
+        assert err == [], err                                    # цифры и ԽՍՀՄ код переводит сам
+        ph = VE.spoken_phrases('g-r96')[0]
+        assert 'հազար ինը հարյուր երեսունմեկ' in ph[0] and 'Խորհրդային Միությունում' in ph[1], ph
+        rec = d / 'content/vo/g-r96-pron.json'
+        rec.write_text(json.dumps({'spoken_sha1': VE.spoken_sha1(ph)}), encoding='utf-8')
+        assert bv.pron_errors('g-r96')[0] == []
+        rec.write_text(json.dumps({'spoken_sha1': 'старый'}), encoding='utf-8')   # словарь/текст менялись после озвучки
+        has(bv.pron_errors('g-r96')[0], 'переозвучить')
+        has(bv.pron_publish_errors(mp4), 'переозвучить')
+        assert bv.pron_publish_errors(d / 'g-r10.mp4') == []     # r10 и старше — без проверки
+        rec.unlink()
+        (d / 'content/vo/g-r96.txt').write_text('Սա 12345678-ը և ABC։ [pause] Չկա, բայց կա։\n', encoding='utf-8')
+        has(bv.pron_errors('g-r96')[0], 'цифры в тексте голоса')    # число > 999 999 код не переводит — красное
+        has(bv.pron_errors('g-r96')[0], 'латиница')
+    finally:
+        bv.ROOT, VE.REPO = old
+
+
 def t_motion_publish():
     """Пункт 4 починки монтажа (29.11): --publish-check у r11+ — отчёт текста без motion_checked ≥ 4 или с красным движением — стоп."""
     d = TMP / 'pubm'; d.mkdir(exist_ok=True)

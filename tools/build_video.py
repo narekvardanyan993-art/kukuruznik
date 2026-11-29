@@ -1080,6 +1080,29 @@ def voice_check(S, name, mp4=None):
     return err, rep
 
 
+def pron_errors(name):
+    """Пункт 9 починки (29.11): текст голоса готов для диктора. Красное: цифры/латиница после словаря; озвучка сделана с другого текста
+    или до правки словаря (content/vo/<имя>-pron.json от vo_eleven). Слова «на прослушку» — не красное, печатаются в publish-check."""
+    try:
+        import vo_eleven as VE
+        sc = ROOT / 'content/scenes' / f'{name}.json'
+        ph, notes, lint = VE.spoken_phrases(name, json.loads(sc.read_text(encoding='utf-8')) if sc.exists() else None)
+    except SystemExit:
+        return [], []     # нет текста голоса — это ловит voice_check
+    err = [f'голос: {x}' for x in lint]
+    rec = ROOT / 'content/vo' / f'{name}-pron.json'
+    if rec.exists():
+        R = json.loads(rec.read_text(encoding='utf-8'))
+        if R.get('spoken_sha1') != VE.spoken_sha1(ph):
+            err.append(f'голос озвучен с другого текста (текст ролика или словарь content/remotion/assets/pronunciation.json менялись после озвучки) — переозвучить: python3 tools/vo_eleven.py {name}')
+    return err, [n for n in notes if 'наблюдения' in n]
+
+
+def pron_publish_errors(mp4):
+    m = re.match(r'g-r(\d+)$', Path(mp4).stem)
+    return pron_errors(Path(mp4).stem)[0] if m and int(m.group(1)) >= 11 else []
+
+
 def voice_publish_errors(mp4):
     mp4 = Path(mp4)
     f = voice_path(mp4.stem)
@@ -1138,7 +1161,7 @@ def main(argv):
             print('--publish-check: нужен content/out/<имя>.mp4 или content/scenes/<имя>.json', file=sys.stderr)
             return 4
         cov = argv[argv.index('--cover') + 1] if '--cover' in argv else None
-        bad = publish_check(mp4, cov) + voice_publish_errors(mp4) + text_publish_errors(mp4)
+        bad = publish_check(mp4, cov) + voice_publish_errors(mp4) + pron_publish_errors(mp4) + text_publish_errors(mp4)
         if bad:
             print(f'СТОП: {Path(mp4).name} не публикуется — обложка / голос:', file=sys.stderr)
             for b in bad:
@@ -1146,6 +1169,10 @@ def main(argv):
             return 4
         print(f'обложка: зелёная — {Path(mp4).with_name(Path(mp4).stem + "-cover.jpg")} (1080×1920, первый кадр ролика = обложка)')
         print(f'голос: зелёный — {voice_path(Path(mp4).stem).name} (темп 1,000, паузы не резаны, повторов нет; тот же mp4)')
+        if re.match(r'g-r(\d+)$', Path(mp4).stem) and int(Path(mp4).stem[3:]) >= 11:
+            print('произношение: зелёное — цифры и аббревиатуры в голосе записаны словами, озвучка совпадает со словарём')
+            for w in pron_errors(Path(mp4).stem)[1]:
+                print(f'  · {w}')
         if (Path(mp4).parent / f'{Path(mp4).stem}-textaudit.json').exists():
             print('текст в кадре: зелёный — ни одна буква не вылезает за плашку, рамку и безопасный кадр ни в одном кадре')
             print('рамки и уголки: зелёные — поле паспарту ровное, скругления концентричны, щелей между фото и рамкой нет, уголки на 12 px от края рамки')
