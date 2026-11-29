@@ -18,7 +18,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkStory, checkZone, words as storyWords, zoneOf } from './zone.mjs';
 import { compilePlans } from './plans.mjs';
-import { R, checkMusic, checkV3dRules, checkMotionRules, checkPlanRules, checkSoftSounds, checkSoundRules, checkSoundScheme, checkVoiceEcho, checkVoiceRules, legacyFacts, measureMotion, summary } from './rhythm.mjs';
+import { loadCatalog, resolveMusic } from './music_pick.mjs';
+import { R, checkMusicChoice, checkMusic, checkV3dRules, checkMotionRules, checkPlanRules, checkSoftSounds, checkSoundRules, checkSoundScheme, checkVoiceEcho, checkVoiceRules, legacyFacts, measureMotion, summary } from './rhythm.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, '../..');
@@ -66,6 +67,11 @@ if (!process.env.CHKA_LAW_OK) {
   if (g.status !== 0) { console.error((g.stderr || '') + (g.stdout || '') + 'СТОП: прямой запуск build.mjs — закон роликов красный, сборки нет'); process.exit(3); }
 }
 const S = JSON.parse(flag('--stdin') ?fs.readFileSync(0, 'utf8') : fs.readFileSync(path.resolve(scenePath), 'utf8'));
+// R29 (пункт 6 починки): "music": "auto" — трек из каталога по формату и настроению; "music": "none" — без музыки (где формат разрешает)
+const MUSIC_RAW = S.music;
+const MUSIC_CAT = fs.existsSync(path.join(REPO, 'content/music/catalog.json')) ? loadCatalog() : null;
+if (MUSIC_CAT) S.music = resolveMusic(S, MUSIC_CAT);
+const MUSIC_CHOICE = checkMusicChoice({ raw: MUSIC_RAW, music: S.music, cat: MUSIC_CAT, meta: S.meta ?? {}, why: S.music_why });
 const CHECK = flag('--check');   // только проверки кадра и сюжета (у сценария v3 — и ритма по планам)
 const RHYTHM = flag('--rhythm'); // только R1–R23: сценарий + готовый mp4
 const DRAFT = flag('--draft');   // v3: нарушения R — предупреждения
@@ -632,6 +638,7 @@ const sfxProbe = (() => {
 const rErr = [
   ...checkPlanRules({ facts, dur, events: ev, voice: VOICE.has ? VOICE : null, steps: STEPS, noVoice: S.voice === 'none', tempo: S.meta?.format !== undefined ? { format: S.meta.format, release: +String(S.meta.release ?? '').replace(/\D/g, '') } : null }),
   ...(V3D ? checkV3dRules({ facts, voice: VOICE.has ? VOICE : null, steps: STEPS }) : []),
+  ...(V3D ? MUSIC_CHOICE.err : []),
   ...(PL ? checkSoundScheme(facts, ev) : []),
   ...(PL ? checkSoftSounds(ev, sfxProbe) : []),
   ...checkVoiceRules(VOICE.json, { noVoice: S.voice === 'none' }),
@@ -659,7 +666,7 @@ if (RHYTHM) {
   const echo = m && V3 ? voiceEcho(mp4r, makeStem(path.join(HERE, '.props', `${name}-vostem-check.wav`))) : [];
   // R25 в проверке готового ролика — по замеру, записанному сборкой (content/out/<имя>-music.json)
   const mj = path.join(OUT, `${name}-music.json`);
-  const mus = V3D ? checkMusic(fs.existsSync(mj) && !opt('--mp4') ? JSON.parse(fs.readFileSync(mj, 'utf8')) : null) : [];
+  const mus = V3D ? checkMusic(fs.existsSync(mj) && !opt('--mp4') ? JSON.parse(fs.readFileSync(mj, 'utf8')) : null, { noneOk: MUSIC_CHOICE.noneOk }) : [];
   const all = [...rErr, ...(m ? checkMotionRules(m) : []), ...echo, ...mus];
   process.exit(reportRhythm(all, m, true) ? 1 : 0);
 }
@@ -945,5 +952,5 @@ if (!opt('--frames')) {
   const m = measureMotion(mp4);
   if (m) log(`движение кадра: средняя разница ${m.mean} (R8 ≥ ${String(R.R8.mean).replace('.', ',')}), живых ${Math.round(m.live * 100)} % / мёртвых ${Math.round(m.dead * 100)} % (R9), стоп-кадров ${Math.round(m.still * 100)} %, самый длинный ${m.still_run} с (R10)`);
   const echo = V3 ? voiceEcho(mp4, stemWav) : [];
-  if (reportRhythm([...rErr, ...checkMotionRules(m), ...echo, ...(V3D ? checkMusic(musicRep) : [])], m, true)) process.exit(1);
+  if (reportRhythm([...rErr, ...checkMotionRules(m), ...echo, ...(V3D ? checkMusic(musicRep, { noneOk: MUSIC_CHOICE.noneOk }) : [])], m, true)) process.exit(1);
 }

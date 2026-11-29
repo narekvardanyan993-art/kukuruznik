@@ -11,7 +11,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { compilePlans } from './plans.mjs';
-import { checkMusic, checkMotionRules, checkPlanRules, checkSoftSounds, checkSoundRules, checkSoundScheme, checkVoiceEcho, checkVoiceRules, motionStats, phrasesOf, R } from './rhythm.mjs';
+import { loadCatalog, pickMusic, resolveMusic } from './music_pick.mjs';
+import { checkMusicChoice, checkMusic, checkMotionRules, checkPlanRules, checkSoftSounds, checkSoundRules, checkSoundScheme, checkVoiceEcho, checkVoiceRules, motionStats, phrasesOf, R } from './rhythm.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)), REPO = path.resolve(HERE, '../..');
 // CHKA_LAW_OK: тест проверяет сами проверки кадра/ритма на синтетических сценах (без сборки) — закон роликов (build_video.py) тестируется в tools/test_build_video_gate.py
@@ -246,6 +247,26 @@ const rhythm = (scene, mp4) => {
   say(!ok.errors.length && ok.bgs.length === 2 && ok.bgs[1].last, 'фон | cool у середины и ink у последнего плана — без ошибок, два слоя фона', JSON.stringify(ok.bgs));
   const dark = compilePlans({ plans: [{ ...plans()[0], bg: 'ink' }, plans()[1], plans()[2]] }, { img, warn: () => {}, fps: 60, onsets: [] });
   say(dark.errors.some((m) => /проверка пустоты/.test(m)), 'краснеет | тёмный фон ink не у последнего плана — проверка пустоты его не узнала бы', dark.errors.join(' / '));
+}
+
+// R29 (пункт 6, 29.11): музыка из каталога по формату; без музыки — только где формат разрешает, с причиной
+{
+  const cat = loadCatalog(), M = (raw, meta, why) => checkMusicChoice({ raw, music: resolveMusic({ music: raw, meta }, cat), cat, meta, why });
+  const m11 = (format) => ({ release: 'r11', format });
+  const pg = { file: 'repo:content/music/pogos-walk-110.mp3', db: -9 };
+  say(M(pg, m11('03')).err.length === 0, 'зелёная R29 | формат 03 (герой, тёплый) на pogos-walk-110', M(pg, m11('03')).err.map((e) => e.m).join(' / '));
+  say(M(pg, m11('09')).err.some((e) => e.r === 'R29' && /не подходит формату/.test(e.m)), 'краснеет R29 | формат 09 (карусель, драйв) на тёплой музыке', '');
+  say(M({ file: 'repo:content/music/stone-memory.mp3' }, m11('03')).err.some((e) => /verified/.test(e.m)), 'краснеет R29 | трек без verified', '');
+  say(M({ file: 'repo:content/music/nope.mp3' }, m11('03')).err.some((e) => /не в каталоге/.test(e.m)), 'краснеет R29 | трека нет в каталоге', '');
+  say(M('none', m11('01'), 'тишина лучше музыки здесь').err.some((e) => /требует музыку/.test(e.m)), 'краснеет R29 | формат 01 без музыки', '');
+  say(M('none', m11('03'), '').err.some((e) => /music_why/.test(e.m)), 'краснеет R29 | без музыки и без причины', '');
+  const nn = M('none', m11('03'), 'шум комнаты вместо музыки');
+  say(nn.err.length === 0 && nn.noneOk, 'зелёная R29 | формат 03 без музыки с причиной', nn.err.map((e) => e.m).join(' / '));
+  say(checkMusic({ has: false, dur: 10 }, { noneOk: nn.noneOk }).length === 0 && checkMusic({ has: false, dur: 10 }).length === 1, 'R25 | «музыки нет» молчит только при разрешённом "none"', '');
+  say(M('auto', m11('09')).music === undefined || resolveMusic({ music: 'auto', meta: m11('09') }, cat).file.includes('lenin-pulse'), 'зелёная R29 | auto на формат 09 берёт драйв (lenin-pulse)', '');
+  say(M(pg, { release: 'r10', format: '09' }).err.length === 0, 'зелёная | до r11 R29 не краснит старые ролики', '');
+  say(pickMusic({ cat, format: '03', avoid: ['pogos-walk-110'] })?.avoided === 1 || pickMusic({ cat, format: '03', avoid: ['pogos-walk-110'] }) === null, 'выбор | трек прошлого ролика уходит в конец очереди', '');
+  say(pickMusic({ cat, format: '03' })?.t.verified === true && pickMusic({ cat, format: '07' })?.name === 'pogos-walk-110', 'выбор | только verified; формат 07 (спокойный) → pogos-walk-110', '');
 }
 
 console.log(bad ? `\nПРОВАЛ: ${bad} из ${n}` : `\nвсе ${n} случаев как ожидалось`);

@@ -63,6 +63,11 @@ export const R = {
   // (главная мысль — ей нужна задержка). Профиль темпа — по формату ролика (content/formats/README.md, колонка «Темп»): быстрый / средний / медленный
   // (окно медианы и числа планов на 10 с); внутри любого профиля — не метроном (разброс длин ≥ spread) и не «всё медленно» (долгих ≥ long с не больше longShare).
   // Работает у сцен с meta.format и meta.release ≥ from (r11+): как остальные новые проверки, старые ролики не краснеют задним числом.
+  // R29 (29.11, пункт 6 починки монтажа «звук»): музыка — из каталога content/music/catalog.json (verified, без вокала), настроение трека
+  // совпадает с настроением формата; без музыки — только если формат это разрешает (music: optional) и в сценарии есть "music_why" (≥ 3 слов).
+  // Звуки событий (капли, щелчки, бумага) — R19/R23 (v3c): на каждое появление/уход/движение, мягкие, тише голоса. Громкость ролика — −14 LUFS (build.mjs).
+  // Работает у сцен с meta.format и meta.release ≥ from (r11+).
+  R29: { from: 11, whyWords: 3 },
   R28: {
     base: 0.6, perWord: 0.28, accent: 0.3, from: 11, minPlans: 6,
     profiles: {
@@ -84,7 +89,7 @@ export const RULE_NAMES = {
   R18: 'голос не звучит сам с собой', R19: 'звук на каждом появлении, исчезновении и движении', R20: 'проезд вбок',
   R21: 'край картинки в кадре', R22: 'смысл приёма (why)', R23: 'мягкий звук (без свиста)',
   R24: 'предмет целиком (не режется маской)', R25: 'музыка слышна весь ролик', R26: 'план привязан к слову голоса',
-  R27: 'кадр заполнен (картинка крупно)', R28: 'темп (время прочитать, профиль формата)',
+  R27: 'кадр заполнен (картинка крупно)', R28: 'темп (время прочитать, профиль формата)', R29: 'музыка из каталога или осознанно без неё',
 };
 const normW = (s) => String(s ?? '').toLowerCase().replace(/[*«»"“”՝,։.!?՞՛:;()\-–—]/g, ' ').replace(/\s+/g, ' ').trim();
 
@@ -114,10 +119,38 @@ export const checkV3dRules = ({ facts, voice = null, steps = [] }) => {
   return e;
 };
 
+/** R29: выбор музыки в сценарии. music — уже подставленное поле (resolveMusic: auto → объект, "none" → null, нет трека → undefined),
+ *  raw — как записано в сценарии, cat — content/music/catalog.json, meta — S.meta + S.music_why. Возвращает { err, noneOk }. */
+export const checkMusicChoice = ({ raw, music, cat, meta = {}, why = '' }) => {
+  const err = [];
+  const rel = +String(meta.release ?? '').replace(/\D/g, '');
+  if (meta.format === undefined || !(rel >= R.R29.from) || !cat) return { err, noneOk: false };
+  const add = (s) => err.push({ r: 'R29', m: `R29 ${RULE_NAMES.R29}: ${s}` });
+  const pol = cat.formats?.[String(meta.format)];
+  if (!pol) { add(`формата ${meta.format} нет в content/music/catalog.json (formats)`); return { err, noneOk: false }; }
+  const none = raw === 'none' || (raw && typeof raw === 'object' && raw.none === true);
+  if (none) {
+    const w = String(why || (typeof raw === 'object' ? raw.why : '') || '').trim().split(/\s+/).filter(Boolean).length;
+    if (pol.music !== 'optional') add(`формат ${meta.format} требует музыку (catalog.json: ${pol.music}) — без неё нельзя`);
+    else if (w < R.R29.whyWords) add(`ролик без музыки — "music_why": причина ≥ ${R.R29.whyWords} слов (почему тишина лучше музыки)`);
+    return { err, noneOk: pol.music === 'optional' && w >= R.R29.whyWords };
+  }
+  if (music === undefined) { add(`"music": "auto" — в каталоге нет verified-трека под настроения формата ${meta.format} (${pol.moods.join('/')}): добавить трек (music_eleven.py) и записать в catalog.json`); return { err, noneOk: false }; }
+  if (!music?.file) return { err, noneOk: false };   // нет музыки вообще — скажет R25
+  const key = Object.entries(cat.tracks).find(([, t]) => String(t.file) === String(music.file).replace(/^repo:/, ''))?.[0];
+  if (!key) { add(`трек ${music.file} не в каталоге content/music/catalog.json — записать (настроение, BPM, вокала нет, лицензия)`); return { err, noneOk: false }; }
+  const t = cat.tracks[key];
+  if (!t.verified) add(`трек ${key} не отмечен verified (не прослушан/замерен) — для роликов только verified`);
+  if (t.vocals !== false) add(`трек ${key}: вокал не исключён (vocals ≠ false) — музыка только без голоса`);
+  if (!t.moods.some((x) => pol.moods.includes(x))) add(`трек ${key} (${t.moods.join('/') || 'без настроения'}) не подходит формату ${meta.format} (${pol.moods.join('/')}): взять node content/remotion/music_pick.mjs`);
+  return { err, noneOk: false };
+};
+
 /** R25 по замеру дорожки музыки (build.mjs: music → ebur128 short-term, голос → тоже). m = {has, S: [[t, lufs]], V: [[t, lufs]], dur, fi, fo} */
-export const checkMusic = (m) => {
+export const checkMusic = (m, { noneOk = false } = {}) => {
   const e = [];
   const add = (s) => e.push({ r: 'R25', m: `R25 ${RULE_NAMES.R25}: ${s}` });
+  if (noneOk && m && !m.has) return e;   // R29: формат разрешает ролик без музыки, причина записана в сценарии
   if (!m || !m.has) { add('музыки нет — "music" в сценарии обязателен (100–120 BPM, без вокала; отзыв 18.11 22:33: «музыки почти не было слышно»)'); return e; }
   // окно short-term ebur128 — 3 с: до 3-й секунды оно не наполнено и даёт −120 LUFS (замер, не тишина)
   const a = Math.max((m.fi ?? 1) + R.R25.edge, 3.0), b = m.dur - (m.fo ?? 2) - R.R25.edge;

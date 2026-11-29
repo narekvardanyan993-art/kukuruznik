@@ -1,0 +1,36 @@
+{
+ "_about": "Каталог музыки для роликов (пункт 6 починки монтажа, 29.11). Трек берёт агент: content/remotion/music_pick.mjs по формату и настроению; без музыки — только там, где формат разрешает (music: optional). verified=true — трек прослушан/замерен и подходит под авто-выбор; verified=false — не трогать автоматически. Только без вокала. Файлы content/music/*.mp3 в git не идут (генерация — music_eleven.py, Eleven Music, платный тариф: свои ролики можно; или свободные библиотеки — тогда license и source обязательны).",
+ "tracks": {
+  "pogos-walk-110": {
+   "file": "content/music/pogos-walk-110.mp3", "beats": "content/music/pogos-walk-110.mp3.beats.json", "bpm": 110, "dur": 30,
+   "vocals": false, "energy": "mid", "moods": ["warm", "nostalgic", "calm", "folk"], "verified": true,
+   "source": "Eleven Music (music_eleven.py, промпт там же)", "license": "Eleven Music, платный тариф: свои ролики и посты"
+  },
+  "lenin-pulse-116": {
+   "file": "content/music/lenin-pulse-116.mp3", "beats": "content/music/lenin-pulse-116.mp3.beats.json", "bpm": 116, "dur": 32,
+   "vocals": false, "energy": "high", "moods": ["drive", "pulse", "tense"], "verified": true,
+   "source": "Eleven Music", "license": "Eleven Music, платный тариф: свои ролики и посты"
+  },
+  "stone-and-light": {
+   "file": "content/music/stone-and-light.mp3", "bpm": null, "dur": null, "vocals": false, "energy": "unknown", "moods": [], "verified": false,
+   "source": "Eleven Music, 13.11 (первая проба)", "license": "Eleven Music, платный тариф"
+  },
+  "stone-memory": {
+   "file": "content/music/stone-memory.mp3", "bpm": null, "dur": null, "vocals": false, "energy": "unknown", "moods": [], "verified": false,
+   "source": "Eleven Music, 13.11 (первая проба)", "license": "Eleven Music, платный тариф"
+  }
+ },
+ "formats": {
+  "01": { "music": "required", "moods": ["drive", "pulse", "warm"] },
+  "02": { "music": "required", "moods": ["drive", "tense", "warm"] },
+  "03": { "music": "optional", "moods": ["warm", "nostalgic", "calm"] },
+  "04": { "music": "required", "moods": ["warm", "pulse"] },
+  "05": { "music": "required", "moods": ["warm", "pulse"] },
+  "06": { "music": "required", "moods": ["tense", "pulse"] },
+  "07": { "music": "optional", "moods": ["calm", "nostalgic"] },
+  "08": { "music": "optional", "moods": ["calm", "nostalgic"] },
+  "09": { "music": "required", "moods": ["drive", "pulse"] },
+  "10": { "music": "required", "moods": ["pulse", "warm"] }
+ },
+ "defaults": { "db": -9, "fade_in": 0.6, "fade_out": 1.8, "duck_threshold": 0.05, "duck_ratio": 2 }
+}
