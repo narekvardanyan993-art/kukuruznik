@@ -269,5 +269,21 @@ const rhythm = (scene, mp4) => {
   say(pickMusic({ cat, format: '03' })?.t.verified === true && pickMusic({ cat, format: '07' })?.name === 'pogos-walk-110', 'выбор | только verified; формат 07 (спокойный) → pogos-walk-110', '');
 }
 
+// R30 / R31 (пункт 7, 29.11): живой фон по смысловым частям и вещички по словам — рычаги на контрольном g-r11 (сборщик --check)
+{
+  const g11 = (fn) => { const S = load('g-r11'); fn(S); return S; };
+  const has = (o, r) => new RegExp(`\\b${r}\\b`).test(o.out);
+  const ok = build(load('g-r11'));
+  say(!has(ok, 'R30') && !has(ok, 'R31') && /\[живой фон\] части: .*→.*→/.test(ok.out), 'зелёная R30/R31 | g-r11 как есть: части фона меняются, вещички по словам', (ok.out.match(/\[живой фон\].*/g) ?? []).join(' / '));
+  const off = build(g11((S) => { S.backdrop = false; }));
+  say(has(off, 'R30'), 'краснеет R30 | "backdrop": false у r11+ — фон один лист на весь ролик', (off.out.match(/R30.*/) ?? [''])[0]);
+  const same = build(g11((S) => { S.parts = [{ from_plan: 1, family: 'paper', motif: 'light' }, { from_plan: 5, family: 'paper', motif: 'light' }]; }));
+  say(has(same, 'R30') && /та же семья|семей фона|частей фона/.test(same.out), 'краснеет R30 | две части одной семьи и мотива (смены фона нет)', (same.out.match(/R30.*/) ?? [''])[0]);
+  const noProp = build(g11((S) => { S.plans.forEach((q) => { q.prop = false; }); }));
+  say(has(noProp, 'R31'), 'краснеет R31 | вещички выключены у всех планов', (noProp.out.match(/R31.*/) ?? [''])[0]);
+  const old = build(g11((S) => { S.meta.release = 'r10'; S.backdrop = false; }));
+  say(!has(old, 'R30') && !has(old, 'R31'), 'зелёная | до r11 R30/R31 не краснят старые ролики', '');
+}
+
 console.log(bad ? `\nПРОВАЛ: ${bad} из ${n}` : `\nвсе ${n} случаев как ожидалось`);
 process.exit(bad ? 1 : 0);

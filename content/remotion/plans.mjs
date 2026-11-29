@@ -449,6 +449,138 @@ const planBackgrounds = (raw, errors) => {
   return out;
 };
 
+// ---------- 29.11, пункт 7 починки монтажа «живой фон» (отзыв Нарека: «фон иногда меняется и на нём что-то движется;
+// появляются вещички, знаки, значки») ----------
+// 1) Ролик делится на смысловые части (по шагам story.steps: начало — своя часть, финал — своя, середина — куски ≥ partMin с;
+//    или руками: "parts": [{"from_plan": 1, "family": "map", "motif": "route"}, …]). У части — семья фона и мотив движения
+//    (src/parts/Backdrop.tsx). Семья — по смыслу первого плана части (SENSE → FAMILY_BY_SENSE), не как у соседа, одна семья ≤ maxShare ролика.
+//    Смена — растворение fade на стыке планов (стык уже со своим звуком плана).
+// 2) Вещички по словам: в плане с картинкой в рамке значок (Items.tsx ICONS) встаёт в момент слова голоса из словаря
+//    content/remotion/props.json (без голоса — слова текста плана), на угол рамки, вне плашки, фишки и подписей, в безопасном кадре.
+//    "prop": false — без вещички; "prop": {"icon": "pen", "word": "ստորագրեց"} — своя.
+// Проверки: R30 / R31 (rhythm.mjs) по разметке; покадрово — скорость мотивов и «фон не стоит» (audit_text.mjs, data-drift);
+// по пикселям — голый фон каждой части читается проверкой пустоты как бумага (audit_text.mjs paper-check → build_video.py --paper-check).
+// Включено у сцен с "zone" и meta.release ≥ r11 (или с "parts"); "backdrop": false — старый один лист.
+export const BACKDROP = {
+  from: 11, partMin: 4.5, fade: 0.5, maxShare: 0.5, driftMax: 30,
+  families: ['paper', 'grid', 'map', 'news', 'blur', 'fill'],
+  motifs: ['light', 'marks', 'route', 'lines', 'signs'],
+  motifOf: { paper: 'signs', grid: 'lines', map: 'route', news: 'light', blur: 'light', fill: 'marks' },
+  src: { map: ['repo:content/remotion/assets/openings/map-yerevan-center.png'], news: ['repo:content/remotion/assets/openings/newspaper-1930s.png', 'repo:content/remotion/assets/openings/newspaper-1920s.png'] },
+  tints: ['#F8EFE0', '#EDF0EE'],   // светлые: голый фон обязан читаться проверкой пустоты как бумага (build_video.py PAPER_MIN)
+};
+export const FAMILY_BY_SENSE = {
+  'вопрос': ['blur', 'map', 'fill'], 'целое': ['grid', 'blur', 'paper'], 'деталь': ['grid', 'fill'], 'части': ['grid', 'fill'],
+  'до-после': ['map', 'news', 'grid'], 'превращение': ['grid', 'blur'], 'дата': ['news', 'fill'], 'время': ['fill', 'blur'],
+  'событие': ['news', 'blur'], 'документ': ['news', 'grid'], 'место': ['map', 'grid'], 'люди': ['blur', 'fill'],
+  'слово': ['fill', 'paper'], 'сайт': ['paper', 'grid'], 'музей': ['paper', 'map'], 'панорама': ['map', 'blur'],
+};
+export const PROP = { size: 120, inset: 34, early: 0.35, tail: 1.0, keys: new Set(['push', 'iris', 'match', 'panels', 'compare', 'loupe', 'cutout', 'split', 'ticker']) };
+// словарь читает build.mjs (plans.mjs идёт и в бандл Remotion — файловой системы тут нет): setPropDict(JSON props.json)
+let PROP_DICT = [];
+export const setPropDict = (J) => { PROP_DICT = Object.entries(J?.icons ?? {}).map(([icon, stems]) => ({ icon, stems: stems.map((s) => String(s).toLowerCase()) })); };
+export const propDict = () => PROP_DICT;
+const normWord = (w) => String(w ?? '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+/** значок слова по словарю (первый по приоритету) или null */
+export const iconOf = (w) => { const s = normWord(w); if (!s) return null; return propDict().find((d) => d.stems.some((st) => s.startsWith(st)))?.icon ?? null; };
+export const releaseNum = (S) => { const m = /^r(\d+)$/i.exec(String(S.meta?.release ?? '')); return m ? +m[1] : 0; };
+export const backdropOn = (S, ZN) => S.backdrop !== false && !!ZN && (Array.isArray(S.parts) || releaseNum(S) >= BACKDROP.from);
+const hit = (a, b) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
+
+/** вещичка плана: {item, fact} или {why} — почему нет */
+const planProp = (q, P, i, n, ctx, ZN, txtBox, takenIcon) => {
+  if (q.prop === false) return { why: 'prop: false' };
+  if (i === 0 || i === n - 1) return { why: 'первый / последний план' };
+  if (!PROP.keys.has(q.key) || P.bleed || !(P.src || P.srcs || P.cut)) return { why: `приём ${q.key} без рамки` };
+  const lo = q.at + PROP.early, hi = q.at + q.dur - PROP.tail;
+  if (hi <= lo) return { why: 'план короткий' };
+  const ws = (ctx.words?.length ? ctx.words : words(q.text).map((w, k) => ({ w, t: q.at + 0.06 + k * 0.12 }))).filter((w) => w.t >= lo && w.t <= hi);
+  const want = typeof q.prop === 'object' ? q.prop : null;
+  let best = null;
+  for (const w of ws) {
+    const icon = want?.icon ? ((!want.word || normWord(w.w) === normWord(want.word)) && (want.word || iconOf(w.w)) ? want.icon : null) : iconOf(w.w);
+    if (!icon || (!want && icon === takenIcon)) continue;
+    if (!want && icon === 'calendar' && /\d/.test(String(q.chip ?? ''))) continue;   // год уже на фишке
+    const rank = want ? 0 : propDict().findIndex((d) => d.icon === icon);
+    if (!best || rank < best.rank) best = { icon, w, rank };
+  }
+  if (!best) return { why: 'в плане нет слова из словаря props.json' };
+  // место: угол рамки (значок лежит на углу фото), вне плашки текста, фишки и подписей, целиком в безопасном кадре
+  const b = P.box, R = PROP.size / 2, d = PROP.inset;
+  const x0 = ZN.crop[0] + ZN.pad, x1 = ZN.crop[1] - ZN.pad;
+  const avoid = [];
+  if (txtBox) avoid.push([txtBox[0] - 12, txtBox[1] - 12, txtBox[2] + 12, txtBox[3] + 12]);
+  const ch = frameChip(P, 99); if (ch) avoid.push([ch[0] - 12, ch[1] - 12, ch[2] + 12, ch[3] + 12]);
+  if (q.key === 'compare' && q.labels) avoid.push(P.p.labels_in ? [b[0], b[1], b[2], b[1] + 90] : [b[0], b[3], b[2], b[3] + 90]);
+  if (q.key === 'split' && q.labels) avoid.push([b[0], b[1], b[2], b[3]]);
+  const cand = [[b[2] - d, b[1] + d], [b[0] + d, b[3] - d], [b[2] - d, b[3] - d], [b[0] + d, b[1] + d]];
+  for (const [cx, cy0] of cand) for (let dy = 0; dy <= 240; dy += 20) {
+    const cy = cy0 < (b[1] + b[3]) / 2 ? cy0 + dy : cy0 - dy;
+    const r = [cx - R, cy - R, cx + R, cy + R];
+    const right = r[3] > ZN.rail.y0 && r[1] < ZN.rail.y1 ? Math.min(x1, ZN.rail.x) : x1;
+    if (r[0] < x0 || r[2] > right || r[1] < ZN.top || r[3] > ZN.bottom || avoid.some((a) => hit(a, r))) continue;
+    const t = +best.w.t.toFixed(3);
+    const item = { kind: 'icon', id: `${P.id}-prop`, at: t, dur: +(q.at + q.dur - t - 0.02).toFixed(3), x: cx, y: cy, rot: i % 2 ? 8 : -8, size: PROP.size, name: best.icon };
+    return { item, fact: { icon: best.icon, word: best.w.w, t, rect: r.map(Math.round), own: !!want } };
+  }
+  return { why: `значку «${best.icon}» нет места у углов рамки` };
+};
+
+/** части фона по плану ролика: [{from, to, family, motif, src, tint, fade, first, last, seed, plans: [a, b]}] */
+const planBackdrop = (S, raw, plans, ctx, errors) => {
+  const n = raw.length, rel = releaseNum(S);
+  if (!n) return [];
+  const end = (k) => raw[k].at + raw[k].dur;
+  let cuts;   // индексы первых планов частей
+  if (Array.isArray(S.parts)) {
+    cuts = S.parts.map((p) => (p.from_plan ?? 1) - 1);
+    if (cuts[0] !== 0 || cuts.some((c, k) => k && c <= cuts[k - 1]) || cuts.some((c) => c >= n)) { errors.push(`parts: from_plan — по возрастанию, первая часть с плана 1, планов ${n}`); cuts = [0]; }
+  } else {
+    const steps = S.story?.steps ?? [];
+    const stepOf = (k) => { const t = raw[k].at + 0.05; const j = steps.findIndex((s) => t >= s.at && t < s.at + s.dur); return j < 0 ? k : j; };
+    const seg = [];
+    for (let k = 0; k < n; k++) if (!k || stepOf(k) !== stepOf(k - 1) || !steps.length) seg.push(k);
+    cuts = [0];
+    const lastSeg = seg.length > 1 ? seg[seg.length - 1] : n;
+    let start = seg.length > 1 ? seg[1] : n;
+    for (const s of seg.slice(2)) {
+      if (s > lastSeg) break;
+      if (raw[s].at - raw[start].at >= BACKDROP.partMin) { cuts.push(start); start = s; }
+    }
+    if (start < n && start < lastSeg) {
+      if (raw[lastSeg - 1] && end(lastSeg - 1) - raw[start].at >= BACKDROP.partMin * 0.6 || cuts.length === 1) cuts.push(start);
+    }
+    if (lastSeg < n) cuts.push(lastSeg);
+    cuts = [...new Set(cuts)].sort((a, b) => a - b);
+  }
+  const total = end(n - 1), used = {};
+  const rot = BACKDROP.families.map((_, k) => BACKDROP.families[(k + rel) % BACKDROP.families.length]);
+  const out = [];
+  cuts.forEach((a, k) => {
+    const b = (cuts[k + 1] ?? n) - 1, from = raw[a].at, to = end(b), len = to - from;
+    const own = Array.isArray(S.parts) ? S.parts[k] : null;
+    const prev = out[out.length - 1];
+    const photo = plans.slice(a, b + 1).map((P) => P && (P.src?.kind === 'image' ? P.src : P.srcs?.find((x) => x?.kind === 'image'))).find(Boolean);
+    const ok = (f) => f && BACKDROP.families.includes(f) && f !== prev?.family && (f !== 'blur' || !!photo) && ((used[f] ?? 0) + len) <= BACKDROP.maxShare * total + 1e-6;
+    let fam = own?.family;
+    if (fam !== undefined && !BACKDROP.families.includes(fam)) { errors.push(`parts ${k + 1}: семья «${fam}» — есть: ${BACKDROP.families.join(', ')}`); fam = undefined; }
+    if (fam === 'blur' && !photo) { errors.push(`parts ${k + 1}: семья blur — в части нет фото (картинки) для размытия`); fam = undefined; }
+    if (!fam) {
+      const sense = parseWhy(raw[a].why)?.sense;
+      fam = [...(FAMILY_BY_SENSE[sense] ?? []), ...rot].find(ok) ?? rot.find((f) => f !== prev?.family && f !== 'blur') ?? 'paper';
+    }
+    used[fam] = (used[fam] ?? 0) + len;
+    let motif = own?.motif;
+    if (motif !== undefined && !BACKDROP.motifs.includes(motif)) { errors.push(`parts ${k + 1}: мотив «${motif}» — есть: ${BACKDROP.motifs.join(', ')}`); motif = undefined; }
+    if (!motif) { motif = BACKDROP.motifOf[fam]; if (motif === prev?.motif) motif = BACKDROP.motifs[(BACKDROP.motifs.indexOf(motif) + 1) % BACKDROP.motifs.length]; }
+    const srcList = BACKDROP.src[fam];
+    const img = fam === 'blur' ? photo : srcList ? ctx.img(srcList[out.filter((p) => p.family === fam).length % srcList.length]) : null;
+    out.push({ from: +from.toFixed(4), to: +to.toFixed(4), family: fam, motif, src: img?.path, tint: fam === 'fill' ? BACKDROP.tints[out.filter((p) => p.family === 'fill').length % 2] : undefined,
+      fade: BACKDROP.fade, first: k === 0, last: k === cuts.length - 1, seed: rel * 7 + k + 1, plans: [a + 1, b + 1] });
+  });
+  return out;
+};
+
 /**
  * @param S сценарий; ctx: {img(spec) → {path,w,h,kind,frames,fps,look}, warn(msg), fps, onsets?: [t…] (слова голоса, для «snap»)}
  * @returns {plans, events, facts, zoneItems, zoneCards, errors}
@@ -483,6 +615,8 @@ export const compilePlans = (S, ctx) => {
   const plans = [], events = [], facts = [], zoneItems = [], zoneCards = [];
   const bgs = planBackgrounds(raw, errors);
   const ZN = (() => { try { return zoneOf(S); } catch { return null; } })();
+  const LIVE = backdropOn(S, ZN), props = [];   // пункт 7: живой фон и вещички по словам
+  let lastIcon = null;
   raw.forEach((q, i) => {
     const K = KEYS[q.key];
     const name = `план ${i + 1} (${q.key})`;
@@ -659,6 +793,12 @@ export const compilePlans = (S, ctx) => {
       particles: q.particles ?? (!P.bleed),
     };
     if (q.label) zoneItems.push({ kind: 'caption', id: `${P.id}-label`, at: q.at, text: q.label, box: [150, 300, 150 + String(q.label).length * 32 + 40, 345] });
+    // пункт 7: вещичка по слову (planProp)
+    let propFact = null, propWhy = null;
+    if (LIVE) {
+      const pr = planProp(q, P, i, n, ctx, ZN, txt?.box, lastIcon);
+      if (pr.item) { props.push(pr.item); zoneItems.push(pr.item); propFact = pr.fact; lastIcon = pr.fact.icon; } else propWhy = pr.why;
+    }
     // чёткость: источник растянут сильнее ×1,15 там, где картинка СТОИТ (на пролёте мыло не видно, §4 push)
     const holdZ = Math.max(...cam.filter((k, j) => !(q.key === 'push' && (q.dir ?? 'out') === 'out' && j === 0)).map((k) => +k[3]));
     for (const [f, I] of [['src', P.src], ['src2', P.src2]]) if (I && I.w && !(f === 'src' && (q.key === 'slam' || q.key === 'gather'))) {   // фон slam / gather размыт — мыло не видно
@@ -680,6 +820,7 @@ export const compilePlans = (S, ctx) => {
     }
     if (P.tout.type !== 'cut') V(q.dur - P.tout.dur, P.tout.type === 'zoom' ? 'move' : 'out', `уход «${P.tout.type}»`);
     if (q.chip) V(q.chip_at ?? 0.35, 'in', 'фишка-подпись');
+    if (propFact) V(propFact.t - q.at, 'in', `вещичка «${propFact.icon}» на слово «${propFact.word}»`);
     if (q.logo) V(q.logo_at ?? 0.5, 'in', 'знак музея');
     switch (q.key) {
       case 'slam': if (txt) { const a = txt.words.find((w) => w.acc); if (a && a.at > 0.15) V(a.at, 'inner', `слово «${a.s}»`); } break;
@@ -793,7 +934,7 @@ export const compilePlans = (S, ctx) => {
       v3: true, why: q.why ?? null, whyP: why, word: q.word ?? null, cutLayer: !!P.cut, pan: panFact, edge, zmin: Number.isFinite(zmin) ? zmin : null, vis: vis.map((v) => ({ ...v, t: +(q.at + v.dt).toFixed(3) })),
       fill, live0, i, key: q.key, at: q.at, dur: q.dur, end: q.at + q.dur, tin: P.tin, tout: P.tout, tod: !!q.tod, layers, static: staticCenter,
       pics, framed: pics === 0 || (!P.bleed && !picOnBg && P.frame.mat >= MAT), bleed: P.bleed && pics > 0, picOnBg, moves, inner, openFull,
-      src: q.src ?? null, src2: q.src2 ?? null,
+      src: q.src ?? null, src2: q.src2 ?? null, prop: propFact, propWhy,
       // R28 (пункт 5): что читать на экране — текст плана (у type — набираемое) и фишка; слово-акцент задерживает план
       read: { words: readWords(q.text ?? '') + readWords(q.chip ?? '') + (q.key === 'type' ? readWords(q.typed ?? '') : 0), accent: !!txt && accentsOf(q.text) > 0 },
       screenCam: q.key === 'screen' && pan + zoomRange > 0.02,
@@ -806,5 +947,6 @@ export const compilePlans = (S, ctx) => {
     const nx = plans[k + 1];
     P.vis = nx ? +(nx.at + (nx.tin.type === 'cut' ? 0 : nx.tin.dur) + 0.001).toFixed(4) : total + 1;
   });
-  return { plans, events, facts, zoneItems, zoneCards, errors, total, bgs };
+  const backdrop = LIVE ? { parts: planBackdrop(S, raw, raw.map((_, k) => plans.find((P) => P.i === k)), ctx, errors), props, release: releaseNum(S), words: (ctx.words ?? []).length } : null;
+  return { plans, events, facts, zoneItems, zoneCards, errors, total, bgs, backdrop, props };
 };

@@ -584,11 +584,40 @@ def t_motion_publish():
     f = d / 'g-r97-textaudit.json'
     f.write_text(json.dumps({'verdict': 'green', 'frame_checked': 2, 'groups': []}), encoding='utf-8')
     has(bv.text_publish_errors(mp4), 'движение фото не проверено')
-    f.write_text(json.dumps({'verdict': 'green', 'frame_checked': 2, 'motion_checked': 4, 'groups': []}), encoding='utf-8')
+    # с пункта 7 (29.11) зелёный r11+ — ещё и с проверкой живого фона (метка + зелёный bgcheck)
+    f.write_text(json.dumps({'verdict': 'green', 'frame_checked': 2, 'motion_checked': 4, 'backdrop_checked': 7, 'groups': []}), encoding='utf-8')
+    (d / 'g-r97-bgcheck.json').write_text(json.dumps({'verdict': 'green', 'stills': [], 'errors': []}), encoding='utf-8')
     assert bv.text_publish_errors(mp4) == []
     f.write_text(json.dumps({'verdict': 'red', 'frame_checked': 2, 'motion_checked': 4, 'groups': [
         {'k': 'motion-pan-x', 'what': 'движение: проезд вбок внутри рамки', 's': 'plan3 · c_now_2012.jpg', 'from': 7.6, 'to': 9.2, 'over': 132}]}), encoding='utf-8')
     has(bv.text_publish_errors(mp4), 'движение фото: движение: проезд вбок')
+    # старые ролики (до r11) без метки — как раньше
+    old = d / 'g-r10.mp4'; old.write_bytes(b'mp4')
+    (d / 'g-r10-textaudit.json').write_text(json.dumps({'verdict': 'green', 'groups': []}), encoding='utf-8')
+    assert bv.text_publish_errors(old) == []
+
+
+def t_backdrop_publish():
+    """Пункт 7 починки монтажа (29.11): --publish-check у r11+ — без backdrop_checked ≥ 7, без bgcheck или с красным «фон как бумага» — стоп."""
+    d = TMP / 'pubb'; d.mkdir(exist_ok=True)
+    mp4 = d / 'g-r96.mp4'; mp4.write_bytes(b'mp4')
+    f = d / 'g-r96-textaudit.json'
+    ok = {'verdict': 'green', 'frame_checked': 2, 'motion_checked': 4, 'groups': []}
+    f.write_text(json.dumps(ok), encoding='utf-8')
+    has(bv.text_publish_errors(mp4), 'живой фон не проверен')
+    f.write_text(json.dumps(dict(ok, backdrop_checked=7)), encoding='utf-8')
+    has(bv.text_publish_errors(mp4), 'bgcheck')
+    bg = d / 'g-r96-bgcheck.json'
+    bg.write_text(json.dumps({'verdict': 'red', 'errors': ['фон как бумага: fill/marks на 19.4 с — 41 %']}), encoding='utf-8')
+    has(bv.text_publish_errors(mp4), 'фон как бумага')
+    bg.write_text(json.dumps({'verdict': 'green', 'errors': []}), encoding='utf-8')
+    assert bv.text_publish_errors(mp4) == []
+    # классификатор «бумага» — тот же, что у пустоты: ровная бумага ≈ 1, тёмная заливка ≈ 0
+    from PIL import Image
+    for col, want in (((239, 226, 198), lambda v: v > 0.95), ((120, 90, 60), lambda v: v < 0.05)):
+        p = d / f'bg-{col[0]}.png'; Image.new('RGB', (1080, 1920), col).save(p)
+        v = bv.paper_share(p)
+        assert want(v), (col, v)
     # старые ролики (до r11) без метки — как раньше
     old = d / 'g-r10.mp4'; old.write_bytes(b'mp4')
     (d / 'g-r10-textaudit.json').write_text(json.dumps({'verdict': 'green', 'groups': []}), encoding='utf-8')

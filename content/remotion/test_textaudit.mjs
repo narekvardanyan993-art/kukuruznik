@@ -48,6 +48,31 @@ for (const [fault, k, what] of [['pan', 'motion-pan-x', 'проезд вбок �
   t(r.res?.verdict === 'red' && r.res.groups.some((x) => x.k === k), `${what} — красная (${k})`, r.res ? r.res.groups.filter((x) => x.k.startsWith('motion')).slice(0, 2).map((x) => `${x.what} «${x.s}» ${x.from}–${x.to}`).join('; ') : r.err);
 }
 t(g.res?.motion_checked === 4, 'отчёт помечен motion_checked: 4 (publish-check у r11+ без метки — стоп)');
-console.log(fail ? `ПРОВАЛ: ${fail}` : 'все проверки текста, рамок и движения: красные там, где надо, зелёные там, где надо');
+// пункт 7 починки монтажа (29.11): живой фон. Рычаг `fault` у частей фона: 'fast' — мотив ×5 быстрее, 'still' — мотив стоит;
+// 'dark' — заливка тёмной бумагой: голый фон обязан перестать читаться проверкой пустоты как бумага (build_video.py paper_share)
+if (base.backdrop?.parts?.length) {
+  const withBg = (fn) => { const p = JSON.parse(JSON.stringify(base)); p.backdrop.parts.forEach(fn); return p; };
+  for (const [fault, k, what] of [['fast', 'backdrop-fast', 'мотив фона ×5 быстрее потолка'], ['still', 'backdrop-still', 'фон стоит (мотивы без движения)']]) {
+    const r = run(`bg-${fault}`, withBg((b) => { b.fault = fault; }));
+    t(r.res?.verdict === 'red' && r.res.groups.some((x) => x.k === k), `${what} — красная (${k})`, r.res ? r.res.groups.filter((x) => x.k.startsWith('backdrop')).slice(0, 2).map((x) => `${x.what} «${x.s}» ${x.from}–${x.to}`).join('; ') : r.err);
+  }
+  t(g.res?.backdrop_checked === 7, 'отчёт помечен backdrop_checked: 7 (publish-check у r11+ без метки — стоп)');
+  // «фон как бумага»: зелёный фон ≥ PAPER_MIN, тёмная заливка — ниже (тот же классификатор, что проверка пустоты по mp4)
+  const share = (props, tag) => {
+    const f = path.join(tmp, `${tag}.json`), dir = path.join(tmp, `${tag}-bg`);
+    fs.writeFileSync(f, JSON.stringify(props));
+    spawnSync('node', [path.join(HERE, 'audit_text.mjs'), f, '--every', '600', '--out', path.join(tmp, `${tag}-out.json`), '--bg-out', dir], { encoding: 'utf8', maxBuffer: 1 << 26 });
+    const res = JSON.parse(fs.readFileSync(path.join(tmp, `${tag}-out.json`), 'utf8'));
+    const py = `import sys,json;sys.path.insert(0,'tools');import build_video as bv;print(json.dumps([bv.paper_share(s['file']) for s in json.load(open(sys.argv[1]))['backdrop']['stills']]))`;
+    const r = spawnSync('python3', ['-c', py, path.join(tmp, `${tag}-out.json`)], { encoding: 'utf8', cwd: path.resolve(HERE, '../..') });
+    try { return { v: JSON.parse(r.stdout), n: res.backdrop.stills.length }; } catch { return { v: [], err: r.stderr.slice(-300) }; }
+  };
+  const PMIN = 0.9;   // = build_video.py PAPER_MIN
+  const pg = share(base, 'paper-green');
+  t(pg.v.length > 0 && pg.v.every((v) => v >= PMIN), `голый фон каждой части и стыка — бумага ≥ ${PMIN * 100} %`, pg.err ?? pg.v.map((v) => Math.round(v * 100)).join(', '));
+  const pd = share(withBg((b) => { b.family = 'fill'; b.tint = '#B48A5A'; }), 'paper-dark');
+  t(pd.v.length > 0 && pd.v.some((v) => v < PMIN), 'тёмная заливка фона — «бумага» ниже порога (проверка пустоты её бы не узнала)', pd.err ?? pd.v.map((v) => Math.round(v * 100)).join(', '));
+}
+console.log(fail ? `ПРОВАЛ: ${fail}` : 'все проверки текста, рамок, движения и живого фона: красные там, где надо, зелёные там, где надо');
 fs.rmSync(tmp, { recursive: true, force: true });
 process.exit(fail ? 1 : 0);

@@ -68,6 +68,14 @@ export const R = {
   // Звуки событий (капли, щелчки, бумага) — R19/R23 (v3c): на каждое появление/уход/движение, мягкие, тише голоса. Громкость ролика — −14 LUFS (build.mjs).
   // Работает у сцен с meta.format и meta.release ≥ from (r11+).
   R29: { from: 11, whyWords: 3 },
+  // R30 (29.11, пункт 7 починки монтажа «живой фон», отзыв Нарека «фон иногда меняется и на нём что-то движется»): ролик делится на смысловые
+  // части (plans.mjs planBackdrop), у части — семья фона и мотив движения (src/parts/Backdrop.tsx). Частей ≥ parts (ролик ≥ long с — partsLong),
+  // семей ≥ families (≥ long с — familiesLong), одна семья ≤ maxShare длины, соседние части — разные семья и мотив, часть ≥ minPart с (без мелькания).
+  // R31: вещички по словам — значок на слово голоса из словаря props.json, ≥ 1 на perSec с речи (без голоса — на perSecMute с ролика), вне плашки текста.
+  // Покадрово (audit_text.mjs): мотив не быстрее BACKDROP.driftMax px/с и фон не стоит дольше 3 с; по пикселям — голый фон читается как бумага.
+  // Работают у сцен с "zone" и meta.release ≥ from (r11+); "backdrop": false у них запрещён.
+  R30: { from: 11, parts: 3, partsLong: 4, families: 2, familiesLong: 3, long: 20, maxShare: 0.5, minPart: 2.0 },
+  R31: { from: 11, perSec: 6, perSecMute: 8 },
   R28: {
     base: 0.6, perWord: 0.28, accent: 0.3, from: 11, minPlans: 6,
     profiles: {
@@ -90,6 +98,7 @@ export const RULE_NAMES = {
   R21: 'край картинки в кадре', R22: 'смысл приёма (why)', R23: 'мягкий звук (без свиста)',
   R24: 'предмет целиком (не режется маской)', R25: 'музыка слышна весь ролик', R26: 'план привязан к слову голоса',
   R27: 'кадр заполнен (картинка крупно)', R28: 'темп (время прочитать, профиль формата)', R29: 'музыка из каталога или осознанно без неё',
+  R30: 'живой фон (части, семьи, мотивы)', R31: 'вещички по словам',
 };
 const normW = (s) => String(s ?? '').toLowerCase().replace(/[*«»"“”՝,։.!?՞՛:;()\-–—]/g, ' ').replace(/\s+/g, ' ').trim();
 
@@ -511,4 +520,47 @@ export const checkMotionRules = (m) => {
 export const summary = (errs) => {
   const rs = [...new Set(errs.map((x) => x.r))].sort((a, b) => +a.slice(1) - +b.slice(1));
   return { rules: rs, lines: errs.map((x) => x.m) };
+};
+
+// ---------- R30 / R31 (пункт 7 починки монтажа, 29.11): живой фон и вещички по словам ----------
+// live: {release, zone, optOut, backdrop: PL.backdrop | null}; facts — планы (prop, propWhy, text); voice — разбор голоса (speech).
+export const checkBackdrop = ({ live, facts, dur, voice = null }) => {
+  const e = [];
+  if (!live || !live.zone || !(live.release >= R.R30.from)) return e;
+  const add = (r, m) => e.push({ r, m: `${r} ${RULE_NAMES[r]}: ${m}` });
+  if (live.optOut) { add('R30', '"backdrop": false — с r11 фон обязан жить (части, семьи, мотивы); убрать ключ'); return e; }
+  const B = live.backdrop;
+  if (!B) { add('R30', 'живого фона нет (plans.mjs planBackdrop не включился)'); return e; }
+  const P = B.parts ?? [], C = R.R30, long = dur >= C.long;
+  const needP = long ? C.partsLong : C.parts, needF = long ? C.familiesLong : C.families;
+  if (P.length < needP) add('R30', `частей фона ${P.length} < ${needP}${long ? ` (ролик ≥ ${C.long} с)` : ''} — фон должен меняться по смыслу (story.steps или "parts")`);
+  const fams = [...new Set(P.map((p) => p.family))];
+  if (fams.length < needF) add('R30', `семей фона ${fams.length} (${fams.join(', ')}) < ${needF}`);
+  const share = {};
+  for (const p of P) share[p.family] = (share[p.family] ?? 0) + (p.to - p.from);
+  for (const [f, v] of Object.entries(share)) if (v > C.maxShare * dur + 0.05) add('R30', `семья «${f}» — ${f2(v)} с из ${f2(dur)} (> ${Math.round(C.maxShare * 100)} %)`);
+  P.forEach((p, k) => {
+    const nm = `часть ${k + 1} (планы ${p.plans?.join('–')}, ${f2(p.from)}–${f2(p.to)} с, ${p.family}/${p.motif})`;
+    if (!p.motif) add('R30', `${nm}: нет мотива движения`);
+    if (['map', 'news', 'blur'].includes(p.family) && !p.src) add('R30', `${nm}: у семьи ${p.family} нет картинки`);
+    if (p.to - p.from < C.minPart - 1e-6) add('R30', `${nm}: короче ${f2(C.minPart)} с — мелькание`);
+    if (k && P[k - 1].family === p.family) add('R30', `${nm}: та же семья, что у части ${k} — это не смена фона`);
+    if (k && P[k - 1].motif === p.motif) add('R30', `${nm}: тот же мотив, что у части ${k}`);
+  });
+  // R31
+  const props = facts.filter((f) => f.prop);
+  const sp = voice?.speech ?? [];
+  const talk = sp.length ? sp[sp.length - 1][1] - sp[0][0] : 0;
+  const need = talk > 0 ? Math.ceil(talk / R.R31.perSec) : Math.ceil(dur / R.R31.perSecMute);
+  if (props.length < need) {
+    const why = facts.filter((f) => !f.prop && f.propWhy).map((f) => `план ${f.i + 1} (${f.key}): ${f.propWhy}`).join('; ');
+    add('R31', `вещичек ${props.length} < ${need} (${talk > 0 ? `≥ 1 на ${R.R31.perSec} с речи, речи ${f2(talk)} с` : `без голоса ≥ 1 на ${R.R31.perSecMute} с`}) — слово из content/remotion/props.json в плане с рамкой или "prop": {"icon", "word"}${why ? `; без вещички: ${why}` : ''}`);
+  }
+  for (const f of props) {
+    const p = f.prop, nm = `план ${f.i + 1} (${f.key}): вещичка «${p.icon}» на «${p.word}»`;
+    if (p.t < f.at - 1e-6 || p.t > f.end + 1e-6) add('R31', `${nm} на ${f2(p.t)} с — вне плана ${f2(f.at)}–${f2(f.end)} с`);
+    const tb = f.text?.box;
+    if (tb && p.rect && p.rect[0] < tb[2] && p.rect[2] > tb[0] && p.rect[1] < tb[3] && p.rect[3] > tb[1]) add('R31', `${nm}: лежит на плашке текста`);
+  }
+  return e;
 };

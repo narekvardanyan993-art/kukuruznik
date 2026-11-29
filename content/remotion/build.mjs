@@ -17,9 +17,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkStory, checkZone, words as storyWords, zoneOf } from './zone.mjs';
-import { compilePlans } from './plans.mjs';
+import { compilePlans, setPropDict } from './plans.mjs';
 import { loadCatalog, resolveMusic } from './music_pick.mjs';
-import { R, checkMusicChoice, checkMusic, checkV3dRules, checkMotionRules, checkPlanRules, checkSoftSounds, checkSoundRules, checkSoundScheme, checkVoiceEcho, checkVoiceRules, legacyFacts, measureMotion, summary } from './rhythm.mjs';
+import { R, checkBackdrop, checkMusicChoice, checkMusic, checkV3dRules, checkMotionRules, checkPlanRules, checkSoftSounds, checkSoundRules, checkSoundScheme, checkVoiceEcho, checkVoiceRules, legacyFacts, measureMotion, summary } from './rhythm.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, '../..');
@@ -389,6 +389,7 @@ const analyzeVoice = () => {
   // слова из ElevenLabs with-timestamps (если положили рядом) — вместо кусков речи
   const wf = path.join(VOD, `${name}-words.json`);
   let wordSrc = 'mp3-паузы';
+  const wordList = [];   // пункт 7: слова голоса со временем на шкале ролика — вещички по словам (plans.mjs planProp)
   if (fs.existsSync(wf) && phrases.length === 1) {
     try {
       const J = JSON.parse(fs.readFileSync(wf, 'utf8'));
@@ -399,6 +400,7 @@ const analyzeVoice = () => {
       if (st.length) { onsets.length = 0; st.forEach((x) => onsets.push(+toT(rep[0], x).toFixed(3))); wordSrc = 'with-timestamps'; }
       // концы фраз (слово с . ։ ? ! …) — по словам ElevenLabs, не по тишине mp3: хвост слова в −35 дБ тише порога (R11: конец вопроса)
       if (J.words) J.words.forEach((w) => { if (/[։.!?…]$/.test(w.w)) phraseEnds.push(+toT(rep[0], w.end).toFixed(3)); });
+      if (J.words) J.words.forEach((w) => wordList.push({ w: w.w, t: +toT(rep[0], w.start).toFixed(3) }));
     } catch (e) { warn(`голос: ${path.relative(REPO, wf)} не читается — слова по паузам mp3`); }
   }
   const gaps = [];
@@ -410,7 +412,7 @@ const analyzeVoice = () => {
   const src = [...new Set(phrases.map((p) => p.file))];
   const json = { name, voice: src.map((f) => path.relative(REPO, f)), split: whole ? 'whole' : many.length ? 'files' : cfg.cuts ? 'cuts' : 'auto', words_from: wordSrc,
     phrases: rep, first: onsets[0] ?? null, phraseEnds, speech, onsets, silences_inside: inside, gaps };
-  return { has: true, phrases, rep, src, json, first: onsets[0] ?? null, onsets, speech, phraseEnds };
+  return { has: true, phrases, rep, src, json, first: onsets[0] ?? null, onsets, speech, phraseEnds, words: wordList };
 };
 const VOICE = CHECK && !V3 ? { has: false, json: null, onsets: [] } : analyzeVoice();
 
@@ -443,8 +445,13 @@ if (V3) {
     if (o.under) { r.under = img(o.under); r.blend = o.blend ?? 'screen'; }   // слой станка (снег — белое на чёрном) поверх подложки
     return (imgCache[key] = r);
   };
-  PL = compilePlans(S, { img, warn, fps, onsets: VOICE.onsets ?? [], speech: VOICE.speech ?? [], crop: Z?.crop ?? [97, 983] });   // speech — звуки под голосом тише (v3c); crop — видимая ширина TikTok (R21)
+  setPropDict(JSON.parse(fs.readFileSync(path.join(HERE, 'props.json'), 'utf8')));   // пункт 7: словарь вещичек по словам
+  PL = compilePlans(S, { img, warn, fps, onsets: VOICE.onsets ?? [], speech: VOICE.speech ?? [], words: VOICE.words ?? [], crop: Z?.crop ?? [97, 983] });   // speech — звуки под голосом тише (v3c); crop — видимая ширина TikTok (R21)
   if (S.dur && Math.abs(S.dur - PL.total) > 0.011) PL.errors.push(`планы кончаются на ${PL.total} с, ролик — ${S.dur} с`);
+  if (PL.backdrop) {
+    console.error(`[живой фон] части: ${PL.backdrop.parts.map((p) => `${p.plans.join('–')} ${p.family}/${p.motif}`).join(' → ')}`);
+    console.error(`[живой фон] вещички: ${PL.facts.map((f) => f.prop ? `${f.i + 1}:${f.prop.icon}«${f.prop.word}»@${f.prop.t}` : f.propWhy ? `${f.i + 1}:— ${f.propWhy}` : '').filter(Boolean).join(' · ')}`);
+  }
 }
 
 // шрифты: сценарий (сайт) + бренд роликов v3 — второй шрифт Noto Sans Armenian (fonts/, OFL)
@@ -470,6 +477,7 @@ const props = {
   bg: { paper: S.bg?.paper ? publish(resolveSrc(S.bg.paper)) : '', grid: S.bg?.grid ?? 60 },
   fonts: fontList, cards, items, shakes, showSafe: flag('--still') || flag('--safe'),
   ...(PL ? { plans: PL.plans, bgs: PL.bgs } : {}),
+  ...(PL?.backdrop ? { backdrop: { parts: PL.backdrop.parts }, props: PL.props } : {}),
   ...(Z ? { zone: Z } : {}),
 };
 
@@ -639,6 +647,7 @@ const rErr = [
   ...checkPlanRules({ facts, dur, events: ev, voice: VOICE.has ? VOICE : null, steps: STEPS, noVoice: S.voice === 'none', tempo: S.meta?.format !== undefined ? { format: S.meta.format, release: +String(S.meta.release ?? '').replace(/\D/g, '') } : null }),
   ...(V3D ? checkV3dRules({ facts, voice: VOICE.has ? VOICE : null, steps: STEPS }) : []),
   ...(V3D ? MUSIC_CHOICE.err : []),
+  ...(PL ? checkBackdrop({ live: { release: +String(S.meta?.release ?? '').replace(/\D/g, ''), zone: !!Z, optOut: S.backdrop === false, backdrop: PL.backdrop }, facts, dur, voice: VOICE.has ? VOICE : null }) : []),
   ...(PL ? checkSoundScheme(facts, ev) : []),
   ...(PL ? checkSoftSounds(ev, sfxProbe) : []),
   ...checkVoiceRules(VOICE.json, { noVoice: S.voice === 'none' }),
@@ -716,18 +725,20 @@ if (flag('--still')) {
 // (код 1, как ритм v3); --draft — предупреждения. Отчёт — content/out/<имя>-textaudit.json (его читает --publish-check). Только проверка: --text-audit.
 if (!flag('--audio-only') || flag('--text-audit')) {
   const ta = path.join(OUT, `${name}-textaudit.json`);
-  const args = [path.join(HERE, 'audit_text.mjs'), propsFile, '--out', ta, ...(browser ? ['--browser', browser] : []), ...(opt('--audit-every') ? ['--every', opt('--audit-every')] : [])];
+  // пункт 7 (29.11): кадры голого живого фона → .props/<имя>-bg/ (проверка «фон читается как бумага» — build_video.py --paper-check, потом папка убирается)
+  const args = [path.join(HERE, 'audit_text.mjs'), propsFile, '--out', ta, ...(PL?.backdrop ? ['--bg-out', path.join(HERE, '.props', `${name}-bg`)] : []), ...(browser ? ['--browser', browser] : []), ...(opt('--audit-every') ? ['--every', opt('--audit-every')] : [])];
   log('текст в кадре (покадрово, DOM браузера)…');
   const r = spawnSync('node', args, { encoding: 'utf8', maxBuffer: 1 << 26 });
   let res = null;
   try { res = JSON.parse(fs.readFileSync(ta, 'utf8')); } catch { res = null; }
   if (r.status === 2 || !res) { console.error(`ОШИБКА: проверка текста не отработала: ${String(r.stderr).trim().split('\n').slice(-3).join(' | ')}`); process.exit(1); }
-  if (res.verdict === 'green') log(`текст в кадре: зелёная — ${res.frames} кадров, ни одна буква не вылезает за плашку, рамку и безопасный кадр; рамки и уголки по краю фото, без щелей и квадратных углов; движение фото без проезда вбок, рывков и выше потолка скорости`);
+  if (res.verdict === 'green') log(`текст в кадре: зелёная — ${res.frames} кадров, ни одна буква не вылезает за плашку, рамку и безопасный кадр; рамки и уголки по краю фото, без щелей и квадратных углов; движение фото без проезда вбок, рывков и выше потолка скорости${res.backdrop_checked ? '; живой фон движется и не быстрее потолка' : ''}`);
   else {
     const isFr = (g) => /^(frame|corner)/.test(g.k);   // пункт 2 починки (28.11): рамки и уголки идут тем же отчётом
     const isMo = (g) => /^motion/.test(g.k);           // пункт 4 починки (29.11): движение фото — тем же отчётом
-    const lines = res.groups.map((g) => `${g.what}: «${g.s}» с ${g.from} по ${g.to} с, на ${g.over}${isMo(g) ? '' : ' px'} — ${isMo(g) ? 'править правило движения шаблона (plans.mjs tameCam / MOTION), не порог' : isFr(g) ? 'править шаблон (brand.tsx Corners / Plans.tsx Mat), не порог' : 'плашка/окно tpos меньше, фраза короче или рамку ниже'}`);
-    if (V3 && !DRAFT) { console.log('ОШИБКА СБОРКИ (текст, рамки, уголки и движение фото в кадре, пункты 1, 2, 4 починки монтажа):\n- ' + lines.join('\n- ')); process.exit(1); }
+    const isBg = (g) => /^backdrop/.test(g.k);         // пункт 7 починки (29.11): живой фон — тем же отчётом
+    const lines = res.groups.map((g) => `${g.what}: «${g.s}» с ${g.from} по ${g.to} с, на ${g.over}${isMo(g) || isBg(g) ? '' : ' px'} — ${isBg(g) ? 'править мотив фона (src/parts/Backdrop.tsx), не порог' : isMo(g) ? 'править правило движения шаблона (plans.mjs tameCam / MOTION), не порог' : isFr(g) ? 'править шаблон (brand.tsx Corners / Plans.tsx Mat), не порог' : 'плашка/окно tpos меньше, фраза короче или рамку ниже'}`);
+    if (V3 && !DRAFT) { console.log('ОШИБКА СБОРКИ (текст, рамки, уголки, движение фото и живой фон в кадре, пункты 1, 2, 4, 7 починки монтажа):\n- ' + lines.join('\n- ')); process.exit(1); }
     for (const l of lines) warn(`текст: ${l}`);
   }
   if (flag('--text-audit')) process.exit(res.verdict === 'green' || DRAFT ? 0 : 1);

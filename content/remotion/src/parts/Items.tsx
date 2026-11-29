@@ -12,7 +12,7 @@ export type ItemP = {
   id: string; at: number; dur: number; x: number; y: number; rot: number; size: number;
   on?: string;               // id карточки: элемент едет вместе с ней (x, y — доли карточки)
   words?: Word[]; variant?: 'tag' | 'label' | 'big';
-  name?: 'moon' | 'flake' | 'bulb' | 'sun' | 'sunset' | 'tilt';
+  name?: 'moon' | 'flake' | 'bulb' | 'sun' | 'sunset' | 'tilt' | 'pin' | 'pen' | 'people' | 'film' | 'calendar' | 'cross' | 'check' | 'doc' | 'hourglass';
   mag?: number;              // loupe: во сколько раз крупнее
   top?: string; mid?: string; bottom?: string;
   from?: string; to?: string; tick?: number; label?: string;
@@ -207,6 +207,61 @@ const ICONS: Record<string, (k: number) => React.ReactNode> = {
       <path d="M14.6 21.4h2.4" transform="rotate(-14 16 16)" />
       <path d="M6.5 11.5a11 11 0 0 0 0 9" /><path d="M5 18.6l1.5 2 2-1.2" />
       <path d="M25.5 20.5a11 11 0 0 0 0-9" /><path d="M27 13.4l-1.5-2-2 1.2" />
+    </g>
+  ),
+  // ---------- вещички по словам голоса (пункт 7 починки монтажа, 29.11; словарь content/remotion/props.json) ----------
+  pin: () => (
+    <g fill="none" stroke={INK} strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round">
+      <path d="M16 27.5s-7.5-8-7.5-13.5a7.5 7.5 0 0 1 15 0c0 5.5-7.5 13.5-7.5 13.5z" fill="rgba(163, 38, 46, 0.35)" />
+      <circle cx="16" cy="14" r="2.8" fill="rgba(251, 246, 234, 0.9)" />
+    </g>
+  ),
+  pen: () => (
+    <g fill="none" stroke={INK} strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round">
+      <path d="M21.5 5.5l5 5-13 13-6.5 1.5 1.5-6.5z" fill="rgba(236, 186, 80, 0.4)" />
+      <path d="M18.5 8.5l5 5M5 28.5c3-2 5.5 1 8.5-1.2s5-.8 7.5-.3" />
+    </g>
+  ),
+  people: () => (
+    <g fill="none" stroke={INK} strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round">
+      <circle cx="11.5" cy="11" r="3.6" fill="rgba(236, 186, 80, 0.35)" /><path d="M4.5 25c.6-4.6 3.4-7.2 7-7.2s6.4 2.6 7 7.2" />
+      <circle cx="21.5" cy="12.5" r="3" /><path d="M17.8 18.6c1-.7 2.3-1.1 3.7-1.1 3 0 5.4 2.2 6 6.3" />
+    </g>
+  ),
+  film: () => (
+    <g fill="none" stroke={INK} strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round">
+      <rect x="5" y="8" width="22" height="16" rx="1.5" fill="rgba(42, 36, 32, 0.12)" />
+      <path d="M9 8v16M23 8v16M5 12h4M5 16h4M5 20h4M23 12h4M23 16h4M23 20h4" />
+      <path d="M14 13.2v5.6l4.6-2.8z" fill="rgba(163, 38, 46, 0.45)" />
+    </g>
+  ),
+  calendar: () => (
+    <g fill="none" stroke={INK} strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round">
+      <rect x="6" y="8" width="20" height="18" rx="2" fill="rgba(251, 246, 234, 0.6)" />
+      <path d="M6 13.5h20" stroke="rgba(163, 38, 46, 0.8)" strokeWidth={2.4} /><path d="M11 5.5v5M21 5.5v5M10.5 18h3M15 18h3M19.5 18h2.5M10.5 22h3M15 22h3" />
+    </g>
+  ),
+  cross: () => (
+    <g fill="none" strokeLinecap="round" strokeLinejoin="round">
+      <circle cx="16" cy="16" r="10.5" stroke="rgba(163, 38, 46, 0.85)" strokeWidth={1.8} strokeDasharray="3 2.2" />
+      <path d="M11 11l10 10M21 11L11 21" stroke="rgba(163, 38, 46, 0.95)" strokeWidth={2.4} />
+    </g>
+  ),
+  check: () => (
+    <g fill="none" stroke={INK} strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round">
+      <circle cx="16" cy="16" r="10.5" fill="rgba(120, 150, 90, 0.25)" /><path d="M10.5 16.5l4 4 7.5-9" strokeWidth={2.4} />
+    </g>
+  ),
+  doc: () => (
+    <g fill="none" stroke={INK} strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round">
+      <path d="M8 4.5h11.5l5 5v18H8z" fill="rgba(251, 246, 234, 0.7)" /><path d="M19.5 4.5v5h5M11.5 14h9M11.5 18h9M11.5 22h5" />
+      <circle cx="21" cy="23" r="2.6" stroke="rgba(163, 38, 46, 0.9)" />
+    </g>
+  ),
+  hourglass: () => (
+    <g fill="none" stroke={INK} strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round">
+      <path d="M9 4.5h14M9 27.5h14M10.5 4.5c0 6 5.5 7.5 5.5 11.5S10.5 21.5 10.5 27.5M21.5 4.5c0 6-5.5 7.5-5.5 11.5s5.5 5.5 5.5 11.5" />
+      <path d="M12.5 26c1-2.6 2.3-3.6 3.5-3.6s2.5 1 3.5 3.6z" fill="rgba(236, 186, 80, 0.55)" />
     </g>
   ),
   bulb: () => (

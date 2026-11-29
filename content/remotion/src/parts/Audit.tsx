@@ -111,10 +111,26 @@ const motionSample = () => {
   return out;
 };
 
+// ---------- пункт 7 починки монтажа (29.11): живой фон — замер каждого кадра, разбор в audit_text.mjs (driftGroups) ----------
+// Разметка шаблона (Backdrop.tsx): data-bg-part=<k|семья|мотив> — часть фона; в ней data-drift=<k|мотив|точка> — точки мотива.
+// Строка: [ключ точки, x, y, прозрачность части] — скорость точки ≤ BACKDROP.driftMax px/с, и в каждый момент хоть одна точка движется.
+const driftSample = () => {
+  const out: (string | number)[][] = [];
+  for (const d of Array.from(document.querySelectorAll('[data-drift]'))) {
+    const part = d.closest('[data-bg-part]');
+    if (!part) continue;
+    const b = d.getBoundingClientRect();
+    out.push([d.getAttribute('data-drift') ?? '?', +((b.left + b.right) / 2).toFixed(2), +((b.top + b.bottom) / 2).toFixed(2), +opac(part).toFixed(3)]);
+  }
+  return out;
+};
+
 export const TextAudit: React.FC<{ frame: number; zone?: AuditZone }> = ({ frame, zone }) => {
   useLayoutEffect(() => {
     const mo = motionSample();
     if (mo.length) console.log('TXMOTION ' + JSON.stringify({ f: frame, m: mo }));
+    const dr = driftSample();
+    if (dr.length) console.log('TXDRIFT ' + JSON.stringify({ f: frame, d: dr }));
     const hits: Hit[] = [];
     const tw = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     const rg = document.createRange();

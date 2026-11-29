@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { AbsoluteFill, continueRender, delayRender, staticFile, useCurrentFrame } from 'remotion';
 import { Paper } from './parts/Paper';
+import { Backdrop, BgPart } from './parts/Backdrop';
 import { CardP, CardSeq } from './parts/Card';
 import { FontCtx, Item, ItemP } from './parts/Items';
 import { PlanP, PlanView } from './parts/Plans';
@@ -15,6 +16,9 @@ export type PromoProps = {
   items: ItemP[];
   plans?: PlanP[];         // монтаж v3 (plans.mjs): план = приём азбуки MOTION-V3 §4
   bgs?: { from: number; to: number; tint: string; first: boolean; last: boolean; fade: number }[];   // фон по частям (plans.mjs BG)
+  backdrop?: { parts: BgPart[] };   // живой фон по смысловым частям (пункт 7 починки монтажа, plans.mjs planBackdrop)
+  props?: ItemP[];          // вещички по словам голоса (пункт 7, plans.mjs planProp) — значки в бумажном кружке
+  only?: 'backdrop';        // проверка фона: только бумага + живой фон, без картинок и текста (audit_text.mjs, paper-check)
   shakes: { t: number; amp: number }[];
   showSafe?: boolean;
   audit?: boolean;         // покадровая проверка текста (audit_text.mjs); в обычном рендере выключена
@@ -84,7 +88,7 @@ export const Promo: React.FC<PromoProps> = (P) => {
     <AbsoluteFill data-root="1" style={{ overflow: 'hidden' }}>
       {P.audit && fontsReady ? <TextAudit frame={g} zone={P.zone} /> : null}
       <Defs />
-      <Paper paper={P.bg.paper} grid={P.bg.grid} />
+      {P.backdrop?.parts?.length ? <Backdrop paper={P.bg.paper} parts={P.backdrop.parts} /> : <Paper paper={P.bg.paper} grid={P.bg.grid} />}
       {(P.bgs ?? []).map((b, k) => {
         // фон части ролика (plans.mjs BG): налёт на бумагу, растворение на стыке планов (половина до, половина после)
         const h = b.fade / 2;
@@ -93,6 +97,7 @@ export const Promo: React.FC<PromoProps> = (P) => {
         const o = Math.min(a, z);
         return o > 0 ? <AbsoluteFill key={`bg${k}`} style={{ background: b.tint, mixBlendMode: 'multiply', opacity: o }} /> : null;
       })}
+      {P.only === 'backdrop' ? null : <>
       {P.plans?.length ? (
         <FontCtx.Provider value={fontsReady}>{P.plans.map((p) => <PlanView key={p.id} P={p} T={T} fps={P.fps} />)}</FontCtx.Provider>
       ) : null}
@@ -103,6 +108,8 @@ export const Promo: React.FC<PromoProps> = (P) => {
       <AbsoluteFill style={{ transform: `translate(${sh.x * 0.5}px, ${sh.y * 0.5}px)` }}>
         <FontCtx.Provider value={fontsReady}>{free.map((i) => <Item key={i.id} it={i} T={T} fps={P.fps} />)}</FontCtx.Provider>
       </AbsoluteFill>
+      {(P.props ?? []).map((i) => <Item key={i.id} it={i} T={T} fps={P.fps} />)}
+      </>}
       {P.showSafe && P.zone ? (() => {
         // рамка зоны: красное — срежет высокий экран или закроет интерфейс TikTok; зелёная линия — где можно ставить текст
         const Z = P.zone!, red = 'rgba(255,0,0,0.22)', x0 = Z.crop[0] + Z.pad, x1 = Z.crop[1] - Z.pad;

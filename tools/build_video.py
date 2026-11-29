@@ -449,6 +449,55 @@ def empty_runs(mp4, exempt=None, rects=None):
     return _runs(empty_profile(mp4, exempt, rects), EMPTY_MAX, EMPTY_SEC)
 
 
+# 29.11, пункт 7 починки монтажа «живой фон»: фон меняется по частям (бумага, клетка, карта, газета, размытое фото, цветная бумага)
+# и на нём движутся мотивы. Чтобы правило 3 не ослабло, голый фон КАЖДОЙ части и каждого стыка обязан читаться той же проверкой
+# пустоты как бумага (≥ PAPER_MIN блоков поля): иначе пустой кадр на карте или на размытом фото прошёл бы как «заполненный».
+# Кадры голого фона рисует audit_text.mjs (--bg-out, props only: 'backdrop'); отчёт — content/out/<имя>-bgcheck.json (его читает --publish-check).
+PAPER_MIN = 0.9
+
+
+def paper_share(png):
+    """Доля блоков поля контента (EMPTY_ZONE), которые проверка пустоты считает бумагой, на одном кадре (тот же классификатор, что empty_profile)."""
+    import numpy as np
+    W, H, B = 108, 192, 6
+    S_ = 1080 / W * B
+    raw = subprocess.run(['ffmpeg', '-v', 'error', '-i', str(png), '-vf', f'scale={W}:{H}', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'],
+                         capture_output=True, env=_env()).stdout
+    f = np.frombuffer(raw[:W * H * 3], np.uint8).reshape(H, W, 3).astype(float)
+    b = f.reshape(H // B, B, W // B, B, 3).transpose(0, 2, 1, 3, 4).reshape(H // B, W // B, -1, 3)
+    ok = (np.abs(b.mean(2) - np.array([239, 226, 198.])).max(-1) < 45) & (b.std(2).max(-1) < 20)
+    zc0, zr0 = -(-EMPTY_ZONE[0] // S_), -(-EMPTY_ZONE[1] // S_)
+    zc1, zr1 = EMPTY_ZONE[2] // S_, EMPTY_ZONE[3] // S_
+    return float(ok[int(zr0):int(zr1), int(zc0):int(zc1)].mean())
+
+
+def law_paper(name):
+    """Пункт 7: кадры голого фона из <имя>-textaudit.json → доля «бумаги»; пишет <имя>-bgcheck.json. Возвращает (ошибки, отчёт|None).
+    Нет живого фона у ролика — ([], None)."""
+    ta = OUT / f'{name}-textaudit.json'
+    if not ta.exists():
+        return [], None
+    bd = (json.loads(ta.read_text(encoding='utf-8')) or {}).get('backdrop')
+    if not bd:
+        return [], None
+    bad, rows = [], []
+    for st in bd.get('stills') or []:
+        p = Path(st['file'])
+        if not p.exists():
+            bad.append(f'фон как бумага: нет кадра {p.name} ({st["what"]}, {st["t"]} с) — пересобрать')
+            continue
+        v = paper_share(p)
+        rows.append({'t': st['t'], 'part': st['part'], 'what': st['what'], 'paper': round(v, 3)})
+        if v < PAPER_MIN:
+            bad.append(f'фон как бумага: {st["what"]} на {st["t"]} с — проверка пустоты узнаёт бумагу только в {int(v * 100)} % поля (нужно ≥ {int(PAPER_MIN * 100)} %): '
+                       'фон этой семьи слишком громкий / не того цвета — тише мотив или светлее семья в Backdrop.tsx, не порог')
+    if not bd.get('stills'):
+        bad.append('фон как бумага: кадров голого фона нет (audit_text.mjs без --bg-out) — пересобрать')
+    rep = {'verdict': 'red' if bad else 'green', 'paper_min': PAPER_MIN, 'parts': bd.get('parts'), 'stills': rows, 'errors': bad}
+    (OUT / f'{name}-bgcheck.json').write_text(json.dumps(rep, ensure_ascii=False, indent=1), encoding='utf-8')
+    return bad, rep
+
+
 def law_empty(mp4, S=None):
     sc = screens(S) if S else []
     exempt = [(sc[-1][0], sc[-1][0] + sc[-1][1])] if sc else []
@@ -467,7 +516,7 @@ PROPS = ROOT / 'content/remotion/.props'
 VID_CACHE = ROOT / 'content/remotion/public/_vid'
 VID_KEEP_DAYS = 5                      # кэш кадров из видео (build.mjs касается папки при каждом попадании) старше — убираем
 # промежуточное, которое сборка пишет в .props/<имя>-… и после готового ролика читать уже не нужно (build.mjs читает только своё же в этом прогоне)
-PROPS_TEMP = ('-final.wav', '-mix.wav', '-musstem.wav', '-vomeas.wav', '-vostem.wav', '-vostem-check.wav', '-vo-squeezed.wav', '-video.mp4')
+PROPS_TEMP = ('-bg', '-final.wav', '-mix.wav', '-musstem.wav', '-vomeas.wav', '-vostem.wav', '-vostem-check.wav', '-vo-squeezed.wav', '-video.mp4')
 
 
 TMP_REMOTION = ('remotion-webpack-bundle-', 'remotion-v4-', 'react-motion-render')   # то, что оставляет рендер Remotion в temp (бандл = копия public/ ≈ 1 ГБ)
@@ -884,6 +933,16 @@ def text_publish_errors(mp4):
         return [f'рамки и уголки не проверены: в {f.name} нет frame_checked ≥ 2 (пересобрать: python3 tools/build_video.py content/scenes/{mp4.stem}.json)']
     if m and int(m.group(1)) >= 11 and int(R.get('motion_checked') or 0) < 4:
         return [f'движение фото не проверено: в {f.name} нет motion_checked ≥ 4 (пересобрать: python3 tools/build_video.py content/scenes/{mp4.stem}.json)']
+    # пункт 7 починки (29.11): живой фон — у r11+ метка покадровой проверки фона и зелёный отчёт «фон как бумага»
+    if m and int(m.group(1)) >= 11:
+        if int(R.get('backdrop_checked') or 0) < 7:
+            return [f'живой фон не проверен: в {f.name} нет backdrop_checked ≥ 7 (пересобрать: python3 tools/build_video.py content/scenes/{mp4.stem}.json)']
+        bg = mp4.parent / f'{mp4.stem}-bgcheck.json'
+        if not bg.exists():
+            return [f'живой фон: нет {bg.name} — проверка «фон читается как бумага» не прошла (пересобрать)']
+        B = json.loads(bg.read_text(encoding='utf-8'))
+        if B.get('verdict') != 'green':
+            return B.get('errors') or ['живой фон: фон как бумага — красный']
     return []
 
 
@@ -911,6 +970,11 @@ def main(argv):
             print('текст в кадре: зелёный — ни одна буква не вылезает за плашку, рамку и безопасный кадр ни в одном кадре')
             print('рамки и уголки: зелёные — поле паспарту ровное, скругления концентричны, щелей между фото и рамкой нет, уголки на 12 px от края рамки')
             print('движение фото: зелёное — проезда вбок внутри рамки нет, наезд и вверх-вниз под потолком скорости, рывков нет ни в одном кадре')
+            bg = Path(mp4).parent / f'{Path(mp4).stem}-bgcheck.json'
+            if bg.exists():
+                B = json.loads(bg.read_text(encoding='utf-8'))
+                low = min([r['paper'] for r in B.get('stills') or []] or [1])
+                print(f'живой фон: зелёный — части {" → ".join(B.get("parts") or [])}; мотивы движутся не быстрее потолка; голый фон читается как бумага (мин. {int(low * 100)} %)')
         return 0
     if '--voice-check' in argv:   # python3 tools/build_video.py --voice-check content/scenes/<имя>.json [content/out/<имя>.mp4]
         scene_p = next((a for a in argv if a.endswith('.json')), None)
@@ -932,6 +996,17 @@ def main(argv):
         bad = law_empty(argv[i + 1], json.loads(Path(scene_p).read_text(encoding='utf-8')) if scene_p else None)
         for b in bad:
             print(f'  ✗ {b}', file=sys.stderr)
+        return 6 if bad else 0
+    if '--paper-check' in argv:   # python3 tools/build_video.py --paper-check <имя> — пункт 7: голый фон из последнего textaudit читается как бумага
+        name = argv[argv.index('--paper-check') + 1]
+        name = Path(name).stem if name.endswith(('.json', '.mp4')) else name
+        bad, rep = law_paper(name)
+        for b in bad:
+            print(f'  ✗ {b}', file=sys.stderr)
+        if rep:
+            print(f'фон как бумага: {rep["verdict"]} — ' + ', '.join(f'{r["what"]} {int(r["paper"] * 100)} %' for r in rep['stills']))
+        else:
+            print('фон как бумага: у ролика нет живого фона')
         return 6 if bad else 0
     if '--cover-only' in argv:
         scene = next((a for a in argv if a.endswith('.json')), None)
@@ -990,6 +1065,15 @@ def main(argv):
                 print(f'  ✗ {b}', file=sys.stderr)
             return 6
         print(f'пустота: зелёная — пустой бумаги больше {int(EMPTY_MAX * 100)} % поля дольше {EMPTY_SEC:g} с нигде нет')
+        bad, rep = law_paper(name)
+        if bad:
+            print(f'СТОП: ролик {name} не выходит — живой фон ослабил бы проверку пустоты:', file=sys.stderr)
+            for b in bad:
+                print(f'  ✗ {b}', file=sys.stderr)
+            return 6
+        if rep:
+            low = min([r['paper'] for r in rep['stills']] or [1])
+            print(f'живой фон: зелёный — голый фон каждой части и стыка читается как бумага (мин. {int(low * 100)} %)')
         if S.get('plans'):
             bad, rep = voice_check(S, name)
             if bad:
