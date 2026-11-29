@@ -416,6 +416,8 @@ export const gridBox = (q, P, ZN) => {
 };
 
 const words = (text) => String(text ?? '').split(/\s+/).filter(Boolean);
+/** R28: слов на экране для чтения: «*акцент*», знаки без букв и «[]» не считаются; число с тысячами («18 000») — одно слово */
+export const readWords = (s) => String(s ?? '').replace(/\*/g, ' ').replace(/(\d)\s+(?=\d{3}(\D|$))/g, '$1').split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w) && w !== '[]').length;
 const accentsOf = (text) => (String(text ?? '').match(/\*[^*]+\*/g) ?? []).length;
 
 // ---------- фон по частям ролика (29.11, ролик zagadka-01; отзыв Нарека 28.11: «фон иногда меняется») ----------
@@ -792,6 +794,8 @@ export const compilePlans = (S, ctx) => {
       fill, live0, i, key: q.key, at: q.at, dur: q.dur, end: q.at + q.dur, tin: P.tin, tout: P.tout, tod: !!q.tod, layers, static: staticCenter,
       pics, framed: pics === 0 || (!P.bleed && !picOnBg && P.frame.mat >= MAT), bleed: P.bleed && pics > 0, picOnBg, moves, inner, openFull,
       src: q.src ?? null, src2: q.src2 ?? null,
+      // R28 (пункт 5): что читать на экране — текст плана (у type — набираемое) и фишка; слово-акцент задерживает план
+      read: { words: readWords(q.text ?? '') + readWords(q.chip ?? '') + (q.key === 'type' ? readWords(q.typed ?? '') : 0), accent: !!txt && accentsOf(q.text) > 0 },
       screenCam: q.key === 'screen' && pan + zoomRange > 0.02,
       text: txt ? { from: q.at + firstWord, to: q.at + q.dur, box: txt.box, accents: accentsOf(q.text) } : (q.key === 'type' || q.key === 'count') ? { from: q.at + 0.12, to: q.at + q.dur, box: q.field ?? q.box_year ?? [123, 820, 827, 1180], accents: q.key === 'count' ? 1 : 0 } : null,
     });

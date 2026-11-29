@@ -58,7 +58,25 @@ export const R = {
   // не меньше min поля контента (plans.mjs FIELD = EMPTY_ZONE сборки). До сетки зон g-r11 давал 41–52 %, после — 58–73 %.
   // Только сцены с "zone" (у них сетка GRID в plans.mjs); экран телефона, кружки orbit и последний план (chka.am) — своя раскладка.
   R27: { min: 0.55 },
+  // R28 (29.11, пункт 5 починки монтажа «темп», отзыв Нарека «иногда слишком быстро, но не всё медленно»): длина плана — от слов на экране
+  // и смысла, а не «примерно 3 секунды». Время прочитать = base + perWord × слов (текст плана + фишка; число «18 000» — одно слово) + accent, если в плане слово-акцент
+  // (главная мысль — ей нужна задержка). Профиль темпа — по формату ролика (content/formats/README.md, колонка «Темп»): быстрый / средний / медленный
+  // (окно медианы и числа планов на 10 с); внутри любого профиля — не метроном (разброс длин ≥ spread) и не «всё медленно» (долгих ≥ long с не больше longShare).
+  // Работает у сцен с meta.format и meta.release ≥ from (r11+): как остальные новые проверки, старые ролики не краснеют задним числом.
+  R28: {
+    base: 0.6, perWord: 0.28, accent: 0.3, from: 11, minPlans: 6,
+    profiles: {
+      fast: { median: [2.6, 3.2], per10: [3.2, 4.0], spread: 0.8, long: 3.5, longShare: 0.3 },
+      mid: { median: [2.8, 4.0], per10: [2.6, 3.8], spread: 1.0, long: 3.5, longShare: 0.45 },
+      slow: { median: [3.0, 4.2], per10: [2.2, 3.5], spread: 1.0, long: 3.5, longShare: 0.6 },
+    },
+    // колонка «Темп» из content/formats/README.md
+    formats: { '01': 'fast', '02': 'fast', '03': 'slow', '04': 'mid', '05': 'mid', '06': 'fast', '07': 'slow', '08': 'slow', '09': 'fast', '10': 'mid' },
+  },
 };
+export const TEMPO_NAMES = { fast: 'быстрый', mid: 'средний', slow: 'медленный' };
+/** Минимальная длина плана, с: время прочитать текст и фишку плана */
+export const readTime = (words, accent = false) => +(R.R28.base + R.R28.perWord * words + (accent ? R.R28.accent : 0)).toFixed(3);
 export const RULE_NAMES = {
   R1: 'длина плана', R2: 'планов на 10 с', R3: 'разных приёмов', R4: 'приём подряд', R5: 'одна статичная картинка по центру', R6: 'слои',
   R7: 'переходы (растворения)', R8: 'средняя разница кадров', R9: 'живые / мёртвые полсекунды', R10: 'стоп-кадр', R11: 'крючок',
@@ -66,7 +84,7 @@ export const RULE_NAMES = {
   R18: 'голос не звучит сам с собой', R19: 'звук на каждом появлении, исчезновении и движении', R20: 'проезд вбок',
   R21: 'край картинки в кадре', R22: 'смысл приёма (why)', R23: 'мягкий звук (без свиста)',
   R24: 'предмет целиком (не режется маской)', R25: 'музыка слышна весь ролик', R26: 'план привязан к слову голоса',
-  R27: 'кадр заполнен (картинка крупно)',
+  R27: 'кадр заполнен (картинка крупно)', R28: 'темп (время прочитать, профиль формата)',
 };
 const normW = (s) => String(s ?? '').toLowerCase().replace(/[*«»"“”՝,։.!?՞՛:;()\-–—]/g, ' ').replace(/\s+/g, ' ').trim();
 
@@ -168,7 +186,7 @@ export const legacyFacts = (cards, items, dur) => {
 };
 
 // ---------- R1–R7, R11, R14, R15 по планам ----------
-export const checkPlanRules = ({ facts, dur, events = [], voice = null, steps = [], noVoice = false }) => {
+export const checkPlanRules = ({ facts, dur, events = [], voice = null, steps = [], noVoice = false, tempo = null }) => {
   const e = [];
   const add = (r, m) => e.push({ r, m: `${r} ${RULE_NAMES[r]}: ${m}` });
   const P = facts, n = P.length;
@@ -317,6 +335,24 @@ export const checkPlanRules = ({ facts, dur, events = [], voice = null, steps = 
     for (const p of V3) {
       if (p.fill === null || p.fill === undefined) continue;
       if (p.fill < R.R27.min - 1e-6) add('R27', `план ${p.i + 1} (${p.key}): картинка закрывает ${Math.round(p.fill * 100)} % поля кадра < ${Math.round(R.R27.min * 100)} % — крупнее: сетка зон (plans.mjs GRID) растит карточку сама, если плашка над или под картинкой, а не посреди неё; у stack / open / count — дать "box" крупнее; под обрез — нельзя (R16)`);
+    }
+  }
+  // R28: темп — время прочитать и профиль формата
+  if (tempo?.format !== undefined && tempo.release >= R.R28.from) {
+    const prof = R.R28.profiles[R.R28.formats[String(tempo.format)] ?? 'mid'], pn = TEMPO_NAMES[R.R28.formats[String(tempo.format)] ?? 'mid'];
+    for (const p of P) {
+      const w = p.read?.words ?? 0;
+      if (!w) continue;
+      const need = readTime(w, p.read.accent);
+      if (p.dur < need - 1e-6) add('R28', `план ${p.i + 1} (${p.key}): на экране ${w} слов${p.read.accent ? ' и слово-акцент' : ''} — читать ${f2(need)} с (${R.R28.base} + ${R.R28.perWord} × слов${p.read.accent ? ` + ${R.R28.accent}` : ''}), а план ${f2(p.dur)} с — удлинить план или сократить текст`);
+    }
+    if (n >= R.R28.minPlans) {
+      if (md < prof.median[0] - 1e-6 || md > prof.median[1] + 1e-6) add('R28', `формат ${tempo.format} — темп «${pn}»: медиана плана ${f2(md)} с вне ${f2(prof.median[0])}–${f2(prof.median[1])} с`);
+      if (per10 < prof.per10[0] - 1e-6 || per10 > prof.per10[1] + 1e-6) add('R28', `формат ${tempo.format} — темп «${pn}»: ${f2(per10)} плана на 10 с вне ${prof.per10[0]}–${prof.per10[1]}`);
+      const sp = Math.max(...durs) - Math.min(...durs);
+      if (sp < prof.spread - 1e-6) add('R28', `планы почти одной длины (разброс ${f2(sp)} с < ${prof.spread} с) — метроном: короткие и долгие планы чередовать по смыслу`);
+      const lg = P.filter((p) => p.dur >= prof.long - 1e-6).length;
+      if (lg / n > prof.longShare + 1e-6) add('R28', `долгих планов (≥ ${prof.long} с) ${lg} из ${n} = ${Math.round((lg / n) * 100)} % > ${Math.round(prof.longShare * 100)} % для темпа «${pn}» — всё медленно`);
     }
   }
   return e;

@@ -630,7 +630,7 @@ const sfxProbe = (() => {
   try { return JSON.parse(String(r.stdout).trim().split('\n').pop()); } catch { return null; }
 })();
 const rErr = [
-  ...checkPlanRules({ facts, dur, events: ev, voice: VOICE.has ? VOICE : null, steps: STEPS, noVoice: S.voice === 'none' }),
+  ...checkPlanRules({ facts, dur, events: ev, voice: VOICE.has ? VOICE : null, steps: STEPS, noVoice: S.voice === 'none', tempo: S.meta?.format !== undefined ? { format: S.meta.format, release: +String(S.meta.release ?? '').replace(/\D/g, '') } : null }),
   ...(V3D ? checkV3dRules({ facts, voice: VOICE.has ? VOICE : null, steps: STEPS }) : []),
   ...(PL ? checkSoundScheme(facts, ev) : []),
   ...(PL ? checkSoftSounds(ev, sfxProbe) : []),
