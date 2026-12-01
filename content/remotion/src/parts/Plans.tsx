@@ -7,7 +7,7 @@ import { Img, staticFile } from 'remotion';
 import { IN, INOUT, IOS, OUT, clamp01, drop, lerp, sh } from './ease';
 import { keyed } from './Card';
 // @ts-ignore — геометрия шаблона одна на сборку и проверки (plans.mjs)
-import { CHIP_FONT, FRAME_CHIP_FONT, MOTION_CHECK, frameChip, splitChip, stackAbove } from '../../plans.mjs';
+import { CHIP_FONT, FRAME_CHIP_FONT, MOTION_CHECK, frameChip, splitAt, splitChip, splitChipAt, stackAbove } from '../../plans.mjs';
 import { FontCtx } from './Items';
 import { AccentBar, AccentDisc, BRAND, CORNER_GAP, Corners, FRAME_R, Label, Particles, SANS, SERIF, TYPE, Underline, frameShadow, inkShadow, innerR } from './brand';
 
@@ -575,10 +575,8 @@ const CountK: React.FC<KP> = ({ P, t }) => {
 
 /** Разрез: рисунок/вырезка режется по линии y; части разъезжаются (0,3 с на 60–120 px), у каждой своя подпись; съезд 0,2 с. */
 const SplitK: React.FC<KP> = ({ P, t }) => {
-  const cy = P.p.cut_y ?? 0.5, gap = P.p.gap ?? 90, at = P.p.split_at ?? 0.15;
-  const e = OUT(clamp01((t - at) / 0.3));
-  const back = P.p.close_at !== undefined ? IN(clamp01((t - P.p.close_at) / 0.2)) : 0;
-  const g = (gap * e + 40 * clamp01((t - at - 0.3) / Math.max(0.3, P.dur - at - 0.3))) * (1 - back);   // после разъезда части продолжают расходиться (удержание живое)
+  const cy = P.p.cut_y ?? 0.5;
+  const { g } = splitAt(P, t);   // 29.11: разъезд — одна мягкая кривая на весь план (plans.mjs splitAt), без рывка 0,3 с
   const [x0, y0, x1, y1] = P.box;
   const yCut = y0 + (y1 - y0) * cy;
   const cam = camAt(P.cam, t);
@@ -608,7 +606,7 @@ const SplitK: React.FC<KP> = ({ P, t }) => {
         return (
           <div key={`c${k}`} style={{ position: 'absolute', left: k ? undefined : c[0], right: k ? W - c[2] : undefined, top: c[1], height: c[3] - c[1], boxSizing: 'border-box', display: 'flex', alignItems: 'center',
             background: BRAND.paper2, borderRadius: 10, padding: '0 18px', font: `700 ${CHIP_FONT}px/1 ${SANS}`, color: k ? P.accent : BRAND.ink, boxShadow: frameShadow(0.2), border: `1.5px solid ${BRAND.ink}`,
-            opacity: clamp01((t - at - 0.2 - 0.08 * k) / 0.15), whiteSpace: 'nowrap' }}>{s}</div>
+            opacity: clamp01((t - splitChipAt(P, k)) / 0.15), whiteSpace: 'nowrap' }}>{s}</div>
         );
       })}
       {P.text ? <Words P={P} t={t} /> : null}

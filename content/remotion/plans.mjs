@@ -318,19 +318,27 @@ export const stackTime = (P, k) => +(P.p.times?.[k] ?? k * (P.p.step ?? 0.6));
 export const STACK_SETTLE = 0.6;
 export const stackAbove = (n, k, t, tk) => { let s = 0; for (let j = k + 1; j < n; j++) s += EASES.inout(cl01((t - tk(j)) / STACK_SETTLE)); return s; };
 // разрез (SplitK): насколько части разошлись (g) и линия реза (yc) в момент t плана
+// 29.11 (r12, начало split под проверкой движения п.4): разъезд за 0,3 с кривой out давал 960 px/с и рывок с места —
+// теперь части расходятся кривой drift за SPLIT.open с (пик 1,5 × среднего: gap 60 → 100 px/с = MOTION.card), потом дрейфуют
+// ещё SPLIT.drift px до конца плана; подписи частей входят, когда щель уже открыта (SPLIT.chip доли разъезда).
+// Съезд close_at — тоже drift за 0,6 с. SplitK рисует по этой же функции.
+export const SPLIT = { open: 0.9, drift: 40, close: 0.6, chip: 0.8 };
 export const splitAt = (P, t) => {
-  const q = P.p, box = P.box, at = q.split_at ?? 0.15, gap = q.gap ?? 90, e = OUTc(cl01((t - at) / 0.3));
-  const back = q.close_at !== undefined ? cl01((t - q.close_at) / 0.2) ** 3 : 0;
-  const g = (gap * e + 40 * cl01((t - at - 0.3) / Math.max(0.3, P.dur - at - 0.3))) * (1 - back);
+  const q = P.p, box = P.box, at = q.split_at ?? 0.15, gap = q.gap ?? 90;
+  const end = q.close_at !== undefined ? q.close_at : P.dur, rest = Math.max(0.3, end - at - SPLIT.open);
+  const e = DRIFT(cl01((t - at) / SPLIT.open)), e2 = DRIFT(cl01((t - at - SPLIT.open) / rest));
+  const back = q.close_at !== undefined ? DRIFT(cl01((t - q.close_at) / SPLIT.close)) : 0;
+  const g = (gap * e + SPLIT.drift * e2) * (1 - back);
   return { g, yc: box[1] + (box[3] - box[1]) * (q.cut_y ?? 0.5), at };
 };
 // 25.11 (лист r6): подписи частей разреза — бумажные фишки в щели между карточками (первая слева, вторая справа), не на фото.
 // Возвращает [x0, y0, x1, y1] фишки k до «плавания» поля или null, пока её нет. Ширина — оценка по буквам (для проверки читаемости).
 export const CHIP_FONT = 36;
+export const splitChipAt = (P, k) => (P.p.split_at ?? 0.15) + SPLIT.open * SPLIT.chip + 0.08 * k;
 export const splitChip = (P, t, k) => {
   const s = (P.p.labels ?? [])[k];
   const { yc, at } = splitAt(P, t);
-  if (!s || t < at + 0.2 + 0.08 * k) return null;
+  if (!s || t < splitChipAt(P, k)) return null;
   const h = CHIP_FONT + 22, w = String(s).length * CHIP_FONT * 0.62 + 40, box = P.box;
   return k ? [box[2] - 24 - w, yc - h / 2, box[2] - 24, yc + h / 2] : [box[0] + 24, yc - h / 2, box[0] + 24 + w, yc + h / 2];
 };
@@ -794,7 +802,8 @@ export const compilePlans = (S, ctx) => {
     const framed = !P.bleed && (P.src || P.srcs || P.cut);
     // 28.11, пункт 2 починки монтажа: уголки садятся ровно на внешний край рамки (box = рамка, отступ CORNER_GAP и дуга — в brand.tsx Corners);
     // у карточек, которые наклонены или качаются (stack, tilt3d, open/hands), уголков нет — прямые скобки не сходятся с наклонным краем.
-    const tiltedFrame = q.key === 'stack' || q.key === 'tilt3d' || (q.key === 'open' && q.open === 'hands');
+    // 29.11 (r12): у split две половины расходятся — общие уголки по box с ними не сходятся (проверка п.2 краснела на 104 px).
+    const tiltedFrame = q.key === 'stack' || q.key === 'tilt3d' || q.key === 'split' || (q.key === 'open' && q.open === 'hands');
     P.decor = {
       corners: q.corners === false || !framed || tiltedFrame || q.key === 'screen' ? undefined : [box[0], box[1], box[2], box[3]],
       tiltCorners: q.key === 'tilt3d' && q.corners !== false && framed ? true : undefined,   // уголки tilt3d наклонены вместе с карточкой (внутри 3D-контейнера)
@@ -842,7 +851,7 @@ export const compilePlans = (S, ctx) => {
       case 'type': { const s = String(q.typed ?? ''), per = q.per ?? 0.05, t0 = q.type_at ?? 0.12; for (let k = 1; k < s.length; k += 3) V(t0 + k * per, 'key', `буква ${k + 1}`); V(t0 + s.length * per + 0.12, 'enter', 'нажатие'); break; }
       case 'inline': { const w = txt?.words.find((x) => x.img); if (w) V(w.at, 'in', 'картинка в строке'); } break;
       case 'count': { const ys = q.years ?? []; for (let k = 1; k < ys.length; k++) V((q.count_at ?? 0.05) + k * innerStep, 'inner', `год ${ys[k]}`); break; }
-      case 'split': V(q.split_at ?? 0.15, 'move', 'части разъезжаются'); if (q.labels) V((q.split_at ?? 0.15) + 0.2, 'inner', 'подписи частей'); if (q.close_at !== undefined) V(q.close_at, 'move', 'части съехались'); break;
+      case 'split': V(q.split_at ?? 0.15, 'move', 'части разъезжаются'); if (q.labels) V((q.split_at ?? 0.15) + SPLIT.open * SPLIT.chip, 'inner', 'подписи частей'); if (q.close_at !== undefined) V(q.close_at, 'move', 'части съехались'); break;
       case 'compare': V(P.p.wipe_at ?? q.wipe_at ?? 0.1, 'move', 'шторка поехала'); V((P.p.wipe_at ?? q.wipe_at ?? 0.1) + (P.p.wipe ?? 0.6), 'inner', 'шторка встала'); break;
       case 'loupe': V(q.loupe_at ?? 0.12, 'in', 'лупа'); break;
       case 'orbit': (q.srcs ?? []).slice(0, 6).forEach((_, k) => k && k % 2 === 0 && V(k * 0.09, 'in', `кружок ${k + 1}`)); break;

@@ -1,0 +1,24 @@
+# Звуки — Pixabay (Pixabay Content License: бесплатно, без указания автора; нельзя распространять звук отдельно)
+- pop_soft-ui.mp3 — abhicreates «soft subtle ui pop sfx» 348820
+- pop_drop-1.mp3 — Universfield «Water Drop» 131023
+- pop_drop-2.mp3 — freesound_community «water drop» 85731
+- whoosh_thin.mp3 — Universfield «Thin Swoosh» 352756
+- whoosh_simple.mp3 — DRAGON-STUDIO «Simple Whoosh» 631457
+- whoosh_page.mp3 — creatorshome «turn a page» 336933
+- click_tap.mp3 — vadim_makes_sound «soft app button tap 2» 547872
+- stamp_1.mp3 — freesound_community «stamp» 81635
+Типы для шаблона: pop_* (появление), whoosh_* (уход/карточка), click_* (тап), stamp_* (штамп).
+- key_1.mp3 — DRAGON-STUDIO «single key press» 393908
+- key_enter.mp3 — vadim_makes_sound «mechanical keyboard enter» 546557
+- scroll_fast.mp3 / scroll_slow.mp3 — soundshelfstudio «ui scroll fast/slow» 521940 / 522213
+- tick_1.mp3 — soundshelfstudio «ui checkbox tick» 517465; tick_2.mp3 — turning_pages «soft ui hover tick» 608625
+- out_pop.mp3 — soundreality «pop» 423717
+Новые типы: key_* (буква), scroll_* (прокрутка), tick_* (линейка/точки/микро-ритм), out_* (исчезновение).
+- scroll_watch-1.mp3 — spinopel «wind a mechanical watch» 411509; scroll_watch-2.mp3 — freesound_community «analog stopwatch winding» 72055 (звук прокрутки = завод механических часов; старые scroll_fast/slow убраны в _old/)
+- out_pop-2.mp3 — freesound_community «pop» 91931; key_soft.mp3 — freesound_community «mechanical key soft» 80731
+
+# 18.11 v3c — ElevenLabs Sound Effects (платный тариф ElevenLabs: свои ролики и посты можно, как Eleven Music; генератор — content/remotion/sfx_eleven.py, пик выровнен до −6 dB)
+- paper_slide-2.mp3 — «soft light rustle of an old paper photograph moved by hand on a table» 0,6 с
+- paper_card-1.mp3 — «a thick cardboard photo card softly placed down on a cloth-covered table» 0,5 с
+- брак (в _old/): paper_slide-1_hiss.mp3 (шипит 82 % выше 4 кГц), paper_card-2_swish.mp3 (нарастает 0,25 с — как свист); сырые ответы — _old/raw-*.mp3
+Тип paper_* — движение камеры / шторка (v3c). whoosh_* в роликах v3c запрещены (R23), файлы оставлены для старых сценариев.
