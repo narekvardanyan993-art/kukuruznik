@@ -38,8 +38,16 @@ _private/
 
 # Отчёты и снимки заходов в корне (тяжёлые PNG, архивы); отчёты зданий tests/<slug>/report/ — в git
 /report/
+_bin/
 
 # Сборка роликов: готовые mp4 и временное (чистит tools/build_video.py), в git не идут
 content/out/
 content/remotion/.props/
 content/remotion/public/_vid/
+
+# Мусор и личное (разбор 01.12): старое, предыдущие версии, тестовые озвучки, отбракованное, личные заметки Нарека
+_old/
+*.prev-*
+content/vo/v3c-test*
+_rejected/
+/narek.md
