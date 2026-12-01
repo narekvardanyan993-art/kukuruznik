@@ -1,6 +1,6 @@
 # Товар: Обои chka.am 01 (Polar, цифровой)
 
-Файл для загрузки в Polar: `chka-wallpapers-01.zip` (33 файла, 38 МБ; лимит Polar — 10 ГБ на файл).
+Файл для загрузки в Polar: `chka-wallpapers-01.zip` (65 файлов, 60 МБ; лимит Polar — 10 ГБ на файл).
 Картинки товара (Polar принимает до 10 МБ каждая): `01-hero.jpg` … `06-lockscreen-night.jpg`, 1080×1920. Главная — `01-hero.jpg`.
 Цена и обоснование — в конце. Текст hy не вычитан носителем — Нареку просмотреть.
 
@@ -17,13 +17,12 @@ Yerevan lost many of its old buildings. We drew them again — in pencil and wat
 
 This pack has 16 wallpapers: the church of Pogos-Petros by day, at sunset, at night and in the snow, its door and its inside, the Moskva cinema square, and Lenin Square. Every picture is drawn by hand, with no text or watermark on it.
 
-The top of each picture is kept calm, so the lock-screen clock and widgets don't cover the building.
+Each picture is framed for its screen shape: the building sits below the lock-screen clock and widgets, so they don't cover it.
 
 **What's inside:**
-- 16 wallpapers for iPhone — 1290 × 2796 px
-- the same 16 for Android — 1440 × 3200 px
+- 16 wallpapers in 4 sizes, ready for most phones: iPhone X–16 (1290 × 2796), iPhone SE / 6–8 and 16:9 Android (1080 × 1920), Samsung Galaxy S/A, Xiaomi, Redmi, Pixel, OnePlus (1440 × 3200), older 18:9 Android (1080 × 2160)
 - a short README (English, Русский, Հայերեն) with how to set them
-- one download, JPG files, 38 MB
+- one download, JPG files, 60 MB
 
 **License:** personal use. You can put them on your own devices. Please don't resell, share the files, print them for sale or use them commercially.
 
@@ -42,13 +41,12 @@ The top of each picture is kept calm, so the lock-screen clock and widgets don't
 
 В наборе 16 обоев: церковь Погос-Петрос днём, на закате, ночью и в снегу, её дверь и интерьер, площадь у кинотеатра «Москва» и площадь Ленина. Каждая картинка нарисована вручную, без надписей и водяных знаков.
 
-Верх каждой картинки спокойный, поэтому часы и виджеты экрана блокировки не закрывают здание.
+Каждая картинка скадрирована под форму экрана: здание стоит ниже часов и виджетов экрана блокировки, поэтому они его не закрывают.
 
 **Что внутри:**
-- 16 обоев для iPhone — 1290 × 2796 px
-- те же 16 для Android — 1440 × 3200 px
+- 16 обоев в 4 размерах под большинство телефонов: iPhone X–16 (1290 × 2796), iPhone SE / 6–8 и Android 16:9 (1080 × 1920), Samsung Galaxy S/A, Xiaomi, Redmi, Pixel, OnePlus (1440 × 3200), старые Android 18:9 (1080 × 2160)
 - короткий README (English, Русский, Հայերեն) — как поставить
-- одна загрузка, файлы JPG, 38 МБ
+- одна загрузка, файлы JPG, 60 МБ
 
 **Лицензия:** для личного использования. Можно ставить на свои устройства. Нельзя перепродавать, раздавать файлы, печатать на продажу и использовать в коммерческих целях.
 
@@ -70,10 +68,9 @@ The top of each picture is kept calm, so the lock-screen clock and widgets don't
 Նկարի վերին մասը հանգիստ է, ուստի կողպէկրանի ժամացույցը և վիջեթները շենքը չեն ծածկում։
 
 **Ինչ կա ներսում.**
-- 16 պաստառ iPhone-ի համար՝ 1290 × 2796 px
-- նույն 16-ը Android-ի համար՝ 1440 × 3200 px
+- 16 պաստառ 4 չափով՝ հեռախոսների մեծ մասի համար. iPhone X–16 (1290 × 2796), iPhone SE / 6–8 և 16:9 Android (1080 × 1920), Samsung Galaxy S/A, Xiaomi, Redmi, Pixel, OnePlus (1440 × 3200), հին 18:9 Android (1080 × 2160)
 - կարճ README (English, Русский, Հայերեն)՝ ինչպես դնել
-- մեկ ներբեռնում, JPG ֆայլեր, 38 ՄԲ
+- մեկ ներբեռնում, JPG ֆայլեր, 60 ՄԲ
 
 **Լիցենզիա.** անձնական օգտագործման համար։ Կարելի է դնել սեփական սարքերի վրա։ Չի թույլատրվում վաճառել, տարածել ֆայլերը, տպել վաճառքի համար կամ օգտագործել առևտրային նպատակով։
 
@@ -88,3 +85,14 @@ The top of each picture is kept calm, so the lock-screen clock and widgets don't
 Почему не просто $3: Polar Starter берёт 5 % + 50¢ (+1,5 % с карты не из США). С $3 на руки ≈ $2,3 (23 % уходит комиссией), с $4.99 ≈ $4,1 — почти вдвое больше за ту же работу, а «психологическая» разница между $3 и $5 для обоев небольшая. Свободная цена с минимумом $3 и подсказкой $5 даёт и порог, и шанс получить больше; заодно проверяет гипотезу Т3 («заплатят ли сколько хочешь»). Дешевле $3 не ставить.
 
 Настройки Polar: тип — одноразовая покупка, файл — zip, картинки — шесть превью (главная — 01).
+
+---
+
+## Поддерживаемые телефоны (проверено моделью экрана блокировки 19.11.2026, листы — work/wallpapers/fit/)
+
+- iPhone X, 11, 12, 13, 14, 15, 16 (все размеры, 19.5:9) — `iPhone_1290x2796`
+- iPhone SE, 6, 7, 8 и Android 16:9 — `Phone-16x9_1080x1920`
+- Samsung Galaxy S / A, Xiaomi, Redmi, Poco, Pixel, OnePlus, Honor (19.5:9, 20:9, 20.5:9) — `Android_1440x3200`
+- старые и небольшие Android 18:9 — `Android-18x9_1080x2160`
+- Не проверено на живых телефонах, только моделью (cover + параллакс iOS ×1.1). Складные внешние экраны 23:9 — рамка ±13% по бокам, здание целое.
+- Превью товара (01…06) и 16 превью /w на сайте сделаны из пака v1; здание на них чуть выше, чем в новых файлах — на покупку не влияет.

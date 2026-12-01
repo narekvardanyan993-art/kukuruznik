@@ -83,13 +83,21 @@ Intake красный «контуры не совпадают» → Gemini пе
 |---|---|---|---|---|---|
 | V1 ✅ | 1 | 1 | фаэтонщик, день (выбран try2) | a-coachman_day.png | §7 «Фаэтонщик, день» + «the carriage does not roll» |
 | V2 ✅ | 1 | 1 | фотограф, день (выбран try1) | e-photographer_day.png | §7 «Фотограф, день»; лицо под накидкой не показывать |
-| V3 | 1 | 1 | фаэтонщик, дождь | a-coachman_rain.png | §9 п.2 |
-| V4 | 1 | 2 | фотограф, дождь | e-photographer_rain.png | §9 п.8 |
+| V3 ✅ | 1 | 1 | фаэтонщик, дождь (выбран try2) | a-coachman_rain.png | §9 п.2 |
+| V4 ✅ | 1 | 1 | фотограф, дождь (выбран try2) | e-photographer_rain.png | §9 п.8 |
 | V5 | 2 | 1 | караван, день | b-caravan_day.png | §7 «Караван, день» (верблюды слева, погонщик справа весь ролик) |
 | V6 | 2 | 2 | **шоу кадра a** | первый `masters/nikolay_a/day.png`, последний `masters/nikolay_a/bg.png`, весь кадр 9:16 | §8 |
-| V7–V10 | 2–3 | 1/2 | фаэтонщик снег, фотограф снег, караван дождь, караван снег | вырезки *_snow / *_rain | §9 п.3, 9, 5, 6 |
+| V7 ✅ | 1 | 1 | фаэтонщик, снег (выбран try1) | a-coachman_snow.png | §9 п.3 |
+| V8 ✅ | 1 | 1 | фотограф, снег (выбран try1) | e-photographer_snow.png | §9 п.9 |
+| V9–V10 | 2–3 | 1/2 | караван дождь, караван снег | вырезки *_snow / *_rain | §9 п.5, 6 |
 
-**✅ 25.11 (Veo 3.1 Lite во Flow, акк. 1 pro.gemini.one1):** сгенерированы V1 (фаэтонщик, день) и V2 (фотограф, день). По 2 попытки на героя. Выбраны лучшие: V1 — try2 (шов 10.19, шаг 1.19, повозка неподвижна), V2 — try1 (шов 5.73, шаг 2.60, лицо под накидкой). Сохранены в `work/surb-nikolay/veo/` (`a-coachman_day.mp4`, `e-photographer_day.mp4`, плюс сырые `*_try1.mp4`/`*_try2.mp4`). Потрачено 40 кредитов Flow (остаток 1 010). Ролики готовы к принятию в станок: `stanok.py clip` / `actor`.
+**✅ 25.11 (Veo 3.1 Lite во Flow, акк. 1):** сгенерированы V1 (фаэтонщик, день) и V2 (фотограф, день).
+**✅ 27.11 (Veo 3.1 Lite во Flow, акк. 1):** сгенерированы герои в непогоду (V3, V4, V7, V8). По 2 попытки на клип, x2. Выбраны лучшие:
+- V3 фаэтонщик дождь — try2 (шов 5.62, шаг 2.80) → `work/surb-nikolay/veo/a-coachman_rain.mp4`
+- V7 фаэтонщик снег — try1 (шов 10.43, шаг 1.25) → `work/surb-nikolay/veo/a-coachman_snow.mp4`
+- V4 фотограф дождь — try2 (шов 5.62, шаг 1.61) → `work/surb-nikolay/veo/e-photographer_rain.mp4`
+- V8 фотограф снег — try1 (шов 6.91, шаг 1.64) → `work/surb-nikolay/veo/e-photographer_snow.mp4`
+Листы кадров и сравнения — в `work/surb-nikolay/veo/inspect/` (`*_tiles.jpg`, `sheet-heroes-weather.jpg`). Все 4 клипа готовы к принятию в станок (`clip` / `actor --slot rain|snow`).
 
 Почему так: V1 + V2 (два героя с эмоцией) закрывают S5 и замечание `config check` «героев 0, нужно ≥ 2»; V6 — шоу, без которого здание не выходит. Караван — самый рискованный (ноги, пар) — после них.
 Принять: `python3 tools/stanok.py clip <сырой.mp4> --out work/surb-nikolay/veo/<id>_<slot>.mp4 --seg с0,с1` → `python3 tools/stanok.py actor tests/surb-nikolay nikolay_<x> <клип> --window x,y,w,h --id <id> --slot day|rain|snow --emotion true`. Шоу: `python3 tools/stanok.py show tests/surb-nikolay nikolay_a <сырой.mp4> --raw --after work/surb-nikolay/veo/nikolay_a_after.png`.
