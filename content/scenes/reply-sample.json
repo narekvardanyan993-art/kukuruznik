@@ -1,0 +1,494 @@
+{
+ "name": "reply-sample",
+ "meta": {
+  "release": "r15",
+  "format": "09",
+  "hook_type": "знаешь, что стояло?",
+  "hook_text": "Ի՞նչ կար Շահումյանի արձանի տեղում",
+  "opening": "comment",
+  "family_ask": "A",
+  "sample": "ОБРАЗЕЦ формата 09 «ответ на комментарий» — комментарий ПРИДУМАН как пример (на наклейке «ՕՐԻՆԱԿ», comment.example: true), НЕ ПУБЛИКОВАТЬ. Настоящий ролик r15 — по настоящему комментарию от советника: comment.user + comment.source (ссылка), example убрать.",
+  "cover_src": "repo:content/out/reply-sample-today-statue.jpg",
+  "kinds": {
+   "repo:content/out/reply-sample-today-statue.jpg": "today",
+   "repo:content/out/reply-sample-today-square.jpg": "today",
+   "repo:content/out/reply-sample-archive-1906.jpg": "archive",
+   "repo:content/out/reply-sample-archive-1925.jpg": "archive",
+   "repo:content/out/reply-sample-archive-1931.jpg": "archive",
+   "repo:content/out/reply-sample-archive-1939.jpg": "archive",
+   "repo:content/out/reply-sample-archive-street.jpg": "archive",
+   "repo:tests/surb-nikolay/frames/nikolay_d.webp": "drawn",
+   "repo:content/out/reply-sample-archive-1919.jpg": "archive"
+  }
+ },
+ "engine": "remotion",
+ "template": "v3d",
+ "fps": 60,
+ "size": [
+  1080,
+  1920
+ ],
+ "zone": "tiktok-2026",
+ "bg": {
+  "paper": "repo:engine/paper/old-paper-1.webp",
+  "grid": 60
+ },
+ "fonts": [
+  {
+   "file": "repo:engine/fonts/NotoSerif-latin.woff2",
+   "range": "U+0000-00FF, U+0131, U+0152-0153, U+2000-206F, U+2190-21FF"
+  },
+  {
+   "file": "repo:engine/fonts/NotoSerifArmenian-armenian.woff2",
+   "range": "U+0530-058F, U+FB13-FB17"
+  }
+ ],
+ "soft": {
+  "lowpass": 4500
+ },
+ "vo": {
+  "at": 0.02,
+  "duck_threshold": 0.05,
+  "duck_ratio": 4
+ },
+ "music": "auto",
+ "build": "python3 tools/build_video.py content/scenes/reply-sample.json",
+ "title": "Образец формата 09 «ответ на комментарий» (Нарек 28.11): первый кадр — наклейка с комментарием зрителя над фото места, дальше короткий ответ архивом и рисунком. Комментарий — ПРИМЕР (ՕՐԻՆԱԿ), не публиковать. Сценарий — content/scripts/reply-sample.md.",
+ "format": "09 ответ на комментарий",
+ "hook": "Ի՞նչ կար Շահումյանի արձանի տեղում",
+ "seed": 15,
+ "source": "Сценарий content/scripts/reply-sample.md (факты — tests/surb-nikolay/history.html, buildings-next/surb-nikolay/story.md, факты 1, 2, 6). Архив (work/archive-pool/surb-nikolay.md, PastVu, PD; полоса PastVu срезана → content/out/reply-sample-archive-*.jpg): собор, фот. Г. Тарвердян 1900–1906 (PastVu 1370700; подпись открытки «Тифлис» вне кадра); пять глав над Крепостной, 1919 (LOC / PastVu 1380370); митинг у собора 1925 (PastVu 426734); площадь после разборки 1931 (PastVu 1358521); памятник 1939 (PastVu 425727); Крепостная улица 1900–1902 (PastVu 422684). Сегодня: памятник 2018 — Yerevantsi, CC BY-SA 4.0; площадь 2018 — Tiia Monto, CC BY-SA 3.0 (work/today-places/shaumyan-square/README.md). Рисунок собора chka.am (nikolay_a, Gemini + станок); запись сайта content/raw/site-tour-01.mp4. Голос content/vo/reply-sample.mp3 (ElevenLabs, Roger). Музыка — каталог, auto по формату.",
+ "story": {
+  "message": "На месте памятника Шаумяну стоял пятиглавый Никольский собор; его разобрали, и в 1931-м там открыли памятник.",
+  "path": "комментарий зрителя «что было на месте памятника?» → здесь стоял пятиглавый собор Св. Николая → его разобрали, в 1931 — памятник → семейный архив → Չկա, բայց կա → chka.am",
+  "stranger": {
+   "1": "Кто-то спросил в комментариях, что было на месте памятника Шаумяну, — ему отвечают.",
+   "3": "Здесь стоял собор Святого Николая.",
+   "10": "Собор с пятью главами разобрали, и в 1931-м на его месте открыли памятник."
+  },
+  "steps": [
+   {
+    "id": "comment",
+    "thought": "Зритель спросил: что было на месте памятника Шаумяну?",
+    "caption": "Ի՞նչ կար Շահումյանի արձանի տեղում",
+    "caption_ru": "Что было на месте памятника Шаумяну?",
+    "vo": "Ի՞նչ կար Շահումյանի արձանի տեղում։",
+    "vo_ru": "Что было на месте памятника Шаумяну?",
+    "at": 0,
+    "dur": 2.4
+   },
+   {
+    "id": "answer",
+    "thought": "Здесь стоял пятиглавый собор Святого Николая.",
+    "caption": "Սուրբ Նիկոլայ *տաճարը*",
+    "caption_ru": "Собор Святого Николая",
+    "vo": "Այստեղ էր հինգգմբեթ Սուրբ Նիկոլայ տաճարը։",
+    "vo_ru": "Здесь был пятиглавый собор Святого Николая.",
+    "at": 2.4,
+    "dur": 3.15
+   },
+   {
+    "id": "monument",
+    "thought": "Собор разобрали при советской власти, а в 1931-м здесь открыли памятник.",
+    "caption": "*1931*՝ հուշարձան",
+    "caption_ru": "1931: памятник",
+    "vo": "Այն քանդեցին խորհրդային իշխանության օրոք, իսկ 1931-ին բացվեց հուշարձանը։",
+    "vo_ru": "Его разобрали при советской власти, а в 1931-м открыли памятник.",
+    "at": 5.55,
+    "dur": 6.0,
+    "inner": "second"
+   },
+   {
+    "id": "ask",
+    "thought": "Семейный архив: есть это место в альбоме родителей? Пришли — оживим.",
+    "caption": "Ծնողներիդ ալբոմում *այս վայրը* կա՞",
+    "caption_ru": "В альбоме твоих родителей есть это место?",
+    "vo": "Ծնողներիդ ալբոմում այս վայրը կա՞, ուղարկիր՝ կկենդանացնենք։",
+    "vo_ru": "В альбоме твоих родителей это место есть? Пришли — оживим.",
+    "at": 11.55,
+    "dur": 4.45
+   },
+   {
+    "id": "final",
+    "thought": "Девиз музея и экран chka.am.",
+    "caption": "Չկա, բայց *կա*",
+    "caption_ru": "Нет, но есть",
+    "vo": "Չկա, բայց կա։",
+    "vo_ru": "Нет, но есть.",
+    "at": 16.0,
+    "dur": 4.0,
+    "inner": "second"
+   }
+  ]
+ },
+ "plans": [
+  {
+   "key": "open",
+   "open": "comment",
+   "word": "Ի՞նչ",
+   "why": "вопрос: зритель спросил в комментарии, что было на месте памятника, — отвечаем над тем самым местом",
+   "comment": {
+    "user": "օրինակ",
+    "example": true
+   },
+   "src": "repo:content/out/reply-sample-today-statue.jpg",
+   "box": [
+    170,
+    700,
+    910,
+    1600
+   ],
+   "cam": [
+    [
+     0,
+     0.5,
+     0.4,
+     1.0
+    ],
+    [
+     2.4,
+     0.5,
+     0.45,
+     1.15,
+     "lin"
+    ]
+   ],
+   "text": "Ի՞նչ կար Շահումյանի արձանի տեղում",
+   "tpos": [
+    123,
+    285,
+    957,
+    680
+   ],
+   "dur": 2.4
+  },
+  {
+   "key": "compare",
+   "word": "տաճարը",
+   "why": "до-после: площадь с памятником сегодня — и собор, стоявший на этом месте",
+   "src": "repo:content/out/reply-sample-today-square.jpg",
+   "src2": "repo:content/out/reply-sample-archive-1906.jpg",
+   "box": [
+    165,
+    620,
+    915,
+    1560
+   ],
+   "wipe_at": 0.25,
+   "wipe": 2.45,
+   "to": 0.95,
+   "labels": [
+    "1906",
+    "Այսօր"
+   ],
+   "labels_in": true,
+   "cam": [
+    [
+     0,
+     0.5,
+     0.45,
+     1.6
+    ],
+    [
+     0.35,
+     0.5,
+     0.5,
+     1.1,
+     "out"
+    ],
+    [
+     3.0,
+     0.5,
+     0.5,
+     1.0,
+     "lin"
+    ]
+   ],
+   "prop": {
+    "icon": "pin",
+    "word": "հինգգմբեթ"
+   },
+   "text": "Սուրբ Նիկոլայ *տաճարը*",
+   "tpos": [
+    123,
+    440,
+    957,
+    600
+   ],
+   "dur": 3.0
+  },
+  {
+   "key": "loupe",
+   "word": "քանդեցին",
+   "accent": true,
+   "why": "деталь: пять глав собора над Крепостной улицей (1919) — их разобрали",
+   "src": "repo:content/out/reply-sample-archive-1919.jpg",
+   "box": [
+    165,
+    600,
+    915,
+    1460
+   ],
+   "point": [
+    0.62,
+    0.22
+   ],
+   "mag": 1.6,
+   "loupe_at": 0.6,
+   "cam": [
+    [
+     0,
+     0.58,
+     0.38,
+     1.7
+    ],
+    [
+     0.4,
+     0.58,
+     0.42,
+     1.12,
+     "out"
+    ],
+    [
+     2.7,
+     0.58,
+     0.44,
+     1.22,
+     "lin"
+    ]
+   ],
+   "prop": {
+    "icon": "cross",
+    "word": "խորհրդային"
+   },
+   "text": "Այն *քանդեցին*",
+   "tpos": [
+    123,
+    285,
+    957,
+    465
+   ],
+   "dur": 2.7
+  },
+  {
+   "key": "stack",
+   "word": "հուշարձանը",
+   "why": "событие: снос — собор ещё стоит (1925), площадь уже пустая (1931), на его месте памятник (1939)",
+   "srcs": [
+    "repo:content/out/reply-sample-archive-1925.jpg",
+    "repo:content/out/reply-sample-archive-1931.jpg",
+    "repo:content/out/reply-sample-archive-1939.jpg"
+   ],
+   "box": [
+    165,
+    540,
+    915,
+    1540
+   ],
+   "boxes": [
+    [
+     165,
+     540,
+     915,
+     1160
+    ],
+    [
+     170,
+     900,
+     910,
+     1540
+    ],
+    [
+     165,
+     700,
+     915,
+     1320
+    ]
+   ],
+   "times": [
+    0,
+    0.5,
+    1.4
+   ],
+   "text": "*1931*՝ հուշարձան",
+   "tpos": [
+    123,
+    285,
+    957,
+    465
+   ],
+   "dur": 3.45,
+   "prop": false
+  },
+  {
+   "key": "push",
+   "word": "ալբոմում",
+   "why": "целое: Крепостная улица и собор в её конце — это место могло попасть в семейный альбом",
+   "src": "repo:content/out/reply-sample-archive-street.jpg",
+   "box": [
+    165,
+    680,
+    915,
+    1590
+   ],
+   "cam": [
+    [
+     0,
+     0.62,
+     0.36,
+     1.9
+    ],
+    [
+     0.45,
+     0.62,
+     0.42,
+     1.25,
+     "out"
+    ],
+    [
+     4.45,
+     0.62,
+     0.48,
+     1.0,
+     "lin"
+    ]
+   ],
+   "prop": {
+    "icon": "pin",
+    "word": "վայրը"
+   },
+   "text": "Ծնողներիդ ալբոմում *այս վայրը* կա՞",
+   "tpos": [
+    123,
+    350,
+    957,
+    660
+   ],
+   "dur": 4.45,
+   "sub": "ուղարկիր մեզ Direct-ով"
+  },
+  {
+   "key": "iris",
+   "word": "Չկա",
+   "why": "целое: собор снова стоит — на рисунке музея (кадр d, закат)",
+   "src": "repo:tests/surb-nikolay/frames/nikolay_d.webp",
+   "box": [
+    220,
+    600,
+    860,
+    1560
+   ],
+   "iris_at": [
+    540,
+    1000
+   ],
+   "cam": [
+    [
+     0,
+     0.5,
+     0.42,
+     1.6
+    ],
+    [
+     0.35,
+     0.5,
+     0.44,
+     1.15,
+     "out"
+    ],
+    [
+     2.0,
+     0.5,
+     0.46,
+     1.0,
+     "lin"
+    ]
+   ],
+   "text": "Չկա, բայց *կա*",
+   "tpos": [
+    123,
+    285,
+    957,
+    465
+   ],
+   "out": "cut",
+   "dur": 2.0
+  },
+  {
+   "key": "screen",
+   "word": "կա",
+   "why": "сайт: главная chka.am — музей, где оживают здания",
+   "src": {
+    "file": "repo:content/raw/site-tour-01.mp4",
+    "crop": [
+     0,
+     150,
+     1180,
+     2406
+    ],
+    "segs": [
+     {
+      "from": 11.0,
+      "to": 13.0,
+      "rate": 1
+     }
+    ]
+   },
+   "cam": [
+    [
+     0,
+     0.5,
+     0.5,
+     1.0
+    ],
+    [
+     0.6,
+     0.5,
+     0.5,
+     1.0,
+     "lin"
+    ],
+    [
+     2.0,
+     0.5,
+     0.47,
+     1.07,
+     "lin"
+    ]
+   ],
+   "text": "*chka.am*",
+   "tpos": [
+    123,
+    285,
+    957,
+    465
+   ],
+   "underline": true,
+   "sub": "հղումը՝ պրոֆիլում",
+   "dur": 2.0,
+   "sfx": [
+    {
+     "at": 0,
+     "type": "pop_drop-2",
+     "gain": -27
+    },
+    {
+     "at": 0.6,
+     "type": "paper_slide",
+     "gain": -30
+    },
+    {
+     "at": 1.15,
+     "type": "tick_1",
+     "gain": -28
+    },
+    {
+     "at": 1.65,
+     "type": "tick_2",
+     "gain": -29
+    }
+   ]
+  }
+ ],
+ "dur": 20.0
+}

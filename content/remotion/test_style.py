@@ -73,7 +73,8 @@ old10 = copy.deepcopy(G11)
 old10.update(name='g-r10')
 old10['meta'].update(release='r10', opening='photo-full')
 put_scene(old10)
-ST11 = {'opening': 'hands', 'backdrop': 'soft', 'palette': 'garnet', 'transitions': 'wipe', 'sfx': 'paper'}
+# начало — из самой сцены g-r11 (29.11 её начало сменили hands → today; с зашитым hands «копия 5 из 5» давала 4 и тест краснел не по делу)
+ST11 = {'opening': G11['meta']['opening'], 'backdrop': 'soft', 'palette': 'garnet', 'transitions': 'wipe', 'sfx': 'paper'}
 put_style('g-r11', ST11)
 journal(('2026-11-30', 'r10', 'g-r10'), ('2026-12-01', 'r11', 'g-r11'))
 past = bv.past_of(r12())

@@ -110,7 +110,21 @@ export const KEYS = {
   // 27.11: первые кадры без «плашка сверху + рисунок в рамке» — приём open с видом "open" (OPEN_KINDS); законом — openings.json + tools/build_video.py
   open:    { tin: 'cut', tout: 'cut', box: FRAME, mode: 'line', need: ['src', 'open'] },
 };
-export const OPEN_KINDS = ['photo-full', 'clipping', 'map', 'hands'];
+// 01.12 (формат 09 «ответ на комментарий», решение Нарека 28.11): comment — наклейка с комментарием зрителя (как нативная «ответ на
+// комментарий» TikTok) над фото в рамке; "comment": {"user", "source"} — настоящий комментарий (ссылка), {"user", "example": true} — образец
+// (на наклейке «ՕՐԻՆԱԿ»); без source и без example — ошибка сборки: придуманный комментарий за настоящий не выдаётся.
+export const OPEN_KINDS = ['photo-full', 'clipping', 'map', 'hands', 'comment'];
+export const COMMENT = { head: 'Պատասխան մեկնաբանությանը', example: 'ՕՐԻՆԱԿ', headH: 56, headFont: 30, avatar: 40 };
+export const commentErrors = (q, name) => {
+  if (q.key !== 'open' || q.open !== 'comment') return [];
+  const c = q.comment, err = [];
+  if (!c || typeof c !== 'object' || !String(c.user ?? '').trim())
+    err.push(`${name}: open «comment» — нужен "comment": {"user": "<ник автора>", "source": "<ссылка на настоящий комментарий>"} или для образца {"user": "…", "example": true}`);
+  else if (c.example !== true && !String(c.source ?? '').trim())
+    err.push(`${name}: комментарий «${c.user}» без "source" (ссылка на настоящий комментарий) — придуманный комментарий за настоящий не выдавать; образец — "example": true (на наклейке будет «${COMMENT.example}»)`);
+  if (!String(q.text ?? '').trim()) err.push(`${name}: open «comment» — текст комментария в "text" (дословно, как написал зритель)`);
+  return err;
+};
 export const KEY_NAMES = Object.keys(KEYS);
 const TIN = { iris: 0.4, slide: 0.3, zoomin: 0.25, fade: 0.2, wipe: 0.3, cut: 0 };
 const TOUT = { squash: 0.12, zoom: 0.3, slide: 0.15, cut: 0 };
@@ -652,6 +666,7 @@ export const compilePlans = (S, ctx) => {
     if (q.key === 'slam' && String(q.text ?? '').match(/\*[^*]+\*/)?.[0]?.split(/\s+/).length > 3) errors.push(`${name}: крупно больше 3 слов`);
     // место картинки
     if (q.key === 'open' && !OPEN_KINDS.includes(q.open)) errors.push(`${name}: open «${q.open}» — есть: ${OPEN_KINDS.join(', ')}`);
+    errors.push(...commentErrors(q, name));
     let box = q.box === 'bleed' || (q.key === 'open' && q.open === 'photo-full' && !q.box) ? BLEED : Array.isArray(q.box) ? q.box : (K.box ?? FRAME);
     P.box = box;
     P.bleed = box[0] <= 0 && box[2] >= W && box[1] <= 0 && box[3] >= H;
@@ -659,7 +674,8 @@ export const compilePlans = (S, ctx) => {
     // Ниже 1440 её закрывает интерфейс (имя, описание, звук). Фишка подтягивается вверх; не помещается под рамкой — рамка поджимается
     // снизу (она и так «под обрез» в кадре, ей не важна высота); подписи «до / после» — не помещаются под рамкой, ложатся на её верхние углы.
     // 28.11, пункт 3: сетка зон — карточка дорастает до зоны M (GRID), фишка — над рамкой
-    if (ZN && !P.bleed && (P.src || P.srcs || P.cut) && GRID_KEYS.has(q.key) && q.grid !== false) {
+    // наклейка-комментарий (open «comment») — над карточкой, как плашка: карточку растит та же сетка зон (пункт 3)
+    if (ZN && !P.bleed && (P.src || P.srcs || P.cut) && (GRID_KEYS.has(q.key) || (q.key === 'open' && q.open === 'comment')) && q.grid !== false) {
       const g = gridBox(q, P, ZN);
       if (g) { P.box = g.box; P.p.grid = true; if (g.chip) { P.p.chip_x = g.chip[0]; P.p.chip_y = g.chip[1]; P.p.chip_above = true; } }
     }

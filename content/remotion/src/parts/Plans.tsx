@@ -7,7 +7,7 @@ import { Img, staticFile } from 'remotion';
 import { IN, INOUT, IOS, OUT, clamp01, drop, lerp, sh } from './ease';
 import { keyed } from './Card';
 // @ts-ignore — геометрия шаблона одна на сборку и проверки (plans.mjs)
-import { CHIP_FONT, FRAME_CHIP_FONT, MOTION_CHECK, frameChip, splitAt, splitChip, splitChipAt, stackAbove } from '../../plans.mjs';
+import { CHIP_FONT, COMMENT, FRAME_CHIP_FONT, MOTION_CHECK, frameChip, splitAt, splitChip, splitChipAt, stackAbove } from '../../plans.mjs';
 import { FontCtx } from './Items';
 import { AccentBar, AccentDisc, BRAND, CORNER_GAP, Corners, FRAME_R, Label, Particles, SANS, SERIF, TYPE, Underline, frameShadow, inkShadow, innerR } from './brand';
 
@@ -114,7 +114,17 @@ type Line = { words: (PWord & { k: number })[]; big: boolean; size: number; h: n
 // Слово не выходит за плашку ни в одном кадре; плашка вместе с дрейфом лежит в своём окне tpos. Не помещается — дрейф слабеет (q),
 // ещё не помещается — шрифт меньше. Проверка в сборке — покадровая, по DOM: audit_text.mjs (build.mjs гонит её перед рендером).
 export const TXT = { padX: 34, padY: 18, gap: 0.14, drift: 0.07, shift: 36, qMin: 0.35, subH: 36 };
-const layout = (tx: NonNullable<PlanP['text']>, ready: number, sub: boolean) => {
+// 01.12 (формат 09): шапка наклейки-комментария — кружок, «ответ на комментарий» / ник, метка «ՕՐԻՆԱԿ» у образца; ширина и высота входят в раскладку плашки
+type Sticker = { head: string; badge?: string; mark: string };
+const stickerOf = (P: PlanP): Sticker | undefined => {
+  if (P.key !== 'open' || P.p.open !== 'comment' || !P.p.comment) return undefined;
+  const c = P.p.comment as { user?: string; head?: string; example?: boolean };
+  const user = String(c.user ?? '').trim();
+  return { head: c.head ?? (c.example ? COMMENT.head : `${COMMENT.head} · ${user}`), badge: c.example ? COMMENT.example : undefined, mark: c.example ? '?' : (user.replace(/^@/, '')[0] ?? '?').toUpperCase() };
+};
+const HEAD_FONT = `700 ${COMMENT.headFont}px ${SANS}`, BADGE_FONT = `800 22px ${SANS}`;
+const stickerW = (s?: Sticker) => (s ? COMMENT.avatar + 14 + measure(s.head, HEAD_FONT) + (s.badge ? 14 + measure(s.badge, BADGE_FONT) + 28 : 0) + 4 : 0);
+const layout = (tx: NonNullable<PlanP['text']>, ready: number, sub: boolean, st?: Sticker) => {
   const [x0, y0, x1, y1] = tx.box; const bw = x1 - x0, bh = y1 - y0;
   const availW = bw / (1 + TXT.drift * TXT.qMin) - 2 * TXT.padX;   // ширина строки, с которой дрейф ещё не меньше qMin
   const lineW = (ws: PWord[], sm: number) => measure(ws.map((q) => q.s).join(' '), `${TYPE.small.weight} ${sm}px ${TYPE.small.font}`) + ws.length * 2 * TXT.gap * sm + (ws.some((q) => q.img) ? sm * 1.5 : 0);
@@ -134,7 +144,7 @@ const layout = (tx: NonNullable<PlanP['text']>, ready: number, sub: boolean) => 
     }
     for (const l of lines) { l.size *= k; l.h = l.size * (l.big ? 1.02 : 1.25); }
     const wMax = Math.max(...lines.map((l) => (l.big ? measure(l.words[0].s, `${TYPE.big.weight} ${l.size}px ${TYPE.big.font}`) + 2 * TXT.gap * l.size : lineW(l.words, l.size))));
-    const W = wMax + 2 * TXT.padX, H = lines.reduce((a, l) => a + l.h, 0) + 2 * TXT.padY + (sub ? TXT.subH : 0);
+    const W = Math.max(wMax, stickerW(st)) + 2 * TXT.padX, H = lines.reduce((a, l) => a + l.h, 0) + 2 * TXT.padY + (sub ? TXT.subH : 0) + (st ? COMMENT.headH : 0);
     // сколько дрейфа помещается: ширина и высота окна
     const qw = (bw / W - 1) / TXT.drift, qh = (bh - H) / (TXT.shift + TXT.drift * H);
     return { lines, W, H, q: Math.max(0, Math.min(1, qw, qh)), k };
@@ -147,7 +157,8 @@ const layout = (tx: NonNullable<PlanP['text']>, ready: number, sub: boolean) => 
 const Words: React.FC<{ P: PlanP; t: number; inline?: React.ReactNode }> = ({ P, t, inline }) => {
   const ready = useContext(FontCtx);
   const tx = P.text!;
-  const L = useMemo(() => layout(tx, ready, !!P.p.sub), [tx, ready, P.p.sub]);
+  const st = stickerOf(P);
+  const L = useMemo(() => layout(tx, ready, !!P.p.sub, st), [tx, ready, P.p.sub, st?.head, st?.badge]);
   const [x0, y0, x1, y1] = tx.box;
   const mode = tx.mode;
   // слой текста живёт весь план: лёгкий наезд и дрейф (у референсов текст не замирает)
@@ -168,7 +179,18 @@ const Words: React.FC<{ P: PlanP; t: number; inline?: React.ReactNode }> = ({ P,
     <div style={{ position: 'absolute', inset: 0, transform: comp, transformOrigin: '0 0' }}>
     <div style={{ position: 'absolute', left: x0, top: y0, width: x1 - x0, height: y1 - y0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
       transform: `translateY(${dy}px) scale(${drift})` }}>
-      <div data-plate="1" style={{ position: 'relative', opacity: plq, padding: `${TXT.padY}px ${TXT.padX}px`, background: 'linear-gradient(170deg, #fffdf6 0%, #fbf6ea 60%, #f3e9d3 100%)', borderRadius: 18, boxShadow: frameShadow(0.2), border: `2px solid rgba(42, 36, 32, 0.22)`, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', whiteSpace: 'nowrap' }}>
+      <div data-plate="1" style={{ position: 'relative', opacity: plq, padding: `${TXT.padY}px ${TXT.padX}px`, whiteSpace: 'nowrap', display: 'flex', flexDirection: 'column', alignItems: st ? 'flex-start' : 'center', justifyContent: 'center',
+        ...(st
+          // наклейка-комментарий: белая карточка как нативная наклейка «ответ на комментарий»; садится каплей (0,96 → 1), не выше места — текст не вылезает (пункт 1)
+          ? { background: '#FFFFFF', borderRadius: 24, boxShadow: frameShadow(0.35), border: '1.5px solid rgba(42, 36, 32, 0.10)', transform: `scale(${lerp(0.96, 1, OUT(clamp01((t - w0) / 0.25)))})`, transformOrigin: '20% 100%' }
+          : { background: 'linear-gradient(170deg, #fffdf6 0%, #fbf6ea 60%, #f3e9d3 100%)', borderRadius: 18, boxShadow: frameShadow(0.2), border: `2px solid rgba(42, 36, 32, 0.22)` }) }}>
+        {st ? (
+          <div style={{ display: 'flex', alignItems: 'center', height: COMMENT.headH, gap: 14 }}>
+            <div style={{ width: COMMENT.avatar, height: COMMENT.avatar, borderRadius: '50%', background: P.accent, color: '#FFFFFF', display: 'flex', alignItems: 'center', justifyContent: 'center', font: `800 24px/1 ${SANS}` }}>{st.mark}</div>
+            <div style={{ font: `${HEAD_FONT}`, lineHeight: 1, color: 'rgba(42, 36, 32, 0.55)' }}>{st.head}</div>
+            {st.badge ? <div style={{ font: `${BADGE_FONT}`, lineHeight: 1, color: P.accent, border: `2px solid ${P.accent}`, borderRadius: 8, padding: '6px 12px', letterSpacing: 1 }}>{st.badge}</div> : null}
+          </div>
+        ) : null}
         {L.lines.map((l, li) => (
           <div key={li} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: l.h, whiteSpace: 'nowrap',
             transform: `translateX(${(li % 2 ? 1 : -1) * (P.i % 2 ? -1 : 1) * 40 * (u - 0.5) * 0.5 * L.q}px)` }}>
@@ -714,7 +736,8 @@ const OrbitK: React.FC<KP> = ({ P, t }) => {
  *  photo-full — архивное фото на весь экран, вопрос на бумажной плашке у края (tpos);
  *  clipping — газетная вырезка: серая, рваный край, наклон, шапка "head" набрана кодом;
  *  map — карта, камера (cam) наезжает на точку, булавка и круг-пульс кодом;
- *  hands — фото ложится на стол, руки (cut — PNG с прозрачностью, рисунок Gemini) вводят и убирают его. */
+ *  hands — фото ложится на стол, руки (cut — PNG с прозрачностью, рисунок Gemini) вводят и убирают его;
+ *  comment — наклейка с комментарием зрителя над фото в рамке (формат 09 «ответ на комментарий», 01.12). */
 const TORN = 'polygon(0% 2%, 6% 0%, 14% 1.5%, 23% 0%, 33% 1.2%, 44% 0%, 55% 1.6%, 66% 0%, 77% 1.3%, 88% 0%, 100% 1.5%, 99% 14%, 100% 27%, 98.8% 41%, 100% 55%, 99% 69%, 100% 83%, 98.6% 100%, 90% 98.6%, 79% 100%, 68% 98.8%, 57% 100%, 46% 98.5%, 35% 100%, 24% 98.7%, 12% 100%, 0% 98.8%, 1.2% 85%, 0% 71%, 1% 57%, 0% 43%, 1.2% 29%, 0% 15%)';
 const Plate: React.FC<KP> = ({ P, t }) => {
   const b = P.text!.box, u = OUT(clamp01((t - 0.02) / 0.3));
@@ -727,6 +750,8 @@ const Plate: React.FC<KP> = ({ P, t }) => {
 const OpenK: React.FC<KP> = ({ P, t }) => {
   const kind = String(P.p.open);
   const cam = camAt(P.cam, t);
+  // 01.12 (формат 09 «ответ»): фото места в рамке (сетка зон), над ним — наклейка с комментарием зрителя (Words, stickerOf)
+  if (kind === 'comment') return <><FramedPic P={P} t={t} />{P.text ? <Words P={P} t={t} /> : null}</>;
   if (kind === 'photo-full') {
     return (
       <>

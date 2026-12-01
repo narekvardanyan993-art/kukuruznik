@@ -7,6 +7,7 @@
     "map": {"key": "open", "open": "map", "kinds": ["map"], "about": "карта Еревана, приближение к точке"},
     "hands": {"key": "open", "open": "hands", "kinds": ["archive", "newspaper"], "about": "руки кладут фото на стол"},
     "split": {"key": "split", "kinds": ["archive", "today", "newspaper"], "about": "сплит «тогда | сейчас»"},
+    "comment": {"key": "open", "open": "comment", "kinds": ["today", "archive", "newspaper"], "about": "наклейка с комментарием зрителя над фото места в рамке — формат 09 «ответ на комментарий» (Нарек 28.11); комментарий настоящий (comment.source — ссылка) или образец (comment.example: true, на наклейке «ՕՐԻՆԱԿ»)"},
     "today": {"key": "tilt3d", "kinds": ["today"], "about": "сегодняшнее фото места (work/today-places, CC BY/BY-SA — автор в подпись поста, ИИ не перерисовывает) карточкой с лёгким 3D-наклоном; Нарек 28.11 23:00 «тогда и сейчас», первый ролик — zagadka-01"}
   },
   "kinds": ["drawn", "archive", "newspaper", "today", "map", "prop"],
