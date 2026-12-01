@@ -1,0 +1,563 @@
+{
+  "name": "kuk-story-01",
+  "engine": "remotion",
+  "build": "node content/remotion/build.mjs content/scenes/kuk-story-01.json",
+  "title": "Ролик дня 15.11: Кукурузник (Дворец молодёжи, 1979–2006) от А до Я для незнакомца. Знакомая башня → макет из крышек → 1979 → вращающийся этаж → первая дискотека → убежище → снесли в 2006 → «Չկա, բայց կա՝ chka.am». Без телефона с сайтом, адрес только подписью; голос ElevenLabs v4 готов (31,66 с).",
+  "format": "02 история (метод сюжета v2)",
+  "hook": "тип B: знакомое место + вопрос — «Կուկուռուզնիկը հիշո՞ւմ ես»",
+  "fps": 60,
+  "size": [
+    1080,
+    1920
+  ],
+  "zone": "tiktok-2026",
+  "safe": [
+    270,
+    480,
+    240
+  ],
+  "seed": 5,
+  "dur": 31.66,
+  "source": "Голос: content/vo/kuk-story-01/voice-v4.mp3 (ElevenLabs v4, 31,66 с, 8 фраз). Фото: kukuruznik/gallery-source/ (entrance-1999 — Raffi Kojian, CC BY 4.0; design-plan, facade, sculpture, bar, hillview=assets/hero-photo — Karen Demirchyan Museum / Wikimedia Commons, CC BY-SA 4.0); assets/compare-kuk-photo-1080.jpg и compare-kuk-drawing-1080.jpg — наш рисунок (движок e1.33) и архивное фото. Музыки в сценарии нет.",
+  "bg": {
+    "paper": "repo:engine/paper/old-paper-1.webp",
+    "grid": 60
+  },
+  "fonts": [
+    {
+      "file": "repo:engine/fonts/NotoSerif-latin.woff2",
+      "range": "U+0000-00FF, U+0131, U+0152-0153, U+2000-206F, U+2190-21FF"
+    },
+    {
+      "file": "repo:engine/fonts/NotoSerifArmenian-armenian.woff2",
+      "range": "U+0530-058F, U+FB13-FB17"
+    }
+  ],
+  "room": {
+    "db": -31,
+    "lowpass": 380
+  },
+  "tempo": false,
+  "vo": {
+    "lead": 0.25,
+    "duck_threshold": 0.05,
+    "duck_ratio": 4
+  },
+  "story": {
+    "message": "Кукурузник — Дворец молодёжи в Ереване: макет из крышек банок, вращающийся этаж, первая дискотека СССР; в 2006-м его снесли — но он снова есть на chka.am.",
+    "path": "знакомое место → что здесь было (история здания) → снос → «Չկա, բայց կա՝ chka.am» (адрес намёком, без приказа, без телефона)",
+    "stranger": {
+      "1": "Видит знакомую башню и людей на лестнице, подпись «Կուկուռուզնիկը հիշո՞ւմ ես». Понял: ролик про здание, которое знают, и про память.",
+      "3": "Подпись «Макет из крышек консервных банок», рядом чертёж. Понял: у этого здания необычное начало.",
+      "10": "Знает: макет из крышек, открыли в 1979, верхний этаж вращался раз в час; видит здание с холма. Про снос и сайт узнает позже — до 22 с держит история."
+    },
+    "caption": {
+      "box": [
+        120,
+        285,
+        960,
+        545
+      ],
+      "size": 96
+    },
+    "steps": [
+      {
+        "id": "place",
+        "at": 0.0,
+        "dur": 2.14,
+        "thought": "Знакомое место: башня Кукурузника и люди на лестнице. Помнишь?",
+        "caption": "Կուկուռուզնիկը *հիշո՞ւմ* ես",
+        "caption_ru": "Помнишь Кукурузник?",
+        "vo": "Կուկուռուզնիկը հիշո՞ւմ ես",
+        "vo_ru": "Помнишь Кукурузник?"
+      },
+      {
+        "id": "model",
+        "at": 2.14,
+        "dur": 3.61,
+        "thought": "Макет здания сделали из крышек консервных банок (проект утверждали по фото макета).",
+        "caption": "Մակետը՝ պահածոյի *կափարիչներից*",
+        "caption_ru": "Макет — из крышек консервных банок",
+        "vo": "Նրա մակետը պահածոյի կափարիչներից էին սարքել",
+        "vo_ru": "Его макет сделали из крышек консервных банок"
+      },
+      {
+        "id": "opened",
+        "at": 5.75,
+        "dur": 5.12,
+        "thought": "1979: Дворец молодёжи открылся.",
+        "caption": "*1979*-ին պալատը բացվեց",
+        "caption_ru": "В 1979 дворец открылся",
+        "vo": "1979-ին Երիտասարդական պալատը բացվեց",
+        "vo_ru": "В 1979 году Дворец молодёжи открылся",
+        "inner": "second"
+      },
+      {
+        "id": "spin",
+        "at": 10.87,
+        "dur": 3.6,
+        "thought": "Верхний этаж вращался: один оборот в час.",
+        "caption": "Վերևի հարկը՝ ժամը *մեկ* պտույտ",
+        "caption_ru": "Верхний этаж — оборот в час",
+        "vo": "Վերևի հարկը պտտվում էր՝ ժամը մեկ պտույտ",
+        "vo_ru": "Верхний этаж вращался — один оборот в час"
+      },
+      {
+        "id": "disco",
+        "at": 14.47,
+        "dur": 3.69,
+        "thought": "Здесь работала первая официальная дискотека СССР.",
+        "caption": "Սովետի առաջին *դիսկոտեկը*",
+        "caption_ru": "Первая дискотека СССР",
+        "vo": "Այստեղ էր Սովետի առաջին պաշտոնական դիսկոտեկը",
+        "vo_ru": "Здесь была первая официальная дискотека Советского Союза"
+      },
+      {
+        "id": "shelter",
+        "at": 18.16,
+        "dur": 3.84,
+        "thought": "После землетрясения здесь находили убежище люди.",
+        "caption": "Երկրաշարժից հետո՝ *ապաստան*",
+        "caption_ru": "После землетрясения — убежище",
+        "vo": "Երկրաշարժից հետո այստեղ ապաստան էին գտնում մարդիկ",
+        "vo_ru": "После землетрясения здесь находили убежище люди"
+      },
+      {
+        "id": "razed",
+        "at": 22.0,
+        "dur": 5.91,
+        "thought": "2006: снесли; обещанная гостиница так и не появилась.",
+        "caption": "*2006*-ին քանդեցին",
+        "caption_ru": "В 2006 снесли",
+        "vo": "2006-ին քանդեցին, իսկ խոստացված հյուրանոցն այդպես էլ չկա",
+        "vo_ru": "В 2006 снесли, а обещанная гостиница так и не появилась",
+        "inner": "wipe"
+      },
+      {
+        "id": "here",
+        "at": 27.91,
+        "dur": 3.75,
+        "thought": "Нет, но есть: адрес chka.am подписью (без телефона, без «зайди»).",
+        "caption": "Չկա, բայց կա՝ *chka.am*",
+        "caption_ru": "Нет, но есть: chka.am",
+        "vo": "Չկա, բայց կա՝ chka.am",
+        "vo_ru": "Нет, но есть: chka.am",
+        "underline": true
+      }
+    ]
+  },
+  "cards": [
+    {
+      "id": "entrance",
+      "at": -0.7,
+      "dur": 3.09,
+      "src": {
+        "image": "repo:kukuruznik/gallery-source/entrance-1999.jpg"
+      },
+      "x": 540,
+      "y": 1060,
+      "w": 620,
+      "h": 900,
+      "mat": 16,
+      "radius": 22,
+      "rot": 0,
+      "enter": "soft",
+      "exit": "soft",
+      "enterDur": 0.7,
+      "exitDur": 0.5,
+      "sfx_in": "none",
+      "sfx_out": "none",
+      "cam": {
+        "from": [
+          0.5,
+          0.38,
+          1.0
+        ],
+        "to": [
+          0.5,
+          0.3,
+          1.14
+        ]
+      },
+      "calm": true
+    },
+    {
+      "id": "plan",
+      "at": 1.89,
+      "dur": 4.11,
+      "src": {
+        "image": "repo:kukuruznik/gallery-source/design-plan.jpg"
+      },
+      "x": 540,
+      "y": 1060,
+      "w": 640,
+      "h": 800,
+      "mat": 16,
+      "radius": 22,
+      "rot": 0,
+      "enter": "soft",
+      "exit": "soft",
+      "enterDur": 0.7,
+      "exitDur": 0.5,
+      "sfx_in": "none",
+      "sfx_out": "none",
+      "cam": {
+        "from": [
+          0.8,
+          0.7,
+          1.0
+        ],
+        "to": [
+          0.85,
+          0.62,
+          1.3
+        ]
+      },
+      "calm": true
+    },
+    {
+      "id": "facade",
+      "at": 5.5,
+      "dur": 3.05,
+      "src": {
+        "image": "repo:kukuruznik/gallery-source/facade.jpg"
+      },
+      "x": 540,
+      "y": 1060,
+      "w": 700,
+      "h": 800,
+      "mat": 16,
+      "radius": 22,
+      "rot": 0,
+      "enter": "soft",
+      "exit": "soft",
+      "enterDur": 0.7,
+      "exitDur": 0.5,
+      "sfx_in": "none",
+      "sfx_out": "none",
+      "cam": {
+        "from": [
+          0.5,
+          0.45,
+          1.0
+        ],
+        "to": [
+          0.5,
+          0.4,
+          1.1
+        ]
+      },
+      "calm": true
+    },
+    {
+      "id": "stairs",
+      "at": 8.05,
+      "dur": 3.07,
+      "src": {
+        "image": "repo:kukuruznik/gallery-source/entrance-1999.jpg"
+      },
+      "x": 540,
+      "y": 1060,
+      "w": 620,
+      "h": 900,
+      "mat": 16,
+      "radius": 22,
+      "rot": 0,
+      "enter": "soft",
+      "exit": "soft",
+      "enterDur": 0.7,
+      "exitDur": 0.5,
+      "sfx_in": "none",
+      "sfx_out": "none",
+      "cam": {
+        "from": [
+          0.5,
+          0.72,
+          1.18
+        ],
+        "to": [
+          0.5,
+          0.62,
+          1.3
+        ]
+      },
+      "calm": true
+    },
+    {
+      "id": "hill",
+      "at": 10.62,
+      "dur": 4.1,
+      "src": {
+        "image": "repo:assets/hero-photo-1080.jpg"
+      },
+      "x": 540,
+      "y": 1060,
+      "w": 720,
+      "h": 720,
+      "mat": 16,
+      "radius": 22,
+      "rot": 0,
+      "enter": "soft",
+      "exit": "soft",
+      "enterDur": 0.7,
+      "exitDur": 0.5,
+      "sfx_in": "none",
+      "sfx_out": "none",
+      "cam": {
+        "from": [
+          0.4,
+          0.5,
+          1.0
+        ],
+        "to": [
+          0.4,
+          0.5,
+          1.12
+        ]
+      },
+      "calm": true
+    },
+    {
+      "id": "bar",
+      "at": 14.22,
+      "dur": 4.19,
+      "src": {
+        "image": "repo:kukuruznik/gallery-source/bar.jpg"
+      },
+      "x": 540,
+      "y": 1060,
+      "w": 720,
+      "h": 720,
+      "mat": 16,
+      "radius": 22,
+      "rot": 0,
+      "enter": "soft",
+      "exit": "soft",
+      "enterDur": 0.7,
+      "exitDur": 0.5,
+      "sfx_in": "none",
+      "sfx_out": "none",
+      "cam": {
+        "from": [
+          0.4,
+          0.4,
+          1.0
+        ],
+        "to": [
+          0.6,
+          0.4,
+          1.12
+        ]
+      },
+      "calm": true
+    },
+    {
+      "id": "hall",
+      "at": 17.91,
+      "dur": 4.34,
+      "src": {
+        "image": "repo:kukuruznik/gallery-source/sculpture.jpg"
+      },
+      "x": 540,
+      "y": 1060,
+      "w": 620,
+      "h": 900,
+      "mat": 16,
+      "radius": 22,
+      "rot": 0,
+      "enter": "soft",
+      "exit": "soft",
+      "enterDur": 0.7,
+      "exitDur": 0.5,
+      "sfx_in": "none",
+      "sfx_out": "none",
+      "cam": {
+        "from": [
+          0.4,
+          0.35,
+          1.0
+        ],
+        "to": [
+          0.4,
+          0.5,
+          1.1
+        ]
+      },
+      "calm": true
+    },
+    {
+      "id": "cmp",
+      "at": 21.75,
+      "dur": 6.41,
+      "src": {
+        "image": "repo:assets/compare-kuk-photo-1080.jpg"
+      },
+      "x": 540,
+      "y": 1060,
+      "w": 640,
+      "h": 800,
+      "mat": 16,
+      "radius": 22,
+      "rot": 0,
+      "enter": "soft",
+      "exit": "soft",
+      "enterDur": 0.7,
+      "exitDur": 0.5,
+      "sfx_in": "none",
+      "sfx_out": "none",
+      "cam": {
+        "from": [
+          0.5,
+          0.5,
+          1.0
+        ],
+        "to": [
+          0.5,
+          0.5,
+          1.04
+        ]
+      },
+      "calm": true,
+      "compare": {
+        "image": "repo:assets/compare-kuk-drawing-1080.jpg",
+        "cam": [
+          0.5,
+          0.5,
+          1.04
+        ],
+        "keys": [
+          [
+            0.9,
+            0.05
+          ],
+          [
+            2.2,
+            0.93
+          ],
+          [
+            4.0,
+            0.93
+          ]
+        ],
+        "show": 0.9
+      }
+    },
+    {
+      "id": "final",
+      "at": 27.66,
+      "dur": 4.0,
+      "src": {
+        "image": "repo:assets/compare-kuk-drawing-1080.jpg"
+      },
+      "x": 540,
+      "y": 1060,
+      "w": 640,
+      "h": 800,
+      "mat": 16,
+      "radius": 22,
+      "rot": 0,
+      "enter": "soft",
+      "exit": "soft",
+      "enterDur": 0.7,
+      "exitDur": 0.5,
+      "sfx_in": "none",
+      "sfx_out": "none",
+      "cam": {
+        "from": [
+          0.5,
+          0.5,
+          1.0
+        ],
+        "to": [
+          0.5,
+          0.5,
+          1.06
+        ]
+      },
+      "calm": true
+    }
+  ],
+  "items": [
+    {
+      "kind": "sfx",
+      "at": 2.15,
+      "type": "pop_drop-1",
+      "what": "новая картинка (шаг 2)",
+      "gain": -25
+    },
+    {
+      "kind": "sfx",
+      "at": 5.75,
+      "type": "pop_drop-2",
+      "what": "новая картинка (шаг 3)",
+      "gain": -25
+    },
+    {
+      "kind": "sfx",
+      "at": 8.3,
+      "type": "pop_drop-1",
+      "what": "вторая картинка шага 3",
+      "gain": -25
+    },
+    {
+      "kind": "sfx",
+      "at": 10.87,
+      "type": "pop_drop-1",
+      "what": "новая картинка (шаг 4)",
+      "gain": -25
+    },
+    {
+      "kind": "sfx",
+      "at": 14.47,
+      "type": "pop_drop-2",
+      "what": "новая картинка (шаг 5)",
+      "gain": -25
+    },
+    {
+      "kind": "sfx",
+      "at": 18.16,
+      "type": "pop_drop-1",
+      "what": "новая картинка (шаг 6)",
+      "gain": -25
+    },
+    {
+      "kind": "sfx",
+      "at": 22.0,
+      "type": "pop_drop-2",
+      "what": "новая картинка (шаг 7)",
+      "gain": -25
+    },
+    {
+      "kind": "sfx",
+      "at": 22.65,
+      "type": "tick_1",
+      "what": "шторка: старт",
+      "gain": -29
+    },
+    {
+      "kind": "sfx",
+      "at": 23.95,
+      "type": "stamp_1",
+      "what": "снос — один глухой акцент ролика",
+      "gain": -23
+    },
+    {
+      "kind": "sfx",
+      "at": 27.91,
+      "type": "pop_drop-1",
+      "what": "новая картинка (шаг 8)",
+      "gain": -25
+    },
+    {
+      "kind": "sfx",
+      "at": 30.3,
+      "type": "key_soft",
+      "what": "линия под адресом",
+      "gain": -30
+    }
+  ],
+  "soft": {
+    "lowpass": 4500
+  },
+  "loudness": -15
+}
