@@ -14,6 +14,8 @@
 // 2,5 с — середина экрана не «заселяется» из ниоткуда. Конец погоды: новые не рождаются, летящие долетают.
 // Погода у каждого кадра своя (effects.weather кадра): интерьер — без погоды; кадр без маски снега — только снежинки.
 // Радуга после дождя — рисунок Gemini кадра (rainbow.file), проявляется и тает; кадр без рисунка — без радуги.
+// «Тучи» (e2.0.42, кнопка меню «Небо и воздух», как у e1.62): то же «пасмурно» шейдера, что дают дождь и снег (и тени туч неба, fx/sky.js), без осадков;
+// сила — weather.cloudy.overcast (e1.62: тучи 1 против дождя 0,85 — та же пропорция к дождю e2). Включаются и гаснут за fadeMs; кадр без погоды — без туч.
 // ?break=precip-pop, precip-noland, wx-interior, snow-flat — намеренные поломки для самопроверки гейта G7.
 E2.effect({
   name: 'weather',
@@ -24,7 +26,7 @@ E2.effect({
   LAND_FADE: { snow: 0.2, rain: 0.05 },      // снежинка гаснет на поверхности за 0,2 с
   SPLASH_S: 0.26,
   state: { kind: 'none', rain: { v0: 0, t0: -1e9, to: 0 }, snow: { v0: 0, t0: -1e9, to: 0 }, lin0: 0, linT: 0, cover: 0, lin: 0,
-    spans: { rain: { on: null, off: null }, snow: { on: null, off: null } }, rainbowT: null, rainbowA: 0 },
+    spans: { rain: { on: null, off: null }, snow: { on: null, off: null } }, rainbowT: null, rainbowA: 0, cloudy: { v0: 0, t0: -1e9, to: 0 }, cloudyOn: false },
   glsl: function (cfg) {
     var W = cfg.effects.weather, glf = E2.glf, v3 = E2.v3;
     return {
@@ -86,6 +88,13 @@ E2.effect({
     st.kind = kind;
     return true;
   },
+  cloud: function (on) {      // «Тучи»: вкл/выкл (без осадков); повтор того же — ничего
+    var st = this.state, q = st.cloudy, t = E2.Clock.now();
+    on = !!on; if (on === st.cloudyOn) return true;
+    q.v0 = this.fade(q, t, this.cfg.effects.weather.fadeMs); q.t0 = t; q.to = on ? 1 : 0; st.cloudyOn = on;
+    if (on) st.rainbowT = null;     // тучи — радуги нет (e1.62)
+    return true;
+  },
   linAt: function (t) {       // покров снега: копится accumS секунд, тает meltS — прямая от момента последнего переключения
     var st = this.state, W = this.cfg.effects.weather.snow, dt = Math.max(0, t - st.linT) / 1000;
     return st.kind === 'snow' ? Math.min(1, st.lin0 + dt / W.accumS) : Math.max(0, st.lin0 - dt / W.meltS);
@@ -94,7 +103,7 @@ E2.effect({
   step: function (S) {
     var st = this.state, W = S.cfg.effects.weather, tod = E2.fxGet('tod'), night = tod ? tod.state.night : 0;
     if (!this.cfg) this.cfg = S.cfg;
-    st.rainK = this.fade(st.rain, S.t, W.fadeMs); st.snowK = this.fade(st.snow, S.t, W.fadeMs);
+    st.rainK = this.fade(st.rain, S.t, W.fadeMs); st.snowK = this.fade(st.snow, S.t, W.fadeMs); st.cloudyK = this.fade(st.cloudy, S.t, W.fadeMs);
     st.lin = this.linAt(S.t); st.cover = st.lin * st.lin * (3 - 2 * st.lin);
     st.rainbowA = 0;
     if (st.rainbowT !== null) {
@@ -107,7 +116,8 @@ E2.effect({
   // пасмурно на кадре f сейчас, 0..1 (кадр без погоды — 0); эту же долю берёт небо для теней туч (fx/sky.js)
   overcast: function (f) {
     var st = this.state, W = this.cfg.effects.weather, on = f.wxOn || { rain: false, snow: false };
-    return Math.max(on.rain ? (st.rainK || 0) * W.rain.overcast : 0, on.snow ? (st.snowK || 0) * W.snow.overcast : 0);
+    var cl = (on.rain || on.snow) && st.cloudyK ? st.cloudyK * ((W.cloudy && W.cloudy.overcast) || 0) : 0;     // тучи — там, где у кадра есть погода
+    return Math.max(on.rain ? (st.rainK || 0) * W.rain.overcast : 0, on.snow ? (st.snowK || 0) * W.snow.overcast : 0, cl);
   },
   bind: function (gl, U, f, s) {
     var st = this.state, W = this.cfg.effects.weather, on = f.wxOn || { rain: false, snow: false };
@@ -247,7 +257,7 @@ E2.effect({
       if (!f.wxOn || !f.wxOn[k] || st.spans[k].on === null) return;
       for (var i = 0, n = self.count(k, view), p; i < n; i++) if ((p = self.part(k, i, t, f)) && (p[3] > 0 || p[6] === 2)) { var q = E2.Stage.project(p[0], p[1], p[2]); parts[k].push([i, p[0], p[1], p[2], +p[3].toFixed(3), +p[5].toFixed(4), p[6], Math.round(q[0]), Math.round(q[1]), +self.landV(f, p[0], 0).toFixed(4)]); }
     });
-    return { kind: st.kind, rainK: st.rainK || 0, snowK: st.snowK || 0, cover: st.cover || 0, spans: st.spans, rainbowA: st.rainbowA, hasRainbow: !!(f && f.rainbow && f.rainbow.tex),
+    return { kind: st.kind, rainK: st.rainK || 0, snowK: st.snowK || 0, cloudy: st.cloudyOn, cloudyK: st.cloudyK || 0, overcast: f ? this.overcast(f) : 0, cover: st.cover || 0, spans: st.spans, rainbowA: st.rainbowA, hasRainbow: !!(f && f.rainbow && f.rainbow.tex),
       on: f ? f.wxOn : null, mask: !!(f && f.wxMask), t: t, M: this.M, parts: parts };
   }
 });

@@ -72,7 +72,10 @@ async function settled(sel, ms = 20000) {   // 20 с: снимок-толчок 
   let prev = null; const t0 = Date.now();
   while (Date.now() - t0 < ms) {
     const r = await page.evaluate((s) => { const e = document.querySelector(s); if (!e) return null; const b = e.getBoundingClientRect(), c = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2);
-      return { x: b.x, y: b.y, hit: !!c && (c === e || e.contains(c)), top: c ? (c.id || c.tagName.toLowerCase() + (c.getAttribute('class') ? '.' + c.getAttribute('class') : '')) : 'край экрана' }; }, sel);
+      // e2.0.44: кнопка в шторке «встала», только когда у шторки нет идущих анимаций — в ?vt=1 безголовый Chrome держит переход на месте секундами,
+      // два одинаковых замера шли за «встала», а потом шторка доезжала (ход e2.0.44 — до 30 % высоты) и тап мазал мимо кнопки
+      const pn = e.closest('#panel'), moving = !!pn && pn.getAnimations().some((a) => a.playState === 'running' && a.transitionProperty === 'transform');
+      return { x: b.x, y: b.y, hit: !!c && (c === e || e.contains(c)) && !moving, top:c ? (c.id || c.tagName.toLowerCase() + (c.getAttribute('class') ? '.' + c.getAttribute('class') : '')) : 'край экрана' }; }, sel);
     if (r && r.hit && prev && Math.abs(r.x - prev.x) < 0.5 && Math.abs(r.y - prev.y) < 0.5) return true;
     prev = r; await sleep(60);
     // headless Chrome с ?vt=1 (движок не крутит rAF) иногда не выпускает кадры: переход шторки «running», а currentTime стоит на 0 секундами (17.11).

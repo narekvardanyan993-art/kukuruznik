@@ -25,7 +25,14 @@ E2.UI = {
       history: { hy: 'Շենքի պատմությունը ›', ru: 'История здания ›', en: 'Building history ›' }, home: { hy: 'Գլխավոր էջ', ru: 'На главную', en: 'Home' },
       exit: { hy: 'Դուրս գալ', ru: 'Выйти', en: 'Exit' },
       original: { hy: 'Բնօրինակը', ru: 'Оригинал', en: 'Original' },   // e2.0.29 (fx/original.js); hy — вычитать
-      tilt: { hy: 'Թեքում', ru: 'Наклон', en: 'Tilt' }, tiltOff: { hy: 'Անջատված', ru: 'Выкл', en: 'Off' }, tiltOn: { hy: 'Միացված', ru: 'Вкл', en: 'On' }   // e2.0.23; hy — вычитать
+      tilt: { hy: 'Թեքում', ru: 'Наклон', en: 'Tilt' }, tiltOff: { hy: 'Անջատված', ru: 'Выкл', en: 'Off' }, tiltOn: { hy: 'Միացված', ru: 'Вкл', en: 'On' },   // e2.0.23; hy — вычитать
+      // «Небо и воздух» (e2.0.42) — слова живого e1.62/e1.65 (engine/config.json UI_I18N) без перемен
+      skyAir: { hy: 'Երկինք և օդ', ru: 'Небо и воздух', en: 'Sky and air' }, together: { hy: 'կարելի է միասին', ru: 'можно вместе', en: 'combine' },
+      wxCloudy: { hy: 'Ամպեր', ru: 'Тучи', en: 'Clouds' }, wind: { hy: 'Քամի', ru: 'Ветер', en: 'Wind' },
+      nightNA: { hy: 'Գիշերը ամպերը չեն երևում', ru: 'Ночью туч не видно', en: 'Clouds are not visible at night' },
+      wxN_clear: { hy: 'Պարզ', ru: 'Ясно', en: 'Clear' }, wxN_breezy: { hy: 'Քամոտ', ru: 'Ветрено', en: 'Breezy' }, wxN_gale: { hy: 'Փոթորիկ', ru: 'Буря', en: 'Gale' },
+      wxN_overcast: { hy: 'Ամպամած', ru: 'Пасмурно', en: 'Overcast' }, wxN_rain: { hy: 'Անձրև', ru: 'Дождь', en: 'Rain' },
+      wxN_snow: { hy: 'Ձյուն է գալիս', ru: 'Снегопад', en: 'Snowfall' }, wxN_rainbow: { hy: 'Ծիածան', ru: 'Радуга', en: 'Rainbow' }
     };
     function lg() { return E2.lang(); }
     function tx(k) { return TX[k][lg()] || TX[k].en; }
@@ -89,10 +96,23 @@ E2.UI = {
       cfg.frames.forEach(function (f, i) { var u = f.files && f.files.color; if (u) E2.Clock.after(80 * i, function () { thumbOne(i, new URL(u, location.href).href); }); });
     }
     var settleT = 0;
-    function setPanel(on, instant) {
+    // Растворение при закрытии (e2.0.42) — анимация от МОМЕНТА КАСАНИЯ (t0 — время события), а не от следующего кадра: занятый кадр (ночь, ×4 — до 80 мс)
+    // не задерживает уход шторки — к первому кадру после касания она уже наполовину прозрачна. Сдвиг вниз — CSS-переход (page.html, --sh-out).
+    var fadeA = null;
+    function fadeOut(t0) {
+      if (fadeA) { fadeA.cancel(); fadeA = null; }
+      if (!panel.animate || reduced() || html.getAttribute('data-sheet') === '0') return;
+      var ms = parseFloat(getComputedStyle(html).getPropertyValue('--sh-fade')) || 60;
+      fadeA = panel.animate([{ opacity: 1 }, { opacity: 0 }], { duration: ms, easing: 'cubic-bezier(0.25, 0.5, 0.5, 1)', fill: 'forwards' });
+      if (t0 && document.timeline && document.timeline.currentTime !== null) fadeA.startTime = Math.min(t0, document.timeline.currentTime);
+      var a = fadeA; a.onfinish = function () { if (fadeA === a && !panelOn()) { a.cancel(); fadeA = null; } };
+    }
+    function setPanel(on, instant, t0, noFade) {
       if (instant) html.classList.add('no-anim');   // только проверки (__e2.panel(on, true)): без CSS-переходов
       on = !!on; if (on === panelOn()) return on;
       if (on) penFit();
+      if (on && fadeA) { fadeA.cancel(); fadeA = null; }
+      else if (!on && !instant && !noFade) fadeOut(t0);
       var k = ++settleT;
       body.classList.toggle('panel-open', on);
       if (!on) body.classList.remove('panel-settled');
@@ -109,7 +129,7 @@ E2.UI = {
     menu.addEventListener('pointerdown', function (e) {
       closedOnDown = false;
       if (e.button > 0 || !panelOn() || (show0 && show0.run)) return;
-      setPanel(false); closedOnDown = true;
+      setPanel(false, false, e.timeStamp); closedOnDown = true;
     });
     menu.addEventListener('click', function () {
       if (closedOnDown) { closedOnDown = false; return; }
@@ -117,6 +137,69 @@ E2.UI = {
       if (show0 && show0.run) { show0.stop(); return; } setPanel(!panelOn());
     });
     scrim.addEventListener('click', function () { setPanel(false); });
+    // ---------- ощущение шторки (e2.0.42): ?sheet=A|B|C (без параметра — A; 0 — прежняя e2.0.41), вид — page.html (--sh-*) ----------
+    var sheetV = String(E2.query('sheet') || 'A').toUpperCase();
+    html.setAttribute('data-sheet', /^[ABC0]$/.test(sheetV) ? sheetV : 'A');
+    // Смахнуть вниз пальцем (как шторку iOS): тянется за пальцем, когда список вверху (или палец на заголовке); вверх — с сопротивлением.
+    // Отпустил: дальше четверти высоты или быстрый взмах (> 0,45 px/мс) — уезжает вниз со скоростью пальца, иначе пружиной на место.
+    // Касания шторки до сцены не доходят (наклон и смена кадров слушают только #stage) — конфликта нет. На ПК — то же мышью за заголовок.
+    var dragS = null, pScroll = panel.querySelector('.panel-scroll');
+    function dragAt(y, ts) {   // ts — время события (event.timeStamp): скорость пальца без своих часов (G6)
+      var d = y - dragS.y0, h = panel.offsetHeight || 1;
+      d = d > 0 ? d : -Math.min(24, Math.sqrt(-d) * 2.4);   // вверх — резинка
+      dragS.d = d;
+      var now = ts; dragS.hist.push([now, y]); while (dragS.hist.length > 2 && now - dragS.hist[0][0] > 90) dragS.hist.shift();
+      panel.style.transform = 'translate(-50%, ' + d.toFixed(1) + 'px)';
+      scrim.style.opacity = String(E2.clamp(1 - Math.max(0, d) / h, 0, 1).toFixed(3));
+    }
+    function dragEnd() {
+      var s = dragS; dragS = null; if (!s || !s.on) return;
+      var a = s.hist[0], b = s.hist[s.hist.length - 1], v = b && a && b[0] > a[0] ? (b[1] - a[1]) / (b[0] - a[0]) : 0, h = panel.offsetHeight || 1;
+      panel.classList.remove('sh-drag'); body.classList.remove('sh-drag');
+      var clear = function () { panel.style.transition = 'none'; panel.style.transform = ''; panel.style.opacity = ''; panel.style.visibility = ''; scrim.style.opacity = ''; scrim.style.transition = '';
+        void panel.offsetWidth; panel.style.transition = ''; };
+      if (s.d > h * 0.25 || v > 0.45) {      // уехать вниз: длительность — от скорости пальца (быстрый взмах — быстрее), 140–280 мс
+        var rest = h + 90 - s.d, ms = Math.round(E2.clamp(rest / Math.max(v, 1.4), 140, 280));
+        panel.style.transition = 'transform ' + ms + 'ms cubic-bezier(0.2, 0.6, 0.35, 1)'; panel.style.opacity = '1'; panel.style.visibility = 'visible';
+        panel.style.transform = 'translate(-50%, ' + (h + 90) + 'px)';
+        scrim.style.transition = 'opacity ' + ms + 'ms linear'; scrim.style.opacity = '0';
+        setPanel(false, false, null, true);     // без растворения: уезжает целиком за пальцем
+        E2.Clock.after(ms + 30, clear);
+      } else {                               // назад на место — та же пружина, что у открытия
+        panel.style.transition = 'transform 320ms ' + getComputedStyle(html).getPropertyValue('--sh-ease'); panel.style.transform = 'translate(-50%, 0)';
+        scrim.style.transition = 'opacity 320ms ease-out'; scrim.style.opacity = '';
+        E2.Clock.after(360, function () { if (!dragS) { panel.style.transition = ''; panel.style.transform = ''; scrim.style.transition = ''; } });
+      }
+    }
+    function dragStart(x, y, ts) {
+      if (!panelOn() || reduced()) return;
+      var head = y - panel.getBoundingClientRect().top < 64;      // заголовок шторки — тянется всегда
+      panel.__dragged = false;
+      dragS = { x0: x, y0: y, d: 0, on: false, head: head, top: pScroll.scrollTop <= 0, hist: [[ts, y]] };
+    }
+    function dragMove(x, y, e) {
+      if (!dragS) return false;
+      var dx = x - dragS.x0, dy = y - dragS.y0;
+      if (!dragS.on) {
+        if (Math.abs(dy) < 8 && Math.abs(dx) < 8) return false;
+        if (dy <= 0 || Math.abs(dx) > dy || !(dragS.head || (dragS.top && pScroll.scrollTop <= 0))) { dragS = null; return false; }   // вбок, вверх или список не вверху — это прокрутка
+        dragS.on = true; dragS.y0 = y; panel.__dragged = true; panel.classList.add('sh-drag'); body.classList.add('sh-drag');
+      }
+      if (e && e.cancelable) e.preventDefault();
+      dragAt(y, e ? e.timeStamp : dragS.hist[dragS.hist.length - 1][0] + 16); return true;
+    }
+    panel.addEventListener('touchstart', function (e) { if (e.touches.length === 1) dragStart(e.touches[0].clientX, e.touches[0].clientY, e.timeStamp); else dragS = null; }, { passive: true });
+    panel.addEventListener('touchmove', function (e) { if (dragS && e.touches.length === 1) dragMove(e.touches[0].clientX, e.touches[0].clientY, e); }, { passive: false });
+    panel.addEventListener('touchend', dragEnd); panel.addEventListener('touchcancel', dragEnd);
+    panel.addEventListener('pointerdown', function (e) {      // мышь (ПК): только за заголовок
+      if (e.pointerType !== 'mouse' || e.button > 0 || e.target.closest('button, a')) return;
+      if (e.clientY - panel.getBoundingClientRect().top >= 64) return;
+      dragStart(e.clientX, e.clientY, e.timeStamp);
+      var mv = function (ev) { dragMove(ev.clientX, ev.clientY, ev); }, upf = function () { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', upf); dragEnd(); };
+      window.addEventListener('pointermove', mv); window.addEventListener('pointerup', upf);
+    });
+    // тап по кнопке после короткого протягивания не должен срабатывать
+    panel.addEventListener('click', function (e) { if (panel.__dragged) { panel.__dragged = false; e.stopPropagation(); e.preventDefault(); } }, true);
     $('sheetClose').addEventListener('click', function () { setPanel(false); });
     if (cardBtn) cardBtn.addEventListener('click', function () { setPanel(false); });
     document.addEventListener('keydown', function (e) { if (e.key === 'Escape') setPanel(false); });
@@ -154,7 +237,7 @@ E2.UI = {
     var tablo = { items: [], t0: 0, on: false };
     function tbTargets() {
       var vw = window.innerWidth || 1, vh = window.innerHeight, out = [], total = 0;
-      each('[data-i18n], #aboutText p, .pb-txt', function (el) {
+      each('[data-i18n], #aboutText p, .pb-txt, #wxName', function (el) {
         if (el.childElementCount || total > 1600) return;
         var t = el.textContent; if (!t || !t.trim()) return;
         var r = el.getBoundingClientRect(); if (!r.width || r.bottom < 0 || r.top > vh || r.right < 0 || r.left > vw) return;
@@ -297,6 +380,40 @@ E2.UI = {
       b.addEventListener('click', function () { var n = b.getAttribute('data-wx'); setWx(wx.state.kind === n ? 'none' : n); });
     });
     each('[data-wxoff]', function (b) { if (!wx) { b.style.display = 'none'; return; } b.addEventListener('click', function () { setWx('none'); }); });
+    // «Небо и воздух» (e2.0.42, как у e1.62): тучи — вкл/выкл (ночью туч не видно — кнопка гаснет и тучи уходят); ветер — по кругу тихо → ветрено → буря.
+    // Под кнопками — название получившейся погоды. Названий e1.62 «Гроза», «Метель», «Косой дождь», «Туман» и т. п. нет: молний, тумана и косого
+    // от ветра дождя в e2 нет — название не обещает того, чего на картинке не будет.
+    var wnd = fx.filter(function (e) { return e.name === 'wind'; })[0], windIdx = 0;
+    var skyBtn = document.querySelector('[data-sky=cloudy]'), windBtn = $('windBtn');
+    if (!wx || !wx.cloud) skyBtn.style.display = 'none';
+    var windAny = !!wnd && cfg.frames.some(function (f) { return f.effects && f.effects.wind && f.effects.wind.on; });
+    if (!windAny) windBtn.style.display = 'none';
+    if ((!wx || !wx.cloud) && !windAny) $('pnSky').hidden = true;
+    function wxLabel() {
+      var k = wx && wx.state ? wx.state.kind : 'none', c = !!(wx && wx.state && wx.state.cloudyOn);
+      if (wx && wx.state && wx.state.rainbowA > 0.003 && k === 'none') return 'rainbow';
+      if (k === 'rain') return 'rain'; if (k === 'snow') return 'snow'; if (c) return 'overcast';
+      return ['clear', 'breezy', 'gale'][windIdx];
+    }
+    var wxNameNow = '';
+    function showWxName() { var n = tx('wxN_' + wxLabel()); if (n !== wxNameNow) { wxNameNow = n; $('wxName').textContent = n; } }
+    function markSky() {
+      var c = !!(wx && wx.state && wx.state.cloudyOn);
+      skyBtn.classList.toggle('on', c); skyBtn.setAttribute('aria-pressed', c ? 'true' : 'false');
+      windBtn.setAttribute('data-wind', String(windIdx)); windBtn.classList.toggle('on', windIdx > 0); windBtn.setAttribute('aria-pressed', windIdx > 0 ? 'true' : 'false');
+      showWxName();
+    }
+    function setCloud(on) { if (!wx || !wx.cloud) return false; if (on && tod && tod.state && tod.state.name === 'night') return false; wx.cloud(on); markSky(); return true; }
+    function setWind(i) { if (!wnd || !wnd.setLevel || !wnd.setLevel(i)) return false; windIdx = i; markSky(); return true; }
+    skyBtn.addEventListener('click', function () { setCloud(!(wx && wx.state.cloudyOn)); });
+    windBtn.addEventListener('click', function () { setWind((windIdx + 1) % 3); });
+    var lastNightBtn = null;
+    function skyNight() {     // ночью тучи не видны (e1.62): кнопка гаснет, включённые тучи уходят
+      var nt = !!(tod && tod.state && tod.state.name === 'night');
+      if (nt === lastNightBtn) return; lastNightBtn = nt;
+      skyBtn.disabled = nt; skyBtn.title = nt ? tx('nightNA') : '';
+      if (nt && wx && wx.state && wx.state.cloudyOn) { wx.cloud(false); markSky(); }
+    }
     if (E2.brk('bar-cover')) { var bar = $('bar'); if (bar) bar.style.bottom = '17%'; }   // красный случай G7: кнопки поверх героя (как плашка поверх старика 09.11)
     var show = fx.filter(function (e) { return e.name === 'show'; })[0], showWait = false;
     if (!show) $('pnShow').hidden = true;
@@ -340,7 +457,7 @@ E2.UI = {
       if (E2.Card && E2.Card.relang) E2.Card.relang();
       if (E2.Orig && E2.Orig.relang) E2.Orig.relang();
       if (plateFr >= 0) { tag.textContent = tagText(plateFr); $('plateT').textContent = meta(); $('plateC').textContent = cap(plateFr); plate.querySelector('span').style.display = cap(plateFr) ? '' : 'none'; }
-      wordNow = '';
+      wordNow = ''; wxNameNow = ''; showWxName(); lastNightBtn = null; skyNight();
     }
     each('[data-lang]', function (b) {
       b.addEventListener('click', function () {
@@ -395,6 +512,7 @@ E2.UI = {
       if (fr !== lastFr) { lastFr = fr; each('#thumbs button', function (b, i) { b.classList.toggle('on', i === fr); }); }
       if (wx && wx.state && wx.state.kind !== lastWx) { lastWx = wx.state.kind; markWx(lastWx); }
       if (tod && tod.state && tod.state.name !== lastTod) { lastTod = tod.state.name; markTod(lastTod); }
+      skyNight(); showWxName();
       if (show) each('[data-show]', function (b) { var d = !show.has(fr) && !show.run; if (b.disabled !== d) b.disabled = d; });
       if (orig) each('[data-orig]', function (b) { var d = !orig.has(fr) || sh; if (b.disabled !== d) b.disabled = d; });
       if (st === 'all' && !thumbsSet) fillThumbs();
@@ -411,7 +529,7 @@ E2.UI = {
       version: cfg.engine.version,
       advance: function (ms, step) { return E2.Clock.advance(ms, step); },   // только ?vt=1
       now: function () { return E2.Clock.now(); }, redraw: function () { return E2.Clock.redraw(); },
-      setWx: setWx, setTod: setTod, panel: function (on, instant) { return setPanel(on, instant); },   // проверки: открыть/закрыть меню (instant — без CSS-переходов)
+      setWx: setWx, setTod: setTod, setCloud: setCloud, setWind: setWind, panel: function (on, instant) { return setPanel(on, instant); },   // проверки: открыть/закрыть меню (instant — без CSS-переходов)
       ui: function () { var r = function (e) { var b = e.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom]; };   // что видно: панель, плашка, бирка (G7, G12)
         return { panel: panelOn(), plate: plate.classList.contains('on'), tag: tag.classList.contains('on'), frame: plateFr, plateRect: r(plate), tagRect: r(tag), plateText: plate.textContent,
           pos: (plate.className.match(/pos-(\w+)/) || [])[1] || null, tagPos: (tag.className.match(/pos-(\w+)/) || [])[1] || null }; },

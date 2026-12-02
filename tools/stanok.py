@@ -36,6 +36,7 @@
         пакет контента здания для монтажа роликов: рисунки, ролики героев, шоу + index.json → content/raw/<slug>/
   python3 tools/stanok.py sheet   tests/<slug> [--frames 0,1] [--out DIR]   # листы 5 кнопок по кадрам (Chrome)
   python3 tools/stanok.py noon    tests/<slug>[:0,1,3] … [--out report/noon]   # варианты полдня ?noon=V1..V4: «сейчас | вариант | закат» (Chrome)
+  python3 tools/stanok.py panel   tests/<slug> [--e1url URL] [--out report/panel-weather] [--cpu 1]   # меню e2: снимки (и e1 по ссылке), погода, шторки ?sheet=A|B|C|0 по кадрам (Chrome)
 
   python3 tools/stanok.py migrate tests/pogos-petros            # building.json (v1) → building.e2.json (format 2): эффекты e2, точки, надписи, открытка,
         продажа, данные страницы (meta, facts, live, card…); чего в e2 ещё нет — в notYet. Повторный прогон — те же байты (кроме source)
@@ -2526,6 +2527,24 @@ def cmd_noon(pos, opt, chrome):
     return 0
 
 
+def cmd_panel(pos, opt, chrome):
+    """stanok.py panel tests/pogos-petros [--e1url https://chka.am/pogos-petros/] [--out report/panel-weather] — меню e2 (tools/stanok_panel.mjs)."""
+    if not chrome:
+        raise SystemExit('panel: нужен Chrome')
+    bdir = pos[0].rstrip('/')
+    out = Path(opt.get('out') or (ROOT / 'report' / 'panel-weather'))
+    site = Path(tempfile.mkdtemp(prefix='stanok-panel-'))
+    page = build(bdir, site, quiet=True)
+    args = ['node', str(ROOT / 'tools' / 'stanok_panel.mjs'), '--site', str(site), '--page', page, '--out', str(out), '--chrome', chrome,
+            '--cpu', str(opt.get('cpu', 1)), '--variants', opt.get('variants', 'A,B,C,0')]
+    if opt.get('e1url'):
+        args += ['--e1url', opt['e1url']]
+    r = run_node(args, 'PANEL')
+    shutil.rmtree(site, ignore_errors=True)
+    print((r.stdout + r.stderr).strip()[-3000:])
+    return r.returncode
+
+
 LIGHT_CMDS = ('reap', 'status', 'init', 'vcmp', 'channel')     # лёгкие команды — без проверки места
 
 
@@ -2614,6 +2633,8 @@ def main(argv):
         else:
             stanok_pack.status(slug)
         return 0
+    if cmd == 'panel':                                           # меню e2: снимки, погода, шторки → report/panel-weather/
+        return cmd_panel(pos, opt, chrome_path(opt.get('chrome')))
     if cmd == 'noon':                                            # варианты полдня ?noon=V1..V4: здания[:кадры] → report/noon/compare.jpg + variants/
         return cmd_noon(pos, opt, chrome_path(opt.get('chrome')))
     bdir = pos[0].rstrip('/') or '/'          # абсолютный путь (временная копия здания) остаётся абсолютным

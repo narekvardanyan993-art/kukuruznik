@@ -48,19 +48,42 @@
   html[data-ui="0"] #bar, html[data-ui="0"] #panel, html[data-ui="0"] #panelScrim, html[data-ui="0"] #plate, html[data-ui="0"] #plateTag, html[data-ui="0"] #immExit { display: none; }
   /* Шторка меню: выезжает снизу над нижним рядом, бумага с карандашной рамкой; перо обводит рамку (украшение — ничего не задерживает), пункты проявляются лесенкой.
      Бюджет П6 (docs/STANOK.md §5.4, гейт G12): первая строка видна и нажимается ≤ 250 мс, вся анимация ≤ 450 мс, закрытие — зеркало и быстрее (≤ 60 %). */
-  #panelScrim { position: fixed; inset: 0; z-index: 10; background: rgba(20, 16, 8, 0.32); opacity: 0; pointer-events: none; transition: opacity 180ms var(--ease); }
-  body.panel-open #panelScrim { opacity: 1; pointer-events: auto; transition: opacity 300ms var(--ease); }
+  /* Шторка (e2.0.42, Нарек 02.12 «открывается быстро, но резко — нужна плавность айфона»): три ощущения за ?sheet=A|B|C (core/ui.js ставит html[data-sheet]; без
+     параметра — A). Открытие: шторка с первого кадра видна и нажимается (G12: ≤ 300 мс при ×4) и доезжает снизу по пружине БЕЗ отскока (критическое затухание:
+     мягкий разгон, долгое торможение, хвост меньше пикселя); фон темнеет (A — ещё и отступает, как карточка iOS). Закрытие — зеркало вниз
+     с растворением, короче открытия (G12: ≤ 60 % + 50 мс); пальцем — смахнуть вниз (core/ui.js). Только transform и opacity.
+       A «iOS» — подъём с 30 % высоты шторки, 440 мс, пружина ω 9,2; фон −34 % и отступает (масштаб 0,965); закрытие: сдвиг 120 мс, растворение 60 мс.
+       B «бумага» — короткий подъём 11 %, 450 мс, более мягкая пружина ω 7,2 (дольше тормозит); фон темнее всех (−40 %), без отступа; закрытие 120 мс.
+       C «быстрая» — подъём 18 %, 300 мс, пружина ω 9,2; фон −24 %, без отступа; закрытие: сдвиг 100 мс, растворение 50 мс.
+     Прежняя шторка e2.0.20–0.41 — подъём 22 px за 280 мс, закрытие мгновенное (?sheet=0 — для сравнения). */
+  :root { --sh-y: 30%; --sh-in: 440ms; --sh-ease: var(--ios); --sh-out: 120ms; --sh-fade: 60ms; --sh-dim: 0.34; }
+  html[data-sheet="B"] { --sh-y: 11%; --sh-in: 450ms; --sh-out: 120ms; --sh-dim: 0.40; }
+  html[data-sheet="C"] { --sh-y: 18%; --sh-in: 300ms; --sh-out: 100ms; --sh-fade: 50ms; --sh-dim: 0.24; }
+  @supports (transition-timing-function: linear(0, 1)) {
+    :root { --sh-ease: linear(0, 0.05714, 0.1793, 0.3192, 0.4533, 0.571, 0.6691, 0.7483, 0.8106, 0.8587, 0.8954, 0.9231, 0.9437, 0.959, 0.9703, 0.9785, 0.9845, 0.9889, 0.992, 0.9943, 0.9959, 0.9971, 0.9979, 0.9985, 1); }
+    html[data-sheet="B"] { --sh-ease: linear(0, 0.03694, 0.1219, 0.2275, 0.3374, 0.4422, 0.5372, 0.6204, 0.6916, 0.7513, 0.8009, 0.8414, 0.8743, 0.9008, 0.922, 0.9389, 0.9523, 0.9628, 0.9711, 0.9776, 0.9826, 0.9866, 0.9897, 0.992, 1); }
+  }
+  #panelScrim { position: fixed; inset: 0; z-index: 10; background: rgba(20, 16, 8, var(--sh-dim)); opacity: 0; pointer-events: none; transition: opacity var(--sh-out) var(--in); }
+  body.panel-open #panelScrim { opacity: 1; pointer-events: auto; transition: opacity var(--sh-in) var(--out); }
   #panel { position: fixed; z-index: 11; left: 50%; bottom: calc(env(safe-area-inset-bottom, 0px) + 78px); width: min(calc(100vw - 16px), 460px); box-sizing: border-box; color: var(--ink); font: 16px/1.4 var(--font);
     height: min(68vh, calc(100vh - 78px - env(safe-area-inset-bottom, 0px) - env(safe-area-inset-top, 0px) - 16px)); height: min(68dvh, calc(100dvh - 78px - env(safe-area-inset-bottom, 0px) - env(safe-area-inset-top, 0px) - 16px));
-    opacity: 0; visibility: hidden; pointer-events: none; transform: translate(-50%, 22px); transform-origin: 50% 100%; will-change: transform, opacity; transition: none; }   /* закрытие — сразу (шторка не ждёт кадров), открытие — подъём ниже */
-  /* Открытие (e2.0.20, отзыв Нарека 19.11 «просто появляется»): бумага выезжает из-под бирки меню — подъём 22 px за 280 мс по кривой шторок iOS (было 14 px за 140 мс),
-     пункты проявляются лесенкой (ниже). Только transform — на GPU. Проявление шторки (opacity) и расправление (scale 0,965) пробовались: G12 ×4 — 439–491 и 300–309 мс
-     (непрозрачность группы и новый масштаб растра стоят кадров); только подъём — 171–217 мс (e2.0.19 — 228). */
-  body.panel-open #panel { opacity: 1; visibility: visible; pointer-events: auto; transform: translate(-50%, 0) scale(1); transition: transform 280ms var(--ios); }
+    opacity: 0; visibility: hidden; pointer-events: none; transform: translate(-50%, var(--sh-y)); transform-origin: 50% 100%; will-change: transform, opacity;
+    transition: transform var(--sh-out) var(--in), visibility 0s linear var(--sh-fade); }   /* растворение — анимация от касания (core/ui.js fadeOut) */
+  body.panel-open #panel { opacity: 1; visibility: visible; pointer-events: auto; transform: translate(-50%, 0) scale(1); transition: transform var(--sh-in) var(--sh-ease); }
+  /* фон под шторкой: A — отступает (только масштаб слоя сцены, на GPU). Размытие фона (blur 3 px холста) у B пробовалось 02.12: G12 ×4 — закрытие 217–218 мс
+     при пороге 110–184 (холст сцены перерисовывается каждый кадр — размытие каждый кадр заново); убрано, у B фон темнее */
+  #stage { transform-origin: 50% 40%; transition: transform var(--sh-out) var(--in); }
+  html:not([data-sheet]) body.panel-open #stage, html[data-sheet="A"] body.panel-open #stage { transform: scale(0.965); transition: transform var(--sh-in) var(--sh-ease); }
+  #panel.sh-drag, body.sh-drag #panelScrim { transition: none !important; }
+  /* ?sheet=0 — прежняя шторка e2.0.41 (сравнение) */
+  html[data-sheet="0"] { --sh-y: 22px; --sh-dim: 0.32; }
+  html[data-sheet="0"] #panel { transition: none; }
+  html[data-sheet="0"] body.panel-open #panel { transition: transform 280ms var(--ios); }
+  html[data-sheet="0"] #panelScrim { transition: opacity 180ms var(--ease); } html[data-sheet="0"] body.panel-open #panelScrim { transition: opacity 300ms var(--ease); }
   /* Прогрев: один раз вскоре после первого кадра шторка на 0,4 с «рисуется» почти прозрачной на своём месте (core/ui.js) — первое настоящее открытие не ждёт растеризации (G12) */
   body.panel-warm #panelScrim { opacity: 0.01; transition: none; }
   body.panel-warm #panel { visibility: visible; opacity: 0.01; transform: translate(-50%, 0); pointer-events: none; transition: none; }
-  html.no-anim #panel, html.no-anim #panelScrim, html.no-anim #plate, html.no-anim #plateTag { transition: none !important; }
+  html.no-anim #panel, html.no-anim #panelScrim, html.no-anim #plate, html.no-anim #plateTag, html.no-anim #stage, html.no-anim #gl { transition: none !important; }
   .sketch { background: var(--paper); border: 2px solid var(--ink); border-radius: 22px 22px 12px 12px / 18px 18px 12px 12px; box-shadow: 3px 4px 0 rgba(47, 42, 37, 0.16);
     outline: 1px solid rgba(47, 42, 37, 0.3); outline-offset: -7px; }
   .panel-card { position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr); padding: 0; font-size: var(--fs-body); }
@@ -105,6 +128,18 @@
   .i-check { stroke: #6aa05a; stroke-width: 2.2; }
   .i-cardsun { stroke: #6aa05a; } .i-cardsun2 { fill: #f2b632; stroke: #b9831a; } .i-plq { stroke: currentColor; opacity: 0.7; }
   .chip.on .i-cloudf { fill: #fbf8f0; stroke: #fbf8f0; } .chip.on .i-drops path { stroke: #8cc0f2; } .chip.on .i-flake { stroke: #bfe0ff; }
+  /* «Небо и воздух» (e2.0.42, как у e1.62): тучи и ветер — «можно вместе» (отдельные кнопки с отметкой); ветер по кругу тихо → ветрено → буря, уровень — две точки;
+     под кнопками — название получившейся погоды. Тумана в e2 нет — кнопки нет */
+  .i-cloudb { fill: #d9dde3; stroke: currentColor; opacity: 0.9; } .i-wind path { stroke: currentColor; }
+  .chip.on .i-cloudb { fill: #c9ced6; stroke: #c9ced6; }
+  .chips-many .chip::after { content: ''; position: absolute; top: 5px; right: 5px; width: 9px; height: 9px; border-radius: 50%; box-sizing: border-box;
+    border: 1.5px solid rgba(47, 42, 37, 0.35); background: transparent; transition: background-color 220ms, border-color 220ms; }
+  .chips-many .chip.on::after { background: #7fbf6a; border-color: var(--paper); }
+  #windBtn .lvl { position: absolute; top: 7px; left: 8px; display: flex; gap: 3px; }
+  #windBtn .lvl u { width: 5px; height: 5px; border-radius: 50%; background: currentColor; opacity: 0.2; }
+  #windBtn[data-wind="1"] .lvl u:first-child, #windBtn[data-wind="2"] .lvl u { opacity: 1; }
+  #windBtn .w3 { opacity: 0.35; } #windBtn[data-wind="2"] .w3 { opacity: 1; }
+  .wx-name { margin-top: 8px; text-align: center; font: italic 600 var(--fs-small)/1.2 var(--font); min-height: 1.2em; }
   .p-acts { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
   .p-acts .act[hidden], .p-acts[hidden], .p-sec[hidden] { display: none; }
   .p-acts .chip-act { width: 100%; min-height: 64px; white-space: normal; }
@@ -176,6 +211,8 @@
   @keyframes icDrop { 0% { transform: translate(0, -3px); opacity: 0; } 25% { opacity: 1; } 100% { transform: translate(-1.2px, 4px); opacity: 0; } }
   @keyframes icFlake { 0% { transform: rotate(0) scale(1); } 50% { transform: rotate(60deg) scale(0.9); } 100% { transform: rotate(120deg) scale(1); } }
   @keyframes icPop { 0% { transform: scale(0.8); } 60% { transform: scale(1.12); } 100% { transform: scale(1); } }
+  @keyframes icDrift { 0%, 100% { transform: translateX(-1.5px); } 50% { transform: translateX(1.5px); } }
+  @keyframes icWind { to { stroke-dashoffset: -40; } }
   @media (prefers-reduced-motion: no-preference) {
     .chip.on svg { animation: icPop 360ms var(--spring); }
     body.panel-settled .chip.on .i-rays { transform-origin: 16px 16px; animation: icSpin 9s linear infinite; }
@@ -183,10 +220,14 @@
     body.panel-settled .chip.on .i-star { animation: icTwinkle 1.8s ease-in-out infinite; } body.panel-settled .chip.on .i-star.s2 { animation-delay: 0.7s; }
     body.panel-settled .chip.on .i-drops path { animation: icDrop 0.9s linear infinite; } body.panel-settled .chip.on .i-drops .d2 { animation-delay: 0.3s; } body.panel-settled .chip.on .i-drops .d3 { animation-delay: 0.6s; }
     body.panel-settled .chip.on .i-flake { transform-origin: 16px 16px; animation: icFlake 4s ease-in-out infinite; }
+    body.panel-settled .chip.on .i-cloudm { animation: icDrift 3.4s ease-in-out infinite; } body.panel-settled .chip.on .i-cloudb { animation: icDrift 4.2s ease-in-out infinite reverse; }
+    body.panel-settled .chip.on .i-wind path { stroke-dasharray: 14 4; animation: icWind 1.4s linear infinite; }
+    body.panel-settled #windBtn.on[data-wind="2"] .i-wind path { animation-duration: 0.6s; }
   }
   /* «Уменьшить движение»: шторка просто проявляется, без пера и лесенки; отклик на нажатие остаётся */
   @media (prefers-reduced-motion: reduce) {
     #panel { transition-duration: 1ms; } body.panel-open #panel { transition-duration: 1ms; }
+    body.panel-open #stage { transform: none !important; } body.panel-open #gl { filter: none !important; }
     :is(body.panel-open, body.panel-warm) .pen-m, :is(body.panel-open, body.panel-warm) .panel-scroll > *, :is(body.panel-open, body.panel-warm) .chips > .chip, :is(body.panel-open, body.panel-warm) #thumbs button, :is(body.panel-open, body.panel-warm) #sheetClose, :is(body.panel-open, body.panel-warm) #sheetClose path, :is(body.panel-open, body.panel-warm) .panel-card { animation: none; }
     .pen-m { display: none; } body.panel-settled .sh-star, body.panel-settled .sh-sp1, body.panel-settled .sh-sp2 { animation: none; }
   }
@@ -363,6 +404,14 @@
         <button type="button" class="chip" data-wx="rain"><svg viewBox="0 0 32 32" aria-hidden="true"><path class="i-cloudf" d="M9 17h14.5a4.5 4.5 0 0 0 .5-9 6.5 6.5 0 0 0-12.3 1.4A3.9 3.9 0 0 0 9 17z"/><g class="i-drops"><path class="d1" d="M11 20.5l-1.2 3.2"/><path class="d2" d="M16 20.5l-1.2 3.2"/><path class="d3" d="M21 20.5l-1.2 3.2"/></g></svg><span data-i18n="wxRain">Дождь</span></button>
         <button type="button" class="chip" data-wx="snow"><svg viewBox="0 0 32 32" aria-hidden="true"><g class="i-flake"><path d="M16 5.5v21M6.9 10.75l18.2 10.5M6.9 21.25l18.2-10.5M13.2 7.3L16 9.6l2.8-2.3M13.2 24.7L16 22.4l2.8 2.3M7.6 14.6l3.5-.6-1.3-3.3M24.4 17.4l-3.5.6 1.3 3.3M7.6 17.4l3.5.6-1.3 3.3M24.4 14.6l-3.5-.6 1.3-3.3"/></g></svg><span data-i18n="wxSnow">Снег</span></button>
         </div>
+      </section>
+      <section class="p-sec p-grp" id="pnSky">
+        <div class="grp-h"><h3 data-i18n="skyAir">Небо и воздух</h3><span class="grp-hint" data-i18n="together">можно вместе</span></div>
+        <div class="chips chips-many" id="skyChips" role="group">
+        <button type="button" class="chip" data-sky="cloudy" aria-pressed="false"><svg viewBox="0 0 32 32" aria-hidden="true"><path class="i-cloudb" d="M14 14h10a3.6 3.6 0 0 0 .3-7.2 5 5 0 0 0-9.6 1A3 3 0 0 0 14 14z"/><path class="i-cloudf i-cloudm" d="M6.5 25h13.5a4.4 4.4 0 0 0 .4-8.8 6.2 6.2 0 0 0-11.7 1.3A3.7 3.7 0 0 0 6.5 25z"/></svg><span data-i18n="wxCloudy">Тучи</span></button>
+        <button type="button" class="chip" data-wind="0" id="windBtn" aria-pressed="false"><svg viewBox="0 0 32 32" aria-hidden="true"><g class="i-wind"><path class="w1" d="M4 12h15a3.5 3.5 0 1 0-3.5-3.5"/><path class="w2" d="M4 17h20a3.5 3.5 0 1 1-3.5 3.5"/><path class="w3" d="M4 22h10"/></g></svg><i class="lvl"><u></u><u></u></i><span data-i18n="wind">Ветер</span></button>
+        </div>
+        <div class="wx-name" id="wxName" aria-live="polite"></div>
       </section>
       <section class="p-sec" id="pnShow">
         <button type="button" class="p-tag" data-show><svg class="sh-ic" viewBox="0 0 32 32" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><g class="sh-play"><path d="M5.6 27 L18.9 13.4" stroke-width="3.3"/><path d="M15.2 15.5 L17.7 18" stroke-width="1.3" opacity=".7"/><path class="sh-star" d="M23.4 3 Q24.2 7.6 28.8 8.6 Q24.2 9.6 23.4 14.2 Q22.6 9.6 18 8.6 Q22.6 7.6 23.4 3Z" fill="currentColor" fill-opacity=".2" stroke-width="1.8"/><path class="sh-sp1" d="M27.6 17 Q27.9 18.5 29.4 18.8 Q27.9 19.1 27.6 20.6 Q27.3 19.1 25.8 18.8 Q27.3 18.5 27.6 17Z" stroke-width="1.1"/><path class="sh-sp2" d="M10.6 5.4 Q10.8 6.6 12 6.8 Q10.8 7 10.6 8.2 Q10.4 7 9.2 6.8 Q10.4 6.6 10.6 5.4Z" stroke-width="1"/></g></g></svg><span data-i18n="show">Ожить</span></button>

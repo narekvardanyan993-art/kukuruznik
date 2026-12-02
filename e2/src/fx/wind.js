@@ -13,12 +13,23 @@
 // Ночь (e2.0.35): у кадра с кроной ночи ветер не гаснет — дневная разность уходит вместе с днём, ночная приходит с ночным рисунком. Без кроны ночи — как было:
 // ночной рисунок и закатный рисунок закрывают картинку, доля ветра гаснет вместе с переходом.
 // «Оригинал» (e2.0.35): пока открыто архивное фото, время ветра стоит — рисунок держит позу, по линии шторки его можно сравнить с фото (G20); закрыли — ветер идёт дальше с той же позы, без скачка.
+// Сила ветра (e2.0.42, кнопка меню «Ветер», как у e1.62: тихо → ветрено → буря по кругу): множитель порыва LEVELS, переход — LEVEL_MS по часам движка
+// (без скачка позы). «Тихо» = 1 — ровно прежний ветер; потолок maxPx тот же (буря упирается в него мягко, фон по-прежнему стоит — G1).
 // ?off=wind — ветер выключен (паритет сцены с e1.62 сравнивается без него); ?break=wind-smear / wind-far / wind-dead — красные случаи гейта G1.
 E2.effect({
   name: 'wind',
   low: 'lite',                       // слабая ступень — как есть; минимальная — без ветра (см. step)
   frameUniforms: [['vec3', 'wind']],   // x — доля ветра дня 0…1 (0 — кадр без крон, ночь без кроны ночи, закатный рисунок, выключен); y — доля ветра ночного рисунка; z — 1: у кадра зоны (предметы и в слое здания)
-  state: { t: 0, gust: 0, on: true, px: 0, wt: 0, last: null, frozen: false },
+  state: { t: 0, gust: 0, on: true, px: 0, wt: 0, last: null, frozen: false, level: 0, lv: { v0: 1, t0: -1e9, to: 1 }, lvK: 1 },
+  LEVELS: [1, 1.7, 2.6],             // тихо / ветрено / буря (e1.62: 1 / 2,4 / 4,5 размаха; у e2 размах мягко упирается в maxPx — множители меньше)
+  LEVEL_MS: 2500,
+  setLevel: function (i) {
+    var st = this.state, k = this.LEVELS[i], t = E2.Clock.now();
+    if (k === undefined) return false;
+    st.lv.v0 = this.lvAt(t); st.lv.t0 = t; st.lv.to = k; st.level = i;
+    return true;
+  },
+  lvAt: function (t) { var q = this.state.lv; return q.v0 + (q.to - q.v0) * E2.sstep(0, this.LEVEL_MS, t - q.t0); },
   FLUTTER_PX: 1.2,                   // трепет лёгкого в полный порыв, пикселей кадра (у травы и ткани; период FLUTTER_S)
   FLUTTER_S: 1.3,
   prepCfg: function (cfg) { return { WIND_ON: cfg.frames.some(function (f) { return f.effects.wind && f.effects.wind.on; }) }; },
@@ -107,7 +118,8 @@ E2.effect({
     // погода: в дождь и снег ветер сильнее (и фон, и порывы); доли дождя и снега — плавные (weather.fade)
     var wx = E2.fxGet('weather'), ws = wx ? wx.state : null, storm = 1 + (ws ? 0.45 * (ws.rainK || 0) + 0.3 * (ws.snowK || 0) : 0);
     st.storm = storm;
-    st.gust = far > 1 ? 1 : env * storm;
+    st.lvK = this.lvAt(S.t);
+    st.gust = far > 1 ? 1 : env * storm * st.lvK;
     st.px = W.maxPx;
     st.far = far;
   },
@@ -117,5 +129,5 @@ E2.effect({
     gl.uniform4f(U.uWindK, W.periodS, 1 / (M * M), this.FLUTTER_PX / FW, this.FLUTTER_S);
   },
   bind: function (gl, U, f, s) { gl.uniform3f(U['uWind' + s], this.amount(f), this.amountN(f), f && f.windNight ? 1 : 0); },
-  debug: function (f) { var st = this.state; return { t: st.t, gust: st.gust, amount: this.amount(f), amountN: this.amountN(f), night: !!(f && f.windNight), frozen: st.frozen, storm: st.storm, on: !!(f && f.windOn), maxPx: st.px }; }
+  debug: function (f) { var st = this.state; return { t: st.t, gust: st.gust, amount: this.amount(f), amountN: this.amountN(f), night: !!(f && f.windNight), frozen: st.frozen, storm: st.storm, level: st.level, levelK: st.lvK, on: !!(f && f.windOn), maxPx: st.px }; }
 });
