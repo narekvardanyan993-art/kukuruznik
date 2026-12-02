@@ -1137,7 +1137,7 @@
         "list": {
           "type": "actors",
           "default": [],
-          "about": "герои кадра: [{id, emotion, rect, hit, underShow, media: {day, sunset, night, rain, snow, tap}}]; вариант — {name, rect, video (mp4, рядом webm), mask, image, hours}; night: \"drawing\" — героя даёт ночной рисунок (люди ночью неподвижны)"
+          "about": "герои кадра: [{id, emotion, rect, hit, underShow, media: {day, sunset, night, rain, snow, tap}}]; вариант — {name, rect, video (mp4, рядом webm), mask, image, hours, end}; end — секунда ролика, где кончилось движение героя (stanok ends, e2.0.45: тихий хвост не держит героя мёртвым рисунком); night: \"drawing\" — ночью тот же дневной ролик в ночном тоне (e2.0.25); живая логика сцены — tests/<здание>/life.json, гейт G22"
         }
       }
     },

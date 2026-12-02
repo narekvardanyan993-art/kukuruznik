@@ -702,6 +702,7 @@ def actor(bdir, name, clip_path, window, aid, slot='day', vname=None, back_path=
     for fn in (vname + '.mp4', vname + '.webm', vname + '_mask.png'):
         shutil.copyfile(tmp / fn, fdir / (fn + '.tmp'))
         os.replace(fdir / (fn + '.tmp'), fdir / fn)
+    variant['end'] = rep['end'] = clip_end(fdir / (vname + '.mp4'), fdir / (vname + '_mask.png'))[0]     # e2.0.45: конец движения героя
     save_cfg(bdir, cfg, fdir)
     rep['sheet'] = str(tone_sheet(bdir, name, rect, dwin, frames, len(seq), mask, work, vname))
     j = si.load_journal(work)
@@ -1220,6 +1221,115 @@ WIN_PART_MIN = 0.01     # G21: движение считается частью 
 WIN_EDGE_RUN = 0.05     # G21: пятно движения лежит на крае окна сплошным отрезком ≥ 5 % стороны — герой продолжается за окном (фотограф 28.11: 28 %)
 WIN_EDGE_BAND = 0.03    # G21: полоса края окна, доля высоты окна
 WIN_OUT_MAX = 0.10      # G21: у пятна движения вне маски (маска < 0,5) не больше 10 % точек — иначе маска режет движение (двойник)
+
+
+END_FRAC = 0.25      # конец живого: последний кадр, где движение героя (против кадра 0, в маске) ≥ этой доли наибольшего
+END_PAD_S = 0.3      # + запас: герой досаживается в позу рисунка
+END_THR = 16         # серый (размытый) отличается от кадра 0 больше — точка движется
+
+
+def clip_end(video, mask_path=None):
+    """e2.0.45 (отзыв Нарека 02.12 «ночью пара застывает»): секунда ролика героя, где кончилось его движение. Последний кадр ролика = рисунок,
+    и у многих роликов Veo герой садится в эту позу за 1–4 с до конца файла (пара Погоса — 2,5 с): этот тихий хвост плюс пауза расписания
+    держали героя мёртвым рисунком до 14 с. Движок считает ролик законченным на end (дальше — затухание и пауза). Возвращает (end, длина, кривая)."""
+    clip, fps = read_clip(video, who='ends')
+    G = [cv2.GaussianBlur(cv2.cvtColor(f, cv2.COLOR_BGR2GRAY), (5, 5), 0).astype(F32) for f in clip]
+    H, W = G[0].shape
+    m = np.ones((H, W), bool)
+    if mask_path and Path(mask_path).is_file():
+        m = np.asarray(Image.open(mask_path).convert('L').resize((W, H))) > 128
+        if not m.any():
+            m = np.ones((H, W), bool)
+    r = np.array([float((np.abs(g - G[0])[m] > END_THR).mean()) for g in G])
+    n, dur = len(r), len(r) / fps
+    if r.max() <= 1e-4:
+        return round(dur, 2), round(dur, 2), r
+    k = int(np.where(r >= END_FRAC * r.max())[0][-1])
+    end = min(dur, max(0.5 * dur, (k + 1) / fps + END_PAD_S))
+    return round(end, 2), round(dur, 2), r
+
+
+def ends(bdir, dry=False, quiet=False):
+    """stanok ends <здание>: у каждого ролика героя — end (секунда, где кончилось движение). Запись через схему, как config."""
+    cfg, p = load_cfg(bdir)
+    fdir = si.frames_dir(bdir)
+    rows, done = [], {}
+    for fr in cfg.get('frames', []):
+        for a in ((fr.get('effects') or {}).get('actors') or {}).get('list', []):
+            for sl, vs in (a.get('media') or {}).items():
+                for v in (vs if isinstance(vs, list) else ([vs] if isinstance(vs, dict) else [])):
+                    if not v.get('video'):
+                        continue
+                    if v['name'] not in done:
+                        done[v['name']] = clip_end(fdir / v['video'], fdir / v['mask'] if v.get('mask') else None)[:2]
+                    e, d = done[v['name']]
+                    rows.append((fr['name'], a['id'], sl, v['name'], v.get('end'), e, d))
+                    v['end'] = e
+    if not dry:
+        save_cfg(bdir, cfg, fdir)
+    if not quiet:
+        for q in rows:
+            print('%-12s %-16s %-6s %-26s end %s → %.2f с из %.2f (тихий хвост %.1f с)' % (q[0], q[1], q[2], q[3], q[4], q[5], q[6], q[6] - q[5]))
+        print('%s: роликов %d%s' % (p.name, len(rows), ' (dry-run, не записано)' if dry else ', записано'))
+    return rows
+
+
+def actor_cut(bdir, name, src_name, keep, vname, slot, aid, feather=6, dry=False, quiet=False):
+    """stanok actor-cut (e2.0.45, живая логика сцены): вариант героя из ЕГО ЖЕ ролика, где вне keep (доли кадра) каждый кадр = кадр 0
+    (= рисунок): ролик ничего не дорисовывает, только режет. Пример — старик Погоса ночью: в дневном ролике к нему слетаются голуби,
+    а голубей ночью быть не должно (отзыв Нарека 02.12); ночной вариант — тот же старик без голубей. Маска = маска ролика ∩ keep."""
+    who = 'actor-cut'
+    cfg, p = load_cfg(bdir)
+    fdir = si.frames_dir(bdir)
+    fr = frame_cfg(cfg, name, who)
+    a = next((q for q in ((fr.get('effects') or {}).get('actors') or {}).get('list', []) if q.get('id') == aid), None)
+    if a is None:
+        raise ActorError('на кадре %s нет героя %s' % (name, aid), who)
+    src = next((v for vs in a['media'].values() for v in (vs if isinstance(vs, list) else [vs]) if isinstance(v, dict) and v.get('name') == src_name), None)
+    if not src or not src.get('video'):
+        raise ActorError('у героя %s нет ролика %s' % (aid, src_name), who)
+    clip, fps = read_clip(fdir / src['video'], who=who)
+    H, W = clip[0].shape[:2]
+    r = src['rect']
+    if not (r[0] <= keep[0] < keep[2] <= r[2] and r[1] <= keep[1] < keep[3] <= r[3]):
+        raise ActorError('keep %r — внутри прямоугольника ролика %r' % (keep, r), who)
+    kx0, ky0 = int(round((keep[0] - r[0]) / (r[2] - r[0]) * W)), int(round((keep[1] - r[1]) / (r[3] - r[1]) * H))
+    kx1, ky1 = int(round((keep[2] - r[0]) / (r[2] - r[0]) * W)), int(round((keep[3] - r[1]) / (r[3] - r[1]) * H))
+    k = np.zeros((H, W), F32)
+    k[ky0:ky1, kx0:kx1] = 1
+    if feather > 0:
+        k = cv2.erode(k, np.ones((feather, feather), np.uint8))
+        k = cv2.GaussianBlur(k, (0, 0), feather / 2.0)
+    f0 = clip[0].astype(F32)
+
+    def frames(ra=0, rb=None):
+        for f in clip[ra:rb]:
+            yield np.clip(f0 + (f.astype(F32) - f0) * k[..., None], 0, 255).astype(np.uint8)
+    m = np.asarray(Image.open(fdir / src['mask']).convert('L').resize((W, H))).astype(F32) / 255 * k
+    variant = {'name': vname, 'rect': list(src['rect']), 'video': vname + '.mp4', 'mask': vname + '_mask.png'}
+    if slot == 'night' and not any(src is q for q in (a['media'].get('night') if isinstance(a['media'].get('night'), list) else [])):
+        variant['lit'] = 'day'                                    # свет дневного ролика: ночью — тон дневного (движок, e2.0.45)
+    cur = a['media'].get(slot)
+    cur = cur if isinstance(cur, list) else []
+    a['media'][slot] = [q for q in cur if q.get('name') != vname] + [variant]
+    check_cfg(bdir, cfg)
+    if dry:
+        if not quiet:
+            print('[dry-run] %s → %s.%s: keep %r, маска %.1f %% окна' % (src_name, aid, slot, keep, 100 * float((m > 0.5).mean())))
+        return variant
+    tmp = Path(tempfile.mkdtemp(prefix='stanok-cut-'))
+    parts = encode_parts(frames, len(clip), (W, H), fps, tmp / 'parts')
+    rep = encode_final(parts, fps, tmp / (vname + '.mp4'), tmp / (vname + '.webm'))
+    _png_l(m).save(tmp / (vname + '_mask.png'), optimize=True)
+    for fn in (vname + '.mp4', vname + '.webm', vname + '_mask.png'):
+        shutil.copyfile(tmp / fn, fdir / (fn + '.tmp'))
+        os.replace(fdir / (fn + '.tmp'), fdir / fn)
+    shutil.rmtree(tmp, ignore_errors=True)
+    variant['end'] = clip_end(fdir / (vname + '.mp4'), fdir / (vname + '_mask.png'))[0]
+    save_cfg(bdir, cfg, fdir)
+    if not quiet:
+        print('%s → %s (%s.%s): вне keep — кадр 0 ролика; mp4 %d КБ, маска %.1f %% окна, end %.2f с' % (src_name, vname, aid, slot, rep['mp4_kb'], 100 * float((m > 0.5).mean()), variant['end']))
+    return variant
 
 
 def window_motion(clip, mask=None, free=(False, False, False, False)):

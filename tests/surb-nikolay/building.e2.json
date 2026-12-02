@@ -198,7 +198,8 @@
            0.81099
           ],
           "video": "vid_a_coachman.mp4",
-          "mask": "vid_a_coachman_mask.png"
+          "mask": "vid_a_coachman_mask.png",
+          "end": 5.55
          },
          {
           "name": "vid_a_coachman_b",
@@ -209,7 +210,8 @@
            0.81099
           ],
           "video": "vid_a_coachman_b.mp4",
-          "mask": "vid_a_coachman_b_mask.png"
+          "mask": "vid_a_coachman_b_mask.png",
+          "end": 5.92
          },
          {
           "name": "vid_a_coachman_c",
@@ -220,7 +222,8 @@
            0.81099
           ],
           "video": "vid_a_coachman_c.mp4",
-          "mask": "vid_a_coachman_c_mask.png"
+          "mask": "vid_a_coachman_c_mask.png",
+          "end": 6.92
          },
          {
           "name": "vid_a_coachman_d",
@@ -231,7 +234,8 @@
            0.81099
           ],
           "video": "vid_a_coachman_d.mp4",
-          "mask": "vid_a_coachman_d_mask.png"
+          "mask": "vid_a_coachman_d_mask.png",
+          "end": 4.26
          }
         ],
         "snow": [
@@ -244,7 +248,8 @@
            0.81758
           ],
           "video": "vid_a_coachman_snow.mp4",
-          "mask": "vid_a_coachman_snow_mask.png"
+          "mask": "vid_a_coachman_snow_mask.png",
+          "end": 7.92
          }
         ],
         "rain": [
@@ -257,7 +262,8 @@
            0.81758
           ],
           "video": "vid_a_coachman_rain.mp4",
-          "mask": "vid_a_coachman_rain_mask.png"
+          "mask": "vid_a_coachman_rain_mask.png",
+          "end": 7.92
          }
         ],
         "night": [
@@ -270,7 +276,8 @@
            0.81099
           ],
           "video": "vid_a_coachman_night.mp4",
-          "mask": "vid_a_coachman_night_mask.png"
+          "mask": "vid_a_coachman_night_mask.png",
+          "end": 4.34
          }
         ]
        }
@@ -295,7 +302,8 @@
            0.94799
           ],
           "video": "vid_a_dog_g76.mp4",
-          "mask": "vid_a_dog_g76_mask.png"
+          "mask": "vid_a_dog_g76_mask.png",
+          "end": 5.97
          }
         ]
        }
@@ -420,7 +428,8 @@
            0.71795
           ],
           "video": "vid_b_caravan_g78.mp4",
-          "mask": "vid_b_caravan_g78_mask.png"
+          "mask": "vid_b_caravan_g78_mask.png",
+          "end": 7.01
          }
         ]
        }
@@ -445,7 +454,8 @@
            0.5978
           ],
           "video": "vid_b_lavash_g79.mp4",
-          "mask": "vid_b_lavash_g79_mask.png"
+          "mask": "vid_b_lavash_g79_mask.png",
+          "end": 6.72
          }
         ]
        }
@@ -612,7 +622,8 @@
            0.62051
           ],
           "video": "vid_c_candle_g82.mp4",
-          "mask": "vid_c_candle_g82_mask.png"
+          "mask": "vid_c_candle_g82_mask.png",
+          "end": 7.92
          }
         ]
        }
@@ -637,7 +648,8 @@
            0.77656
           ],
           "video": "vid_c_cat_g81.mp4",
-          "mask": "vid_c_cat_g81_mask.png"
+          "mask": "vid_c_cat_g81_mask.png",
+          "end": 7.92
          }
         ]
        }
@@ -662,7 +674,8 @@
            0.8022
           ],
           "video": "vid_c_pigeon_g83.mp4",
-          "mask": "vid_c_pigeon_g83_mask.png"
+          "mask": "vid_c_pigeon_g83_mask.png",
+          "end": 6.88
          }
         ]
        }
@@ -923,7 +936,8 @@
            0.87546
           ],
           "video": "vid_e_photographer.mp4",
-          "mask": "vid_e_photographer_mask.png"
+          "mask": "vid_e_photographer_mask.png",
+          "end": 7.55
          }
         ],
         "rain": [
@@ -936,7 +950,8 @@
            0.87546
           ],
           "video": "vid_e_photographer_rain.mp4",
-          "mask": "vid_e_photographer_rain_mask.png"
+          "mask": "vid_e_photographer_rain_mask.png",
+          "end": 7.92
          }
         ],
         "snow": [
@@ -949,7 +964,8 @@
            0.87546
           ],
           "video": "vid_e_photographer_snow.mp4",
-          "mask": "vid_e_photographer_snow_mask.png"
+          "mask": "vid_e_photographer_snow_mask.png",
+          "end": 7.17
          }
         ]
        }

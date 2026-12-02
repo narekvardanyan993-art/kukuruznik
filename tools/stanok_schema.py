@@ -205,7 +205,7 @@ def _actor_rects(g):
 
 ACTOR_KEYS = ('id', 'emotion', 'rect', 'hit', 'underShow', 'media')
 ACTOR_SLOTS = ('day', 'sunset', 'night', 'rain', 'snow', 'tap')
-VARIANT_KEYS = ('name', 'rect', 'video', 'webm', 'mask', 'image', 'imageRect', 'hours', 'note')
+VARIANT_KEYS = ('name', 'rect', 'video', 'webm', 'mask', 'image', 'imageRect', 'hours', 'end', 'lit', 'note')
 
 
 def _variant(v, where, rect):
@@ -231,6 +231,14 @@ def _variant(v, where, rect):
     if h is not None and (not isinstance(h, list) or len(h) != 2 or any(not _is_num(x) or x < 0 or x > 24 for x in h)):
         fail('%s.hours — нужны часы [ч0, ч1) по местному времени (0…24), а здесь %r' % (where, h))
     out['hours'] = h
+    e = v.get('end')      # e2.0.45: секунда ролика, где кончилось движение героя (считает `stanok ends` / `stanok actor`), дальше — пауза
+    if e is not None and (not _is_num(e) or e <= 0 or not out['video']):
+        fail('%s.end — конец движения героя в ролике, секунды > 0 (только у ролика), а здесь %r' % (where, e))
+    out['end'] = e
+    lit = v.get('lit')    # e2.0.45: «day» — ночной вариант вырезан из дневного ролика (stanok actor-cut): ночью тон как у дневного ролика
+    if lit is not None and lit not in ('day',):
+        fail('%s.lit — только "day" (вариант из дневного ролика), а здесь %r' % (where, lit))
+    out['lit'] = lit
     return out
 
 

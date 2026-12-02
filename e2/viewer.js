@@ -1,7 +1,7 @@
-/* chka.am — движок e2 e2.0.44. СОБРАННЫЙ ФАЙЛ: не править. Исходники — e2/src/, сборка — tools/build_engine.py. */
+/* chka.am — движок e2 e2.0.45. СОБРАННЫЙ ФАЙЛ: не править. Исходники — e2/src/, сборка — tools/build_engine.py. */
 (function () {
 'use strict';
-var E2 = { version: 'e2.0.44', fx: [], effect: function (e) { E2.fx.push(e); return e; } };
+var E2 = { version: 'e2.0.45', fx: [], effect: function (e) { E2.fx.push(e); return e; } };
 window.E2 = E2;
 
 // ===== core/util.js =====
@@ -2257,6 +2257,11 @@ E2.effect({
   name: 'actors',
   low: 'on',            // изюминки отключаются последними (§5.1)
   REST_S: [3, 11],      // пауза героя в рисунке между роликами, секунд (случайно по часам движка, своя у каждого выхода)
+  // e2.0.45 (отзыв Нарека 02.12 «ночью всё замерзает — пара на последнем кадре застывает»): ночью рисунок тёмный и неподвижен (ни теней облаков,
+  // ни полуденного света), и пауза 3–11 с плюс тихий хвост ролика (у пары 2,5 с) читались как «заморозка» до 14 с. Ночью пауза короче;
+  // ролик кончается там, где кончилось движение героя (variant.end — считает станок, `stanok ends`), а не в конце файла.
+  // ?break=life-nightrest — ночью дневная пауза; ?break=life-tail — ролик доигрывает тихий хвост (красные случаи G22 «стоит рисунком»).
+  REST_NIGHT_S: [1.5, 5],
   FIRST_S: [0.6, 5],    // первый выход героя после показа кадра — своя задержка у каждого героя (не синхронно)
   loopMode: function () { return E2.query('life') === 'loop' || E2.brk('life-loop'); },
   RELIGHT: [24, 64],    // отличие ролика от дневного рисунка (0..255, наибольший канал): ниже — тон «отличием» (дождь, блики), выше — пиксель ролика в тоне версии (силуэт сдвинулся; e2.0.20)
@@ -2422,7 +2427,10 @@ E2.effect({
     // До e2.0.25 слот «drawing» отдавал героя самому ночному рисунку — неподвижным (дневной ролик «отличием» давал призраков, lessons §4).
     // С e2.0.20 ролик пишется в ночной рисунок непрозрачно (пиксель ролика в тоне версии, compose) — призрака нет, и ночью идёт ТОТ ЖЕ дневной
     // ролик в ночном тоне. ?break=actors-nightdrawing — старое (герой ночью замер; красный случай G10).
-    var fromDay = slot === 'night' && (p === undefined || p === 'drawing') && !E2.brk('actors-nightdrawing');
+    // e2.0.45: ночной вариант, вырезанный станком из дневного ролика (`stanok actor-cut`, lit: "day" — старик без голубей), — тот же дневной
+    // свет: тон ночью — как у дневного ролика (местная связь, подъём), а не как у своего ночного ролика Veo
+    var dayLit = slot === 'night' && Array.isArray(p) && p.length > 0 && p.every(function (v) { return v.lit === 'day'; });
+    var fromDay = (slot === 'night' && (p === undefined || p === 'drawing') && !E2.brk('actors-nightdrawing')) || dayLit;
     A.fromDay = fromDay;
     if (slot === 'night' && (p === undefined || p === 'drawing')) p = fromDay ? m.day : 'drawing';
     // ролик слота — дневной (день, закат, ночь и непогода без своих роликов): только ему ночью нужен подъём тона (nightMinK, nk, e2.0.37);
@@ -2522,7 +2530,7 @@ E2.effect({
           V = A.cur;
           if (V && V.ended) {                      // ролик кончился → в рисунок, пауза случайной длины
             A.tapOn = false;
-            rest(A, span(self.REST_S, E2.hash(st.idx * 131 + A.k + 17, A.n + 1)), Math.min(now, V.endAt || now));
+            rest(A, span(slot === 'night' && !E2.brk('life-nightrest') ? self.REST_NIGHT_S : self.REST_S, E2.hash(st.idx * 131 + A.k + 17, A.n + 1)), Math.min(now, V.endAt || now));
             continue;
           }
           if (!V && A.phase === 'rest' && A.pool.length && now >= A.restTo) self.start(A, self.pick(A, A.pool, st, A.lastV), st, A.restTo);
@@ -2553,13 +2561,15 @@ E2.effect({
     if (w <= 0.002 && V !== A.cur) { this.stopVid(V); return; }
     var dur = vd.duration, loop = this.loopMode() && A.pool.length <= 1 && !A.tapOn;   // живой слой: ролик идёт один раз (петля — только ?life=loop)
     var frozen = E2.brk('actors-wxfreeze') && (slot === 'rain' || slot === 'snow');
+    // конец живого: движение героя кончилось раньше файла (тихий хвост — герой уже в позе рисунка) — ролик «кончился» там (e2.0.45)
+    var endS = !loop && V.cfg.end > 0 && !E2.brk('life-tail') && dur > 0 ? Math.min(dur, V.cfg.end + 0.05) : dur;
     if (E2.Clock.virtual) {
       if (!(vd.readyState >= 1) || !(dur > 0)) { st.pending++; return; }
       var tt = frozen ? 0 : (now - V.t0) / 1000;
-      if (!loop && tt >= dur - 0.05) {
+      if (!loop && tt >= endS - 0.05) {
         // конец замечен только сейчас (ролик догрузился) — состояние героя сменится на следующей перерисовке: проверки ждут (pending)
-        if (!V.ended) { V.endAt = V.t0 + (dur - 0.05) * 1000; if (V === A.cur) { st.pending++; st.dirty = true; } }
-        V.ended = true; tt = dur - 0.05;
+        if (!V.ended) { V.endAt = V.t0 + (endS - 0.05) * 1000; if (V === A.cur) { st.pending++; st.dirty = true; } }
+        V.ended = true; tt = endS - 0.05;
       }
       if (loop) tt = tt % Math.max(0.1, dur - 0.05);
       tt = Math.round(tt * 30) / 30;
@@ -2573,7 +2583,7 @@ E2.effect({
     vd.loop = loop;
     if (frozen) { this.stopVid(V); return; }
     if (vd.paused && !V.ended) { var pr = vd.play(); if (pr && pr.catch) pr.catch(function () {}); }
-    if (!loop && now - V.t0 > 500 && (vd.ended || (dur > 0 && vd.currentTime >= dur - 0.06))) { V.ended = true; V.endAt = now; }   // 0,5 с — перемотка на 0 после повтора ещё идёт
+    if (!loop && now - V.t0 > 500 && (vd.ended || (dur > 0 && vd.currentTime >= endS - 0.06))) { V.ended = true; V.endAt = now; }   // 0,5 с — перемотка на 0 после повтора ещё идёт
     if (vd.readyState >= 2 && !vd.seeking && vd.currentTime !== V.vT) this.grab(V, st, vd.currentTime);
   },
   grab: function (V, st, t) {

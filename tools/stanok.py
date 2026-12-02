@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Станок chka.am — конвейер и гейты движка e2 (docs/STANOK.md). Путь здания: пакет → init → intake → layers → insert → build → check → бета.
-Гейты G1, G2, G3, G5, G6, G7, G8, G9, G10, G12, G13, G14, G15, G16, G17, G18, G19, G20, G21 + гейт пакета, паритет, сверка шоу.
+Гейты G1, G2, G3, G5, G6, G7, G8, G9, G10, G12, G13, G14, G15, G16, G17, G18, G19, G20, G21, G22 + гейт пакета, паритет, сверка шоу.
 
   python3 tools/stanok.py check   --story surb-nikolay [--selftest]   # гейт пакета buildings-next/<slug>/ (tools/stanok_pack.py)
   python3 tools/stanok.py init    surb-nikolay [--spare] [--force]    # пакет → tests/<slug>/building.e2.json (заготовка), zones.json, work/<slug>/
@@ -25,6 +25,10 @@
         мелкий герой (собака, голубь) в окне, которое Veo перерисовал целиком, — вне героя остаётся сам рисунок (G16, G19)
         герой остаётся в кадре — петля (первый кадр = последний = рисунок); уходит — нужен --back: ролик Flow «первый кадр = пусто,
         последний = рисунок», он играется ВПЕРЁД (задом наперёд станок героя не возвращает). Окно — пиксели кадра, прижато к краю, если уходит
+  python3 tools/stanok.py actor-cut tests/<slug> <кадр> --id <герой> --from <вариант> --keep u0,v0,u1,v1 --name vid_… --slot night [--dry-run]
+        вариант героя из его же ролика: вне keep каждый кадр = кадр 0 (рисунок) — только режет (старик Погоса ночью без голубей, e2.0.45)
+  python3 tools/stanok.py ends    tests/<slug> [--dry-run]            # у каждого ролика героя end — секунда, где кончилось движение (e2.0.45)
+  python3 tools/stanok.py check   tests/<slug> --gate G22             # живая логика сцены: tests/<slug>/life.json против героев и ветра (docs/STANOK.md §4.6.2)
   python3 tools/stanok.py show    tests/<slug> <кадр> <ролик-снос.mp4> [--raw] [--rect u0,v0,u1,v1] [--hero-out уход.mp4 --hero-back возврат.mp4
         --window x,y,w,h] [--pre с] [--hold с] [--back-at с] [--out-end с] [--old-hero с0,с1 [--old-zone u0,v0,u1,v1]] [--after стало.png]
         [--compare живой.mp4] [--parts ПАПКА] [--dry-run]     # шоу кадра: снос (+ герой) → mp4 + webm частями, маска, show.dur / video.t / tod сами
@@ -101,6 +105,7 @@ import stanok_pack       # noqa: E402
 import stanok_masks      # noqa: E402
 import stanok_original   # noqa: E402
 import stanok_schema     # noqa: E402
+import stanok_life       # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 E2 = ROOT / 'e2'
@@ -1338,6 +1343,53 @@ def selftest_g21(bdir, site, page, chrome):
 G19_TONE_REF = ROOT / 'tests' / 'pogos-petros'    # здание-эталон формулы тона героя ночью (старик a-old: широкая маска, ролик стоит на месте)
 
 
+def resolved_cfg(bdir):
+    b, _, bpath = read_building(bdir)
+    return stanok_schema.resolve(b, bpath.parent / (b.get('framesDir', 'frames/') if isinstance(b, dict) else 'frames/'))[0]
+
+
+def g22_run(site, page, chrome, out, frames=None, query=None, secs=None, states=None):
+    """Прогон tools/stanok_g22.mjs: герой не стоит рисунком дольше паузы своего состояния (день, ночь). Список проблем."""
+    out = Path(out)
+    args = ['node', str(ROOT / 'tools' / 'stanok_g22.mjs'), '--site', str(site), '--page', page, '--out', str(out), '--chrome', chrome]
+    for k, v in (('frames', frames), ('query', query), ('secs', secs), ('states', states)):
+        if v:
+            args += ['--' + k, str(v)]
+    r = run_node(args, 'G22' + (' ?' + query if query else ''))
+    if r.returncode == 124:
+        return [r.stdout.strip().split('\n')[0]]
+    jp = out / 'g22.json'
+    if not jp.is_file():
+        return ['прогон G22 не дал отчёта: ' + (r.stdout + r.stderr).strip()[-300:]]
+    return json.loads(jp.read_text(encoding='utf-8'))['problems']
+
+
+def gate_g22(bdir, site, page, chrome, out, frames=None):
+    """G22 «живая логика сцены» (docs/STANOK.md §4.6.2): (а) по файлам — tests/<slug>/life.json против героев, погоды и ветра кадра;
+    (б) браузер — герой не стоит мёртвым рисунком дольше паузы расписания днём и ночью."""
+    probs, rows = stanok_life.gate(bdir, resolved_cfg(bdir))
+    note = ' (таблица life.json: героев %d' % len(rows)
+    if chrome:
+        probs += g22_run(site, page, chrome, Path(out), frames)
+        note += '; «стоит рисунком» день/ночь: %s)' % out
+    else:
+        note += '; «стоит рисунком» ПРОПУЩЕНО: нет Chrome)'
+    return probs, note
+
+
+def selftest_g22(bdir, site, page, chrome):
+    res = stanok_life.selftest(bdir, resolved_cfg(bdir))
+    if not chrome:
+        return res + [('G22', '«стоит рисунком» в браузере ПРОПУЩЕНО: нет Chrome', None)]
+    fr = [i for i, f in enumerate(read_building(bdir)[0]['frames']) if (f.get('effects', {}).get('actors') or {}).get('list')]
+    if not fr:
+        return res + [('G22', 'у здания нет героев — самопроверка «стоит рисунком» ПРОПУЩЕНА', None)]
+    # ночью герой замер (до e2.0.25: «drawing» — ночной рисунок, неподвижен) — отзыв Нарека 20.11 и 02.12
+    probs = g22_run(site, page, chrome, tempfile.mkdtemp(prefix='stanok-g22-self-'), str(fr[-1]), 'break=actors-nightdrawing', 40, 'night')
+    res.append(('G22', 'ночью герой стоит рисунком (?break=actors-nightdrawing)', any('стоит рисунком' in p for p in probs)))
+    return res
+
+
 def selftest_g19(bdir, site, page, chrome):
     """Красные случаи G19 на своём здании. Случай «тон» (?break=actors-ratio) ломает формулу ДВИЖКА (общую для всех зданий), а мерится на
     первом герое здания с дневным роликом ночью: у Никольского это собака a-dog с маской «только движение» (21 % окна) — там формула почти
@@ -1665,6 +1717,9 @@ def selftest(bdir, gates, chrome, e1site=None):
     if 'G21' in gates:
         gate_clock('G21 самопроверка')
         res += selftest_g21(bdir, site, page, chrome)
+    if 'G22' in gates:
+        gate_clock('G22 самопроверка')
+        res += selftest_g22(bdir, site, page, chrome)
     if 'G12' in gates:
         gate_clock('G12 самопроверка')
         res += selftest_g12(bdir, site, page, chrome)
@@ -1944,6 +1999,11 @@ def check(bdir, gates, chrome, do_selftest, frames=None, out=None, e1site=None):
         g21out = (Path(out) / 'g21') if out else Path(tempfile.mkdtemp(prefix='stanok-g21-'))
         probs, note = gate_g21(bdir, site, page, chrome, g21out, frames)
         show('G21', probs, note)
+    if 'G22' in gates:
+        gate_clock('G22')
+        g22out = (Path(out) / 'g22') if out else Path(tempfile.mkdtemp(prefix='stanok-g22-'))
+        probs, note = gate_g22(bdir, site, page, chrome, g22out, frames)
+        show('G22', probs, note)
     if 'G12' in gates:
         gate_clock('G12')
         if chrome:
@@ -2270,7 +2330,7 @@ def live_e2_build(bdir, site, e2=E2):
     return slug, probs
 
 
-COMMANDS = 'init, status, intake, layers, crop, insert, replay, clip, actor, show, vcmp, config, channel, original, originals, migrate, build, sheet, perf, check, beta, beta-status, live, parity, showcmp, ref'
+COMMANDS = 'init, status, intake, layers, crop, insert, replay, clip, actor, actor-cut, ends, show, vcmp, config, channel, original, originals, migrate, build, sheet, perf, check, beta, beta-status, live, parity, showcmp, ref'
 SHOW_SECS = {0: [2, 5, 8, 10.5], 1: [3, 8, 14, 20, 26], 2: [2.5, 5, 8, 10.5],     # секунды сверки шоу A, B, C Погоса: наезд, середина, развязка, угасание
              3: [3, 6, 10, 16, 23],      # D: свет из двери растёт, ночь легла, надпись пишется, буквы горят, гаснут
              4: [3, 6, 10, 15, 21],      # E: сумрак и ч/б, свечи по очереди, фрески светятся, цвет вернулся, выход
@@ -2658,7 +2718,7 @@ def main(argv):
     elif cmd == 'live':
         return publish_live_e2(bdir, dry=bool(opt.get('dry-run')), message=opt.get('message'))
     elif cmd == 'check':
-        gates = opt.get('gate', 'G1,G2,G3,G5,G6,G7,G8,G9,G10,G12,G13,G14,G15,G16,G17,G18,G19,G20,G21').split(',')
+        gates = opt.get('gate', 'G1,G2,G3,G5,G6,G7,G8,G9,G10,G12,G13,G14,G15,G16,G17,G18,G19,G20,G21,G22').split(',')
         return check(bdir, gates, chrome, bool(opt.get('selftest')), opt.get('frames'), opt.get('out'), opt.get('e1site'))
     elif cmd == 'parity':
         return parity(bdir, opt.get('out', tempfile.mkdtemp(prefix='stanok-parity-')), chrome, opt.get('frames'), opt.get('states', 'day,sunset,night,rain,snow'),
@@ -2702,6 +2762,12 @@ def main(argv):
         return cmd_insert(bdir, pos, opt)
     elif cmd == 'actor':
         return cmd_actor(bdir, pos, opt)
+    elif cmd == 'actor-cut':                                     # вариант героя из его же ролика, вне keep — кадр 0 (старик без голубей ночью)
+        if len(pos) < 2 or not all(opt.get(k) for k in ('from', 'keep', 'name', 'slot', 'id')):
+            raise SystemExit('actor-cut: stanok.py actor-cut <здание> <кадр> --id <герой> --from <вариант> --keep u0,v0,u1,v1 --name vid_… --slot night|day|… [--dry-run]')
+        stanok_actor.actor_cut(bdir, pos[1], opt['from'], _nums(opt['keep'], 4, '--keep'), opt['name'], opt['slot'], opt['id'], dry=bool(opt.get('dry-run')))
+    elif cmd == 'ends':                                          # e2.0.45: конец движения у каждого ролика героя (variant.end) — тихий хвост не держит героя рисунком
+        stanok_actor.ends(bdir, dry=bool(opt.get('dry-run')))
     elif cmd == 'show':
         return cmd_show(bdir, pos, opt)
     elif cmd == 'config':
