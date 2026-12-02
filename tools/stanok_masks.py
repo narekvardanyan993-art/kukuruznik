@@ -6,7 +6,8 @@
   wx(snow)            → <кадр>_wx.webp (серая, вдвое мельче кадра): порядок появления снега по маске зимнего рисунка Gemini — сверху вниз
   atlas(flakes, rain) → wx_atlas.png: лист снежинок и капель Gemini одной текстурой (П2, weather)
   crown(bg, building) → <кадр>_crown.png (в размер кадра): крона отдельно от подложки — «что добавляет крона к заливке под ней» со знаком (П3, wind)
-  windfield(…те же…)  → <кадр>_windfield.png (вдвое мельче кадра, два этажа): R — где качать, B — высота над корнем 0..1, нижний этаж R — фаза дерева (П3, wind)
+  windfield(…те же…)  → <кадр>_windfield.png (вдвое мельче кадра, два этажа): R — где качать, G — трепет, B — высота над корнем 0..1, нижний этаж R — фаза дерева (П3, wind)
+  crownN(…+ night)    → <кадр>_crownN.png: та же маска зон ветра, разность от ночного рисунка — ветер ночью (e2.0.35)
 
 Результат одинаков при одинаковых входных файлах (без времени и случайности: порядок огней — от содержимого кадра).
 """
@@ -20,7 +21,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-VERSION = 'm10'          # меняется при правке алгоритмов: кэш производных файлов сбрасывается сам
+VERSION = 'm11'          # меняется при правке алгоритмов: кэш производных файлов сбрасывается сам
 MAX_LIGHTS = 64         # огней на кадр (docs/STANOK.md §4.1)
 MAX_POOLS = 12          # из них пятен света (фонари и их свет на стенах и земле): только «дышат», не гаснут
 
@@ -270,6 +271,10 @@ def _crown_calc(src, params):
     key = (VERSION, json.dumps(params, sort_keys=True), tuple(sorted((k, str(v)) for k, v in src.items())))
     if key in _CROWN_CACHE:
         return _CROWN_CACHE[key]
+    if params.get('zones'):          # зоны ветра кадра (деревья, кусты, трава, ткань, тенты) — свой путь; без зон — как было (Погос, байт в байт)
+        out = _zones_calc(src, params)
+        _CROWN_CACHE[key] = out
+        return out
     bg = np.asarray(Image.open(src['bg']).convert('RGB')).copy()
     H, W = bg.shape[:2]
     ab = np.asarray(Image.open(src['building']).convert('RGBA'))[..., 3].astype(np.float32) / 255
@@ -349,6 +354,160 @@ def _crown_calc(src, params):
     return out
 
 
+# ---------------------------------------------------------------- ветер по зонам (e2.0.35, docs/STANOK.md §4.3.1)
+# Зона — прямоугольник кадра вокруг ОДНОЙ породы качающегося: дерево, куст, трава, ткань (бельё, занавес, флаг), тент/вывеска.
+# Каждая порода: насколько качается (amp, доля размаха кроны), где корень (снизу — растёт из земли; сверху — висит), трепет (flutter: мелкая
+# дрожь лёгкого в порыв), чем выбирать пиксели (green — листва и тёмный штрих, как у кроны; all — всё, что отличается от фона вокруг зоны).
+# Предмет может лежать и на подложке (дыры слоя здания), и в самом слое здания (деревца перед собором): тогда разность считается от рисунка дня
+# (color), а движок берёт её в координатах здания. Герои (actors) не качаются: их прямоугольники + запас вычитаются из зон (guard).
+# Поле: верх R — оболочка, G — трепет 0..1, B — высота над корнем × amp; низ R — фаза группы. Ночью — та же маска, разность от ночного рисунка (crownN).
+WIND_KINDS = {
+    'tree':   {'amp': 1.0,  'flutter': 0.15, 'root': 'bottom', 'pick': 'green', 'group': 31, 'minArea': 40, 'minGroup': 120},
+    'bush':   {'amp': 0.6,  'flutter': 0.3,  'root': 'bottom', 'pick': 'green', 'group': 13, 'minArea': 20, 'minGroup': 50},
+    'grass':  {'amp': 0.5,  'flutter': 0.7,  'root': 'bottom', 'pick': 'green', 'group': 5,  'minArea': 6,  'minGroup': 12},
+    'cloth':  {'amp': 0.6,  'flutter': 0.9,  'root': 'top',    'pick': 'all',   'group': 9,  'minArea': 12, 'minGroup': 30},
+    'awning': {'amp': 0.3,  'flutter': 0.6,  'root': 'top',    'pick': 'all',   'group': 41, 'minArea': 12, 'minGroup': 30},
+}
+
+
+GUARD_FADE_PX = 24      # затихание качания у края героя, пикселей кадра
+
+
+def _rect_mask(r, H, W, grow=0):
+    m = np.zeros((H, W), bool)
+    m[max(0, int(r[1] * H) - grow):min(H, int(np.ceil(r[3] * H)) + grow), max(0, int(r[0] * W) - grow):min(W, int(np.ceil(r[2] * W)) + grow)] = True
+    return m
+
+
+def _zones_masks(src, params):
+    """Маски качающегося по зонам: (a_bg, a_bld, groups, info). groups — [(маска группы, kind-настройки)], a_* — мягкие маски 0..1."""
+    import cv2
+    bg = np.asarray(Image.open(src['bg']).convert('RGB')).copy()
+    color = np.asarray(Image.open(src['color']).convert('RGB')).copy()
+    H, W = bg.shape[:2]
+    ab = np.asarray(Image.open(src['building']).convert('RGBA'))[..., 3].astype(np.float32) / 255
+    env = np.asarray(Image.open(src['env']).convert('RGB'))
+    sky = env[..., 0] > 128
+    mx = int(np.ceil(params.get('maxPx', 9)))
+    holes, solid = ab < 0.02, ab > 0.5
+    hsv = cv2.cvtColor(color, cv2.COLOR_RGB2HSV).astype(np.int32)
+    green = (hsv[..., 0] >= 21) & (hsv[..., 0] <= 95) & (hsv[..., 1] >= 70) & (hsv[..., 2] < 235)
+    dark = hsv[..., 2] < 120
+    guard = np.zeros((H, W), bool)
+    for r in params.get('guard') or []:          # герои: их ролик закрывает рисунок — под ним ничего не качается, у края — затихает (см. _zones_calc)
+        guard |= _rect_mask(r, H, W, mx + 2)
+    groups, info = [], []
+    for zi, z in enumerate(params['zones']):
+        K = dict(WIND_KINDS[z.get('kind', 'tree')])
+        for k in ('amp', 'flutter', 'root', 'pick'):
+            if z.get(k) is not None:
+                K[k] = z[k]
+        zm = _rect_mask(z['box'], H, W) & ~guard
+        for r in z.get('exclude') or []:
+            zm &= ~_rect_mask(r, H, W)
+        allowed = zm & (holes | solid)
+        if K['pick'] == 'green':
+            m = (green | (dark & ~sky)) & allowed
+        else:                                    # all: что отличается от фона вокруг зоны (фон зоны — заливка по её краю)
+            est = _push_pull(color.astype(np.float32), ~cv2.dilate(zm.astype(np.uint8), np.ones((3, 3), np.uint8)).astype(bool))
+            diff = np.abs(color.astype(np.float32) - est).max(axis=2)
+            m = ((diff > 26) | dark) & allowed & ~sky
+        m = cv2.morphologyEx(m.astype(np.uint8), cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8)) & allowed.astype(np.uint8)
+        n, lab, st, _ = cv2.connectedComponentsWithStats(m, connectivity=8)
+        keep = np.zeros(n, bool)
+        keep[1:] = st[1:, cv2.CC_STAT_AREA] >= K['minArea']
+        m = keep[lab].astype(np.uint8)
+        n, lab, st, _ = cv2.connectedComponentsWithStats((1 - m).astype(np.uint8), connectivity=4)
+        small = np.zeros(n, bool)
+        small[1:] = st[1:, cv2.CC_STAT_AREA] < 90
+        m = (m | small[lab].astype(np.uint8)) & allowed.astype(np.uint8)
+        near = cv2.dilate(m, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (13, 13)))     # тонкий тёмный контур у края — тоже предмет (иначе «призрак»)
+        m = (m | ((hsv[..., 2] < 150) & (near > 0) & allowed & ~sky)).astype(np.uint8)
+        g = K['group']
+        n, lab, st, _ = cv2.connectedComponentsWithStats(cv2.dilate(m, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (g, g))), connectivity=8)
+        cnt = 0
+        for i in range(1, n):
+            gm = (lab == i) & (m > 0)
+            if gm.sum() >= K['minGroup']:
+                groups.append((gm, K))
+                cnt += 1
+        info.append({'zone': zi, 'kind': z.get('kind', 'tree'), 'groups': cnt, 'px': int(sum(q[0].sum() for q in groups[len(groups) - cnt:])),
+                     'bldPx': int(sum((q[0] & solid).sum() for q in groups[len(groups) - cnt:]))})
+    allm = np.zeros((H, W), np.uint8)
+    for gm, _ in groups:
+        allm |= gm.astype(np.uint8)
+    a = np.clip(cv2.GaussianBlur(allm.astype(np.float32), (0, 0), 0.8) * 1.4, 0, 1)
+    return bg, color, ab, a * holes, a * solid, groups, info, mx, guard
+
+
+def _zones_D(img, a_part, layer_mask):
+    """Разность «предмет − заливка под ним» для одной картинки (день — подложка/рисунок, ночь — ночной рисунок): вес = 1 над предметом и на ~5 px шире."""
+    import cv2
+    on = (a_part > 0.004).astype(np.uint8)
+    if not on.any():
+        return np.zeros(img.shape, np.float32)
+    cov = cv2.dilate(on, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (15, 15)))
+    fill = _push_pull(img.astype(np.float32), cov == 0)
+    w = np.clip(cv2.GaussianBlur(cv2.dilate(on, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (11, 11))).astype(np.float32), (0, 0), 1.3), 0, 1) * layer_mask
+    return w[..., None] * (img.astype(np.float32) - fill.astype(np.float32))
+
+
+def _zones_calc(src, params):
+    import cv2
+    bg, color, ab, a_bg, a_bld, groups, zinfo, mx, guard = _zones_masks(src, params)
+    H, W = bg.shape[:2]
+    holes, solid = (ab < 0.02).astype(np.float32), (ab > 0.5).astype(np.float32)
+    D = _zones_D(bg, a_bg, holes) + _zones_D(color, a_bld, solid)
+    enc = np.round(D_ZERO + np.clip(D, -255, 255) / 255 * 127).astype(np.uint8)
+    a = np.maximum(a_bg, a_bld)
+    hull = cv2.dilate((a > 0.004).astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (4 * mx + 13, 4 * mx + 13))).astype(np.float32)
+    hmap = np.zeros((H, W), np.float32)
+    fmap = np.zeros((H, W), np.float32)
+    ph = np.zeros((H, W), np.uint8)
+    yy = np.arange(H, dtype=np.float32)[:, None]
+    info = []
+    for k, (gm, K) in enumerate(groups):
+        ys, xs = np.nonzero(gm)
+        x0, y0, x1, y1 = int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1
+        span = max(1.0, y1 - y0)
+        col = np.clip(((y1 - yy) if K['root'] == 'bottom' else (yy - y0)) / span, 0, 1) ** 1.3 * K['amp']
+        reg = np.zeros((H, W), bool)
+        reg[max(0, y0 - 2 * mx - 4):min(H, y1 + 2 * mx + 4), max(0, x0 - 2 * mx - 4):min(W, x1 + 2 * mx + 4)] = True
+        cell = np.where(reg, np.broadcast_to(col, (H, W)), 0).astype(np.float32)
+        take = reg & (hull > 0) & ((cell > hmap) | (hmap == 0))
+        hmap = np.where(take, cell, hmap)
+        fmap = np.where(take, np.float32(K['flutter']), fmap)
+        ph = np.where(take, np.uint8(round(255 * ((0.17 + 0.2753 * k) % 1.0))), ph)
+        info.append({'bbox': [x0, y0, x1, y1], 'area': int(gm.sum())})
+    if guard.any():      # у края героя качание затихает к нулю (24 px): предмет, уходящий под ролик героя, там прибит — без шва на краю ролика
+        dist = cv2.distanceTransform((~guard).astype(np.uint8), cv2.DIST_L2, 5)
+        hmap = hmap * np.clip(dist / GUARD_FADE_PX, 0, 1)
+    ew, eh = (W + 1) >> 1, (H + 1) >> 1
+    top = np.zeros((eh, ew, 3), np.uint8)
+    top[..., 0] = np.round(cv2.resize(cv2.GaussianBlur(hull, (0, 0), 2.0), (ew, eh), interpolation=cv2.INTER_AREA) * 255).astype(np.uint8)
+    top[..., 1] = np.round(cv2.resize(fmap * hull, (ew, eh), interpolation=cv2.INTER_AREA) * 255).astype(np.uint8)
+    top[..., 2] = np.round(cv2.resize(hmap * hull, (ew, eh), interpolation=cv2.INTER_AREA) * 255).astype(np.uint8)
+    bot = np.zeros((eh, ew, 3), np.uint8)
+    bot[..., 0] = cv2.resize(ph, (ew, eh), interpolation=cv2.INTER_NEAREST)
+    meta = {'trees': len(groups), 'crownPx': int((a > 0.5).sum()), 'bldPx': int((a_bld > 0.5).sum()), 'info': info, 'zones': zinfo, 'maxPx': mx,
+            'size': max([max(q['bbox'][2] - q['bbox'][0], q['bbox'][3] - q['bbox'][1]) for q in info] or [0])}
+    return _png(enc), _png(np.vstack([top, bot])), meta
+
+
+def crown_night(src, params):
+    """Ночная разность по той же маске, что днём: ночной рисунок Gemini (<кадр>_night.webp) — свой цвет кроны и своя заливка под ней."""
+    zn = [z for z in params['zones'] if z.get('night', True)]      # night: false — на ночном рисунке в зоне чужое (фонарь у кроны): ночью зона стоит
+    if not zn:
+        bg = np.asarray(Image.open(src['bg']).convert('RGB'))
+        return _png(np.full(bg.shape, D_ZERO, np.uint8)), {'crownPx': 0, 'groups': 0}
+    bg, color, ab, a_bg, a_bld, groups, zinfo, mx, _ = _zones_masks(src, dict(params, zones=zn))
+    night = np.asarray(Image.open(src['night']).convert('RGB').resize((bg.shape[1], bg.shape[0]), Image.LANCZOS))
+    holes, solid = (ab < 0.02).astype(np.float32), (ab > 0.5).astype(np.float32)
+    D = _zones_D(night, a_bg, holes) + _zones_D(night, a_bld, solid)
+    enc = np.round(D_ZERO + np.clip(D, -255, 255) / 255 * 127).astype(np.uint8)
+    return _png(enc), {'crownPx': int((np.maximum(a_bg, a_bld) > 0.5).sum()), 'groups': len(groups)}
+
+
 def crown(src, params):
     d, _, meta = _crown_calc(src, params)
     return d, meta
@@ -363,10 +522,11 @@ MAKERS = {'lights': lambda src: lights(src['color'], src['night']),
           'wx': lambda src: wx(src['snow']),
           'atlas': lambda src: atlas(src.get('flakes', []), src.get('rain', [])),
           'crown': lambda src, params: crown(src, params or {}),
-          'windfield': lambda src, params: windfield(src, params or {})}
+          'windfield': lambda src, params: windfield(src, params or {}),
+          'crownN': lambda src, params: crown_night(src, params or {})}
 
 
-PARAM_KINDS = ('crown', 'windfield')      # производные файлы, которым нужны настройки кадра (params)
+PARAM_KINDS = ('crown', 'windfield', 'crownN')      # производные файлы, которым нужны настройки кадра (params)
 
 
 def make(kind, src, cache=None, params=None):

@@ -510,7 +510,7 @@
     },
     "wind": {
       "cost": 1,
-      "about": "ветер (docs/STANOK.md §4.3): кроны деревьев качаются, фон за ними стоит. Крону станок вынимает из подложки сам (маска кроны и поле качания считаются при сборке), движок сдвигает только её — мягко, не больше maxPx пикселей кадра. Трава, стены и небо не качаются. Всё — от часов движка (G6). Ночью, на закате-рисунке и на зимних рисунках ветра нет: это неподвижные картинки",
+      "about": "ветер (docs/STANOK.md §4.3, §4.3.1): качается всё лёгкое на рисунке — кроны, кусты, трава, ткань, тенты; фон за ними стоит. Что качать, станок вынимает сам (по box — одна крона, по zones — зоны разных пород; маска и поле качания считаются при сборке), движок сдвигает только это — мягко, не больше maxPx пикселей кадра. Порывы — по своему расписанию от часов движка (G6), в дождь и снег сильнее. Ночью качается ночной рисунок (у кадра с zones — своя ночная разность crownN). Пока открыт «Оригинал», ветер замирает в своей позе (сравнение рисунка с фото)",
       "files": {},
       "derived": [
         {
@@ -521,10 +521,13 @@
           "params": {
             "box": "frame:box",
             "exclude": "frame:exclude",
+            "zones": "frame:zones",
+            "guard": "frame:@actors",
             "maxPx": "building:maxPx"
           },
           "from": {
             "bg": "{name}_bg.webp",
+            "color": "{name}.webp",
             "building": "{name}_building.webp",
             "env": "{name}_env.webp"
           }
@@ -537,12 +540,35 @@
           "params": {
             "box": "frame:box",
             "exclude": "frame:exclude",
+            "zones": "frame:zones",
+            "guard": "frame:@actors",
             "maxPx": "building:maxPx"
           },
           "from": {
             "bg": "{name}_bg.webp",
+            "color": "{name}.webp",
             "building": "{name}_building.webp",
             "env": "{name}_env.webp"
+          }
+        },
+        {
+          "key": "zones",
+          "file": "crownN",
+          "pattern": "{name}_crownN.png",
+          "maker": "crownN",
+          "params": {
+            "box": "frame:box",
+            "exclude": "frame:exclude",
+            "zones": "frame:zones",
+            "guard": "frame:@actors",
+            "maxPx": "building:maxPx"
+          },
+          "from": {
+            "bg": "{name}_bg.webp",
+            "color": "{name}.webp",
+            "building": "{name}_building.webp",
+            "env": "{name}_env.webp",
+            "night": "{name}_night.webp"
           }
         }
       ],
@@ -597,7 +623,7 @@
           "byKind": {
             "interior": false
           },
-          "about": "кроны этого кадра качаются (нужны box и мелкая работа станка: маска кроны)"
+          "about": "лёгкое на этом кадре качается (нужны box или zones и работа станка: маска и поле качания)"
         },
         "box": {
           "type": "rect",
@@ -608,6 +634,11 @@
           "type": "rects",
           "default": [],
           "about": "прямоугольники внутри box, где зелёного, но не кроны (плющ на стене, куст у земли): там всё стоит"
+        },
+        "zones": {
+          "type": "windZones",
+          "default": [],
+          "about": "зоны ветра (docs/STANOK.md §4.3.1): [{box, kind: tree|bush|grass|cloth|awning, exclude?, amp?, flutter?, root?: bottom|top, pick?: green|all, night?: false — ночью зона стоит (на ночном рисунке в ней фонарь и т. п.), note?}] — каждая вокруг одной породы качающегося; герои вычитаются сами. С zones box не нужен; ночью качается ночной рисунок"
         }
       }
     },
@@ -1060,6 +1091,13 @@
           "max": 24,
           "default": 6,
           "about": "размытие карты тона «версия / день» (пикселей кадра): герой на закате и ночью — в тоне своей версии, без чужих штрихов"
+        },
+        "nightMinK": {
+          "type": "number",
+          "min": 0,
+          "max": 1,
+          "default": 0,
+          "about": "e2.0.36: ночью отличие героя от рисунка (он шагнул, поднял голову) не слабее этой доли дневного — мелкий серый герой в тёмном углу ночного рисунка (голубь Никольского: тон художника 0,44 дня) иначе почти не виден (G16); 0 — как в ночном рисунке. Неподвижное место — ровно ночной рисунок"
         },
         "tapMaxPx": {
           "type": "number",

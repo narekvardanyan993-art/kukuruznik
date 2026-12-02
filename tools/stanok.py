@@ -20,7 +20,9 @@
   python3 tools/stanok.py clip    <ролик.mp4> --out файл.mp4 [--seg с0,с1] [--crop x,y,w,h]   # удачный отрезок и зона героя из сырого ролика Veo
   python3 tools/stanok.py actor   tests/<slug> <кадр> <ролик.mp4> --window x,y,w,h --id <герой> [--slot day|sunset|night|rain|snow|tap]
         [--back возврат.mp4] [--seg с0,с1] [--out-end с] [--away с] [--hours ч0,ч1] [--image show_wx_….png] [--hit u0,v0,u1,v1]
-        [--emotion true] [--night-drawing] [--name vid_…] [--dry-run]     # ролик героя Veo → vid_*.mp4/.webm + маска + запись в настройках
+        [--emotion true] [--night-drawing] [--name vid_…] [--mask diff|motion] [--dry-run]     # ролик героя Veo → vid_*.mp4/.webm + маска + запись в настройках
+        --mask motion (петля, 02.12): маска — только то, что шевелится (размытый серый против первого кадра > 12), а не «ролик ≠ рисунок»:
+        мелкий герой (собака, голубь) в окне, которое Veo перерисовал целиком, — вне героя остаётся сам рисунок (G16, G19)
         герой остаётся в кадре — петля (первый кадр = последний = рисунок); уходит — нужен --back: ролик Flow «первый кадр = пусто,
         последний = рисунок», он играется ВПЕРЁД (задом наперёд станок героя не возвращает). Окно — пиксели кадра, прижато к краю, если уходит
   python3 tools/stanok.py show    tests/<slug> <кадр> <ролик-снос.mp4> [--raw] [--rect u0,v0,u1,v1] [--hero-out уход.mp4 --hero-back возврат.mp4
@@ -1322,6 +1324,12 @@ def selftest_g21(bdir, site, page, chrome):
         res.append(('G21', 'тот же вариант подряд (?break=life-repeat)', any('дважды подряд' in p for p in probs)))
     else:
         res.append(('G21', 'у здания нет героя с двумя дневными вариантами — случай «повтор» ПРОПУЩЕН', None))
+    two = [i for i, f in enumerate(read_building(bdir)[0]['frames']) if len((f.get('effects', {}).get('actors') or {}).get('list') or []) >= 2]
+    if two:    # e2.0.36: у всех героев кадра одна задержка первого выхода → «одновременно»
+        probs = g21_run(site, page, chrome, tempfile.mkdtemp(prefix='stanok-g21-self-'), str(two[0]), 'break=life-sync', 20)
+        res.append(('G21', 'герои кадра выходят одновременно (?break=life-sync, e2.0.36)', any('одновременно' in p for p in probs)))
+    else:
+        res.append(('G21', 'у здания нет кадра с двумя героями — случай «синхронно» ПРОПУЩЕН', None))
     return res
 
 
@@ -2362,7 +2370,8 @@ def cmd_actor(bdir, pos, opt):
                        hours=_nums(opt['hours'], 2, '--hours') if opt.get('hours') else None, image=opt.get('image'),
                        image_rect=_nums(opt['image-rect'], 4, '--image-rect') if opt.get('image-rect') else None, emotion=_flag(opt, 'emotion') if 'emotion' in opt else None,
                        hit=_nums(opt['hit'], 4, '--hit') if opt.get('hit') else None, night_drawing=bool(opt.get('night-drawing')), pingpong=bool(opt.get('pingpong')),
-                       kind=opt.get('kind', 'hero'), crf=int(opt.get('crf', 20)), max_kb=int(opt.get('max-kb', 900)), work=opt.get('work'), dry=bool(opt.get('dry-run')))
+                       kind=opt.get('kind', 'hero'), crf=int(opt.get('crf', 20)), max_kb=int(opt.get('max-kb', 900)), work=opt.get('work'), dry=bool(opt.get('dry-run')),
+                       mask_mode=opt.get('mask', 'diff'))
     return 0
 
 

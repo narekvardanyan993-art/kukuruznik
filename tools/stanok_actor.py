@@ -502,6 +502,20 @@ def soft_mask(m, scale=1.0, edge=None):
     return a * edge if edge is not None else a
 
 
+MOTION_THR = 12        # --mask motion: точка «движется» — серый (гаусс 5×5) хоть раз отличается от первого кадра ролика больше чем на столько уровней
+
+
+def motion_hard(WG, thr=MOTION_THR):
+    """Маска героя «только движение» (02.12, Никольский: собака a-dog, голубь c-pigeon). Маска по умолчанию — «ролик ≠ рисунок» (дрожь
+    штриха Veo > 22 у каждой линии): после закрытия и расширения она брала 85–90 % окна, и всё окно было ПЕРЕРИСОВКОЙ Veo вместо рисунка.
+    Днём эта дрожь считалась «видимостью» героя, ночью тон её гасил (G16 «пропал»), а там, где герой стоит, ночь с героем уходила от ночного
+    рисунка (G19 «тон»). Здесь: размытый серый каждого кадра против первого кадра ролика (первый кадр = рисунок) — только то, что
+    шевелится; дрожь штриха размытие гасит. Окно G21 (движение целиком в окне) и маска G21 (≥ 90 % движущегося пятна > 40 внутри) — те же."""
+    g = [cv2.GaussianBlur(cv2.cvtColor(f, cv2.COLOR_BGR2GRAY).astype(F32), (5, 5), 0) for f in WG]
+    d = np.max(np.stack([np.abs(q - g[0]) for q in g]), 0)
+    return cv2.morphologyEx((d > thr).astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8)).astype(bool)
+
+
 def _png_l(a):
     return Image.fromarray(np.clip(np.rint(a * 255), 0, 255).astype(np.uint8), 'L')
 
@@ -512,13 +526,15 @@ SLOTS = ('day', 'sunset', 'night', 'rain', 'snow', 'tap')
 
 def actor(bdir, name, clip_path, window, aid, slot='day', vname=None, back_path=None, seg=None, out_end=None, away=1.0, mode='auto',
           scale=2.0, hours=None, image=None, image_rect=None, emotion=None, hit=None, night_drawing=False, pingpong=False, kind='hero',
-          crf=20, max_kb=900, work=None, dry=False, quiet=False, _post_shift=None, _reverse_back=False):
+          crf=20, max_kb=900, work=None, dry=False, quiet=False, _post_shift=None, _reverse_back=False, mask_mode='diff'):
     """Ролик героя Veo → файлы героя и запись в building.e2.json. mode: loop (герой остаётся в кадре: первый кадр = последний = рисунок),
     exit (герой уходит; нужен ролик возврата back_path — играется вперёд), auto — по ролику. Возвращает отчёт (числа гейтов).
     Красное — остановка: ни файлы кадра, ни настройки не меняются."""
     who = 'actor'
     if slot not in SLOTS:
         raise ActorError('--slot: %s (есть: %s)' % (slot, ', '.join(SLOTS)), who)
+    if mask_mode not in ('diff', 'motion'):
+        raise ActorError('--mask: %s (есть: diff — ролик ≠ рисунок, motion — только то, что шевелится)' % mask_mode, who)
     cfg, cfgp = load_cfg(bdir)
     fr = frame_cfg(cfg, name, who)
     fdir = si.frames_dir(bdir)
@@ -584,11 +600,16 @@ def actor(bdir, name, clip_path, window, aid, slot='day', vname=None, back_path=
         p, m = gate_seam(dwin, H.toned(0), zone0 if zone0.sum() >= 60 else None, 'рисунок → первый кадр ролика')
         probs += p
         rep['gates'].append(m)
-        st = np.stack([cv2.cvtColor(g, cv2.COLOR_BGR2GRAY).astype(F32) for g in H.WG[::2]]).std(0)
-        dmax = np.max(np.stack([np.abs(H.toned(k) - dwin).max(-1) for k in range(0, len(H.WG), 3)]), 0)
-        hard = (st > 5) | (dmax > 22)
+        if mask_mode == 'motion':
+            hard = motion_hard(H.WG)
+        else:
+            st = np.stack([cv2.cvtColor(g, cv2.COLOR_BGR2GRAY).astype(F32) for g in H.WG[::2]]).std(0)
+            dmax = np.max(np.stack([np.abs(H.toned(k) - dwin).max(-1) for k in range(0, len(H.WG), 3)]), 0)
+            hard = (st > 5) | (dmax > 22)
         HB = None
     else:
+        if mask_mode != 'diff':
+            raise ActorError('--mask motion — только для петли (герой остаётся в кадре); у ухода и возврата маска — сам герой', who)
         H = h_last
         k_end = min(len(H.WG) - 1, int(round(out_end * fps))) if out_end else len(H.WG) - 1
         if not back_path:
@@ -638,7 +659,7 @@ def actor(bdir, name, clip_path, window, aid, slot='day', vname=None, back_path=
                 a = up(hero.AL[q[1]], cv2.INTER_LINEAR)[..., None]
                 yield np.clip(dbig * (1 - a) + big(hero, q[1]) * a, 0, 255).astype(np.uint8)
     mask = soft_mask(up(hard.astype(np.uint8), cv2.INTER_NEAREST), sc, up(edge, cv2.INTER_LINEAR))
-    rep['mask_cover'] = round(float((mask > 0.5).mean()), 4)
+    rep['mask_cover'], rep['mask_mode'] = round(float((mask > 0.5).mean()), 4), mask_mode
     if rep['mask_cover'] < 0.002:
         raise ActorError('маска героя пустая: ролик не отличается от рисунка — живости нет', who)
     vname = vname or ('vid_%s_%s' % (aid.replace('-', '_'), slot) if slot != 'day' else 'vid_%s' % aid.replace('-', '_'))

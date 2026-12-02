@@ -12,7 +12,8 @@
 // задержки FIRST_S (у каждого героя кадра своя: герои не синхронны; первый кадр здания = рисунок, как и раньше). Смена условия
 // (дождь, снег, ночь) и тап — ролик сразу. ?life=loop — старое (петля без пауз, e2.0.31): так гейты тона и видимости (G7 G10 G16 G17 G19)
 // меряют героя в игре; расписание меряет G21 без этого ключа. ?break=life-loop — то же как красный случай G21 «пауз нет»;
-// ?break=life-repeat — тот же вариант подряд (красный случай G21 «повтор»).
+// ?break=life-repeat — тот же вариант подряд (красный случай G21 «повтор»); ?break=life-sync — у героев кадра одна задержка первого выхода
+// (красный случай G21 «синхронно», e2.0.36); ?break=actors-nightdim — отличие героя ночью снова гасит второе затемнение шейдера (e2.0.36).
 // Смена ролика и условия — мягкая (fadeS).
 // Время ролика — от часов движка: в проверках (?vt=1) ролик не играет сам, а ставится на свой момент (G6, G10); __e2.fx('actors').pending
 // говорит, сколько роликов ещё не встали на нужный кадр.
@@ -29,6 +30,8 @@ E2.effect({
   RELIGHT: [24, 64],    // отличие ролика от дневного рисунка (0..255, наибольший канал): ниже — тон «отличием» (дождь, блики), выше — пиксель ролика в тоне версии (силуэт сдвинулся; e2.0.20)
   init: function (cfg) {
     this.C = cfg.effects.actors;
+    var TN = cfg.effects.tod && cfg.effects.tod.night;
+    this.nightDim = TN && TN.dim != null ? TN.dim : 1;     // шейдер ночи: тёмное ×dim (fx/tod.js) — ночной кусок героя его возмещает (nightK)
     this.all = [];        // все варианты всех кадров с роликом (пауза, когда кадр не на экране)
     var self = this;
     this.reduced = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) && !E2.Clock.virtual;
@@ -124,7 +127,22 @@ E2.effect({
     var R = new Float32Array(n * 3), bv = this.blur(ver, w, h, this.C.toneBlurPx), bd = this.blur(day, w, h, this.C.toneBlurPx);
     for (var i = 0; i < n * 3; i++) R[i] = E2.clamp(bv[i] / Math.max(bd[i], 8), 0, 1.6);
     var L = this.lin(day, ver, w, h, this.C.toneBlurPx, bd, bv);
-    st.versions[kind] = { base: base, ch: ch, R: R, Ga: L.a, Ga2: L.a2, Gb: L.b, out: new Uint8Array(n * ch), tex: kind === 'night' ? entry.nb : entry.sb };
+    // e2.0.36 (02.12, Никольский: голубь c-pigeon и собака a-dog ночью «пропали», G16): шейдер ночи кладёт ночной рисунок и ещё раз темнит
+    // тёмное (×night.dim, плавно по яркости 0,30…0,60 — fx/tod.js). Рисунок от этого просто темнее, а ОТЛИЧИЕ героя от рисунка (он поднял
+    // голову, шагнул) сжималось второй раз — поверх тона художника: серый голубь на тёмной ступени уходил под заметность (26 % дневного).
+    // Теперь отличие «кусок героя − ночной рисунок» в ночной версии делится на этот множитель в точке: после шейдера отличие = тон художника
+    // (как у нарисованной ночи), сам рисунок — как был (где ролик = рисунку, отличие 0 — ровно ночной рисунок, G19). ?break=actors-nightdim — старое.
+    var K = null;
+    if (kind === 'night' && this.nightDim < 1 && !E2.brk('actors-nightdim')) {
+      K = new Float32Array(n);
+      for (i = 0; i < n; i++) {
+        var lu = (0.299 * ver[i * 3] + 0.587 * ver[i * 3 + 1] + 0.114 * ver[i * 3 + 2]) / 255, s = E2.clamp((lu - 0.30) / 0.30, 0, 1);
+        K[i] = 1 / (this.nightDim + (1 - this.nightDim) * s * s * (3 - 2 * s));
+      }
+    }
+    var mk = kind === 'night' && !E2.brk('actors-nightdim') ? (this.C.nightMinK || 0) : 0;
+    st.versions[kind] = { base: base, ch: ch, R: R, Ga: L.a, Ga2: L.a2, Gb: L.b, K: K, mk: mk, mN: (K || mk > 0) ? bv : null,
+      out: new Uint8Array(n * ch), tex: kind === 'night' ? entry.nb : entry.sb };
     st.dirty = true;
   },
   // Местная линейная связь «дневной рисунок → рисунок версии» по каждому каналу (управляемый фильтр, окно rad): версия ≈ a·день + b.
@@ -175,6 +193,9 @@ E2.effect({
     var fromDay = slot === 'night' && (p === undefined || p === 'drawing') && !E2.brk('actors-nightdrawing');
     A.fromDay = fromDay;
     if (slot === 'night' && (p === undefined || p === 'drawing')) p = fromDay ? m.day : 'drawing';
+    // ролик слота — дневной (день, закат, ночь и непогода без своих роликов): только ему ночью нужен подъём тона (nightMinK, nk, e2.0.37);
+    // свой ночной или погодный ролик Veo уже в своём свете — его отличие от ДНЕВНОГО рисунка во всё окно, подъём рисовал рамку окна
+    A.dayClip = slot === 'day' || slot === 'sunset' || fromDay || ((slot === 'rain' || slot === 'snow') && p === undefined);
     if ((slot === 'rain' || slot === 'snow') && p === undefined) p = m.day;     // погоды у героя нет — живёт как днём
     if (p === 'drawing' || !p) return [];
     p = p.map(function (v) { return A.vars[v.name]; }).filter(function (V) { return V && !V.bad; });
@@ -195,6 +216,16 @@ E2.effect({
     st.dirty = true;
   },
   stopVid: function (V) { if (V && V.vid && !V.vid.paused) { try { V.vid.pause(); } catch (e) {} } },
+  // Доля окна FIRST_S для первого выхода героя (e2.0.36, G21 на Никольском: свеча и кошка кадра c вышли в одну полсекунды — у каждого была
+  // своя случайная задержка, но две случайные точки на 4,4 с сходятся часто). Теперь окно делится на столько долей, сколько героев у кадра;
+  // порядок долей — случайный (детерминированный hash), место в доле — случайное в её середине (25…75 %): соседние выходы — не ближе
+  // половины доли (3 героя — ≥ 0,73 с, 4 — ≥ 0,55 с). ?break=life-sync — «у всех одна задержка» (красный случай G21 «синхронно»).
+  firstK: function (st, A) {
+    if (E2.brk('life-sync')) return 0.5;
+    var n = st.actors.length, key = function (q) { return E2.hash(st.idx * 131 + q.k, 7919); }, me = key(A), slot = 0;
+    st.actors.forEach(function (B) { var kb = key(B); if (B !== A && (kb < me || (kb === me && B.k < A.k))) slot++; });
+    return (slot + 0.25 + 0.5 * E2.hash(st.idx * 131 + A.k, 7907)) / n;
+  },
   pick: function (A, pool, st, avoid) {   // следующий ролик слота: случайный по часам движка, по возможности другой
     if (E2.brk('life-repeat')) avoid = null;      // красный случай G21: тот же вариант подряд
     var c = pool.length > 1 && avoid ? pool.filter(function (V) { return V !== avoid; }) : pool;
@@ -240,7 +271,7 @@ E2.effect({
         var first = A.slot === null;
         A.slot = slot; A.pool = self.poolOf(A, slot);
         if (!A.pool.length) rest(A, 0);
-        else if (first && !loopMode) rest(A, span(self.FIRST_S, E2.hash(st.idx * 131 + A.k, 7919)));   // первый выход — после своей задержки
+        else if (first && !loopMode) rest(A, span(self.FIRST_S, self.firstK(st, A)));   // первый выход — после своей задержки
         else self.start(A, self.pick(A, A.pool, st, null), st);
       }
       if (A.want) { var wv = A.want; A.want = null; if (!wv.bad) { self.start(A, wv, st); A.tapOn = true; } }
@@ -322,8 +353,8 @@ E2.effect({
     o.set(st.base);
     var layers = [];
     if (!st.off) st.actors.forEach(function (A) {     // ?off=actors — рисунок как есть (замеры сравнивают один момент с героями и без: веса не трогаем)
-      if (A.prev && A.pw > 0.002) layers.push([A.prev, A.pw, A.fromDay]);
-      if (A.cur && A.cw > 0.002) layers.push([A.cur, A.cw, A.fromDay]);
+      if (A.prev && A.pw > 0.002) layers.push([A.prev, A.pw, A.fromDay, A.dayClip]);
+      if (A.cur && A.cw > 0.002) layers.push([A.cur, A.cw, A.fromDay, A.dayClip]);
     });
     var vers = [];
     if (tod) { if (st.versions.sunset && tod.state.sun * (1 - tod.state.night) > 0.002 && f.sb) vers.push(st.versions.sunset); if (st.versions.night && tod.state.night > 0.002 && f.nb) vers.push(st.versions.night); }
@@ -336,7 +367,7 @@ E2.effect({
     // тёмный след («чёрная тень»). Теперь, где ролик заметно отличается от дневного рисунка (герой пришёл или ушёл), берётся сам пиксель ролика
     // в тоне версии: ролик × (версия / день, размыто) — герой непрозрачен по силуэту, а ушедший — открывает стену в ночном свете; где ролик = рисунку,
     // остаётся прежняя формула (ошибка 0 — ровно рисунок версии). Доля — плавно по отличию RELIGHT. ?break=actors-nightclip — старая формула (красный случай G16).
-    function lay(src, bx, bw, alpha, k, lin) {     // lin — тон местной связью (герой ночью на дневном ролике, e2.0.26)   // один слой героя: src — RGBA своего прямоугольника, alpha(p) — непрозрачность точки 0..1
+    function lay(src, bx, bw, alpha, k, lin, boost) {     // lin — тон местной связью (герой ночью на дневном ролике, e2.0.26); boost — подъём тона ночью (дневной ролик, e2.0.37)   // один слой героя: src — RGBA своего прямоугольника, alpha(p) — непрозрачность точки 0..1
       var ya = Math.max(0, bx[1]), yb = Math.min(st.h, bx[3]), xa = Math.max(0, bx[0]), xb = Math.min(w, bx[2]), rw = xb - xa, dm = null;
       if (vers.length && relight && rw > 0 && yb > ya) {
         // отличие «ролик − дневной рисунок» — наибольшее в окрестности 3×3: версия может стоять на 1 px в стороне от дня (G9 допускает 1 px),
@@ -360,12 +391,23 @@ E2.effect({
         var kd = 0;
         if (dm) { kd = E2.clamp((dm[(y - ya) * rw + (x - xa)] - RL[0]) * rk, 0, 1); kd = kd * kd * (3 - 2 * kd); }
         for (var vi = 0; vi < vers.length; vi++) {
-          var Q = vers[vi], ch = Q.ch, R = Q.R, B = Q.base, O = Q.out;
+          var Q = vers[vi], ch = Q.ch, R = Q.R, B = Q.base, O = Q.out, nk = boost && Q.K ? Q.K[q] : 1, mq = boost ? Q.mk : 0;
           for (c = 0; c < 3; c++) {
             // ?break=actors-ratio — e2.0.25 (ролик × размытое отношение: «мёртвый» серый цвет героя ночью, красный случай G19 «тон»)
             // ?break=actors-ratio — везде e2.0.25 (ролик × размытое отношение: «мёртвый» серый цвет пары ночью, красный случай G19 «тон»)
-            var qc = q * 3 + c, L = lin && !ratio, rq = L ? Q.Ga[qc] : R[qc], tg = B[q * ch + c] + (src[s4 + c] - D[qc]) * rq;
-            if (kd > 0) tg += ((L ? src[s4 + c] * Q.Ga2[qc] + Q.Gb[qc] : src[s4 + c] * R[qc]) - tg) * kd;
+            var qc = q * 3 + c, L = lin && !ratio, rq = L ? Q.Ga[qc] : R[qc], bq = B[q * ch + c], dd = src[s4 + c] - D[qc];
+            // e2.0.37, ночью (nk — мимо второго затемнения шейдера, mk — nightMinK: контраст героя не слабее mk × дневного):
+            // ОТЛИЧИЕ (ролик почти = рисунку) — ночной рисунок + отличие × наклон, наклон ≥ mk, всё × nk;
+            // ПИКСЕЛЬ РОЛИКА (kd: герой ушёл с места или пришёл) — его ночной тон P усиливается вокруг МЕСТНОГО СРЕДНЕГО ночного рисунка mN,
+            // а не вокруг рисунка в точке: под героем в рисунке другой предмет (нарисованный хвост кошки), и усиленное «ступень − хвост»
+            // рисовало светлый контур хвоста там, где его уже нет (лист report/nk-heroes, 02.12).
+            if (mq > 0 && Math.abs(rq) < mq) rq = mq;
+            var tg = bq + dd * rq * nk;
+            if (kd > 0) {
+              var sl = L ? Q.Ga2[qc] : R[qc], P = L ? src[s4 + c] * sl + Q.Gb[qc] : src[s4 + c] * sl;
+              if (Q.mN && boost) { var gk = nk * (mq > 0 && sl < mq ? mq / Math.max(sl, 0.05) : 1); P = Q.mN[qc] + (P - Q.mN[qc]) * gk; }
+              tg += (P - tg) * kd;
+            }
             O[q * ch + c] = Math.max(0, Math.min(255, tg * a + O[q * ch + c] * b1));
           }
         }
@@ -373,8 +415,8 @@ E2.effect({
     }
     layers.forEach(function (L) {   // картинка героя (погода, поза), поверх неё — ролик по маске
       var V = L[0], k = L[1], img = V.img, vd = V.vdata, m = V.mask;
-      if (img) lay(img, V.ibox, V.iw, function (p) { return img[p * 4 + 3] / 255; }, k, L[2]);
-      if (V.cfg.video && vd && m) lay(vd, V.box, V.bw, function (p) { return m[p] / 255; }, k, L[2]);
+      if (img) lay(img, V.ibox, V.iw, function (p) { return img[p * 4 + 3] / 255; }, k, L[2], L[3]);
+      if (V.cfg.video && vd && m) lay(vd, V.box, V.bw, function (p) { return m[p] / 255; }, k, L[2], L[3]);
     });
     var gl = E2.GL.gl();
     gl.activeTexture(gl.TEXTURE0);

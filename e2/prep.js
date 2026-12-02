@@ -418,11 +418,11 @@
   }
 
   // e2 wind (docs/STANOK.md §4.3): поле ветра (<кадр>_windfield.png, высота ×2: сверху R — мягкая «оболочка» крон, B — высота внутри кроны,
-  // снизу R — фаза дерева) становится вторым этажом карты окружения: R оболочка, G 0, B высота, A фаза. Лишнего сэмплера не нужно.
+  // снизу R — фаза дерева) становится вторым этажом карты окружения: R оболочка, G трепет, B высота, A фаза. Лишнего сэмплера не нужно.
   function addWind(env, img) {
     var en = env.ew * env.eh, out = new Uint8Array(en * 8), wf = readChannels(img, env.ew, env.eh * 2), b = en * 4;
     out.set(env.gpuDepth);
-    for (var i = 0; i < en; i++) { out[b + i * 4] = wf[i * 4]; out[b + i * 4 + 2] = wf[i * 4 + 2]; out[b + i * 4 + 3] = wf[(en + i) * 4]; }
+    for (var i = 0; i < en; i++) { out[b + i * 4] = wf[i * 4]; out[b + i * 4 + 1] = wf[i * 4 + 1]; out[b + i * 4 + 2] = wf[i * 4 + 2]; out[b + i * 4 + 3] = wf[(en + i) * 4]; }   // G — трепет лёгкого (e2.0.35; у старых полей 0)
     env.windRows = true;
     return out;
   }
@@ -449,7 +449,8 @@
     var swayOn = swayEnabled();
     return Promise.all([load(f.color), load(f.depth), load(f.bg.color), load(f.building.color), load(f.env), load(f.win2), f.fig ? load(f.fig) : null,
       swayOn && f.sway ? load(f.sway).catch(function () { return null; }) : null, f.lights ? load(f.lights) : null,
-      CONFIG.WIND_ON && f.crown && f.windfield ? load(f.crown) : null, CONFIG.WIND_ON && f.crown && f.windfield ? load(f.windfield) : null]).then(function (imgs) {
+      CONFIG.WIND_ON && f.crown && f.windfield ? load(f.crown) : null, CONFIG.WIND_ON && f.crown && f.windfield ? load(f.windfield) : null,
+      CONFIG.WIND_ON && f.crown && f.windfield && f.crownN ? load(f.crownN) : null]).then(function (imgs) {
       var depth = prepareDepth(imgs[1], !!f.depthRaw);
       var bld = analyzeBuilding(imgs[3], depth, imgs[0], imgs[2]);
       var env = prepareEnv(imgs[4], imgs[5], depth, bld, i, imgs[6]);
@@ -474,11 +475,16 @@
           var n4 = bld.w * bld.h, g4 = new Uint8Array(n4 * 4);
           for (var q = 0; q < n4; q++) { g4[q * 4] = bld.ground[q * 3]; g4[q * 4 + 1] = bld.ground[q * 3 + 1]; g4[q * 4 + 2] = bld.ground[q * 3 + 2]; g4[q * 4 + 3] = bld.bldD[q]; }
           out.ground4 = g4; out.bldD = { w: bld.w, h: bld.h, d: bld.bldD };
-          if (imgs[9] && env.windRows) {   // e2 wind: подложка — двухэтажная: сверху земля как была, снизу крона (разность «кадр − подложка», байт 128 = нет разности)
-            var cr = readChannels(imgs[9], bld.w, bld.h), g8 = new Uint8Array(n4 * 8);
+          if (imgs[9] && env.windRows) {   // e2 wind: подложка — двух- или трёхэтажная: сверху земля как была, ниже крона дня (разность «кадр − подложка», байт 128 = нет разности),
+            // ещё ниже (e2.0.35, если станок дал <кадр>_crownN.png) — крона ночи: та же маска, разность от ночного рисунка (ветер ночью)
+            var fl = imgs[11] ? 3 : 2, g8 = new Uint8Array(n4 * 4 * fl);
             g8.set(g4);
-            for (var cq = 0; cq < n4; cq++) { g8[n4 * 4 + cq * 4] = cr[cq * 4]; g8[n4 * 4 + cq * 4 + 1] = cr[cq * 4 + 1]; g8[n4 * 4 + cq * 4 + 2] = cr[cq * 4 + 2]; g8[n4 * 4 + cq * 4 + 3] = 255; }
-            out.ground4 = g8; out.atlas = true;
+            [imgs[9], imgs[11]].forEach(function (im, k) {
+              if (!im) return;
+              var cr = readChannels(im, bld.w, bld.h), o = n4 * 4 * (k + 1);
+              for (var cq = 0; cq < n4; cq++) { g8[o + cq * 4] = cr[cq * 4]; g8[o + cq * 4 + 1] = cr[cq * 4 + 1]; g8[o + cq * 4 + 2] = cr[cq * 4 + 2]; g8[o + cq * 4 + 3] = 255; }
+            });
+            out.ground4 = g8; out.atlas = true; out.floors = fl;
           }
         }
         return out;

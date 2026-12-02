@@ -48,10 +48,12 @@ E2.effect({
   prepCfg: function (cfg) { return { DEPTH_BLUR_PX: cfg.effects.parallax.depthBlurPx, BUILDING_DEPTH_PIXEL: true }; },
   frameFiles: function (f) { return { color: f.files.color, depth: f.files.depth, bg: { color: f.files.bg }, building: { color: f.files.building }, env: f.files.env, win2: f.files.win }; },
   upload: function (G, entry, r) {
-    entry.bg = r.ground4 ? G.texRGBA(r.w, r.atlas ? r.h * 2 : r.h, r.ground4) : G.texRGB(r.w, r.h, r.ground);
+    var fl = r.atlas ? (r.floors || 2) : 1;      // этажей земли: 1; 2 — + крона дня; 3 — + крона ночи (ветер ночью, e2.0.35)
+    entry.bg = r.ground4 ? G.texRGBA(r.w, r.h * fl, r.ground4) : G.texRGB(r.w, r.h, r.ground);
     entry.depth = G.texRGBA(r.ew, r.windRows ? r.eh * 2 : r.eh, r.gpuDepth);
     entry.windOn = !!(r.atlas && r.windRows);   // у кадра есть крона и поле ветра (эффект wind)
-    entry.atl = new Float32Array([r.atlas ? 0.5 : 1, 0.5 / r.h, r.windRows ? 0.5 : 1, 0.5 / r.eh]);
+    entry.windNight = fl > 2;                    // у кадра есть ночная крона (<кадр>_crownN.png)
+    entry.atl = new Float32Array([1 / fl, 0.5 / r.h, r.windRows ? 0.5 : 1, 0.5 / r.eh]);
     entry.bld = G.texRGBA(r.w, r.h, r.bldPm);
     entry.kd = [r.kB, r.dB, r.bldD ? 1 : 0];
     var c = entry.cfg.effects.parallax.crop;

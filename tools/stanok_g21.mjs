@@ -119,7 +119,13 @@ try {
         (log[A.id] = log[A.id] || []).push({ t: now, phase: A.phase, cur: A.cur, last: A.last, plays: A.plays, rests: A.rests, restTo: A.restTo, pool: A.pool });
         const L = log[A.id], p = L[L.length - 2];
         // посреди паузы (после затухания ролика, до следующего выхода ≥ 0,5 с) — на месте героя ровно рисунок
-        if (!drawn[A.id] && A.phase === 'rest' && A.rests >= 1 && p && p.phase === 'rest' && A.restTo - (await page.evaluate(() => window.__e2.now())) > 500) {
+        // 02.12 (e2.0.38): соседи, чьё окно перекрывает окно героя, в этот миг тоже в паузе и погасли — иначе в «рисунке на месте героя»
+        // считалось движение соседа (лаваш под караваном, голубь под кошкой): площадь и порог замера те же, меняется только миг
+        const calm = (B) => { const LB = log[B.id] || [], s = LB.filter((q) => q.phase === 'rest' && q.rests === B.rests);
+          return B.phase === 'rest' && s.length && now - s[0].t >= cfg.fadeS * 1000 + 300; };
+        const over = (r, q) => r[0] < q[2] && q[0] < r[2] && r[1] < q[3] && q[1] < r[3];
+        const nbOk = dbg.actors.every((B) => B.id === A.id || !over(A.rect, B.rect) || calm(B));
+        if (!drawn[A.id] && nbOk && A.phase === 'rest' && A.rests >= 1 && p && p.phase === 'rest' && A.restTo - (await page.evaluate(() => window.__e2.now())) > 500) {
           const since = L.filter((q) => q.phase === 'rest' && q.rests === A.rests);
           if (since.length && now - since[0].t >= cfg.fadeS * 1000 + 300) {
             drawn[A.id] = true;
@@ -131,6 +137,7 @@ try {
       }
     }
     const firstPlay = {};
+    for (const id of Object.keys(log)) if (!drawn[id]) bad('герой «' + id + '»: за ' + SECS + ' с не нашлось паузы (с погасшими соседями по окну), чтобы проверить «на месте героя — рисунок»');
     for (const id of Object.keys(log)) {
       const L = log[id], H = F.heroes[id] = F.heroes[id] || {};
       const plays = [], rests = [];

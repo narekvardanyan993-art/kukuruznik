@@ -138,6 +138,8 @@ def _value(v, s, where, kind=None):
         return v
     if t == 'actors':
         return _actors(v, where)
+    if t == 'windZones':
+        return _wind_zones(v, where)
     if t == 'hotspots':
         return _hotspots(v, where)
     if t == 'inscriptions':
@@ -153,6 +155,52 @@ def _value(v, s, where, kind=None):
             fail('%s — нужен блок { … }%s, а здесь %r' % (where, ' или false' if s.get('orFalse') else '', v))
         return _object(v, s['keys'], where, kind)
     fail('схема: неизвестный тип «%s» у %s (e2/effects.schema.json)' % (t, where))
+
+
+WIND_ZONE_KEYS = ('box', 'kind', 'exclude', 'amp', 'flutter', 'root', 'pick', 'night', 'note')
+WIND_ZONE_KINDS = ('tree', 'bush', 'grass', 'cloth', 'awning')
+
+
+def _wind_zones(v, where):
+    """effects.wind.zones (docs/STANOK.md §4.3.1): зоны ветра кадра — порода, прямоугольник, необязательные amp / flutter / root / pick."""
+    if not isinstance(v, list):
+        fail('%s — нужен список зон [{"box": [x0, y0, x1, y1], "kind": "tree"}, …], а здесь %r' % (where, v))
+    out = []
+    for i, z in enumerate(v):
+        w = '%s[%d]' % (where, i)
+        if not isinstance(z, dict):
+            fail('%s — нужна зона {"box": …, "kind": …}, а здесь %r' % (w, z))
+        _check_keys(z, dict.fromkeys(WIND_ZONE_KEYS), w)
+        if 'box' not in z:
+            fail('%s.box — у зоны нет прямоугольника' % w)
+        q = {'box': _value(z['box'], {'type': 'rect'}, w + '.box'), 'kind': _value(z.get('kind', 'tree'), {'type': 'enum', 'values': WIND_ZONE_KINDS}, w + '.kind'),
+             'exclude': _value(z.get('exclude', []), {'type': 'rects'}, w + '.exclude')}
+        if 'amp' in z:
+            q['amp'] = _value(z['amp'], {'type': 'number', 'min': 0, 'max': 1}, w + '.amp')
+        if 'flutter' in z:
+            q['flutter'] = _value(z['flutter'], {'type': 'number', 'min': 0, 'max': 1}, w + '.flutter')
+        if 'root' in z:
+            q['root'] = _value(z['root'], {'type': 'enum', 'values': ('bottom', 'top')}, w + '.root')
+        if 'pick' in z:
+            q['pick'] = _value(z['pick'], {'type': 'enum', 'values': ('green', 'all')}, w + '.pick')
+        if 'night' in z:      # false — на ночном рисунке в зоне то, чего нет днём (фонарь у кроны): ночью зона стоит
+            q['night'] = _value(z['night'], {'type': 'bool'}, w + '.night')
+        if 'note' in z:
+            q['note'] = _value(z['note'], {'type': 'string'}, w + '.note')
+        out.append(q)
+    return out
+
+
+def _actor_rects(g):
+    """Прямоугольники героев кадра (сам герой и все его варианты): там рисунок закрыт роликом — ветер их обходит."""
+    rs = []
+    for a in (g['effects'].get('actors') or {}).get('list', []):
+        rs.append(a['rect'])
+        for vs in (a.get('media') or {}).values():
+            for q in (vs if isinstance(vs, list) else [vs]):
+                if isinstance(q, dict) and q.get('rect') and q['rect'] not in rs:
+                    rs.append(q['rect'])
+    return rs
 
 
 ACTOR_KEYS = ('id', 'emotion', 'rect', 'hit', 'underShow', 'media')
@@ -506,7 +554,10 @@ def resolve(b, frames_dir=None, schema=None):
                 g['files'][q['file']] = fn
                 dq = {'frame': len(frames), 'effect': e, 'key': q['file'], 'file': fn, 'maker': q['maker'], 'from': src}
                 if q.get('params'):      # настройки для станка: «frame:<ключ>» — из кадра, «building:<ключ>» — из настроек эффекта здания
-                    dq['params'] = {pk: (g['effects'][e] if pv.startswith('frame:') else out['effects'][e]).get(pv.split(':', 1)[1]) for pk, pv in q['params'].items()}
+                    dq['params'] = {pk: (_actor_rects(g) if pv == 'frame:@actors' else (g['effects'][e] if pv.startswith('frame:') else out['effects'][e]).get(pv.split(':', 1)[1]))
+                                    for pk, pv in q['params'].items()}
+                    if not dq['params'].get('zones'):        # без зон — старый путь кроны (Погос): герои и рисунок дня ему не нужны, файлы те же
+                        dq['params'].pop('zones', None); dq['params'].pop('guard', None)
                 derived.append(dq)
         _frame_rules(g, tag)
         _frame_budget(g, tag, S)
@@ -561,8 +612,10 @@ def _frame_rules(g, tag):
         elif sun is not None:
             fail('%s, effects.tod.sun — у кадра без неба (sky.end = %.2f < %.2f) солнца нет: поставь null' % (tag, end, SKY_MIN))
     wd = g['effects'].get('wind')
-    if wd is not None and wd['on'] and not wd.get('box'):
-        soft('%s, effects.wind.box — ветер включён, а где искать кроны не сказано: box [x0, y0, x1, y1] только вокруг деревьев (без травы, карнизов, минаретов)' % tag)
+    if wd is not None and wd['on'] and not wd.get('box') and not wd.get('zones'):
+        soft('%s, effects.wind — ветер включён, а где искать качающееся не сказано: zones (деревья, кусты, трава, ткань, тенты) или box вокруг крон' % tag)
+    if wd is not None and wd.get('zones') and not wd['on'] and g['kind'] != 'interior':      # в интерьере ветра нет по схеме (byKind) — зоны там просто не нужны
+        fail('%s, effects.wind.zones — зоны ветра есть, а ветер выключен (on: false): ветер обязателен на каждом кадре (docs/STANOK.md §4.3.1)' % tag)
     wx = g['effects'].get('weather')
     if wx is not None and g['kind'] == 'interior' and (wx['rain'] or wx['snow'] or wx['snowMask'] or wx['rainbow']):
         fail('%s, effects.weather — интерьер: ни дождя, ни снега, ни радуги (rain, snow, snowMask — false; kind: interior ставит это сам)' % tag)
