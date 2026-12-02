@@ -35,6 +35,7 @@
   python3 tools/stanok.py channel tests/<slug> [--out ПАПКА] [--frames a,b] [--dry-run] | --verify ПАПКА
         пакет контента здания для монтажа роликов: рисунки, ролики героев, шоу + index.json → content/raw/<slug>/
   python3 tools/stanok.py sheet   tests/<slug> [--frames 0,1] [--out DIR]   # листы 5 кнопок по кадрам (Chrome)
+  python3 tools/stanok.py noon    tests/<slug>[:0,1,3] … [--out report/noon]   # варианты полдня ?noon=V1..V4: «сейчас | вариант | закат» (Chrome)
 
   python3 tools/stanok.py migrate tests/pogos-petros            # building.json (v1) → building.e2.json (format 2): эффекты e2, точки, надписи, открытка,
         продажа, данные страницы (meta, facts, live, card…); чего в e2 ещё нет — в notYet. Повторный прогон — те же байты (кроме source)
@@ -2432,6 +2433,99 @@ def cmd_vcmp(a, b):
 
 MIN_FREE_GB = 10                                  # меньше свободного места — тяжёлую работу не начинаем (28.11: диск Мака переполнился)
 TMP_PREFIXES = ('stanok-', 'chka-beta-e2-', 'chka-live-e2-')   # временные папки самого станка (mkdtemp выше)
+# --- полдень: варианты на выбор (e2.0.40, отзыв Нарека 02.12 «полдень тупо оранжевый»; ?noon=V1..V4, без параметра — e2.0.25) ---
+NOON_VARIANTS = [('V1', 'V1 — белое солнце: свет белый, яркое выгорает, тени глубже'),
+                 ('V2', 'V2 — жар и марево: цвет выгорает, даль в дымке, воздух дрожит'),
+                 ('V3', 'V3 — холодная светотень: тени синеют от неба, контраст, синее небо'),
+                 ('V4', 'V4 — тени от зенита: короткая тень под карнизом, кроной, у основания')]
+
+
+def noon_shots(bdir, chrome, out, frames=None):
+    """Снимки «Дня» сейчас, V1..V4 и «Заката» кадров здания (tools/stanok_noon.mjs). Возвращает (имена кадров, проблемы)."""
+    site = Path(tempfile.mkdtemp(prefix='stanok-noon-'))
+    page = build(bdir, site, quiet=True)
+    probs = []
+    for tag, query, sunset in [('now', None, '1')] + [(v, 'noon=' + v, '0') for v, _ in NOON_VARIANTS]:
+        args = ['node', str(ROOT / 'tools' / 'stanok_noon.mjs'), '--site', str(site), '--page', page, '--out', str(out), '--chrome', chrome,
+                '--tag', tag, '--sunset', sunset]
+        if query:
+            args += ['--query', query]
+        if frames:
+            args += ['--frames', frames]
+        r = run_node(args, 'NOON ' + tag)
+        if r.returncode:
+            probs.append('%s %s: %s' % (bdir, tag, (r.stdout + r.stderr).strip()[-300:]))
+    shutil.rmtree(site, ignore_errors=True)
+    names = [f['name'] for f in read_building(bdir)[0]['frames']]
+    idx = [int(x) for x in frames.split(',')] if frames else range(len(names))
+    return [names[i] for i in idx], probs
+
+
+def noon_sheets(shots, names, out):
+    """Листы report/noon/variants/V1..V4.jpg («сейчас | вариант | закат» по кадрам) и общий compare.jpg."""
+    from PIL import Image, ImageDraw, ImageFont
+    fdir = '/System/Library/Fonts/Supplemental/'
+    try:
+        F = ImageFont.truetype(fdir + 'Arial.ttf', 22)
+        FB = ImageFont.truetype(fdir + 'Arial Bold.ttf', 34)
+    except OSError:
+        F = FB = ImageFont.load_default()
+    W = 300
+    def tile(name):
+        im = Image.open(Path(shots) / (name + '.png')).convert('RGB')
+        return im.resize((W, round(im.height * W / im.width)), Image.LANCZOS)
+    out = Path(out)
+    (out / 'variants').mkdir(parents=True, exist_ok=True)
+    H = tile('now_' + names[0]).height
+    for v, title in NOON_VARIANTS:     # тройки по 3 в ряд
+        per = 3
+        rows = (len(names) + per - 1) // per
+        tw = 3 * W + 2 * 6
+        sheet = Image.new('RGB', (per * tw + (per + 1) * 24, 80 + rows * (H + 64) + 20), 'white')
+        d = ImageDraw.Draw(sheet)
+        d.text((24, 22), title, fill='black', font=FB)
+        for k, n in enumerate(names):
+            x0, y0 = 24 + (k % per) * (tw + 24), 80 + (k // per) * (H + 64)
+            for j, (pre, lab) in enumerate((('now', 'сейчас'), (v, v), ('sunset', 'закат'))):
+                sheet.paste(tile(pre + '_' + n), (x0 + j * (W + 6), y0 + 30))
+                d.text((x0 + j * (W + 6), y0 + 4), n + ' · ' + lab, fill='black', font=F)
+        sheet.save(out / 'variants' / (v + '.jpg'), quality=88)
+    cols = [('now', 'сейчас')] + [(v, v) for v, _ in NOON_VARIANTS] + [('sunset', 'закат')]
+    cw = 220
+    ch = round(H * cw / W)
+    sheet = Image.new('RGB', (24 + len(cols) * (cw + 6) + 18, 150 + len(names) * (ch + 8) + 20), 'white')
+    d = ImageDraw.Draw(sheet)
+    for i, (v, title) in enumerate(NOON_VARIANTS):
+        d.text((24, 12 + i * 26), title, fill='black', font=F)
+    for j, (pre, lab) in enumerate(cols):
+        d.text((24 + j * (cw + 6), 122), lab, fill='black', font=F)
+    for k, n in enumerate(names):
+        for j, (pre, lab) in enumerate(cols):
+            sheet.paste(tile(pre + '_' + n).resize((cw, ch), Image.LANCZOS), (24 + j * (cw + 6), 150 + k * (ch + 8)))
+    sheet.save(out / 'compare.jpg', quality=88)
+    return out / 'compare.jpg'
+
+
+def cmd_noon(pos, opt, chrome):
+    """stanok.py noon tests/pogos-petros tests/surb-nikolay:0,1,3 [--out report/noon] — снимки и листы вариантов полдня."""
+    if not chrome:
+        raise SystemExit('noon: нужен Chrome')
+    out = Path(opt.get('out') or (ROOT / 'report' / 'noon'))
+    shots = out / 'shots'
+    names, probs = [], []
+    for item in pos:
+        bdir, _, fr = item.partition(':')
+        n, pr = noon_shots(bdir.rstrip('/'), chrome, shots, fr or None)
+        names += n
+        probs += pr
+    for q in probs:
+        print('   - ' + q)
+    if probs:
+        return 1
+    print('лист: %s; варианты: %s' % (noon_sheets(shots, names, out), out / 'variants'))
+    return 0
+
+
 LIGHT_CMDS = ('reap', 'status', 'init', 'vcmp', 'channel')     # лёгкие команды — без проверки места
 
 
@@ -2520,6 +2614,8 @@ def main(argv):
         else:
             stanok_pack.status(slug)
         return 0
+    if cmd == 'noon':                                            # варианты полдня ?noon=V1..V4: здания[:кадры] → report/noon/compare.jpg + variants/
+        return cmd_noon(pos, opt, chrome_path(opt.get('chrome')))
     bdir = pos[0].rstrip('/') or '/'          # абсолютный путь (временная копия здания) остаётся абсолютным
     global RUN_TIMEOUT_S, GATE_TIMEOUT_S
     RUN_TIMEOUT_S = int(opt.get('run-timeout', RUN_TIMEOUT_S))        # --run-timeout С — один запуск node + Chrome
