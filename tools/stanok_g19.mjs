@@ -5,7 +5,7 @@
 //   tier  — ступень качества (core/perf.js, та же логика через E2.Perf.sim на синтетических временах кадров): медленная загрузка и 4 подвисания
 //           по 1,2 с при 60 к/с → full без смен; честные 30 к/с → ступень падает; снова 60 к/с → вернулась в full.
 //           Было: fps окна средним — два «медленных» окна, и навсегда min (холст 1:1 — мыло на iPhone, без теней облаков — ярче): «полдень ужасный везде».
-//   tone  — герой ночью в своём цвете: кадр с героем, у которого ночью идёт дневной ролик (старик A, пара F); два мига; на точках, где днём
+//   tone  — герой ночью в своём цвете: первый герой здания, у которого ночью идёт дневной ролик (старик A; --actor ID|all — другой или все); два мига; на точках, где днём
 //           ролик = рисунку, ночь с героем против самого ночного рисунка (?off=actors) — среднее отклонение ≤ TONE_MAX. Было: ролик × размытое
 //           отношение «ночь/день» — дрожь штриха Veo серила кожу и одежду, вокруг пропадал ночной рисунок («как мёртвые»). Было: ролик × размытое отношение «ночь/день» —
 //           кожа и одежда серые, вокруг пары ночной рисунок пропадал («как мёртвые»).
@@ -161,11 +161,17 @@ try {
     await page.evaluate(() => { ['clouds', 'breath', 'wind', 'skymove', 'drift'].forEach((n) => window.__e2.off(n, true)); window.__e2.setWx('none'); });
     const cfg = await page.evaluate(() => window.E2_BUILDING.frames.map((f) => ({ name: f.name, actors: ((f.effects.actors || {}).list || []).map((a) => ({ id: a.id, day: !!a.media.day, night: a.media.night === undefined || a.media.night === 'drawing' })), show: (f.effects.show || {}).type === 'video' && (f.effects.show.video || {}).eraseV != null && !f.effects.show.cam })));     // шоу со сносом, без наезда камеры
     if (PARTS.includes('tone')) {
-      const fi = cfg.findIndex((f) => f.actors.some((a) => a.day && a.night));
-      if (fi < 0) result.m.tone = 'нет героя с дневным роликом без ночного — ПРОПУЩЕНО';
-      else {
+      // Гейт меряет первого такого героя здания (как с 21.11). --actor ID — другой герой, --actor all — все (замеры 02.12, report/pogos-regress):
+      // «все» гейтом не включено — между снимками дня и ночи ролик уходит на 6 с вперёд, и у героя, который ходит по окну (караван, лаваш
+      // Никольского), точки «ролик = рисунку» днём ночью уже под героем — замер врёт, нужен свой способ (стоп ролика на смену суток).
+      const todo = [];
+      cfg.forEach((f, i) => f.actors.forEach((a) => { if (a.day && a.night && (opt.actor === 'all' || (opt.actor ? opt.actor === a.id : !todo.length))) todo.push([i, a.id]); }));
+      if (!todo.length) result.m.tone = 'нет героя с дневным роликом без ночного — ПРОПУЩЕНО';
+      else result.m.tone = [];
+      for (const [fi, aid] of todo) {
         await go(page, fi);
-        const A = (await page.evaluate(() => window.__e2.fx('actors'))).actors.find((a) => cfg[fi].actors.find((c) => c.id === a.id && c.day && c.night));
+        const A = (await page.evaluate(() => window.__e2.fx('actors'))).actors.find((a) => a.id === aid);
+        if (!A) { bad(`кадр ${fi + 1} (${cfg[fi].name}): героя ${aid} нет в движке`); continue; }
         const p0 = await page.evaluate((r) => window.__e2.project(r[0], r[1], 0.5), A.rect), p1 = await page.evaluate((r) => window.__e2.project(r[2], r[3], 0.5), A.rect);
         const box = [Math.max(0, Math.round(p0[0])), Math.max(0, Math.round(p0[1])), Math.min(W, Math.round(p1[0])), Math.min(844, Math.round(p1[1]))];
         const G = {};
@@ -185,12 +191,14 @@ try {
           if (mx(G['day' + t + 'A'].d, G['day' + t + 'O'].d, i) < 10) { sum += mx(G['night' + t + 'A'].d, G['night' + t + 'O'].d, i); n++; }
         }
         const dev = n ? sum / n : 0;
-        result.m.tone = { frame: cfg[fi].name, actor: A.id, box, points: n, dev: +dev.toFixed(2) };
+        result.m.tone.push({ frame: cfg[fi].name, actor: A.id, box, points: n, dev: +dev.toFixed(2) });
+        if (!n) continue;     // окно героя вне экрана 390×844 (points 0 в g19.json); ни одного измеренного — красное ниже
         if (dev > TONE_MAX) bad(`кадр ${fi + 1} (${cfg[fi].name}), герой ${A.id} ночью: там, где ролик = рисунку, ночь с героем отходит от ночного рисунка в среднем на ${dev.toFixed(2)} (нужно ≤ ${TONE_MAX}) — герой «мёртвого» цвета, вокруг пропадает ночной рисунок`);
         const png = new PNG({ width: (box[2] - box[0]) * 3 + 16, height: box[3] - box[1] }); png.data.fill(255);
         ['night0O', 'night0A', 'night1A'].forEach((k, j) => { const S = G[k]; for (let y = box[1]; y < box[3]; y++) S.d.copy(png.data, ((y - box[1]) * png.width + j * (box[2] - box[0] + 8)) * 4, (y * W + box[0]) * 4, (y * W + box[2]) * 4); });
-        fs.writeFileSync(path.join(out, 'g19_tone.png'), PNG.sync.write(png));
+        fs.writeFileSync(path.join(out, 'g19_tone_' + A.id + '.png'), PNG.sync.write(png));
       }
+      if (todo.length && !result.m.tone.some((T) => T.points > 0)) bad('тон ночью не измерен: окна всех героев с дневным роликом вне экрана 390×844');
     }
     if (PARTS.includes('show')) {
       const si = cfg.findIndex((f) => f.show && f.actors.length);

@@ -1333,13 +1333,27 @@ def selftest_g21(bdir, site, page, chrome):
     return res
 
 
+G19_TONE_REF = ROOT / 'tests' / 'pogos-petros'    # здание-эталон формулы тона героя ночью (старик a-old: широкая маска, ролик стоит на месте)
+
+
 def selftest_g19(bdir, site, page, chrome):
+    """Красные случаи G19 на своём здании. Случай «тон» (?break=actors-ratio) ломает формулу ДВИЖКА (общую для всех зданий), а мерится на
+    первом герое здания с дневным роликом ночью: у Никольского это собака a-dog с маской «только движение» (21 % окна) — там формула почти
+    не работает, поломка даёт 1,3 против нормы 2,14 (02.12, report/pogos-regress). Тогда случай проверяется ещё и на эталоне G19_TONE_REF
+    (Погос, тот же движок): покраснел там — формула и гейт ловят поломку; строка отчёта называет оба здания. Порог и замер — те же."""
     if not chrome:
         return [('G19', 'поломки в браузере ПРОПУЩЕНЫ: нет Chrome', None)]
-    res = []
+    res, ref = [], None
     for query, parts, expect, title in G19_CASES:
         probs = g19_run(site, page, chrome, tempfile.mkdtemp(prefix='stanok-g19-self-'), query, parts)
-        res.append(('G19', title, any(expect in p for p in probs)))
+        ok = any(expect in p for p in probs)
+        if not ok and parts == 'tone' and Path(bdir).resolve() != G19_TONE_REF.resolve():
+            if ref is None:
+                rs = Path(tempfile.mkdtemp(prefix='stanok-g19-ref-'))
+                ref = (rs, build(G19_TONE_REF, rs, quiet=True))
+            ok = any(expect in p for p in g19_run(ref[0], ref[1], chrome, tempfile.mkdtemp(prefix='stanok-g19-self-'), query, parts))
+            title += ' — на %s не краснеет (герой гейта не чувствует формулу), проверено на эталоне %s' % (Path(bdir).name, G19_TONE_REF.name)
+        res.append(('G19', title, ok))
     return res
 
 

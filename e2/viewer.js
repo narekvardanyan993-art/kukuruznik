@@ -1,7 +1,7 @@
-/* chka.am — движок e2 e2.0.38. СОБРАННЫЙ ФАЙЛ: не править. Исходники — e2/src/, сборка — tools/build_engine.py. */
+/* chka.am — движок e2 e2.0.39. СОБРАННЫЙ ФАЙЛ: не править. Исходники — e2/src/, сборка — tools/build_engine.py. */
 (function () {
 'use strict';
-var E2 = { version: 'e2.0.38', fx: [], effect: function (e) { E2.fx.push(e); return e; } };
+var E2 = { version: 'e2.0.39', fx: [], effect: function (e) { E2.fx.push(e); return e; } };
 window.E2 = E2;
 
 // ===== core/util.js =====
@@ -2360,7 +2360,9 @@ E2.effect({
         var kd = 0;
         if (dm) { kd = E2.clamp((dm[(y - ya) * rw + (x - xa)] - RL[0]) * rk, 0, 1); kd = kd * kd * (3 - 2 * kd); }
         for (var vi = 0; vi < vers.length; vi++) {
-          var Q = vers[vi], ch = Q.ch, R = Q.R, B = Q.base, O = Q.out, nk = boost && Q.K ? Q.K[q] : 1, mq = boost ? Q.mk : 0;
+          // ?break=actors-ratio — формула e2.0.25 ЦЕЛИКОМ: без подъёма nightMinK и возмещения night.dim (их в e2.0.25 не было). e2.0.39: с подъёмом
+          // наклон ≥ 0,9 ставился в обеих формулах, и поломка ничего не ломала — G19 «тон» на Никольском не краснел (лист report/pogos-regress)
+          var Q = vers[vi], ch = Q.ch, R = Q.R, B = Q.base, O = Q.out, nk = boost && Q.K && !ratio ? Q.K[q] : 1, mq = boost && !ratio ? Q.mk : 0;
           for (c = 0; c < 3; c++) {
             // ?break=actors-ratio — e2.0.25 (ролик × размытое отношение: «мёртвый» серый цвет героя ночью, красный случай G19 «тон»)
             // ?break=actors-ratio — везде e2.0.25 (ролик × размытое отношение: «мёртвый» серый цвет пары ночью, красный случай G19 «тон»)
