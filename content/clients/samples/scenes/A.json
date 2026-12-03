@@ -1,0 +1,24 @@
+{
+  "name": "A",
+  "title": "Открываемся — новое заведение (голос hy + подписи hy)",
+  "fps": 60,
+  "beat": 0.5456,
+  "brand": {
+    "hy": "Ծիրանաբակ", "lat": "TSIRANABAK", "kind": "բիստրո · Երևան",
+    "cream": "#f5eee4", "ink": "#2a1e17", "accent": "#e07b39", "muted": "#7a6656", "leaf": "#5b6b3a"
+  },
+  "music": { "file": "content/music/pogos-walk-110.mp3", "offset": 0.54, "db": -14, "fade_in": 0.08, "fade_out": 1.6 },
+  "voice": { "file": "content/vo/client-sample-a.mp3", "cuts": [2.08, 4.41, 6.79, 10.14, 12.65], "lead": 0.22, "first_lead": 0.12 },
+  "cover_t": 1.6,
+  "shots": [
+    { "kind": "hero", "beats": 5, "src": "sear.jpg", "focus": [0.52, 0.5], "zoom": [1.22, 1.07, 1.0],
+      "kicker": "ԵՐԵՎԱՆ · ՆՈՐ ԲԻՍՏՐՈ", "title": ["Բացվում", "ենք"], "size": 150, "vo": 0 },
+    { "kind": "card", "beats": 5, "src": "bread2.jpg", "focus": [0.5, 0.45], "title": ["Թարմ հաց"], "sub": ["ամեն առավոտ"], "vo": 1 },
+    { "kind": "card", "beats": 5, "src": "chef1.jpg", "focus": [0.5, 0.5], "title": ["Ճաշեր՝ սիրով"], "sub": ["պատրաստված"], "vo": 2 },
+    { "kind": "duo", "beats": 7, "src": ["cof1.jpg", "cof2.jpg"], "focus": [0.55, 0.5], "focus_b": [0.45, 0.5],
+      "title": ["Սուրճ, որի համար", "արժե արթնանալ"], "size": 82, "vo": 3 },
+    { "kind": "info", "beats": 6, "src": "int5.jpg", "focus": [0.5, 0.55], "date": "*14* դեկտեմբերի",
+      "rows": [["clock", "Բացումը՝ 12:00-ին"], ["pin", "Երևան, Սարյան 00"]], "vo": 4 },
+    { "kind": "end", "beats": 8, "title": ["Սպասում ենք ձեզ"], "cta": "Ամրագրել սեղան", "rows": [["cal", "14.12 · Սարյան 00"], ["at", "@tsiranabak"]], "vo": 5 }
+  ]
+}

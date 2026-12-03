@@ -1,0 +1,7 @@
+# готовые ролики и временное — на диске, в git не идут (как content/out/)
+out/
+# фото (скачиваются заново по id из assets/credits.json: tools/photos.py getmany) и их копии для рендера
+assets/cand/
+assets/photos/
+remotion/public/photos/
+remotion/public/fonts/
