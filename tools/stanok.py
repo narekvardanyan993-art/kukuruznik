@@ -2605,6 +2605,115 @@ def cmd_panel(pos, opt, chrome):
     return r.returncode
 
 
+HS_VARIANTS = [   # ?hs=V1..V4 (e2.0.46): название и подпись простыми словами для листа Нарека
+    ('V1', 'V1 «Этикетка»', 'Точка — капелька тёплого света. Нажал — от неё тянется тонкая нить к бумажной этикетке, как подпись в музее.'),
+    ('V2', 'V2 «Акварель»', 'Точка — капля охры. Нажал — окно растекается прямо из точки, как пятно акварели по бумаге.'),
+    ('V3', 'V3 «Строка»', 'Точки — еле заметные искры. Нажал — текст выезжает полоской у края экрана, там, где нет героя.'),
+    ('V4', 'V4 «Луч»', 'Точка — блик света. Нажал — всё вокруг мягко темнеет, светится только это место, текст прямо на рисунке, без окна.'),
+]
+
+
+def hs_sheets(out, runs):
+    """Листы report/hotspots/V1..V4.jpg (покой · нажатие · окно открыто · закрытие, с лупой на точке), compare.jpg и V*.mp4 из кадров stanok_hs.mjs."""
+    from PIL import Image, ImageDraw, ImageFont
+    import textwrap
+    fdir = '/System/Library/Fonts/Supplemental/'
+    try:
+        F = ImageFont.truetype(fdir + 'Arial.ttf', 24)
+        FB = ImageFont.truetype(fdir + 'Arial Bold.ttf', 36)
+        FS = ImageFont.truetype(fdir + 'Arial Bold.ttf', 26)
+    except OSError:
+        F = FB = FS = ImageFont.load_default()
+    out = Path(out)
+    W, LOUPE = 360, 150
+    names = [('rest', '1. Покой'), ('press', '2. Нажатие'), ('open', '3. Окно открыто'), ('close', '4. Закрытие')]
+    def frame(v, k):
+        return Image.open(out / v / ('f%04d.png' % k)).convert('RGB')
+    def loupe(im, dot):   # лупа ×2 на точке: 75×75 css px вокруг неё (снимок в dsf 2)
+        x, y, s = dot[0] * 2, dot[1] * 2, 75
+        return im.crop((round(x - s), round(y - s), round(x + s), round(y + s))).resize((LOUPE, LOUPE), Image.LANCZOS)
+    def tile(im):
+        return im.resize((W, round(im.height * W / im.width)), Image.LANCZOS)
+    made = []
+    for v, title, words in HS_VARIANTS:
+        r = runs[v]
+        st, dot = r['states'], (r['states']['open'].get('dot') or {})
+        dxy = (dot.get('x', 0), dot.get('y', 0))
+        H = round(844 * W / 390)
+        sheet = Image.new('RGB', (24 + 4 * (W + 18) + 6, 150 + 40 + H + 24), 'white')
+        d = ImageDraw.Draw(sheet)
+        d.text((24, 20), title, fill='black', font=FB)
+        d.text((24, 74), words, fill=(60, 60, 60), font=F)
+        for j, (key, lab) in enumerate(names):
+            im = frame(v, st[key]['frame'])
+            x0 = 24 + j * (W + 18)
+            d.text((x0, 150), lab, fill='black', font=FS)
+            t = tile(im)
+            if key in ('rest', 'press'):
+                lp = loupe(im, dxy)
+                t.paste(Image.new('RGB', (LOUPE + 6, LOUPE + 6), 'white'), (W - LOUPE - 14, 8))
+                t.paste(lp, (W - LOUPE - 11, 11))
+            sheet.paste(t, (x0, 190))
+        sheet.save(out / (v + '.jpg'), quality=90)
+        made.append(out / (v + '.jpg'))
+        mp4 = out / (v + '.mp4')
+        if mp4.exists():
+            mp4.rename(out / (v + '.prev.mp4'))
+        ff = shutil.which('ffmpeg', path=str(ROOT / '_bin') + os.pathsep + os.environ.get('PATH', ''))
+        subprocess.run([ff, '-v', 'error', '-y', '-framerate', str(r['fps']), '-i', str(out / v / 'f%04d.png'), '-vf', 'scale=780:-2:flags=lanczos',
+                        '-c:v', 'libx264', '-preset', 'slow', '-crf', '18', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', str(mp4)], check=True)
+        made.append(mp4)
+    # compare.jpg: четыре варианта рядом — окно открыто + лупа на точке в покое + подпись
+    cw = 400
+    ch = round(844 * cw / 390)
+    sheet = Image.new('RGB', (24 + 4 * (cw + 24), 90 + ch + 24 + 2 * LOUPE + 250), 'white')
+    d = ImageDraw.Draw(sheet)
+    d.text((24, 22), 'Точки-инфо: 4 варианта (Погос-Петрос, кадр со стариком, iPhone 390×844)', fill='black', font=FB)
+    for j, (v, title, words) in enumerate(HS_VARIANTS):
+        r = runs[v]
+        x0 = 24 + j * (cw + 24)
+        op = frame(v, r['states']['open']['frame'])
+        sheet.paste(op.resize((cw, ch), Image.LANCZOS), (x0, 90))
+        y = 90 + ch + 14
+        d.text((x0, y), title, fill='black', font=FS)
+        dot = r['states']['open'].get('dot') or {}
+        sheet.paste(loupe(frame(v, r['states']['rest']['frame']), (dot.get('x', 0), dot.get('y', 0))).resize((2 * LOUPE, 2 * LOUPE), Image.LANCZOS), (x0, y + 40))
+        d.text((x0 + 2 * LOUPE + 12, y + 44), 'точка\nв покое\n(лупа)', fill=(110, 110, 110), font=F)
+        for n, line in enumerate(textwrap.wrap(words, 30)):
+            d.text((x0, y + 52 + 2 * LOUPE + n * 30), line, fill=(50, 50, 50), font=F)
+    sheet.save(out / 'compare.jpg', quality=90)
+    return [out / 'compare.jpg'] + made
+
+
+def cmd_hotspots(pos, opt, chrome):
+    """stanok.py hotspots tests/pogos-petros [--frame 0] [--key church] [--variants V1,V2,V3,V4] [--out report/hotspots] —
+    варианты точек-инфо ?hs= (tools/stanok_hs.mjs): ролик 5 с и 4 состояния на телефоне 390×844 → V*.jpg, V*.mp4, compare.jpg."""
+    if not chrome:
+        raise SystemExit('hotspots: нужен Chrome')
+    bdir = pos[0].rstrip('/')
+    out = Path(opt.get('out') or (ROOT / 'report' / 'hotspots'))
+    out.mkdir(parents=True, exist_ok=True)
+    site = Path(tempfile.mkdtemp(prefix='stanok-hs-'))
+    page = build(bdir, site, quiet=True)
+    runs, rc = {}, 0
+    for v in opt.get('variants', 'V1,V2,V3,V4').split(','):
+        r = run_node(['node', str(ROOT / 'tools' / 'stanok_hs.mjs'), '--site', str(site), '--page', page, '--out', str(out), '--chrome', chrome,
+                      '--hs', v, '--frame', str(opt.get('frame', 0)), '--key', opt.get('key', 'church')], 'HS ' + v)
+        print((r.stdout + r.stderr).strip()[-1500:])
+        rc |= r.returncode
+        j = out / (v + '.json')
+        if j.exists():
+            runs[v] = json.loads(j.read_text())
+    shutil.rmtree(site, ignore_errors=True)
+    if all(v in runs and runs[v].get('frames') for v, _, _ in HS_VARIANTS):
+        for f in hs_sheets(out, runs):
+            print('   ' + str(f))
+    else:
+        print('листы не собраны: не все варианты сняты')
+        rc = rc or 1
+    return 1 if rc else 0
+
+
 LIGHT_CMDS = ('reap', 'status', 'init', 'vcmp', 'channel')     # лёгкие команды — без проверки места
 
 
@@ -2695,6 +2804,8 @@ def main(argv):
         return 0
     if cmd == 'panel':                                           # меню e2: снимки, погода, шторки → report/panel-weather/
         return cmd_panel(pos, opt, chrome_path(opt.get('chrome')))
+    if cmd == 'hotspots':                                        # варианты точек-инфо ?hs=V1..V4 → report/hotspots/compare.jpg, V*.jpg, V*.mp4
+        return cmd_hotspots(pos, opt, chrome_path(opt.get('chrome')))
     if cmd == 'noon':                                            # варианты полдня ?noon=V1..V4: здания[:кадры] → report/noon/compare.jpg + variants/
         return cmd_noon(pos, opt, chrome_path(opt.get('chrome')))
     bdir = pos[0].rstrip('/') or '/'          # абсолютный путь (временная копия здания) остаётся абсолютным
