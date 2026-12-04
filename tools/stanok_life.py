@@ -12,6 +12,7 @@
    "heroes": {
     "<id героя>": {
      "kind": "person|animal|bird|thing", "sky": "open|roof", "nocturnal": true?  # ночная птица (сыч, сова): ей ночью можно
+     "cover": "umbrella|newspaper|awning"?             # герой сам под укрытием (зонт, газета над головой, навес) — в дождь/снег это укрытие
      "day":    {"by": "clip", "do": "что делает", "dayOnly": true?},
      "sunset": {"by": "clip", "do": "…"},
      "night":  {"by": "clip|day-clip|away", "do": "…", "fit": "почему дневное действие уместно ночью (для day-clip)"},
@@ -38,6 +39,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 STATES = ('day', 'sunset', 'night', 'rain', 'snow', 'wind')
+COVERS = ('umbrella', 'newspaper', 'awning')   # укрытие, которое герой держит/несёт сам: зонт, газета над головой, навес
 KINDS = ('person', 'animal', 'bird', 'thing')
 LIVING = ('person', 'animal', 'bird')
 BY = {'day': ('clip', 'image', 'none'), 'sunset': ('clip', 'image', 'none'), 'night': ('clip', 'day-clip', 'away', 'image', 'none'),
@@ -104,6 +106,8 @@ def check(cfg, life):
             if hk not in KINDS:
                 bad('%s: kind %r — нужен один из %s' % (w, hk, ', '.join(KINDS)))
                 continue
+            if R.get('cover') is not None and R.get('cover') not in COVERS:
+                bad('%s: cover %r — зонт, газета над головой или навес: %s' % (w, R.get('cover'), ', '.join(COVERS)))
             if sky not in ('open', 'roof'):
                 bad('%s: sky %r — open (под открытым небом) или roof (под крышей, аркой, навесом)' % (w, sky))
             day_clip = any(q.get('video') for q in _vids(m, 'day'))
@@ -163,7 +167,7 @@ def check(cfg, life):
                     bad('%s, %s: by shelter без «cover» — под чем он укрыт?' % (w, RU[s]))
                 if hk == 'bird' and s == 'night' and by != 'away' and not R.get('nocturnal'):
                     bad('%s: птица ночью (%s) — голубей ночью быть не должно: by away и картинка места без неё (Gemini)' % (w, by))
-                if hk in LIVING and s in ('rain', 'snow') and has[s] and sky == 'open' and by in ('clip', 'day-clip'):
+                if hk in LIVING and s in ('rain', 'snow') and has[s] and sky == 'open' and by in ('clip', 'day-clip') and R.get('cover') not in COVERS:
                     bad('%s, %s: %s под открытым небом (%s) — в дождь и снег никто не стоит открыто: shelter (cover) или away'
                         % (w, RU[s], {'person': 'человек', 'animal': 'животное', 'bird': 'птица'}[hk], by))
             dn = (R.get('day') or {}).get('by')
@@ -224,6 +228,7 @@ def selftest(bdir, cfg):
     case('голубь ночью (птица, by day-clip)', 'птица ночью', lambda L, C: H(L).update(kind='bird', night={'by': 'day-clip', 'do': 'клюёт', 'fit': 'x'}))
     case('человек под открытым небом в дождь (дневной ролик)', 'под открытым небом',
          lambda L, C: _rain_open(L, C, f0, a0))
+    case('герой с cover неверного вида', 'cover', lambda L, C: H(L).update(cover='шляпа'))
     case('газета ночью (dayOnly + day-clip)', 'ночью нужно ночное', lambda L, C: _day_only(L, C, f0, a0))
     case('заявлен ролик, которого нет', 'своего ролика', lambda L, C: _no_clip(L, C, f0, a0))
     case('пустой кадр (героев с роликом нет)', 'пустой кадр', mut_cfg=lambda L, C: _empty(L, C, f0))
@@ -231,12 +236,13 @@ def selftest(bdir, cfg):
     return res
 
 
-def _rain_open(L, C, f0, a0):
+def _rain_open(L, C, f0, a0):   # без cover: зонт/газета снимаются, иначе случай не красный
     f = next(q for q in C['frames'] if q['name'] == f0['name'])
     f.setdefault('effects', {}).setdefault('weather', {})['rain'] = True
     a = next(q for q in f['effects']['actors']['list'] if q['id'] == a0['id'])
     a['media'].pop('rain', None)
     L['frames'][f0['name']]['heroes'][a0['id']].update(kind='person', sky='open', rain={'by': 'day-clip', 'do': 'сидит под дождём'})
+    L['frames'][f0['name']]['heroes'][a0['id']].pop('cover', None)
 
 
 def _day_only(L, C, f0, a0):
