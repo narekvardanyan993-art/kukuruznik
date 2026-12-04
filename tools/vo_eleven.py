@@ -169,6 +169,8 @@ def with_suffix(words, suf):
     elif words.endswith("տասը"):
         words = words[:-1]                 # տասը → տաս(ն): с «ին» — տասին (как в r11 «2010-ին»), с «ի» — տասնի
         words += "" if suf == "ին" else "ն"
+    elif words.endswith("երկու"):
+        words += "ս"                       # երկու → երկուս: 2012-ին → …տասներկուսին, 2012-ի → …տասներկուսի (04.12, r16)
     return words + suf
 
 
