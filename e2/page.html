@@ -325,116 +325,48 @@
     :root { --spring: linear(0, 0.0193, 0.0683, 0.1365, 0.2155, 0.2993, 0.3832, 0.4643, 0.5405, 0.6104, 0.6734, 0.7293, 0.7782, 0.8205, 0.8565, 0.8869, 0.9123, 0.9332, 0.9502, 0.9639, 0.9748, 0.9834, 0.9899, 0.9949, 0.9985, 1.0011, 1.0029, 1.0041, 1.0047, 1.005, 1.005, 1.0048, 1.0045, 1.0042, 1.0038, 1.0033, 1.0029, 1.0025, 1.0021, 1.0018, 1); }
   }
   html[data-night="1"] { --bk: 22, 28, 50; --fg: #f3e9d2; }   /* ночью подложка кнопок тёмно-синяя, значки светлые (ставит core/ui.js) */
-  /* Точки-подсказки (fx/hotspots.js) — как у живого e1.62: без цифр и обводок, мягкий пульс; карточка-бумага растёт из точки */
+  /* Точки-инфо (fx/hotspots.js) — «Луч» (решение Нарека 05.12): точка — блик света на рисунке; по касанию сцена мягко гаснет вокруг, остаётся круг света,
+     текст проявляется прямо на сцене, как свет в музейном зале. Касание 44 px. Читается на любом фоне: затемнение сцены + тёмный мягкий подклад
+     под текстом (#hsPopup::before) + тень букв. Только opacity/transform (120 Гц); при появлении кадра точки один раз проявляются лесенкой (--i),
+     дальше стоят — повторяющейся анимации нет (lessons §10). Открыта одна — остальные притухают. */
   #hotspots { position: absolute; inset: 0; z-index: 6; pointer-events: none; }
-  .hs-dot { position: absolute; top: 0; left: 0; width: 22px; height: 22px; margin: -11px; border: none; padding: 0; background: none;
-    pointer-events: auto; cursor: pointer; opacity: 0; transition: opacity 400ms var(--ease); }
+  .hs-dot { position: absolute; top: 0; left: 0; width: 44px; height: 44px; margin: -22px; border: none; padding: 0; background: none; pointer-events: auto; cursor: pointer;
+    opacity: 0; transition: opacity 500ms var(--out); -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
   .hs-dot.show { opacity: 1; }
   .hs-dot::before, .hs-dot::after { content: ''; position: absolute; left: 50%; top: 50%; border-radius: 50%; transform: translate(-50%, -50%); }
-  .hs-dot::before { width: 10px; height: 10px; background: #fff; border: 2px solid rgba(20,16,8,0.55); box-shadow: 0 1px 4px rgba(0,0,0,0.35); }
-  .hs-dot::after { width: 10px; height: 10px; background: rgba(255,255,255,0.7); animation: hsPulse 2.2s var(--ease) infinite; }
-  @keyframes hsPulse { 0% { transform: translate(-50%, -50%) scale(1); opacity: 0.7; } 100% { transform: translate(-50%, -50%) scale(2.8); opacity: 0; } }
+  .hs-dot::before { width: 28px; height: 28px; transition: transform 300ms var(--spring);
+    background: radial-gradient(circle, rgba(255, 252, 240, 0.85) 0 12%, rgba(255, 244, 214, 0.5) 26%, rgba(255, 240, 205, 0.18) 46%, rgba(255, 240, 205, 0) 70%); }
+  .hs-dot::after { width: 5px; height: 5px; background: #fff; box-shadow: 0 0 0 0.5px rgba(47, 42, 37, 0.3), 0 1px 2px rgba(20, 14, 6, 0.4); }
+  .hs-dot.show::before { animation: hsHello 1100ms var(--out) backwards; animation-delay: calc(500ms + var(--i, 0) * 180ms); }
+  @keyframes hsHello { 0% { opacity: 0; transform: translate(-50%, -50%) scale(0.2); } 45% { opacity: 1; transform: translate(-50%, -50%) scale(1.45); } 100% { opacity: 1; transform: translate(-50%, -50%) scale(1); } }
+  .hs-dot.press::before { transform: translate(-50%, -50%) scale(0.72); transition-duration: 120ms; }
+  .hs-dot.on::before { transform: translate(-50%, -50%) scale(1.5); }
+  body.hs-reading #plate, body.hs-reading #plateTag { opacity: 0 !important; transition: opacity 400ms cubic-bezier(0.45, 0, 0.25, 1) !important; pointer-events: none; }
+  #hotspots.hs-open .hs-dot:not(.on) { opacity: 0.28; }
   .hs-dot.insc-me { animation: inscPulse 1.6s var(--ease) 3; border-radius: 50%; }
   @keyframes inscPulse { 0% { box-shadow: 0 0 0 0 rgba(255,236,190,.9); } 100% { box-shadow: 0 0 0 22px rgba(255,236,190,0); } }
-  #hsPopup { position: fixed; z-index: 7; width: max-content; max-width: min(84vw, 360px); display: grid; row-gap: 10px; padding: 10px 14px;
-    font: 18px/1.35 var(--font); color: var(--ink); background: var(--paper); border: 2px solid var(--ink); border-radius: 4px; --shift: 0px;
-    transform-origin: calc(50% - var(--shift)) calc(100% + 16px); transform: translate(calc(-50% + var(--shift)), -100%) translateY(-16px) scale(0.9);
-    opacity: 0; pointer-events: none; transition: opacity 300ms var(--ease), transform 300ms var(--ease); }
-  #hsPopup.show { opacity: 1; pointer-events: auto; transform: translate(calc(-50% + var(--shift)), -100%) translateY(-16px) scale(1); transition-duration: 350ms; }
-  #hsPopup.below { transform-origin: calc(50% - var(--shift)) -16px; transform: translate(calc(-50% + var(--shift)), 0) translateY(16px) scale(0.9); }
-  #hsPopup.below.show { transform: translate(calc(-50% + var(--shift)), 0) translateY(16px) scale(1); }
-  #hsPopup::after { content: ''; position: absolute; left: calc(50% - var(--shift)); top: 100%; width: 14px; height: 14px; margin-left: -7px; margin-top: -8px;
-    background: var(--paper); border-right: 2px solid var(--ink); border-bottom: 2px solid var(--ink); transform: rotate(45deg); }
-  #hsPopup.below::after { top: 0; margin-top: -6px; border: none; border-left: 2px solid var(--ink); border-top: 2px solid var(--ink); }
-  /* не влезает (e2.0.15): окно не выше места между вырезом экрана и рядом ‹ меню › (max-height текста ставит fx/hotspots.js), лишний текст
-     прокручивается внутри окна, длинное слово переносится; нет места ни над точкой, ни под ней — окно по центру, без хвостика */
-  #hsText { min-height: 0; overflow-y: auto; overflow-wrap: anywhere; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; touch-action: pan-y; }
-  #hsPopup.center { transform-origin: 50% 50%; transform: translate(calc(-50% + var(--shift)), -50%) scale(0.9); }
-  #hsPopup.center.show { transform: translate(calc(-50% + var(--shift)), -50%) scale(1); }
-  #hsPopup.center::after { display: none; }
+  /* затемнение: большой диск с круглым просветом на точке; двигается transform-ом (fx/hotspots.js), гаснет и зажигается плавно */
+  #hsDim { position: absolute; inset: 0; z-index: 5; overflow: hidden; pointer-events: none; opacity: 0; transition: opacity 600ms cubic-bezier(0.45, 0, 0.25, 1); will-change: opacity; }
+  #hsDim.show { opacity: 1; transition: opacity 800ms var(--out); }
+  #hsDisc { position: absolute; left: 0; top: 0; will-change: transform;
+    background: radial-gradient(circle closest-side, rgba(12, 9, 6, 0) 0, rgba(12, 9, 6, 0) 36px, rgba(12, 9, 6, 0.34) 84px, rgba(12, 9, 6, 0.58) 170px, rgba(12, 9, 6, 0.72) 300px, rgba(12, 9, 6, 0.72) 100%); }
+  #hsPopup { position: fixed; z-index: 7; left: 0; top: 0; box-sizing: border-box; width: min(calc(100vw - 24px), 340px); display: grid; row-gap: 7px; padding: 4px 46px 4px 4px;
+    font: 17px/1.45 var(--font); color: #fbf5e8; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7), 0 0 14px rgba(0, 0, 0, 0.6);
+    opacity: 0; pointer-events: none; will-change: opacity, transform; transition: opacity 520ms cubic-bezier(0.45, 0, 0.25, 1); }
+  #hsPopup.show { opacity: 1; pointer-events: auto; transition: opacity 700ms var(--out) 160ms; }
+  #hsPopup::before { content: ''; position: absolute; z-index: -1; inset: -16px -20px -16px -16px; border-radius: 28px; background: rgba(12, 9, 6, 0.36); box-shadow: 0 0 36px 30px rgba(12, 9, 6, 0.42); pointer-events: none; }
+  #hsPopup > * { opacity: 0; transform: translateY(8px); transition: opacity 420ms cubic-bezier(0.45, 0, 0.25, 1), transform 0s linear 420ms; }   /* закрытие — только растворение, без движения */
+  #hsPopup.show > * { opacity: 1; transform: none; transition: opacity 720ms var(--out) 320ms, transform 900ms var(--out) 320ms; }
+  #hsPopup.show > #hsText { transition-delay: 480ms; }
+  #hsTitle { font: 600 20px/1.25 var(--font); letter-spacing: 0.01em; text-wrap: balance; }
+  #hsTitle[hidden] { display: none; }
+  #hsText { min-height: 0; overflow-y: auto; overflow-wrap: break-word; text-wrap: pretty; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; touch-action: pan-y; }   /* не влезает — прокрутка внутри (max-height ставит fx/hotspots.js) */
+  #hsBack { position: absolute; top: 0; right: 0; width: 44px; height: 44px; min-height: 0; padding: 0; border: 0; background: none; font: 300 24px/1 var(--font); color: rgba(251, 245, 232, 0.8); -webkit-tap-highlight-color: transparent; }
   #hsSafe { position: fixed; left: 0; width: 0; top: env(safe-area-inset-top, 0px); bottom: env(safe-area-inset-bottom, 0px); visibility: hidden; pointer-events: none; }
-  #hsBack { min-height: 48px; font: 17px/1 var(--font); color: var(--ink); background: transparent; border: 1px solid var(--ink); border-radius: 3px; }
-  #gl { transition: filter 650ms var(--ease); }
-  #stage.reading #gl { filter: brightness(0.6) saturate(0.4) blur(6px); }
-  @media (prefers-reduced-motion: reduce) { .hs-dot::after { display: none; } }
-  /* e2.0.46 ?hs=V1..V4 — точки и окна на выбор (отзыв Нарека 02.12 «дёшево, старьё»; fx/hotspots.js ставит html[data-hs]). Без параметра — всё как выше.
-     Точка: касание 44 px, вид — ::before (V4 ещё ::after). Внимание без шума: при появлении кадра точки один раз проявляются лесенкой (--i),
-     дальше стоят — повторяющейся анимации нет (lessons §10). Открыта одна — остальные притухают. Окно — без обводки, мягкая тень бумаги. */
-  html[data-hs] .hs-dot { width: 44px; height: 44px; margin: -22px; -webkit-tap-highlight-color: transparent; touch-action: manipulation; transition: opacity 500ms var(--out); }
-  html[data-hs] .hs-dot::after { display: none; animation: none; }
-  html[data-hs] .hs-dot::before { border: 0; transition: transform 300ms var(--spring), box-shadow 300ms var(--out); }
-  html[data-hs] .hs-dot.show::before { animation: hsHello 1100ms var(--out) backwards; animation-delay: calc(500ms + var(--i, 0) * 180ms); }
-  @keyframes hsHello { 0% { opacity: 0; transform: translate(-50%, -50%) scale(0.2); } 45% { opacity: 1; transform: translate(-50%, -50%) scale(1.45); } 100% { opacity: 1; transform: translate(-50%, -50%) scale(1); } }
-  html[data-hs] .hs-dot.press::before { transform: translate(-50%, -50%) scale(0.72); transition-duration: 120ms; }
-  html[data-hs] #hotspots.hs-open .hs-dot:not(.on) { opacity: 0.28; }
-  html[data-hs] #stage.hs-read #gl { filter: none; }
-  html[data-hs] #hsPopup { box-sizing: border-box; max-width: none; border: 0; transform: none; transform-origin: var(--ox, 50%) var(--oy, 50%); --shift: 0px; }
-  html[data-hs] #hsPopup::after { display: none; }
-  html[data-hs] #hsTitle[hidden] { display: none; }
-  html[data-hs] #hsBack { position: absolute; top: 0; right: 0; width: 44px; height: 44px; min-height: 0; padding: 0; border: 0; background: none; font: 300 22px/1 var(--font); color: rgba(47, 42, 37, 0.5); -webkit-tap-highlight-color: transparent; }
-  html[data-hs] #hsText { overflow-wrap: break-word; text-wrap: pretty; }   /* «вв.» не остаётся одно на строке */
-  html[data-hs] #hsTitle { text-wrap: balance; }
-  #hsLine, #hsDim { pointer-events: none; }
-  /* V1 «Этикетка»: точка — капля тёплого света без обводки; по касанию из неё тянется тонкая нить к музейной этикетке (бумага, мягкая тень, заголовок капителью) */
-  html[data-hs=V1] .hs-dot::before { width: 9px; height: 9px; background: #fffaf0; box-shadow: 0 0 0 0.5px rgba(47, 42, 37, 0.35), 0 1px 2px rgba(20, 14, 6, 0.45), 0 0 12px 3px rgba(255, 246, 222, 0.55); }
-  html[data-hs=V1] .hs-dot.on::before { transform: translate(-50%, -50%) scale(1.25); box-shadow: 0 0 0 0.5px rgba(47, 42, 37, 0.4), 0 1px 3px rgba(20, 14, 6, 0.5), 0 0 16px 5px rgba(255, 246, 222, 0.75); }
-  #hsLine { position: fixed; z-index: 7; width: 1px; margin-left: -0.5px; background: rgba(47, 42, 37, 0.6); box-shadow: 0 0 2px rgba(255, 250, 240, 0.8);
-    transform-origin: 50% 0; transform: rotate(var(--rot, 0deg)) translateY(7px) scaleY(0); transition: transform 170ms var(--in); will-change: transform; }
-  #hsLine.show { transform: rotate(var(--rot, 0deg)) translateY(7px) scaleY(1); transition: transform 360ms var(--out); }
-  html[data-hs=V1] #hsPopup { width: min(calc(100vw - 20px), 300px); padding: 13px 40px 14px 15px; row-gap: 5px; border-radius: 3px; background: #fbf7ee; font: 15px/1.42 var(--font);
-    box-shadow: 0 0.5px 0 rgba(47, 42, 37, 0.12), 0 2px 4px -1px rgba(47, 42, 37, 0.14), 0 14px 30px -10px rgba(47, 42, 37, 0.42);
-    opacity: 0; transform: translateY(6px); transition: opacity 150ms var(--in), transform 170ms var(--in); }
-  html[data-hs=V1] #hsPopup[data-side=below], html[data-hs=V1] #hsPopup[data-side=bot] { transform: translateY(-6px); }
-  html[data-hs=V1] #hsPopup.show { opacity: 1; transform: none; transition: opacity 300ms var(--out) 150ms, transform 460ms var(--out) 150ms; }
-  html[data-hs=V1] #hsTitle { font: 600 11.5px/1.25 var(--font); letter-spacing: 0.09em; text-transform: uppercase; color: rgba(47, 42, 37, 0.58); padding-top: 1px; }
-  /* V2 «Акварель»: точка — капля охры; окно распускается из самой точки, как пятно краски по бумаге (тёплая заливка от места точки), края мягкие */
-  html[data-hs=V2] .hs-dot::before { width: 15px; height: 14px; border-radius: 55% 45% 52% 48% / 48% 56% 44% 52%;
-    background: radial-gradient(circle at 42% 40%, rgba(222, 132, 86, 0.98) 0 26%, rgba(184, 86, 52, 0.85) 52%, rgba(184, 86, 52, 0.3) 78%, rgba(184, 86, 52, 0) 100%);
-    filter: drop-shadow(0 0 3px rgba(255, 248, 232, 0.95)) drop-shadow(0 1px 2px rgba(40, 20, 8, 0.35)); }
-  html[data-hs=V2] .hs-dot.on::before { transform: translate(-50%, -50%) scale(1.35) rotate(-12deg); }
-  html[data-hs=V2] #hsPopup { width: min(calc(100vw - 20px), 306px); padding: 15px 42px 16px 17px; row-gap: 6px; font: 15px/1.42 var(--font);
-    border-radius: 20px 24px 18px 22px / 22px 18px 24px 20px;
-    background: radial-gradient(130% 90% at var(--ox, 50%) var(--oy, 100%), rgba(214, 120, 78, 0.2), rgba(214, 120, 78, 0.06) 45%, rgba(214, 120, 78, 0) 70%), #faf3e4;
-    box-shadow: 0 2px 6px -2px rgba(70, 36, 14, 0.2), 0 16px 34px -12px rgba(70, 36, 14, 0.45);
-    opacity: 0; transform: scale(0.08); transition: transform 240ms var(--in), opacity 200ms var(--in) 40ms; will-change: transform; }
-  html[data-hs=V2] #hsPopup.show { opacity: 1; transform: scale(1); transition: transform 560ms var(--spring), opacity 180ms var(--out); }
-  html[data-hs=V2] #hsPopup > * { opacity: 0; transition: opacity 90ms var(--in); }
-  html[data-hs=V2] #hsPopup.show > * { opacity: 1; transition: opacity 320ms var(--out) 200ms; }
-  html[data-hs=V2] #hsTitle { font: italic 600 17px/1.25 var(--font); color: #9a4a2c; }
-  /* V3 «Строка»: точки — едва заметные искры (один раз вспыхивают по очереди); текст — строкой у края экрана, где нет героя, полупрозрачная бумага */
-  html[data-hs=V3] .hs-dot::before { width: 6px; height: 6px; background: #fff; box-shadow: 0 0 0 0.5px rgba(47, 42, 37, 0.25), 0 0 6px 2px rgba(255, 255, 255, 0.8), 0 0 16px 5px rgba(255, 244, 214, 0.35); }
-  html[data-hs=V3] .hs-dot.show::before { animation-name: hsTwinkle; animation-duration: 1300ms; }
-  @keyframes hsTwinkle { 0% { opacity: 0; transform: translate(-50%, -50%) scale(0); } 35% { opacity: 1; transform: translate(-50%, -50%) scale(2.4); } 100% { opacity: 1; transform: translate(-50%, -50%) scale(1); } }
-  html[data-hs=V3] .hs-dot.on::before { transform: translate(-50%, -50%) scale(1.7); }
-  html[data-hs=V3] #hsPopup { padding: 12px 42px 13px 30px; row-gap: 3px; border-radius: 16px; font: 15px/1.4 var(--font);
-    background: rgba(251, 246, 236, 0.84); -webkit-backdrop-filter: blur(18px) saturate(1.15); backdrop-filter: blur(18px) saturate(1.15);
-    box-shadow: 0 0 0 0.5px rgba(47, 42, 37, 0.1), 0 10px 26px -12px rgba(47, 42, 37, 0.4);
-    opacity: 0; transform: translateY(-12px); transition: opacity 160ms var(--in), transform 200ms var(--in); will-change: transform; }
-  html[data-hs=V3] #hsPopup[data-side=bot] { transform: translateY(12px); }
-  html[data-hs=V3] #hsPopup.show { opacity: 1; transform: none; transition: opacity 280ms var(--out), transform 440ms var(--ios); }
-  html[data-hs=V3] #hsPopup::before { content: ''; position: absolute; left: 14px; top: 19px; width: 6px; height: 6px; border-radius: 50%; background: #fffaf0;
-    box-shadow: 0 0 0 0.5px rgba(47, 42, 37, 0.35), 0 0 6px 2px rgba(255, 236, 190, 0.9); }
-  html[data-hs=V3] #hsTitle { font: 600 15px/1.3 var(--font); }
-  html[data-hs=V3] #hsText { color: rgba(47, 42, 37, 0.86); }
-  /* V4 «Луч»: точка — блик света на рисунке; по касанию сцена мягко гаснет вокруг, остаётся круг света, текст — прямо на сцене, без окна */
-  html[data-hs=V4] .hs-dot::before { width: 28px; height: 28px; background: radial-gradient(circle, rgba(255, 252, 240, 0.85) 0 12%, rgba(255, 244, 214, 0.5) 26%, rgba(255, 240, 205, 0.18) 46%, rgba(255, 240, 205, 0) 70%); }
-  html[data-hs=V4] .hs-dot::after { display: block; width: 5px; height: 5px; background: #fff; box-shadow: 0 0 0 0.5px rgba(47, 42, 37, 0.3), 0 1px 2px rgba(20, 14, 6, 0.4); animation: none; opacity: 1; }
-  html[data-hs=V4] .hs-dot.on::before { transform: translate(-50%, -50%) scale(1.5); }
-  #hsDim { position: absolute; inset: 0; z-index: 5; opacity: 0; transition: opacity 260ms var(--in);
-    background: radial-gradient(circle at var(--sx, 50%) var(--sy, 50%), rgba(14, 11, 8, 0) 0, rgba(14, 11, 8, 0) 46px, rgba(14, 11, 8, 0.38) 120px, rgba(14, 11, 8, 0.66) 260px); }
-  #hsDim.show { opacity: 1; transition: opacity 650ms var(--out); }
-  html[data-hs=V4] #hsPopup { width: min(calc(100vw - 24px), 330px); padding: 4px 40px 4px 4px; row-gap: 6px; background: none; box-shadow: none; font: 15.5px/1.45 var(--font);
-    color: #fbf5e8; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6), 0 0 20px rgba(0, 0, 0, 0.5); }
-  html[data-hs=V4] #hsPopup > * { opacity: 0; transform: translateY(8px); transition: opacity 160ms var(--in), transform 160ms var(--in); }
-  html[data-hs=V4] #hsPopup.show { opacity: 1; }
-  html[data-hs=V4] #hsPopup.show > * { opacity: 1; transform: none; transition: opacity 420ms var(--out) 220ms, transform 560ms var(--out) 220ms; }
-  html[data-hs=V4] #hsPopup.show > #hsText { transition-delay: 300ms; }
-  html[data-hs=V4] #hsTitle { font: 600 19px/1.25 var(--font); letter-spacing: 0.01em; }
-  html[data-hs=V4] #hsBack { color: rgba(251, 245, 232, 0.75); }
-  @media (prefers-reduced-motion: reduce) { html[data-hs] #hsPopup, html[data-hs] #hsPopup > *, #hsLine { transform: none !important; } html[data-hs] .hs-dot.show::before { animation: none; } }
+  @media (prefers-reduced-motion: reduce) { .hs-dot.show::before { animation: none; } #hsPopup > * { transform: none !important; } }
   /* Открытка (fx/postcard.js): кнопка живёт в панели (#pnCard), окно снизу — превью лица и оборота, «Добавить оборот», «Сохранить» */
   #cardBtn[hidden] { display: none; }
-  html[data-ui="0"] #cardBtn, html[data-ui="0"] #hotspots, html[data-ui="0"] #hsPopup, html[data-ui="0"] #hsLine, html[data-ui="0"] #hsDim { display: none; }   /* ?ui=0 — только сцена (снимки гейтов) */
+  html[data-ui="0"] #cardBtn, html[data-ui="0"] #hotspots, html[data-ui="0"] #hsPopup, html[data-ui="0"] #hsDim { display: none; }   /* ?ui=0 — только сцена (снимки гейтов) */
   #cardCfg { position: fixed; left: 0; right: 0; bottom: 0; z-index: 9; display: none; gap: 8px; padding: 12px 12px calc(env(safe-area-inset-bottom, 0px) + 12px);
     background: var(--paper); border-top: 2px solid var(--ink); font: 16px/1.2 var(--font); color: var(--ink); grid-template-columns: 1fr 1fr; }
   body.card-open #cardCfg { display: grid; }

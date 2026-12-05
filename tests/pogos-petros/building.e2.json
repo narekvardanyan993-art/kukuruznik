@@ -1223,7 +1223,7 @@
      "sky": {
       "end": 0.01
      },
-     "noonK": 0.45,
+     "noonK": 1,
      "sun": null
     },
     "lights": {},

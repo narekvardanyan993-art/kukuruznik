@@ -39,7 +39,8 @@
   python3 tools/stanok.py channel tests/<slug> [--out ПАПКА] [--frames a,b] [--dry-run] | --verify ПАПКА
         пакет контента здания для монтажа роликов: рисунки, ролики героев, шоу + index.json → content/raw/<slug>/
   python3 tools/stanok.py sheet   tests/<slug> [--frames 0,1] [--out DIR]   # листы 5 кнопок по кадрам (Chrome)
-  python3 tools/stanok.py noon    tests/<slug>[:0,1,3] … [--out report/noon]   # варианты полдня ?noon=V1..V4: «сейчас | вариант | закат» (Chrome)
+  python3 tools/stanok.py interior tests/<slug>:4 … [--as-interior tests/<slug>:2] [--out report/interior]   # интерьер: день | полдень | закат | ночь | снег | меню (Chrome)
+  python3 tools/stanok.py noon    tests/<slug>[:0,1,3] … [--out report/noon]   # полдень V4 (e2.0.48): «было | полдень | + дождь | + снег | закат» (Chrome)
   python3 tools/stanok.py panel   tests/<slug> [--e1url URL] [--out report/panel-weather] [--cpu 1]   # меню e2: снимки (и e1 по ссылке), погода, шторки ?sheet=A|B|C|0 по кадрам (Chrome)
 
   python3 tools/stanok.py migrate tests/pogos-petros            # building.json (v1) → building.e2.json (format 2): эффекты e2, точки, надписи, открытка,
@@ -49,7 +50,7 @@
   G17 (check, Chrome) — герои и шоу «Ожить» в закат/ночь непрозрачны, как днём (по альфе снимка: со слоем и без × тон вкл/выкл), без тени,
         которой нет днём (tools/stanok_g17.mjs); красные случаи ?break=show-nightdiff (e2.0.20), ?break=actors-nightclip (e2.0.19)
   G18 (check, Chrome) — «День» не ярче и не мыльнее самого рисунка (?off=daylook — тот же конвейер без дневной обработки): яркость, белое,
-        контраст штриха против «Заката» того же кадра (tools/stanok_g18.mjs); красный случай ?break=noon-old (полдень e2.0.23)
+        контраст штриха против «Заката» того же кадра (tools/stanok_g18.mjs); красный случай ?break=noon-flat (полдень без теней, ×1,05)
   G19 (check, Chrome) — третья волна по iPhone (21.11): ПК 1440×900 вписан по высоте, ступень качества не падает от разовых подвисаний,
         герой ночью в своём цвете (как ночной рисунок), шоу ночью не дороже ×5 дня и без «тени снесённого» (tools/stanok_g19.mjs);
         красные случаи ?break=fit-cover, perf-mean, actors-ratio, show-slow, show-ghost (всё — e2.0.25)
@@ -462,7 +463,7 @@ def migrate(bdir):
            'depthBlurPx': get('DEPTH_BLUR_PX'), 'smooth': get('SMOOTH'), 'returnMs': get('RETURN_MS'), 'crossfadeMs': get('FRAME_CROSSFADE_MS'),
            'maxTiltDeg': get('MAX_TILT_X_DEG'), 'breath': {'amp': get('BREATH_AMPLITUDE'), 'periodS': get('BREATH_PERIOD_S')}}
     sp, sm = lk['sunsetProc'], lk['sunsetSmear']
-    tod = {'day': look['day'], 'noon': look.get('noon') or False, 'daySunsetS': get('DAY_SUNSET_S'), 'sunsetNightS': get('SUNSET_NIGHT_S'),
+    tod = {'day': look['day'], 'noon': {} if look.get('noon') else False,     # полдень e2 — свой (V4, 05.12): ключи v1 не переезжают 'daySunsetS': get('DAY_SUNSET_S'), 'sunsetNightS': get('SUNSET_NIGHT_S'),
            'sunsetProc': {k: sp[k] for k in ('tint', 'skyLow', 'skyHigh', 'glowColor', 'glowStrength', 'windowColor', 'windowStrength')},
            'sunsetShade': {'length': sm['length'], 'strength': sm['strength'], 'dark': sm['dark']},
            'night': {'dim': (look.get('night') or {}).get('dim', get('NIGHT_DIM'))}}
@@ -812,11 +813,13 @@ def bad_configs(good):
         ('format не 2', mod(lambda b: b.update({'format': 1})), 'format'),
         ('имя кадра повторяется', mod(lambda b: b['frames'].append(json.loads(json.dumps(b['frames'][0])))), 'повторяется'),
         ('неизвестный kind', mod(lambda b: f0(b).update({'kind': 'panorama'})), 'panorama'),
-        ('тени облаков в интерьере', mod(lambda b: (f0(b).update({'kind': 'interior'}), f0(b)['effects'].setdefault('parallax', {}).update({'tilt': 0.2}), f0(b)['effects']['tod'].update({'sun': None}), f0(b)['effects']['tod']['sky'].update({'end': 0.01}), f0(b)['effects'].update({'weather': {}, 'sky': {'shadow': 0.15}}))), 'неба нет'),
+        ('тени облаков в интерьере', mod(lambda b: (f0(b).update({'kind': 'interior'}), f0(b)['effects'].setdefault('parallax', {}).update({'tilt': 0.2}), f0(b)['effects']['tod'].update({'sun': None}), f0(b)['effects']['tod']['sky'].update({'end': 0.01}), f0(b)['effects'].update({'weather': {}, 'wind': {}, 'sky': {'shadow': 0.15}}))), 'неба нет'),
         ('прямоугольник плывущих облаков не от верха кадра', mod(lambda b: f0(b)['effects'].setdefault('sky', {}).update({'drift': {'box': [0, 0.3, 1, 0.5], 'px': 20, 'periodS': 80}})), 'от верха кадра'),
         ('героев с эмоцией меньше двух', mod(lambda b: [a.update({'emotion': False}) for f in b['frames'][1:] for a in (f['effects'].get('actors') or {}).get('list', [])]), 'не меньше двух'),
         ('у изюминки нет варианта в снег', mod(lambda b: next(a for f in b['frames'] for a in (f['effects'].get('actors') or {}).get('list', []) if a.get('emotion'))['media'].pop('snow')), 'снег'),
         ('ролик героя без маски', mod(lambda b: next(a for f in b['frames'] for a in (f['effects'].get('actors') or {}).get('list', []) if a.get('emotion'))['media']['day'][0].pop('mask')), 'маски'),
+        ('дождь в интерьере', mod(lambda b: (f0(b).update({'kind': 'interior'}), f0(b)['effects'].setdefault('parallax', {}).update({'tilt': 0.2}), f0(b)['effects']['tod'].update({'sun': None}), f0(b)['effects']['tod']['sky'].update({'end': 0.01}), f0(b)['effects'].update({'weather': {'rain': True}, 'sky': {}, 'wind': {}}))), 'ни дождя'),
+        ('ветер в интерьере', mod(lambda b: (f0(b).update({'kind': 'interior'}), f0(b)['effects'].setdefault('parallax', {}).update({'tilt': 0.2}), f0(b)['effects']['tod'].update({'sun': None}), f0(b)['effects']['tod']['sky'].update({'end': 0.01}), f0(b)['effects'].update({'weather': {}, 'sky': {}, 'wind': {'on': True, 'box': [0, 0, 0.2, 0.2]}}))), 'ветра внутри нет'),
         ('крупный план с полным наклоном', mod(lambda b: (f0(b).update({'kind': 'close'}), f0(b)['effects'].setdefault('parallax', {}).update({'tilt': 1}))), 'почти плоские'),
     ] + p5_bad_configs(good, mod)
 
@@ -1245,7 +1248,7 @@ def g18_run(site, page, chrome, out, frames=None, query=None):
 
 
 # красный случай G18 (отзыв Нарека 20.11 на e2.0.23: «полдень слишком ярко и размазано, глаз режет»)
-G18_CASES = [('break=noon-old', 'пересвет|мыло', '?break=noon-old — полдень e2.0.23 (без туши, ×1,04)')]
+G18_CASES = [('break=noon-flat', 'пересвет|мыло', '?break=noon-flat — полдень без теней от зенита и туши, ×1,05')]
 
 
 def selftest_g18(bdir, site, page, chrome):
@@ -1810,7 +1813,9 @@ def selftest_g7(bdir, site, page, chrome):
 G7_WX_CASES = [('break=precip-pop', 'day,snow,rain', 'из ниоткуда', '?break=precip-pop — частицы появляются посреди кадра разом («шарики из ниоткуда»)'),
                ('break=precip-noland', 'day,snow', 'сквозь', '?break=precip-noland — снежинки летят сквозь крыши и землю'),
                ('break=snow-flat', 'day,snow', 'не сверху вниз', '?break=snow-flat — снег проявляется везде разом, а не сверху вниз'),
-               ('break=wx-interior', ('day,snow,rain', 'interior'), 'не должно', '?break=wx-interior — осадки в интерьере')]
+               ('break=wx-interior', ('day,snow,rain', 'interior'), 'не должно', '?break=wx-interior — осадки в интерьере'),
+               ('break=inside-menu', ('day,snow', 'interior'), 'активна', '?break=inside-menu — кнопки погоды на интерьере не погашены'),
+               ('break=inside-warm', ('day,sunset', 'interior'), 'закатной окраски', '?break=inside-warm — интерьер на закате красится закатом')]
 
 
 # красные случаи неба (эффект sky); все — в «Дне»
@@ -2494,96 +2499,158 @@ def cmd_vcmp(a, b):
 
 MIN_FREE_GB = 10                                  # меньше свободного места — тяжёлую работу не начинаем (28.11: диск Мака переполнился)
 TMP_PREFIXES = ('stanok-', 'chka-beta-e2-', 'chka-live-e2-')   # временные папки самого станка (mkdtemp выше)
-# --- полдень: варианты на выбор (e2.0.40, отзыв Нарека 02.12 «полдень тупо оранжевый»; ?noon=V1..V4, без параметра — e2.0.25) ---
-NOON_VARIANTS = [('V1', 'V1 — белое солнце: свет белый, яркое выгорает, тени глубже'),
-                 ('V2', 'V2 — жар и марево: цвет выгорает, даль в дымке, воздух дрожит'),
-                 ('V3', 'V3 — холодная светотень: тени синеют от неба, контраст, синее небо'),
-                 ('V4', 'V4 — тени от зенита: короткая тень под карнизом, кроной, у основания')]
-
-
-def noon_shots(bdir, chrome, out, frames=None):
-    """Снимки «Дня» сейчас, V1..V4 и «Заката» кадров здания (tools/stanok_noon.mjs). Возвращает (имена кадров, проблемы)."""
+# --- полдень V4 по умолчанию и интерьер (e2.0.48, решения Нарека 05.12): снимки состояний и листы для глаза ---
+def state_shots(bdir, chrome, out, frames=None, states='day', tag='day', cfg_mod=None, prefix=''):
+    """Снимки состояний кадров здания (tools/stanok_noon.mjs) в out: <состояние>_<кадр>.png. cfg_mod(b) — правка настроек
+    во временной копии здания (кадры — ссылками, building.e2.json — копия; в tests/ ничего не пишется). prefix — к имени файла.
+    Возвращает (имена кадров, проблемы)."""
+    src = ROOT / bdir if not Path(bdir).is_absolute() else Path(bdir)
+    b = read_building(bdir)[0]
+    tmpb = None
+    if cfg_mod:
+        tmpb = Path(tempfile.mkdtemp(prefix='stanok-mod-'))
+        for q in src.iterdir():
+            if q.name != CFG_NAME:
+                os.symlink(q, tmpb / q.name)
+        cfg = json.loads((src / CFG_NAME).read_text(encoding='utf-8'))
+        cfg_mod(cfg)
+        (tmpb / CFG_NAME).write_text(json.dumps(cfg, ensure_ascii=False), encoding='utf-8')
     site = Path(tempfile.mkdtemp(prefix='stanok-noon-'))
-    page = build(bdir, site, quiet=True)
+    shots = Path(tempfile.mkdtemp(prefix='stanok-shots-')) if prefix else Path(out)
     probs = []
-    for tag, query, sunset in [('now', None, '1')] + [(v, 'noon=' + v, '0') for v, _ in NOON_VARIANTS]:
-        args = ['node', str(ROOT / 'tools' / 'stanok_noon.mjs'), '--site', str(site), '--page', page, '--out', str(out), '--chrome', chrome,
-                '--tag', tag, '--sunset', sunset]
-        if query:
-            args += ['--query', query]
+    try:
+        page = build(str(tmpb or bdir), site, quiet=True)
+        args = ['node', str(ROOT / 'tools' / 'stanok_noon.mjs'), '--site', str(site), '--page', page, '--out', str(shots), '--chrome', chrome,
+                '--tag', tag, '--states', states]
         if frames:
             args += ['--frames', frames]
-        r = run_node(args, 'NOON ' + tag)
+        r = run_node(args, 'NOON ' + bdir)
         if r.returncode:
-            probs.append('%s %s: %s' % (bdir, tag, (r.stdout + r.stderr).strip()[-300:]))
-    shutil.rmtree(site, ignore_errors=True)
-    names = [f['name'] for f in read_building(bdir)[0]['frames']]
+            probs.append('%s: %s' % (bdir, (r.stdout + r.stderr).strip()[-300:]))
+        if prefix:
+            Path(out).mkdir(parents=True, exist_ok=True)
+            for q in shots.glob('*.png'):
+                shutil.move(str(q), str(Path(out) / (prefix + q.name)))
+    finally:
+        shutil.rmtree(site, ignore_errors=True)
+        if tmpb:
+            shutil.rmtree(tmpb, ignore_errors=True)
+        if prefix:
+            shutil.rmtree(shots, ignore_errors=True)
+    names = [f['name'] for f in b['frames']]
     idx = [int(x) for x in frames.split(',')] if frames else range(len(names))
     return [names[i] for i in idx], probs
 
 
-def noon_sheets(shots, names, out):
-    """Листы report/noon/variants/V1..V4.jpg («сейчас | вариант | закат» по кадрам) и общий compare.jpg."""
-    from PIL import Image, ImageDraw, ImageFont
+def _sheet_fonts():
+    from PIL import ImageFont
     fdir = '/System/Library/Fonts/Supplemental/'
     try:
-        F = ImageFont.truetype(fdir + 'Arial.ttf', 22)
-        FB = ImageFont.truetype(fdir + 'Arial Bold.ttf', 34)
+        return ImageFont.truetype(fdir + 'Arial.ttf', 20), ImageFont.truetype(fdir + 'Arial Bold.ttf', 30)
     except OSError:
-        F = FB = ImageFont.load_default()
-    W = 300
-    def tile(name):
-        im = Image.open(Path(shots) / (name + '.png')).convert('RGB')
-        return im.resize((W, round(im.height * W / im.width)), Image.LANCZOS)
-    out = Path(out)
-    (out / 'variants').mkdir(parents=True, exist_ok=True)
-    H = tile('now_' + names[0]).height
-    for v, title in NOON_VARIANTS:     # тройки по 3 в ряд
-        per = 3
-        rows = (len(names) + per - 1) // per
-        tw = 3 * W + 2 * 6
-        sheet = Image.new('RGB', (per * tw + (per + 1) * 24, 80 + rows * (H + 64) + 20), 'white')
-        d = ImageDraw.Draw(sheet)
-        d.text((24, 22), title, fill='black', font=FB)
-        for k, n in enumerate(names):
-            x0, y0 = 24 + (k % per) * (tw + 24), 80 + (k // per) * (H + 64)
-            for j, (pre, lab) in enumerate((('now', 'сейчас'), (v, v), ('sunset', 'закат'))):
-                sheet.paste(tile(pre + '_' + n), (x0 + j * (W + 6), y0 + 30))
-                d.text((x0 + j * (W + 6), y0 + 4), n + ' · ' + lab, fill='black', font=F)
-        sheet.save(out / 'variants' / (v + '.jpg'), quality=88)
-    cols = [('now', 'сейчас')] + [(v, v) for v, _ in NOON_VARIANTS] + [('sunset', 'закат')]
-    cw = 220
-    ch = round(H * cw / W)
-    sheet = Image.new('RGB', (24 + len(cols) * (cw + 6) + 18, 150 + len(names) * (ch + 8) + 20), 'white')
+        f = ImageFont.load_default()
+        return f, f
+
+
+def grid_sheet(rows, cols, title, path, cw=240, notes=()):
+    """Лист: rows — [(подпись строки, {столбец: путь png или None})], cols — [(ключ, подпись)]. Нет снимка — «—»."""
+    from PIL import Image, ImageDraw
+    F, FB = _sheet_fonts()
+    ch = round(cw * 844 / 390)
+    top = 60 + 26 * len(notes) + 34
+    sheet = Image.new('RGB', (24 + len(cols) * (cw + 8) + 16, top + len(rows) * (ch + 40) + 16), 'white')
     d = ImageDraw.Draw(sheet)
-    for i, (v, title) in enumerate(NOON_VARIANTS):
-        d.text((24, 12 + i * 26), title, fill='black', font=F)
-    for j, (pre, lab) in enumerate(cols):
-        d.text((24 + j * (cw + 6), 122), lab, fill='black', font=F)
-    for k, n in enumerate(names):
-        for j, (pre, lab) in enumerate(cols):
-            sheet.paste(tile(pre + '_' + n).resize((cw, ch), Image.LANCZOS), (24 + j * (cw + 6), 150 + k * (ch + 8)))
-    sheet.save(out / 'compare.jpg', quality=88)
-    return out / 'compare.jpg'
+    d.text((24, 16), title, fill='black', font=FB)
+    for i, n in enumerate(notes):
+        d.text((24, 60 + 26 * i), n, fill='#333', font=F)
+    for j, (_, lab) in enumerate(cols):
+        d.text((24 + j * (cw + 8), top - 30), lab, fill='black', font=F)
+    for k, (rl, cells) in enumerate(rows):
+        y0 = top + k * (ch + 40)
+        d.text((24, y0 + 4), rl, fill='#a33', font=F)
+        for j, (key, _) in enumerate(cols):
+            pth = cells.get(key)
+            x0 = 24 + j * (cw + 8)
+            if pth and Path(pth).is_file():
+                im = Image.open(pth).convert('RGB')
+                sheet.paste(im.resize((cw, round(im.height * cw / im.width)), Image.LANCZOS).crop((0, 0, cw, ch)), (x0, y0 + 30))
+            else:
+                d.rectangle((x0, y0 + 30, x0 + cw, y0 + 30 + ch), outline='#bbb')
+                d.text((x0 + cw // 2 - 6, y0 + 30 + ch // 2), '—', fill='#999', font=FB)
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    sheet.save(path, quality=88)
+    return path
 
 
 def cmd_noon(pos, opt, chrome):
-    """stanok.py noon tests/pogos-petros tests/surb-nikolay:0,1,3 [--out report/noon] — снимки и листы вариантов полдня."""
+    """stanok.py noon tests/pogos-petros tests/surb-nikolay [--out report/noon] — полдень V4 (по умолчанию с e2.0.48) на всех кадрах:
+    лист «было (снимок shots/now_<кадр>.png прошлого прогона, если есть) | полдень | полдень + дождь | полдень + снег | закат» → v4-default.jpg."""
     if not chrome:
         raise SystemExit('noon: нужен Chrome')
     out = Path(opt.get('out') or (ROOT / 'report' / 'noon'))
-    shots = out / 'shots'
-    names, probs = [], []
+    shots = out / 'v4'
+    rows, probs = [], []
     for item in pos:
         bdir, _, fr = item.partition(':')
-        n, pr = noon_shots(bdir.rstrip('/'), chrome, shots, fr or None)
-        names += n
+        n, pr = state_shots(bdir.rstrip('/'), chrome, shots, fr or None, 'day,rain,snow,sunset', 'noon')
         probs += pr
+        rows += [(x, {'was': out / 'shots' / ('now_' + x + '.png'), 'noon': shots / ('noon_' + x + '.png'), 'rain': shots / ('rain_' + x + '.png'),
+                      'snow': shots / ('snow_' + x + '.png'), 'sunset': shots / ('sunset_' + x + '.png')}) for x in n]
     for q in probs:
         print('   - ' + q)
     if probs:
         return 1
-    print('лист: %s; варианты: %s' % (noon_sheets(shots, names, out), out / 'variants'))
+    cols = [('was', 'было (e2.0.47)'), ('noon', 'полдень V4'), ('rain', 'V4 + дождь'), ('snow', 'V4 + снег'), ('sunset', 'закат')]
+    print('лист: %s' % grid_sheet(rows, cols, 'Полдень = V4 «тени от зенита» (e2.0.48)', out / 'v4-default.jpg', cw=200,
+                                  notes=('«было» — снимок прогона 53-noon-variants (полдень e2.0.25); прочерк — кадр тогда не снимался',)))
+    return 0
+
+
+def as_interior(names):
+    """Правка настроек для предпросмотра «если этот кадр — интерьер» (stanok interior --as-interior): kind interior, без погоды, ветра и неба."""
+    def mod(cfg):
+        for f in cfg['frames']:
+            if f['name'] in names:
+                f['kind'] = 'interior'
+                fe = f.setdefault('effects', {})
+                fe.setdefault('parallax', {})['tilt'] = min(0.2, fe.get('parallax', {}).get('tilt', 0.2))
+                for k in ('weather', 'wind', 'sky'):
+                    fe.pop(k, None)
+    return mod
+
+
+def cmd_interior(pos, opt, chrome):
+    """stanok.py interior tests/pogos-petros:4 tests/surb-nikolay:2 [--as-interior tests/surb-nikolay:2] [--out report/interior] —
+    лист интерьера «день (сам рисунок) | полдень | закат | ночь | снег снаружи | меню при снеге» → sheet.jpg. --as-interior — та же строка
+    для кадра, который пока НЕ интерьер (временная копия настроек с kind: interior; в tests/ ничего не меняется)."""
+    if not chrome:
+        raise SystemExit('interior: нужен Chrome')
+    out = Path(opt.get('out') or (ROOT / 'report' / 'interior'))
+    shots = out / 'shots'
+    states = 'raw,day,sunset,night,snow,menu'
+    rows, probs = [], []
+    jobs = [(item, None, '') for item in pos]
+    if opt.get('as-interior'):
+        jobs.append((opt['as-interior'], 'as', 'as_'))
+    for item, mode, pre in jobs:
+        bdir, _, fr = item.partition(':')
+        bdir = bdir.rstrip('/')
+        kinds = {f['name']: f.get('kind', 'wide') for f in read_building(bdir)[0]['frames']}
+        names = [f['name'] for f in read_building(bdir)[0]['frames']]
+        sel = [names[int(x)] for x in fr.split(',')] if fr else names
+        n, pr = state_shots(bdir, chrome, shots, fr or None, states, 'noon', as_interior(sel) if mode else None, pre)
+        probs += pr
+        for x in n:
+            lab = x + (' — ЕСЛИ сделать интерьером (не включено)' if mode else ' · kind: ' + kinds[x] + ('' if kinds[x] == 'interior' else ' — сейчас НЕ интерьер, погода идёт'))
+            rows.append((lab, {c: shots / (pre + ('noon' if c == 'day' else c) + '_' + x + '.png') for c in ('raw', 'day', 'sunset', 'night', 'snow', 'menu')}))
+    for q in probs:
+        print('   - ' + q)
+    if probs:
+        return 1
+    cols = [('raw', 'день: рисунок'), ('day', 'полдень («День»)'), ('sunset', 'закат'), ('night', 'ночь'), ('snow', 'снег включён'), ('menu', 'меню при снеге')]
+    print('лист: %s' % grid_sheet(rows, cols, 'Интерьер: день | полдень | закат | ночь | снег (e2.0.48)', out / 'sheet.jpg', cw=230,
+                                  notes=('Интерьер (kind: interior): осадков, мокрого, снега, ветра и закатной окраски нет; пасмурно снаружи — свет чуть тусклее;',
+                                         'полдень — ярче там, где свет нарисован (и под окнами рисунка, если есть маска окон); пункты погоды в меню погашены.')))
     return 0
 
 
@@ -2605,113 +2672,37 @@ def cmd_panel(pos, opt, chrome):
     return r.returncode
 
 
-HS_VARIANTS = [   # ?hs=V1..V4 (e2.0.46): название и подпись простыми словами для листа Нарека
-    ('V1', 'V1 «Этикетка»', 'Точка — капелька тёплого света. Нажал — от неё тянется тонкая нить к бумажной этикетке, как подпись в музее.'),
-    ('V2', 'V2 «Акварель»', 'Точка — капля охры. Нажал — окно растекается прямо из точки, как пятно акварели по бумаге.'),
-    ('V3', 'V3 «Строка»', 'Точки — еле заметные искры. Нажал — текст выезжает полоской у края экрана, там, где нет героя.'),
-    ('V4', 'V4 «Луч»', 'Точка — блик света. Нажал — всё вокруг мягко темнеет, светится только это место, текст прямо на рисунке, без окна.'),
-]
-
-
-def hs_sheets(out, runs):
-    """Листы report/hotspots/V1..V4.jpg (покой · нажатие · окно открыто · закрытие, с лупой на точке), compare.jpg и V*.mp4 из кадров stanok_hs.mjs."""
-    from PIL import Image, ImageDraw, ImageFont
-    import textwrap
-    fdir = '/System/Library/Fonts/Supplemental/'
-    try:
-        F = ImageFont.truetype(fdir + 'Arial.ttf', 24)
-        FB = ImageFont.truetype(fdir + 'Arial Bold.ttf', 36)
-        FS = ImageFont.truetype(fdir + 'Arial Bold.ttf', 26)
-    except OSError:
-        F = FB = FS = ImageFont.load_default()
-    out = Path(out)
-    W, LOUPE = 360, 150
-    names = [('rest', '1. Покой'), ('press', '2. Нажатие'), ('open', '3. Окно открыто'), ('close', '4. Закрытие')]
-    def frame(v, k):
-        return Image.open(out / v / ('f%04d.png' % k)).convert('RGB')
-    def loupe(im, dot):   # лупа ×2 на точке: 75×75 css px вокруг неё (снимок в dsf 2)
-        x, y, s = dot[0] * 2, dot[1] * 2, 75
-        return im.crop((round(x - s), round(y - s), round(x + s), round(y + s))).resize((LOUPE, LOUPE), Image.LANCZOS)
-    def tile(im):
-        return im.resize((W, round(im.height * W / im.width)), Image.LANCZOS)
-    made = []
-    for v, title, words in HS_VARIANTS:
-        r = runs[v]
-        st, dot = r['states'], (r['states']['open'].get('dot') or {})
-        dxy = (dot.get('x', 0), dot.get('y', 0))
-        H = round(844 * W / 390)
-        sheet = Image.new('RGB', (24 + 4 * (W + 18) + 6, 150 + 40 + H + 24), 'white')
-        d = ImageDraw.Draw(sheet)
-        d.text((24, 20), title, fill='black', font=FB)
-        d.text((24, 74), words, fill=(60, 60, 60), font=F)
-        for j, (key, lab) in enumerate(names):
-            im = frame(v, st[key]['frame'])
-            x0 = 24 + j * (W + 18)
-            d.text((x0, 150), lab, fill='black', font=FS)
-            t = tile(im)
-            if key in ('rest', 'press'):
-                lp = loupe(im, dxy)
-                t.paste(Image.new('RGB', (LOUPE + 6, LOUPE + 6), 'white'), (W - LOUPE - 14, 8))
-                t.paste(lp, (W - LOUPE - 11, 11))
-            sheet.paste(t, (x0, 190))
-        sheet.save(out / (v + '.jpg'), quality=90)
-        made.append(out / (v + '.jpg'))
-        mp4 = out / (v + '.mp4')
-        if mp4.exists():
-            mp4.rename(out / (v + '.prev.mp4'))
-        ff = shutil.which('ffmpeg', path=str(ROOT / '_bin') + os.pathsep + os.environ.get('PATH', ''))
-        subprocess.run([ff, '-v', 'error', '-y', '-framerate', str(r['fps']), '-i', str(out / v / 'f%04d.png'), '-vf', 'scale=780:-2:flags=lanczos',
-                        '-c:v', 'libx264', '-preset', 'slow', '-crf', '18', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', str(mp4)], check=True)
-        made.append(mp4)
-    # compare.jpg: четыре варианта рядом — окно открыто + лупа на точке в покое + подпись
-    cw = 400
-    ch = round(844 * cw / 390)
-    sheet = Image.new('RGB', (24 + 4 * (cw + 24), 90 + ch + 24 + 2 * LOUPE + 250), 'white')
-    d = ImageDraw.Draw(sheet)
-    d.text((24, 22), 'Точки-инфо: 4 варианта (Погос-Петрос, кадр со стариком, iPhone 390×844)', fill='black', font=FB)
-    for j, (v, title, words) in enumerate(HS_VARIANTS):
-        r = runs[v]
-        x0 = 24 + j * (cw + 24)
-        op = frame(v, r['states']['open']['frame'])
-        sheet.paste(op.resize((cw, ch), Image.LANCZOS), (x0, 90))
-        y = 90 + ch + 14
-        d.text((x0, y), title, fill='black', font=FS)
-        dot = r['states']['open'].get('dot') or {}
-        sheet.paste(loupe(frame(v, r['states']['rest']['frame']), (dot.get('x', 0), dot.get('y', 0))).resize((2 * LOUPE, 2 * LOUPE), Image.LANCZOS), (x0, y + 40))
-        d.text((x0 + 2 * LOUPE + 12, y + 44), 'точка\nв покое\n(лупа)', fill=(110, 110, 110), font=F)
-        for n, line in enumerate(textwrap.wrap(words, 30)):
-            d.text((x0, y + 52 + 2 * LOUPE + n * 30), line, fill=(50, 50, 50), font=F)
-    sheet.save(out / 'compare.jpg', quality=90)
-    return [out / 'compare.jpg'] + made
-
-
 def cmd_hotspots(pos, opt, chrome):
-    """stanok.py hotspots tests/pogos-petros [--frame 0] [--key church] [--variants V1,V2,V3,V4] [--out report/hotspots] —
-    варианты точек-инфо ?hs= (tools/stanok_hs.mjs): ролик 5 с и 4 состояния на телефоне 390×844 → V*.jpg, V*.mp4, compare.jpg."""
+    """stanok.py hotspots tests/<slug> [--frames 0,1] [--tods day,raw,sunset,night] [--save day,night] [--probe 1] [--video 1 --key church --frame 0] [--out report/hotspots/v4-default] —
+    точки-инфо «Луч» (tools/stanok_hs.mjs, e2.0.49): открытая точка на каждом кадре в каждом состоянии на телефоне 390×844 — читаемость
+    (контраст ≥ 4,5 по буквам), размер, место, герой; --probe 1 — пробные точки там, где настоящих нет. --video 1 — ролик открытия/закрытия → open.mp4."""
     if not chrome:
         raise SystemExit('hotspots: нужен Chrome')
+    global RUN_TIMEOUT_S
+    RUN_TIMEOUT_S = int(opt.get('run-timeout', 3000))        # снимки всех кадров × времён суток идут дольше обычного запуска
     bdir = pos[0].rstrip('/')
-    out = Path(opt.get('out') or (ROOT / 'report' / 'hotspots'))
+    out = Path(opt.get('out') or (ROOT / 'report' / 'hotspots' / 'v4-default')) / (Path(bdir).name if not opt.get('video') else '')
     out.mkdir(parents=True, exist_ok=True)
     site = Path(tempfile.mkdtemp(prefix='stanok-hs-'))
     page = build(bdir, site, quiet=True)
-    runs, rc = {}, 0
-    for v in opt.get('variants', 'V1,V2,V3,V4').split(','):
-        r = run_node(['node', str(ROOT / 'tools' / 'stanok_hs.mjs'), '--site', str(site), '--page', page, '--out', str(out), '--chrome', chrome,
-                      '--hs', v, '--frame', str(opt.get('frame', 0)), '--key', opt.get('key', 'church')], 'HS ' + v)
-        print((r.stdout + r.stderr).strip()[-1500:])
-        rc |= r.returncode
-        j = out / (v + '.json')
-        if j.exists():
-            runs[v] = json.loads(j.read_text())
+    args = ['node', str(ROOT / 'tools' / 'stanok_hs.mjs'), '--site', str(site), '--page', page, '--out', str(out), '--chrome', chrome]
+    for k in ('frames', 'tods', 'save', 'probe', 'frame', 'key', 'fps', 'lang'):
+        if opt.get(k) is not None:
+            args += ['--' + k, str(opt[k])]
+    args += ['--mode', 'video' if opt.get('video') else 'shots']
+    r = run_node(args, 'HS')
+    print((r.stdout + r.stderr).strip()[-3000:])
     shutil.rmtree(site, ignore_errors=True)
-    if all(v in runs and runs[v].get('frames') for v, _, _ in HS_VARIANTS):
-        for f in hs_sheets(out, runs):
-            print('   ' + str(f))
-    else:
-        print('листы не собраны: не все варианты сняты')
-        rc = rc or 1
-    return 1 if rc else 0
+    if opt.get('video') and r.returncode == 0:
+        j = json.loads((out / 'video.json').read_text())
+        mp4 = out / 'open.mp4'
+        if mp4.exists():
+            mp4.rename(out / 'open.prev.mp4')
+        ff = shutil.which('ffmpeg', path=str(ROOT / '_bin') + os.pathsep + os.environ.get('PATH', ''))
+        subprocess.run([ff, '-v', 'error', '-y', '-framerate', str(j['fps']), '-i', str(out / 'video' / 'f%04d.png'), '-vf', 'scale=780:-2:flags=lanczos',
+                        '-c:v', 'libx264', '-preset', 'slow', '-crf', '18', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', str(mp4)], check=True)
+        print('   ' + str(mp4))
+    return r.returncode
 
 
 LIGHT_CMDS = ('reap', 'status', 'init', 'vcmp', 'channel')     # лёгкие команды — без проверки места
@@ -2806,8 +2797,10 @@ def main(argv):
         return cmd_panel(pos, opt, chrome_path(opt.get('chrome')))
     if cmd == 'hotspots':                                        # варианты точек-инфо ?hs=V1..V4 → report/hotspots/compare.jpg, V*.jpg, V*.mp4
         return cmd_hotspots(pos, opt, chrome_path(opt.get('chrome')))
-    if cmd == 'noon':                                            # варианты полдня ?noon=V1..V4: здания[:кадры] → report/noon/compare.jpg + variants/
+    if cmd == 'noon':                                            # полдень V4 на всех кадрах (+ дождь, снег, закат): здания[:кадры] → report/noon/v4-default.jpg
         return cmd_noon(pos, opt, chrome_path(opt.get('chrome')))
+    if cmd == 'interior':                                        # лист интерьера: здания:кадры [--as-interior здание:кадр] → report/interior/sheet.jpg
+        return cmd_interior(pos, opt, chrome_path(opt.get('chrome')))
     bdir = pos[0].rstrip('/') or '/'          # абсолютный путь (временная копия здания) остаётся абсолютным
     global RUN_TIMEOUT_S, GATE_TIMEOUT_S
     RUN_TIMEOUT_S = int(opt.get('run-timeout', RUN_TIMEOUT_S))        # --run-timeout С — один запуск node + Chrome

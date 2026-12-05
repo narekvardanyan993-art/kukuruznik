@@ -1,6 +1,9 @@
 #!/usr/bin/env node
-// stanok_noon — снимки полдня страницы e2 для выбора варианта (?noon=V1..V4, e2.0.40; отзыв Нарека 02.12 «полдень тупо оранжевый»).
-//   node tools/stanok_noon.mjs --site DIR --page PAGE --out DIR --chrome PATH [--query noon=V1] [--frames 0,1,3] [--sunset 1] [--tag V1]
+// stanok_noon — снимки сцены e2 по состояниям для листов полудня и интерьера (stanok.py noon, stanok.py interior; e2.0.48).
+//   node tools/stanok_noon.mjs --site DIR --page PAGE --out DIR --chrome PATH [--query …] [--frames 0,1,3] [--states day,raw,sunset,night,rain,snow] [--tag noon]
+// Состояния: day — кнопка «День» (полдень); raw — «День» без дневной обработки (?off=daylook: сам рисунок); sunset, night — кнопки;
+// rain, snow — «День» + осадки, снимок через 16 с (снег лёг, частицы стоят в стоп-кадре); menu — страница с открытым меню при снеге
+// (снимок с интерфейсом: на интерьере пункты погоды погашены). Файл: OUT/<состояние>_<кадр>.png (day — OUT/<tag>_<кадр>.png).
 // Как G18: телефон 390×844, dsf 2, всё движение стоит (облака, ветер, дыхание, осадки), сцена без интерфейса (__e2.pixels()).
 // Пишет OUT/<tag>_<кадр>.png («День» с этим запросом) и при --sunset 1 — OUT/sunset_<кадр>.png. Код 0 — снято всё.
 import puppeteer from 'puppeteer-core';
@@ -48,8 +51,9 @@ async function save(name) {
   fs.writeFileSync(path.join(out, name + '.png'), PNG.sync.write(png));
 }
 let shot = 0;
+const st0 = opt.states || '';
 try {
-  await page.goto(`${origin}/${page_}/?vt=1&ui=0&off=clouds,breath,wind,skymove,drift${opt.query ? '&' + opt.query : ''}`, { waitUntil: 'load', timeout: 60000 });
+  await page.goto(`${origin}/${page_}/?vt=1${st0.includes('menu') ? '' : '&ui=0'}&off=clouds,breath,wind,skymove,drift${opt.query ? '&' + opt.query : ''}`, { waitUntil: 'load', timeout: 60000 });
   for (let i = 0; i < 960; i++) {
     const s = await page.evaluate(() => document.documentElement.getAttribute('data-e2')).catch(() => null);
     if (s === 'all') break;
@@ -59,17 +63,34 @@ try {
   const names = await page.evaluate(() => window.E2_BUILDING.frames.map((f) => f.name));
   const frames = opt.frames ? opt.frames.split(',').map(Number) : [...Array(names.length).keys()];
   await page.evaluate(() => { window.__e2.setWx('none'); window.__e2.setTod('day'); }); await adv(4000);
+  const states = (opt.states || (opt.sunset === '1' ? 'day,sunset' : 'day')).split(',');
+  async function freeze() { await settle(); await page.evaluate(() => window.__e2.still(true)); }
   for (const f of frames) {
     if ((await page.evaluate(() => window.__e2.state().frame)) !== f) {
       await page.evaluate((i) => window.__e2.go(i), f);
       for (let k = 0; k < 60; k++) { await adv(100); if (!(await page.evaluate(() => window.__e2.state().fading))) break; }
     }
-    await adv(1500); await settle(); await page.evaluate(() => window.__e2.still(true));
-    await save(tag + '_' + names[f]); shot++;
-    if (opt.sunset === '1') {
-      await page.evaluate(() => { window.__e2.still(false); window.__e2.setTod('sunset'); }); await adv(4000); await settle(); await page.evaluate(() => window.__e2.still(true));
-      await save('sunset_' + names[f]); shot++;
-      await page.evaluate(() => { window.__e2.setTod('day'); }); await adv(4000);
+    await adv(1500);
+    for (const st of states) {
+      if (st === 'day' || st === 'raw') {
+        await freeze();
+        if (st === 'raw') await page.evaluate(() => window.__e2.off('daylook', true));
+        await save((st === 'day' ? tag : 'raw') + '_' + names[f]); shot++;
+        await page.evaluate(() => { window.__e2.off('daylook', false); window.__e2.still(false); });
+      } else if (st === 'sunset' || st === 'night') {
+        await page.evaluate((t) => window.__e2.setTod(t), st); await adv(st === 'night' ? 12000 : 4000); await freeze();
+        await save(st + '_' + names[f]); shot++;
+        await page.evaluate(() => { window.__e2.still(false); window.__e2.setTod('day'); }); await adv(9000);
+      } else if (st === 'rain' || st === 'snow') {
+        await page.evaluate((k) => window.__e2.setWx(k), st); await adv(16000); await freeze();
+        await save(st + '_' + names[f]); shot++;
+        await page.evaluate(() => { window.__e2.still(false); window.__e2.setWx('none'); }); await adv(32000);
+      } else if (st === 'menu') {     // меню на этом кадре (снимок страницы с интерфейсом): видно, какие пункты погашены
+        await page.evaluate(() => window.__e2.setWx('snow')); await adv(2000);
+        await page.evaluate(() => window.__e2.panel(true, true)); await adv(600); await sleep(800);
+        await page.screenshot({ path: path.join(out, 'menu_' + names[f] + '.png') }); shot++;
+        await page.evaluate(() => { window.__e2.panel(false, true); window.__e2.setWx('none'); }); await adv(32000);
+      } else throw new Error('неизвестное состояние ' + st);
     }
     await page.evaluate(() => window.__e2.still(false));
   }

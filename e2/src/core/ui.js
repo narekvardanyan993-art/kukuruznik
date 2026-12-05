@@ -30,6 +30,7 @@ E2.UI = {
       skyAir: { hy: 'Երկինք և օդ', ru: 'Небо и воздух', en: 'Sky and air' }, together: { hy: 'կարելի է միասին', ru: 'можно вместе', en: 'combine' },
       wxCloudy: { hy: 'Ամպեր', ru: 'Тучи', en: 'Clouds' }, wind: { hy: 'Քամի', ru: 'Ветер', en: 'Wind' },
       nightNA: { hy: 'Գիշերը ամպերը չեն երևում', ru: 'Ночью туч не видно', en: 'Clouds are not visible at night' },
+      insideNA: { hy: 'Ներսում եղանակ չկա', ru: 'Внутри погоды нет', en: 'No weather indoors' },     // e2.0.48: кадр-интерьер; hy — вычитать
       wxN_clear: { hy: 'Պարզ', ru: 'Ясно', en: 'Clear' }, wxN_breezy: { hy: 'Քամոտ', ru: 'Ветрено', en: 'Breezy' }, wxN_gale: { hy: 'Փոթորիկ', ru: 'Буря', en: 'Gale' },
       wxN_overcast: { hy: 'Ամպամած', ru: 'Пасмурно', en: 'Overcast' }, wxN_rain: { hy: 'Անձրև', ru: 'Дождь', en: 'Rain' },
       wxN_snow: { hy: 'Ձյուն է գալիս', ru: 'Снегопад', en: 'Snowfall' }, wxN_rainbow: { hy: 'Ծիածան', ru: 'Радуга', en: 'Rainbow' }
@@ -396,7 +397,19 @@ E2.UI = {
       return ['clear', 'breezy', 'gale'][windIdx];
     }
     var wxNameNow = '';
-    function showWxName() { var n = tx('wxN_' + wxLabel()); if (n !== wxNameNow) { wxNameNow = n; $('wxName').textContent = n; } }
+    function showWxName() { var n = inside ? tx('insideNA') : tx('wxN_' + wxLabel()); if (n !== wxNameNow) { wxNameNow = n; $('wxName').textContent = n; } }
+    // интерьер (kind: interior, e2.0.48): внутри нет ни осадков, ни туч, ни ветра — кнопки погоды гаснут, как «Тучи» ночью, под ними «Внутри погоды нет».
+    // Выбранная погода не сбрасывается: она идёт снаружи (окна тусклее) и вернётся на следующем кадре. ?break=inside-menu — кнопки остаются живыми.
+    var inside = false;
+    function insideNow(fr) {
+      var f = cfg.frames[fr], v = !!f && f.kind === 'interior' && !E2.brk('inside-menu');
+      if (v === inside) return; inside = v;
+      html.setAttribute('data-inside', v ? '1' : '0');
+      each('[data-wx], [data-wxoff]', function (b) { b.disabled = v; b.title = v ? tx('insideNA') : ''; });
+      windBtn.disabled = v; windBtn.title = v ? tx('insideNA') : '';
+      lastNightBtn = null; skyNight();
+      showWxName();
+    }
     function markSky() {
       var c = !!(wx && wx.state && wx.state.cloudyOn);
       skyBtn.classList.toggle('on', c); skyBtn.setAttribute('aria-pressed', c ? 'true' : 'false');
@@ -411,7 +424,7 @@ E2.UI = {
     function skyNight() {     // ночью тучи не видны (e1.62): кнопка гаснет, включённые тучи уходят
       var nt = !!(tod && tod.state && tod.state.name === 'night');
       if (nt === lastNightBtn) return; lastNightBtn = nt;
-      skyBtn.disabled = nt; skyBtn.title = nt ? tx('nightNA') : '';
+      skyBtn.disabled = nt || inside; skyBtn.title = inside ? tx('insideNA') : (nt ? tx('nightNA') : '');
       if (nt && wx && wx.state && wx.state.cloudyOn) { wx.cloud(false); markSky(); }
     }
     if (E2.brk('bar-cover')) { var bar = $('bar'); if (bar) bar.style.bottom = '17%'; }   // красный случай G7: кнопки поверх героя (как плашка поверх старика 09.11)
@@ -512,7 +525,7 @@ E2.UI = {
       if (fr !== lastFr) { lastFr = fr; each('#thumbs button', function (b, i) { b.classList.toggle('on', i === fr); }); }
       if (wx && wx.state && wx.state.kind !== lastWx) { lastWx = wx.state.kind; markWx(lastWx); }
       if (tod && tod.state && tod.state.name !== lastTod) { lastTod = tod.state.name; markTod(lastTod); }
-      skyNight(); showWxName();
+      insideNow(fr); skyNight(); showWxName();
       if (show) each('[data-show]', function (b) { var d = !show.has(fr) && !show.run; if (b.disabled !== d) b.disabled = d; });
       if (orig) each('[data-orig]', function (b) { var d = !orig.has(fr) || sh; if (b.disabled !== d) b.disabled = d; });
       if (st === 'all' && !thumbsSet) fillThumbs();

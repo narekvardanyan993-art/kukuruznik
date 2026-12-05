@@ -9,99 +9,68 @@ E2.effect({
   name: 'tod',
   low: 'on',
   frameSamplers: ['em', 'sg', 'sb', 'ng', 'nb'],     // окна (маски), закат: земля и вся картинка, ночь: земля и вся картинка
-  // ?noon=V1..V4 — варианты полудня на выбор Нарека (e2.0.40, отзыв 02.12: «полдень тупо оранжевый»); без параметра — полдень e2.0.25 побайтно.
-  // Причина оранжевого: сами дневные рисунки Gemini — «золотой час» (41–72 % цветных точек в тоне 15–50°, R−B +0,07…+0,19),
-  // а полдень e2.0.25 их почти не трогает (wb 0,97/1,03, sat 1 — с e1.48 после «белой плёнки»). Варианты: noonW — серый мир
-  // освещённых точек кадра (во сколько раз поднять каналы, чтобы свет стал белым), считается при загрузке кадра (upload).
-  NOONV: /^V[1-4]$/.test(E2.query('noon') || '') ? E2.query('noon') : null,
-  frameUniforms: [['vec2', 'skyRef'], ['float', 'hasS'], ['float', 'noonK'], ['float', 'hasN']].concat(/^V[1-4]$/.test(E2.query('noon') || '') ? [['vec3', 'noonW']] : []),
+  // Полдень = «тени от зенита» (вариант V4 из 53-noon-variants, решение Нарека 05.12; e2.0.48). Остальные варианты (V1–V3) и полдень e2.0.25 убраны.
+  // Причина «оранжевого» полудня — сами дневные рисунки Gemini («золотой час»: 41–72 % цветных точек в тоне 15–50°), поэтому: свет — к белому
+  // (noonW — серый мир освещённых точек кадра, доля noon.wb), солнце над головой — короткая холодная тень прямо ПОД тем, что нависает
+  // (по глубине и слою здания — форма тени из уже нарисованного), нарисованная светотень резче. Пасмурно (тучи, дождь, снег) — солнца нет:
+  // тени от зенита гаснут вместе с пасмурностью (wx.x погоды), баланс белого остаётся.
+  // Интерьер (kind: interior, docs/STANOK.md §2.5): ни закатной окраски, ни теней от зенита; время суток читается по свету рисунка —
+  // полдень поднимает яркость там, где свет уже нарисован (пятна на полу и стенах), и по маске окон рисунка (<кадр>_win2.webp, em.a)
+  // со сдвигом beam (свет от окна ложится ниже и вбок); закат — тот же дневной свет, только тусклее; ночь — ночной рисунок (свечи, лампы).
+  // ?break=noon-flat — полдень без теней и туши, ×1,05 (красный случай G18); ?break=inside-warm — интерьер красится закатом (красный случай G7).
+  frameUniforms: [['vec2', 'skyRef'], ['float', 'hasS'], ['float', 'noonK'], ['float', 'hasN'], ['vec3', 'noonW'], ['float', 'inr'], ['vec2', 'beam'], ['vec4', 'hr0'], ['vec4', 'hr1'], ['vec4', 'hr2'], ['vec4', 'hr3']],
   P: { day: 0, sunset: 1, night: 2.1667 },
-  // тушь полудня (e2.0.25): тёмное (яркость < inkLo) ×ink, к inkHi — без изменений; trim — общий множитель (снимает noon.bright 1,04)
-  NOON: { ink: 0.72, inkLo: 0.22, inkHi: 0.58, trim: 0.96 },
-  // доля поправки баланса белого (1 — свет кадра в чистый белый) по вариантам
-  NOON_WB: { V1: 0.9, V2: 0.6, V3: 0.75, V4: 0.85 },
-  // кусок шейдера варианта: на входе c (дневной цвет), nl (яркость), на выходе cw; внутри if (nk > 0.001)
-  noonVariant: function (V, cfg) {
-    var glf = E2.glf, FW = cfg.look.frameSize[0], FH = cfg.look.frameSize[1], EH = (FH + 1) >> 1;
-    var wb = [
-      '      vec3 cw = c * mix(vec3(1.0), noonW, ' + glf(this.NOON_WB[V]) + ');',
+  // интерьер: light — подъём света в нарисованных пятнах и под окнами (множитель 1 + light, с плечом — без выбивания), shade — остальное в полдень,
+  // dusk — яркость на закате (без тёплого тона), oc — доля пасмурности снаружи, которая доходит внутрь (окна тусклее)
+  INSIDE: { light: 0.35, shade: 0.9, dusk: 0.8, oc: 0.35 },
+  hasInside: function (cfg) { return cfg.frames.some(function (f) { return f.kind === 'interior'; }); },
+  hasWx: function (cfg) { return (cfg.effectsOn || []).indexOf('weather') >= 0; },
+  // полдень снаружи: на входе c (дневной цвет), на выходе cw; внутри if (nk > 0.001)
+  noonOut: function (cfg) {
+    var glf = E2.glf, FW = cfg.look.frameSize[0], FH = cfg.look.frameSize[1], flat = E2.brk('noon-flat');
+    return [
+      '      float nl = dot(c, vec3(0.299, 0.587, 0.114));',
+      '      vec3 cw = c * mix(vec3(1.0), noonW, ' + glf(cfg.effects.tod.noon.wb) + ');',
       '      cw *= nl / max(dot(cw, vec3(0.299, 0.587, 0.114)), 0.001);',
-      '      float nsw = smoothstep(0.35, 0.85, sky) * smoothstep(0.55, 0.85, rel) * (1.0 - smoothstep(skyRef.y - 0.03, skyRef.y + 0.01, uv.y));'
-    ];
-    var L = '      float L = dot(cw, vec3(0.299, 0.587, 0.114));';
-    var body = {
-      // V1 «белое солнце»: свет — белый (баланс почти полный), в ярком цвет выгорает (насыщенность ×0,55 к белому), светлое чуть светлее,
-      // тени глубже (×0,8), небо — чистое голубое по всей полосе. Подход: цвет света.
-      V1: [
-        L,
-        '      vec3 h1 = rgb2hsv(clamp(cw, 0.0, 1.0));',
-        '      h1.y *= 1.0 - 0.45 * smoothstep(0.50, 0.90, h1.z);',
-        '      cw = hsv2rgb(h1);',
-        '      float L1 = dot(cw, vec3(0.299, 0.587, 0.114));',
-        '      float Lt = L1 + 0.10 * smoothstep(0.55, 0.95, L1) * (1.0 - L1);',
-        '      Lt *= mix(0.80, 1.0, smoothstep(0.12, 0.50, L1));',
-        '      cw *= Lt / max(L1, 0.001);',
-        '      cw = mix(cw, skyCol * clamp(rel, 0.0, 1.06), nsw);'
-      ],
-      // V2 «жар и марево»: баланс наполовину, цвет выгорает весь (×0,7), даль тонет в светлой дымке (по глубине), светлое — блик к белому,
-      // в дали дрожит воздух (крючок uv: сдвиг выборки ≤ 1 px по часам движка). Подход: воздух и атмосфера.
-      V2: [
-        L,
-        '      vec3 h2 = rgb2hsv(clamp(cw, 0.0, 1.0));',
-        '      h2.y *= 0.70;',
-        '      cw = hsv2rgb(h2);',
-        '      float far = (1.0 - smoothstep(0.18, 0.55, env.r)) * (1.0 - sky);',
-        '      cw = mix(cw, vec3(0.94, 0.94, 0.92), far * 0.22);',
-        '      float L2 = dot(cw, vec3(0.299, 0.587, 0.114));',
-        '      cw = mix(cw, vec3(1.0), 0.35 * smoothstep(0.72, 0.97, L2));',
-        '      cw *= mix(0.86, 1.0, smoothstep(0.10, 0.45, L2));',
-        '      cw = mix(cw, mix(skyCol, vec3(0.93, 0.95, 0.97), smoothstep(0.0, skyRef.y + 0.001, uv.y) * 0.6) * clamp(rel, 0.0, 1.06), nsw);'
-      ],
-      // V3 «холодная светотень»: тени берут холодный свет неба (синеют), свет — нейтральный, кривая контраста (S), оранжевое ×0,65,
-      // небо — густая синева у зенита. Подход: светотень и контраст.
-      V3: [
-        L,
-        '      vec3 h3 = rgb2hsv(clamp(cw, 0.0, 1.0));',
-        '      h3.y *= 1.0 - 0.35 * smoothstep(0.0, 0.03, h3.x) * (1.0 - smoothstep(0.13, 0.18, h3.x));',
-        '      cw = hsv2rgb(h3);',
-        '      float L3 = dot(cw, vec3(0.299, 0.587, 0.114));',
-        '      float Ls = clamp(mix(L3, L3 * L3 * (3.0 - 2.0 * L3), 0.45), 0.0, 1.0);',
-        '      cw *= Ls / max(L3, 0.001);',
-        '      cw *= mix(vec3(0.86, 0.94, 1.10), vec3(1.0), smoothstep(0.18, 0.55, Ls));',
-        '      vec3 skyDeep = mix(mix(vec3(0.44, 0.66, 0.93), skyCol, 0.25), skyCol, smoothstep(0.0, skyRef.y + 0.001, uv.y));',
-        '      cw = mix(cw, skyDeep * clamp(rel, 0.0, 1.06), nsw);'
-      ],
-      // V4 «тени от зенита»: солнце над головой — короткая тень прямо ПОД тем, что нависает (карниз, крона, низ здания на земле):
-      // точка в тени, если выше неё (до 12 px кадра) карта глубины ближе к нам или стоит слой здания; тень холодная и плотная.
-      // Свет — нейтральный, контраст чуть выше. Подход: форма тени по уже нарисованному (глубина), а не цвет.
-      V4: [
-        L,
-        '      float shd = 0.0;',
-        '      for (int i = 1; i <= 6; i++) {',
-        '        float fi = float(i);',
-        '        float dU = envT(depth, atl, p - vec2(0.0, fi * 2.0 / ' + EH.toFixed(1) + ')).r;',
-        '        shd = max(shd, smoothstep(0.008, 0.045, dU - env.r) * (1.0 - fi / 8.0));',
-        '        float bU = texture2D(bld, pb - vec2(0.0, fi * 2.5 / ' + FH.toFixed(1) + ')).a;',
-        '        shd = max(shd, max(bU - b.a, 0.0) * (1.0 - fi / 7.0));',
-        '      }',
-        '      shd *= (1.0 - smoothstep(0.2, 0.6, sky));',
-        // нарисованная светотень резче: место темнее своей округи (22 px кадра) — ещё темнее и холоднее; светлое не трогается (без ореолов у штриха)
-        '      float la = 0.0, lw = 0.0;',
-        '      for (int j = 0; j < 4; j++) {',
-        '        vec2 o = vec2(j == 0 ? 22.0 : (j == 1 ? -22.0 : 0.0), j == 2 ? 22.0 : (j == 3 ? -22.0 : 0.0)) / vec2(' + FW.toFixed(1) + ', ' + FH.toFixed(1) + ');',
-        '        vec4 bb = texture2D(bld, pb + o);',
-        '        float ws = 1.0 - smoothstep(0.2, 0.6, envT(depth, atl, p + o).g * (1.0 - bb.a));',     // небо в округу не берётся — без каймы по силуэту
-        '        la += dot(bb.rgb + bgT(bg, atl, clamp(pc + o, 0.0, 1.0)).rgb * (1.0 - bb.a), vec3(0.299, 0.587, 0.114)) * ws; lw += ws;',
-        '      }',
-        '      la = lw > 0.5 ? la / lw : L;',
-        '      float dl = clamp((L - la) * 1.4, -0.25, 0.0) * (1.0 - smoothstep(0.3, 0.7, sky));',
-        '      shd = max(shd, smoothstep(0.02, 0.15, -dl) * 0.8);',
-        '      cw *= max(0.0, 1.0 + dl);',
-        '      cw = mix(cw, cw * vec3(0.66, 0.70, 0.82), shd * 0.7);',
-        '      cw = mix(cw, skyCol * clamp(rel, 0.0, 1.06), nsw);'
-      ]
-    }[V];
-    return wb.concat(body).join('\n');
+      '      float nsw = smoothstep(0.35, 0.85, sky) * smoothstep(0.55, 0.85, rel) * (1.0 - smoothstep(skyRef.y - 0.03, skyRef.y + 0.01, uv.y));',
+      '      float sunK = ' + (this.hasWx(cfg) ? '1.0 - clamp(wx.x * 1.25, 0.0, 1.0)' : '1.0') + ';',     // пасмурно — солнца нет, теней от зенита тоже
+      flat ? '      cw *= 1.05;' : [
+        // карта полудня снята с рисунка: где герой или шоу двигаются (ролик в слое здания), тени рисунка уже не на месте —
+        // в прямоугольниках героев (и шоу, пока идёт) с запасом 24 px только свет к белому
+        '      vec2 hm = vec2(' + glf(24 / FW) + ', ' + glf(24 / FH) + ');',
+        '      float hk = 0.0;',
+        '      hk = max(hk, (1.0 - smoothstep(0.0, hm.x, max(hr0.x - uv.x, uv.x - hr0.z))) * (1.0 - smoothstep(0.0, hm.y, max(hr0.y - uv.y, uv.y - hr0.w))));',
+        '      hk = max(hk, (1.0 - smoothstep(0.0, hm.x, max(hr1.x - uv.x, uv.x - hr1.z))) * (1.0 - smoothstep(0.0, hm.y, max(hr1.y - uv.y, uv.y - hr1.w))));',
+        '      hk = max(hk, (1.0 - smoothstep(0.0, hm.x, max(hr2.x - uv.x, uv.x - hr2.z))) * (1.0 - smoothstep(0.0, hm.y, max(hr2.y - uv.y, uv.y - hr2.w))));',
+        '      hk = max(hk, (1.0 - smoothstep(0.0, hm.x, max(hr3.x - uv.x, uv.x - hr3.z))) * (1.0 - smoothstep(0.0, hm.y, max(hr3.y - uv.y, uv.y - hr3.w))));',
+        '      sunK *= 1.0 - hk;',
+        // карта полудня (core/prep.js noonMap, em.a): тень от зенита и нарисованная светотень — темнее и холоднее
+        '      float t = mix(eg.a, eb.a, b.a) * sunK;',
+        '      cw *= 1.0 - 0.2 * t;',
+        '      cw = mix(cw, cw * vec3(0.66, 0.70, 0.82), t * 0.7);'
+      ].join('\n'),
+      '      cw = mix(cw, skyCol * clamp(rel, 0.0, 1.06), nsw);'
+    ].join('\n');
+  },
+  // полдень внутри: свет из окон рисунка — яркость, не фигуры. key — где свет: нарисованные светлые пятна (карта em.b считается
+  // при подготовке кадра: размытая яркость против округи, штрих не в счёт) и маска окон em.a, сдвинутая на beam (пол и стена под окном)
+  noonIn: function (cfg) {
+    var glf = E2.glf, I = this.INSIDE;
+    return [
+      '      float key = eg.b;',     // карта нарисованного света (core/prep.js insideLight): пятна на полу и стенах
+      '      float wb = 0.0;',     // окна рисунка (em.a): свет ложится от окна на beam — сумма проб вдоль луча, ближние сильнее
+      '      for (int i = 0; i <= 6; i++) {',
+      '        float fi = float(i) / 6.0;',
+      '        wb = max(wb, texture2D(em, clamp(pc + beam * fi, 0.0, 1.0)).a * (1.0 - 0.5 * fi));',
+      '      }',
+      '      key = max(key, wb)' + (this.hasWx(cfg) ? ' * (1.0 - clamp(wx.x * 1.25, 0.0, 1.0))' : '') + ';',     // пасмурно снаружи — пятен света нет
+      // множителем, а не подъёмом к белому: штрих внутри пятна остаётся штрихом (G18 «мыло»); тёмный штрих — глубже (тушь, как у полудня снаружи);
+      // светлое мягко упирается в 0,99 (плечо от 0,85) — без выбитого белого
+      '      float L0 = dot(c, vec3(0.299, 0.587, 0.114));',
+      '      vec3 cw = c * mix(' + glf(I.shade) + ', ' + glf(1 + I.light) + ', key) * mix(0.84, 1.0, smoothstep(0.18, 0.5, L0));',
+      '      float Lc = dot(cw, vec3(0.299, 0.587, 0.114));',
+      '      if (Lc > 0.85) cw *= (0.85 + (Lc - 0.85) / (1.0 + (Lc - 0.85) / 0.14)) / Lc;'
+    ].join('\n');
   },
   // серый мир освещённых точек кадра (земля + слой здания): множители каналов, при которых средний свет — белый
   noonGains: function (r) {
@@ -120,7 +89,8 @@ E2.effect({
   glsl: function (cfg) {
     var T = cfg.effects.tod, D = T.day, N = T.noon, SP = T.sunsetProc, SH = T.sunsetShade, glf = E2.glf, v3 = E2.v3;
     var FW = cfg.look.frameSize[0], FH = cfg.look.frameSize[1], EW = (FW + 1) >> 1, EH = (FH + 1) >> 1;
-    var right = cfg.look.sunSide !== 'left';
+    var right = cfg.look.sunSide !== 'left', inside = this.hasInside(cfg), warmIn = E2.brk('inside-warm');
+    var sK = inside && !warmIn ? 'uSunset * (1.0 - inr)' : 'uSunset';     // интерьер: закатной окраски нет
     var tod = [
       '  vec4 eg = texture2D(em, pc);',
       '  vec4 eb = texture2D(em, pb);',
@@ -153,51 +123,30 @@ E2.effect({
       '    hv.y = clamp(hv.y * (1.0 + gw * (GREEN_SAT - 1.0)) + gw * 0.05, 0.0, 1.0);',
       '    c = mix(c, hsv2rgb(hv), step(0.001, gw));',
       '    c = mix(cOrig, c, DAY_MIX * uDayK);',
-      N && this.NOONV ? [
-        '    float nk = noonK * (1.0 - uSunset) * uDayK;',
+      N ? [
+        '    float nk = noonK * (1.0 - uSunset) * uDayK * uNoonOn;',
         '    if (nk > 0.001) {',
-        '      float nl = dot(c, vec3(0.299, 0.587, 0.114));',
-        this.noonVariant(this.NOONV, cfg),
+        inside ? '      if (inr > 0.5) {\n' + this.noonIn(cfg) + '\n      c = mix(c, clamp(cw, 0.0, 1.0), nk);\n      } else {' : '      {',
+        this.noonOut(cfg),
         '      c = mix(c, clamp(cw, 0.0, 1.0), nk);',
-        '    }'
-      ].join('\n') : N ? [
-        '    float nk = noonK * (1.0 - uSunset) * uDayK;',
-        '    if (nk > 0.001) {',
-        '      float nl = dot(c, vec3(0.299, 0.587, 0.114));',
-        '      vec3 cw = c * ' + v3(N.wb) + ';',
-        '      cw *= nl / max(dot(cw, vec3(0.299, 0.587, 0.114)), 0.001);',
-        '      vec3 nh = rgb2hsv(clamp(cw, 0.0, 1.0));',
-        '      nh.y *= 1.0 - ' + glf(1 - N.sat) + ' * smoothstep(0.0, 0.025, nh.x) * (1.0 - smoothstep(0.12, 0.17, nh.x));',
-        '      cw = hsv2rgb(nh);',
-        '      float nl2 = dot(cw, vec3(0.299, 0.587, 0.114));',
-        '      cw += ' + glf(N.lift) + ' * (1.0 - cw) * smoothstep(0.10, 0.28, nl2) * (1.0 - smoothstep(0.45, 0.80, nl2));',
-        '      cw = clamp(cw * ' + glf(N.bright) + ', 0.0, 1.0);',
-        '      float nsw = smoothstep(0.35, 0.85, sky) * smoothstep(0.55, 0.85, rel) * (1.0 - smoothstep(skyRef.y - 0.03, skyRef.y + 0.01, uv.y)) * ' + glf(N.sky) + ';',
-        '      cw = mix(cw, skyCol * clamp(rel, 0.0, 1.06), nsw);',
-        // тушь полудня (e2.0.25, отзыв Нарека 20.11 на e2.0.23: «полдень слишком ярко и размазано, глаз режет; тон — как у других времён»):
-        // закат кладёт поверх рисунка углубление тёмного (второй проход, sunsetShade.dark), ночь — свой рисунок; день оставался голой светлой
-        // акварелью ×1,04 — рядом с ними бледно и «мыльно». Теперь полдень тоже углубляет штрих (тёмное ×ink, плавно по яркости) и не светлее
-        // рисунка (trim снимает подъём bright). ?break=noon-old — день e2.0.23 (красный случай G18).
-        E2.brk('noon-old') ? '' : [
-          '      float nl3 = dot(cw, vec3(0.299, 0.587, 0.114));',
-          '      cw *= mix(' + glf(this.NOON.ink) + ', 1.0, smoothstep(' + glf(this.NOON.inkLo) + ', ' + glf(this.NOON.inkHi) + ', nl3)) * ' + glf(this.NOON.trim) + ';'
-        ].join('\n'),
-        '      c = mix(c, cw, nk);',
+        '      }',
         '    }'
       ].join('\n') : '',
       '  }',
       '  float winNight = eb.r * b.a + eg.g * inv;',
-      '  float winBase = max(eb.b * b.a, eg.a * inv);',
-      '  if (uSunset > 0.001 && hasS < 0.5) {',
+      '  float winBase = max(eb.b * b.a, eg.b * inv);',     // окна обоих слоёв — в em.b (core/prep.js); em.a — карта полудня
+      inside ? '  c *= mix(1.0, ' + glf(this.INSIDE.dusk) + ', uSunset * inr);' : '',     // интерьер на закате: тот же свет, только тусклее
+      '  float sK = ' + sK + ';',
+      '  if (sK > 0.001 && hasS < 0.5) {',
       '    vec3 warm = c * ' + v3(SP.tint) + ';',
       '    vec3 skyTint = mix(' + v3(SP.skyLow) + ', ' + v3(SP.skyHigh) + ', smoothstep(0.10, 0.62, sc.y));',
       '    warm = mix(warm, c * skyTint * 1.02 + skyTint * 0.05, sky * 0.85);',
       '    vec2 gd = (sc - vec2(' + (right ? '1.08' : '-0.08') + ', 0.52)) * vec2(uAspect * 0.9, 1.0);',
       '    warm += ' + v3(SP.glowColor) + ' * exp(-dot(gd, gd) * 5.0) * ' + glf(SP.glowStrength) + ';',
       '    warm += ' + v3(SP.windowColor) + ' * winBase * ' + glf(SP.windowStrength) + ';',
-      '    c = mix(c, warm, uSunset);',
+      '    c = mix(c, warm, sK);',
       '  }',
-      '  if (hasS > 0.5 && uSunMix > 0.001) c = mix(c, texture2D(sb, pb).rgb * b.a + texture2D(sg, pc).rgb * inv, uSunMix);',
+      '  if (hasS > 0.5 && uSunMix > 0.001) c = mix(c, texture2D(sb, pb).rgb * b.a + texture2D(sg, pc).rgb * inv, uSunMix' + (inside && !warmIn ? ' * (1.0 - inr)' : '') + ');',
       // ночной рисунок: земля — в координатах фона, главное здание — в своих; у мягкого края вырезки — сам ночной рисунок (как nightEdge solid e1.62)
       '  vec3 cn = c;',
       '  float nk = uNightMix * hasN;',
@@ -230,16 +179,8 @@ E2.effect({
       '    c = mix(c, dk, uSunsetPost);',
       '  }'
     ].join('\n');
-    var haze = this.NOONV === 'V2' ? [     // V2: марево — воздух дрожит над далью (глубина < 0,55, не небо); сдвиг выборки ≤ 1 px кадра, часы движка
-      '  {',
-      '    float hz = (1.0 - smoothstep(0.18, 0.55, env.r)) * (1.0 - smoothstep(0.3, 0.7, env.g)) * noonK * (1.0 - uSunset) * (1.0 - uNightMix) * uDayK;',
-      '    float ox = (0.6 * sin(uv.y * 420.0 + uNoonT * 5.3) + 0.4 * sin(uv.y * 977.0 - uNoonT * 7.1 + uv.x * 31.0)) * ' + glf(1.0 / FW) + ' * hz;',
-      '    p.x += ox; pc = clamp(p, 0.0, 1.0); pb.x += ox;',
-      '  }'
-    ].join('\n') : '';
     return {
-      uv: haze || undefined,
-      uniforms: ['uniform float uSunset; uniform float uSunMix; uniform float uNightMix; uniform vec2 uNightGS; uniform float uDayK;' + (haze ? ' uniform float uNoonT;' : '')],     // uDayK: 0 — ?off=daylook (проверки G18: «день» = сам рисунок)     // uNightGS: ночь земли и неба 0..1 (для погоды и теней облаков)
+      uniforms: ['uniform float uSunset; uniform float uSunMix; uniform float uNightMix; uniform vec2 uNightGS; uniform float uDayK; uniform float uNoonOn;'],     // uDayK: 0 — ?off=daylook (проверки G18: «день» = сам рисунок)     // uNightGS: ночь земли и неба 0..1 (для погоды и теней облаков)
       funcs: [
         'const vec3 DAY_SKY_TOP = ' + v3(D.skyTop) + ';',
         'const vec3 DAY_SKY_HOR = ' + v3(D.skyHor) + ';',
@@ -266,9 +207,9 @@ E2.effect({
       postUniforms: ['uniform float uSunsetPost;']
     };
   },
-  prepCfg: function (cfg) {   // подготовка картинок ждёт старые имена настроек дня (миниатюры); свет окон — эффект lights (П2), пока постоянные e1.62
+  prepCfg: function (cfg) {   // INSIDE — какие кадры интерьеры (карта нарисованного света, core/prep.js); подготовка картинок ждёт старые имена настроек дня (миниатюры); свет окон — эффект lights (П2), пока постоянные e1.62
     var D = cfg.effects.tod.day;
-    return { DAY: { SKY_TOP: D.skyTop, SKY_HOR: D.skyHor, MIX: D.mix, GREEN_HUE: D.greenHue, GREEN_PULL: D.greenPull, GREEN_SAT: D.greenSat,
+    return { INSIDE: cfg.frames.map(function (f) { return f.kind === 'interior'; }), NOON_MAP: !!cfg.effects.tod.noon && !E2.brk('noon-flat'), DAY: { SKY_TOP: D.skyTop, SKY_HOR: D.skyHor, MIX: D.mix, GREEN_HUE: D.greenHue, GREEN_PULL: D.greenPull, GREEN_SAT: D.greenSat,
       SKY_REF: cfg.frames.map(function (f) { return f.effects.tod.sky.ref; }), SKY_END: cfg.frames.map(function (f) { return f.effects.tod.sky.end; }) } };
   },
   upload: function (G, entry, r) {
@@ -276,8 +217,18 @@ E2.effect({
     var sk = entry.cfg.effects.tod.sky;
     entry.skyRef = [sk.ref, sk.end];
     entry.noonK = entry.cfg.effects.tod.noonK;
-    if (this.NOONV) entry.noonW = this.noonGains(r);
+    entry.noonW = this.noonGains(r);
+    entry.inr = entry.cfg.kind === 'interior' ? 1 : 0;
+    entry.beam = entry.cfg.effects.tod.beam || [0, 0];
     entry.sg = null; entry.sb = null; entry.ng = null; entry.nb = null; entry.nT = null;
+  },
+  NO_RECT: [-9, -9, -9, -9],
+  // прямоугольники кадра, где полдень не кладёт тени от зенита: герои (до 3) и шоу, пока оно идёт на этом кадре
+  heroRects: function (f) {
+    var fe = f.cfg.effects, R = ((fe.actors || {}).list || []).map(function (a) { return a.rect; }).filter(Boolean).slice(0, 3);
+    var sh = E2.fxGet('show');
+    if (sh && sh.run && sh.run.fr === f.idx && fe.show && fe.show.video && fe.show.video.rect) R.push(fe.show.video.rect);
+    return R;
   },
   // ночная картинка несёт в альфе карты погоды кадра (маска снега <кадр>_snow.webp и порядок <кадр>_wx.webp): см. договор в core/gl.js
   states: function (f) { return (f.files.sunset ? [['sunset', f.files.sunset]] : []).concat([['night', f.files.night, f.files.snow ? { alpha: f.files.snow, alpha2: f.files.wx } : null]]); },
@@ -295,7 +246,11 @@ E2.effect({
     gl.uniform1f(U['uHasS' + s], f.sg ? 1 : 0);
     gl.uniform1f(U['uNoonK' + s], f.noonK);
     gl.uniform1f(U['uHasN' + s], this.hasN(f));
-    if (this.NOONV) gl.uniform3f(U['uNoonW' + s], f.noonW[0], f.noonW[1], f.noonW[2]);
+    gl.uniform3f(U['uNoonW' + s], f.noonW[0], f.noonW[1], f.noonW[2]);
+    gl.uniform1f(U['uInr' + s], f.inr);
+    gl.uniform2f(U['uBeam' + s], f.beam[0], f.beam[1]);
+    var R = this.heroRects(f), self = this;
+    [0, 1, 2, 3].forEach(function (k) { var r = R[k] || self.NO_RECT; gl.uniform4f(U['uHr' + k + s], r[0], r[1], r[2], r[3]); });
   },
   // ночной рисунок кадра догрузился позже нажатия «Ночь» — проявляется за 0,6 с, без скачка
   hasN: function (f) { return f.ng ? E2.sstep(0, 600, E2.Clock.now() - f.nT) : 0; },
@@ -331,10 +286,13 @@ E2.effect({
   look: function () { var st = this.state; return E2.off('tod') ? { s: 0, sun: 0, night: 0, gnd: 0, sky: 0 } : st; },
   uniforms: function (gl, U, S) {
     var st = this.look(); gl.uniform1f(U.uSunset, st.s); gl.uniform1f(U.uSunMix, st.sun); gl.uniform1f(U.uNightMix, st.night); gl.uniform2f(U.uNightGS, st.gnd, st.sky); gl.uniform1f(U.uDayK, E2.off('daylook') ? 0 : 1);
-    if (this.NOONV === 'V2') { if (!S.still || this.hazeT === undefined) this.hazeT = (S.t / 1000) % 600; gl.uniform1f(U.uNoonT, this.hazeT); }     // марево стоит в стоп-кадре
+    gl.uniform1f(U.uNoonOn, E2.off('tod') ? 0 : 1);     // e2.0.48: полдень — тон времени суток; __e2.off('tod') (G16, G17, G19: «день того же мига») — без него, иначе тени от зенита попадают в эталон
   },
-  // второй проход нужен только на закате у кадров без закатного рисунка
-  postAmount: function (S) { return (S.fa && S.fa.sg && (!S.fb || S.fb.sg)) ? 0 : this.look().s; },
+  // второй проход нужен только на закате у кадров без закатного рисунка; интерьер — без длинных теней заката
+  postAmount: function (S) {
+    var no = function (f) { return !!f && (!!f.sg || (f.inr === 1 && !E2.brk('inside-warm'))); };
+    return (no(S.fa) && (!S.fb || no(S.fb))) ? 0 : this.look().s;
+  },
   needsPost: function (S) { return this.postAmount(S) > 0.001; },
   postUniforms: function (gl, U, S) { gl.uniform1f(U.uSunsetPost, this.postAmount(S)); }
 });

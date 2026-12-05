@@ -12,7 +12,8 @@
 // состояния): два прогона с одинаковыми шагами дают одинаковые пиксели (гейт G6; дождь e1.62 этого не умел — находка П0).
 // Начало погоды: частица рождается только над верхним краем (или за наветренным краем) и только после нажатия кнопки; густота растёт
 // 2,5 с — середина экрана не «заселяется» из ниоткуда. Конец погоды: новые не рождаются, летящие долетают.
-// Погода у каждого кадра своя (effects.weather кадра): интерьер — без погоды; кадр без маски снега — только снежинки.
+// Погода у каждого кадра своя (effects.weather кадра): интерьер — без осадков, мокрого и снега (e2.0.48: пасмурно снаружи только
+// чуть гасит свет окон — доля tod.INSIDE.oc, кнопки погоды в меню гаснут); кадр без маски снега — только снежинки.
 // Радуга после дождя — рисунок Gemini кадра (rainbow.file), проявляется и тает; кадр без рисунка — без радуги.
 // «Тучи» (e2.0.42, кнопка меню «Небо и воздух», как у e1.62): то же «пасмурно» шейдера, что дают дождь и снег (и тени туч неба, fx/sky.js), без осадков;
 // сила — weather.cloudy.overcast (e1.62: тучи 1 против дождя 0,85 — та же пропорция к дождю e2). Включаются и гаснут за fadeMs; кадр без погоды — без туч.
@@ -29,9 +30,11 @@ E2.effect({
     spans: { rain: { on: null, off: null }, snow: { on: null, off: null } }, rainbowT: null, rainbowA: 0, cloudy: { v0: 0, t0: -1e9, to: 0 }, cloudyOn: false },
   glsl: function (cfg) {
     var W = cfg.effects.weather, glf = E2.glf, v3 = E2.v3;
+    var tod = E2.fxGet('tod'), inside = !!tod && (cfg.effectsOn || []).indexOf('tod') >= 0 && tod.hasInside(cfg);
     return {
       weather: [
         '  if (wx.x + wx.z + wx.w > 0.0) {',
+        inside ? '    wx.x *= mix(1.0, ' + glf(tod.INSIDE.oc) + ', inr);' : '',     // интерьер: пасмурно снаружи — окна тусклее, а не «серое небо в церкви»
         '    float lw = dot(c, vec3(0.299, 0.587, 0.114));',
         '    vec3 oc = mix(c, vec3(lw), ' + glf(W.overcast.gray) + ') * (1.0 - ' + glf(W.overcast.dim) + ' * (1.0 - 0.7 * uNightGS.x));',      // пасмурно: цвета глуше, свет ровнее
         '    oc = mix(oc, ' + v3(W.overcast.sky) + ' * mix(1.0, 0.22, uNightGS.y) * clamp(lw / skyRef.x * 1.05, 0.7, 1.05), sky * 0.85);',     // небо серое
@@ -49,7 +52,7 @@ E2.effect({
         '      c = mix(c, c * vec3(0.96, 0.98, 1.03), wx.w * 0.6);',                                                                            // холодный свет
         '    }',
         '  }'
-      ].join('\n')
+      ].filter(function (l) { return l !== ''; }).join('\n')
     };
   },
   // ---------- файлы ----------
@@ -66,6 +69,7 @@ E2.effect({
   upload: function (G, entry, r) {
     var fw = entry.cfg.effects.weather, interior = E2.brk('wx-interior');     // ?break=wx-interior — погода и там, где её быть не должно
     entry.land = r.land || null;
+    entry.inside = entry.cfg.kind === 'interior';
     entry.wxOn = { rain: fw.rain || interior, snow: fw.snow || interior };
     entry.wxMask = !!entry.cfg.files.snow;
     entry.rainbow = fw.rainbow ? { rect: fw.rainbow.rect, tex: null } : null;
@@ -119,9 +123,14 @@ E2.effect({
     var cl = (on.rain || on.snow) && st.cloudyK ? st.cloudyK * ((W.cloudy && W.cloudy.overcast) || 0) : 0;     // тучи — там, где у кадра есть погода
     return Math.max(on.rain ? (st.rainK || 0) * W.rain.overcast : 0, on.snow ? (st.snowK || 0) * W.snow.overcast : 0, cl);
   },
+  // пасмурно снаружи, 0..1 — как на кадре с погодой (интерьер берёт это для света окон: шейдер гасит до доли INSIDE.oc)
+  outside: function () {
+    var st = this.state, W = this.cfg.effects.weather;
+    return Math.max((st.rainK || 0) * W.rain.overcast, (st.snowK || 0) * W.snow.overcast, (st.cloudyK || 0) * ((W.cloudy && W.cloudy.overcast) || 0));
+  },
   bind: function (gl, U, f, s) {
     var st = this.state, W = this.cfg.effects.weather, on = f.wxOn || { rain: false, snow: false };
-    var oc = this.overcast(f);
+    var oc = f.inside && !on.rain && !on.snow ? this.outside() : this.overcast(f);
     var mask = f.wxMask && f.ng && on.snow ? E2.sstep(0, 1500, E2.Clock.now() - f.nT) : 0;      // маска догрузилась позже — проявляется без скачка
     gl.uniform4f(U['uWx' + s], oc, mask, on.rain ? (st.rainK || 0) * W.rain.wet : 0, mask > 0 ? (st.cover || 0) : 0);
   },

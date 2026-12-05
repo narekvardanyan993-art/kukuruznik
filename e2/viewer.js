@@ -1,7 +1,7 @@
-/* chka.am — движок e2 e2.0.47. СОБРАННЫЙ ФАЙЛ: не править. Исходники — e2/src/, сборка — tools/build_engine.py. */
+/* chka.am — движок e2 e2.0.54. СОБРАННЫЙ ФАЙЛ: не править. Исходники — e2/src/, сборка — tools/build_engine.py. */
 (function () {
 'use strict';
-var E2 = { version: 'e2.0.47', fx: [], effect: function (e) { E2.fx.push(e); return e; } };
+var E2 = { version: 'e2.0.54', fx: [], effect: function (e) { E2.fx.push(e); return e; } };
 window.E2 = E2;
 
 // ===== core/util.js =====
@@ -690,6 +690,7 @@ E2.UI = {
       skyAir: { hy: 'Երկինք և օդ', ru: 'Небо и воздух', en: 'Sky and air' }, together: { hy: 'կարելի է միասին', ru: 'можно вместе', en: 'combine' },
       wxCloudy: { hy: 'Ամպեր', ru: 'Тучи', en: 'Clouds' }, wind: { hy: 'Քամի', ru: 'Ветер', en: 'Wind' },
       nightNA: { hy: 'Գիշերը ամպերը չեն երևում', ru: 'Ночью туч не видно', en: 'Clouds are not visible at night' },
+      insideNA: { hy: 'Ներսում եղանակ չկա', ru: 'Внутри погоды нет', en: 'No weather indoors' },     // e2.0.48: кадр-интерьер; hy — вычитать
       wxN_clear: { hy: 'Պարզ', ru: 'Ясно', en: 'Clear' }, wxN_breezy: { hy: 'Քամոտ', ru: 'Ветрено', en: 'Breezy' }, wxN_gale: { hy: 'Փոթորիկ', ru: 'Буря', en: 'Gale' },
       wxN_overcast: { hy: 'Ամպամած', ru: 'Пасмурно', en: 'Overcast' }, wxN_rain: { hy: 'Անձրև', ru: 'Дождь', en: 'Rain' },
       wxN_snow: { hy: 'Ձյուն է գալիս', ru: 'Снегопад', en: 'Snowfall' }, wxN_rainbow: { hy: 'Ծիածան', ru: 'Радуга', en: 'Rainbow' }
@@ -1056,7 +1057,19 @@ E2.UI = {
       return ['clear', 'breezy', 'gale'][windIdx];
     }
     var wxNameNow = '';
-    function showWxName() { var n = tx('wxN_' + wxLabel()); if (n !== wxNameNow) { wxNameNow = n; $('wxName').textContent = n; } }
+    function showWxName() { var n = inside ? tx('insideNA') : tx('wxN_' + wxLabel()); if (n !== wxNameNow) { wxNameNow = n; $('wxName').textContent = n; } }
+    // интерьер (kind: interior, e2.0.48): внутри нет ни осадков, ни туч, ни ветра — кнопки погоды гаснут, как «Тучи» ночью, под ними «Внутри погоды нет».
+    // Выбранная погода не сбрасывается: она идёт снаружи (окна тусклее) и вернётся на следующем кадре. ?break=inside-menu — кнопки остаются живыми.
+    var inside = false;
+    function insideNow(fr) {
+      var f = cfg.frames[fr], v = !!f && f.kind === 'interior' && !E2.brk('inside-menu');
+      if (v === inside) return; inside = v;
+      html.setAttribute('data-inside', v ? '1' : '0');
+      each('[data-wx], [data-wxoff]', function (b) { b.disabled = v; b.title = v ? tx('insideNA') : ''; });
+      windBtn.disabled = v; windBtn.title = v ? tx('insideNA') : '';
+      lastNightBtn = null; skyNight();
+      showWxName();
+    }
     function markSky() {
       var c = !!(wx && wx.state && wx.state.cloudyOn);
       skyBtn.classList.toggle('on', c); skyBtn.setAttribute('aria-pressed', c ? 'true' : 'false');
@@ -1071,7 +1084,7 @@ E2.UI = {
     function skyNight() {     // ночью тучи не видны (e1.62): кнопка гаснет, включённые тучи уходят
       var nt = !!(tod && tod.state && tod.state.name === 'night');
       if (nt === lastNightBtn) return; lastNightBtn = nt;
-      skyBtn.disabled = nt; skyBtn.title = nt ? tx('nightNA') : '';
+      skyBtn.disabled = nt || inside; skyBtn.title = inside ? tx('insideNA') : (nt ? tx('nightNA') : '');
       if (nt && wx && wx.state && wx.state.cloudyOn) { wx.cloud(false); markSky(); }
     }
     if (E2.brk('bar-cover')) { var bar = $('bar'); if (bar) bar.style.bottom = '17%'; }   // красный случай G7: кнопки поверх героя (как плашка поверх старика 09.11)
@@ -1172,7 +1185,7 @@ E2.UI = {
       if (fr !== lastFr) { lastFr = fr; each('#thumbs button', function (b, i) { b.classList.toggle('on', i === fr); }); }
       if (wx && wx.state && wx.state.kind !== lastWx) { lastWx = wx.state.kind; markWx(lastWx); }
       if (tod && tod.state && tod.state.name !== lastTod) { lastTod = tod.state.name; markTod(lastTod); }
-      skyNight(); showWxName();
+      insideNow(fr); skyNight(); showWxName();
       if (show) each('[data-show]', function (b) { var d = !show.has(fr) && !show.run; if (b.disabled !== d) b.disabled = d; });
       if (orig) each('[data-orig]', function (b) { var d = !orig.has(fr) || sh; if (b.disabled !== d) b.disabled = d; });
       if (st === 'all' && !thumbsSet) fillThumbs();
@@ -1310,99 +1323,68 @@ E2.effect({
   name: 'tod',
   low: 'on',
   frameSamplers: ['em', 'sg', 'sb', 'ng', 'nb'],     // окна (маски), закат: земля и вся картинка, ночь: земля и вся картинка
-  // ?noon=V1..V4 — варианты полудня на выбор Нарека (e2.0.40, отзыв 02.12: «полдень тупо оранжевый»); без параметра — полдень e2.0.25 побайтно.
-  // Причина оранжевого: сами дневные рисунки Gemini — «золотой час» (41–72 % цветных точек в тоне 15–50°, R−B +0,07…+0,19),
-  // а полдень e2.0.25 их почти не трогает (wb 0,97/1,03, sat 1 — с e1.48 после «белой плёнки»). Варианты: noonW — серый мир
-  // освещённых точек кадра (во сколько раз поднять каналы, чтобы свет стал белым), считается при загрузке кадра (upload).
-  NOONV: /^V[1-4]$/.test(E2.query('noon') || '') ? E2.query('noon') : null,
-  frameUniforms: [['vec2', 'skyRef'], ['float', 'hasS'], ['float', 'noonK'], ['float', 'hasN']].concat(/^V[1-4]$/.test(E2.query('noon') || '') ? [['vec3', 'noonW']] : []),
+  // Полдень = «тени от зенита» (вариант V4 из 53-noon-variants, решение Нарека 05.12; e2.0.48). Остальные варианты (V1–V3) и полдень e2.0.25 убраны.
+  // Причина «оранжевого» полудня — сами дневные рисунки Gemini («золотой час»: 41–72 % цветных точек в тоне 15–50°), поэтому: свет — к белому
+  // (noonW — серый мир освещённых точек кадра, доля noon.wb), солнце над головой — короткая холодная тень прямо ПОД тем, что нависает
+  // (по глубине и слою здания — форма тени из уже нарисованного), нарисованная светотень резче. Пасмурно (тучи, дождь, снег) — солнца нет:
+  // тени от зенита гаснут вместе с пасмурностью (wx.x погоды), баланс белого остаётся.
+  // Интерьер (kind: interior, docs/STANOK.md §2.5): ни закатной окраски, ни теней от зенита; время суток читается по свету рисунка —
+  // полдень поднимает яркость там, где свет уже нарисован (пятна на полу и стенах), и по маске окон рисунка (<кадр>_win2.webp, em.a)
+  // со сдвигом beam (свет от окна ложится ниже и вбок); закат — тот же дневной свет, только тусклее; ночь — ночной рисунок (свечи, лампы).
+  // ?break=noon-flat — полдень без теней и туши, ×1,05 (красный случай G18); ?break=inside-warm — интерьер красится закатом (красный случай G7).
+  frameUniforms: [['vec2', 'skyRef'], ['float', 'hasS'], ['float', 'noonK'], ['float', 'hasN'], ['vec3', 'noonW'], ['float', 'inr'], ['vec2', 'beam'], ['vec4', 'hr0'], ['vec4', 'hr1'], ['vec4', 'hr2'], ['vec4', 'hr3']],
   P: { day: 0, sunset: 1, night: 2.1667 },
-  // тушь полудня (e2.0.25): тёмное (яркость < inkLo) ×ink, к inkHi — без изменений; trim — общий множитель (снимает noon.bright 1,04)
-  NOON: { ink: 0.72, inkLo: 0.22, inkHi: 0.58, trim: 0.96 },
-  // доля поправки баланса белого (1 — свет кадра в чистый белый) по вариантам
-  NOON_WB: { V1: 0.9, V2: 0.6, V3: 0.75, V4: 0.85 },
-  // кусок шейдера варианта: на входе c (дневной цвет), nl (яркость), на выходе cw; внутри if (nk > 0.001)
-  noonVariant: function (V, cfg) {
-    var glf = E2.glf, FW = cfg.look.frameSize[0], FH = cfg.look.frameSize[1], EH = (FH + 1) >> 1;
-    var wb = [
-      '      vec3 cw = c * mix(vec3(1.0), noonW, ' + glf(this.NOON_WB[V]) + ');',
+  // интерьер: light — подъём света в нарисованных пятнах и под окнами (множитель 1 + light, с плечом — без выбивания), shade — остальное в полдень,
+  // dusk — яркость на закате (без тёплого тона), oc — доля пасмурности снаружи, которая доходит внутрь (окна тусклее)
+  INSIDE: { light: 0.35, shade: 0.9, dusk: 0.8, oc: 0.35 },
+  hasInside: function (cfg) { return cfg.frames.some(function (f) { return f.kind === 'interior'; }); },
+  hasWx: function (cfg) { return (cfg.effectsOn || []).indexOf('weather') >= 0; },
+  // полдень снаружи: на входе c (дневной цвет), на выходе cw; внутри if (nk > 0.001)
+  noonOut: function (cfg) {
+    var glf = E2.glf, FW = cfg.look.frameSize[0], FH = cfg.look.frameSize[1], flat = E2.brk('noon-flat');
+    return [
+      '      float nl = dot(c, vec3(0.299, 0.587, 0.114));',
+      '      vec3 cw = c * mix(vec3(1.0), noonW, ' + glf(cfg.effects.tod.noon.wb) + ');',
       '      cw *= nl / max(dot(cw, vec3(0.299, 0.587, 0.114)), 0.001);',
-      '      float nsw = smoothstep(0.35, 0.85, sky) * smoothstep(0.55, 0.85, rel) * (1.0 - smoothstep(skyRef.y - 0.03, skyRef.y + 0.01, uv.y));'
-    ];
-    var L = '      float L = dot(cw, vec3(0.299, 0.587, 0.114));';
-    var body = {
-      // V1 «белое солнце»: свет — белый (баланс почти полный), в ярком цвет выгорает (насыщенность ×0,55 к белому), светлое чуть светлее,
-      // тени глубже (×0,8), небо — чистое голубое по всей полосе. Подход: цвет света.
-      V1: [
-        L,
-        '      vec3 h1 = rgb2hsv(clamp(cw, 0.0, 1.0));',
-        '      h1.y *= 1.0 - 0.45 * smoothstep(0.50, 0.90, h1.z);',
-        '      cw = hsv2rgb(h1);',
-        '      float L1 = dot(cw, vec3(0.299, 0.587, 0.114));',
-        '      float Lt = L1 + 0.10 * smoothstep(0.55, 0.95, L1) * (1.0 - L1);',
-        '      Lt *= mix(0.80, 1.0, smoothstep(0.12, 0.50, L1));',
-        '      cw *= Lt / max(L1, 0.001);',
-        '      cw = mix(cw, skyCol * clamp(rel, 0.0, 1.06), nsw);'
-      ],
-      // V2 «жар и марево»: баланс наполовину, цвет выгорает весь (×0,7), даль тонет в светлой дымке (по глубине), светлое — блик к белому,
-      // в дали дрожит воздух (крючок uv: сдвиг выборки ≤ 1 px по часам движка). Подход: воздух и атмосфера.
-      V2: [
-        L,
-        '      vec3 h2 = rgb2hsv(clamp(cw, 0.0, 1.0));',
-        '      h2.y *= 0.70;',
-        '      cw = hsv2rgb(h2);',
-        '      float far = (1.0 - smoothstep(0.18, 0.55, env.r)) * (1.0 - sky);',
-        '      cw = mix(cw, vec3(0.94, 0.94, 0.92), far * 0.22);',
-        '      float L2 = dot(cw, vec3(0.299, 0.587, 0.114));',
-        '      cw = mix(cw, vec3(1.0), 0.35 * smoothstep(0.72, 0.97, L2));',
-        '      cw *= mix(0.86, 1.0, smoothstep(0.10, 0.45, L2));',
-        '      cw = mix(cw, mix(skyCol, vec3(0.93, 0.95, 0.97), smoothstep(0.0, skyRef.y + 0.001, uv.y) * 0.6) * clamp(rel, 0.0, 1.06), nsw);'
-      ],
-      // V3 «холодная светотень»: тени берут холодный свет неба (синеют), свет — нейтральный, кривая контраста (S), оранжевое ×0,65,
-      // небо — густая синева у зенита. Подход: светотень и контраст.
-      V3: [
-        L,
-        '      vec3 h3 = rgb2hsv(clamp(cw, 0.0, 1.0));',
-        '      h3.y *= 1.0 - 0.35 * smoothstep(0.0, 0.03, h3.x) * (1.0 - smoothstep(0.13, 0.18, h3.x));',
-        '      cw = hsv2rgb(h3);',
-        '      float L3 = dot(cw, vec3(0.299, 0.587, 0.114));',
-        '      float Ls = clamp(mix(L3, L3 * L3 * (3.0 - 2.0 * L3), 0.45), 0.0, 1.0);',
-        '      cw *= Ls / max(L3, 0.001);',
-        '      cw *= mix(vec3(0.86, 0.94, 1.10), vec3(1.0), smoothstep(0.18, 0.55, Ls));',
-        '      vec3 skyDeep = mix(mix(vec3(0.44, 0.66, 0.93), skyCol, 0.25), skyCol, smoothstep(0.0, skyRef.y + 0.001, uv.y));',
-        '      cw = mix(cw, skyDeep * clamp(rel, 0.0, 1.06), nsw);'
-      ],
-      // V4 «тени от зенита»: солнце над головой — короткая тень прямо ПОД тем, что нависает (карниз, крона, низ здания на земле):
-      // точка в тени, если выше неё (до 12 px кадра) карта глубины ближе к нам или стоит слой здания; тень холодная и плотная.
-      // Свет — нейтральный, контраст чуть выше. Подход: форма тени по уже нарисованному (глубина), а не цвет.
-      V4: [
-        L,
-        '      float shd = 0.0;',
-        '      for (int i = 1; i <= 6; i++) {',
-        '        float fi = float(i);',
-        '        float dU = envT(depth, atl, p - vec2(0.0, fi * 2.0 / ' + EH.toFixed(1) + ')).r;',
-        '        shd = max(shd, smoothstep(0.008, 0.045, dU - env.r) * (1.0 - fi / 8.0));',
-        '        float bU = texture2D(bld, pb - vec2(0.0, fi * 2.5 / ' + FH.toFixed(1) + ')).a;',
-        '        shd = max(shd, max(bU - b.a, 0.0) * (1.0 - fi / 7.0));',
-        '      }',
-        '      shd *= (1.0 - smoothstep(0.2, 0.6, sky));',
-        // нарисованная светотень резче: место темнее своей округи (22 px кадра) — ещё темнее и холоднее; светлое не трогается (без ореолов у штриха)
-        '      float la = 0.0, lw = 0.0;',
-        '      for (int j = 0; j < 4; j++) {',
-        '        vec2 o = vec2(j == 0 ? 22.0 : (j == 1 ? -22.0 : 0.0), j == 2 ? 22.0 : (j == 3 ? -22.0 : 0.0)) / vec2(' + FW.toFixed(1) + ', ' + FH.toFixed(1) + ');',
-        '        vec4 bb = texture2D(bld, pb + o);',
-        '        float ws = 1.0 - smoothstep(0.2, 0.6, envT(depth, atl, p + o).g * (1.0 - bb.a));',     // небо в округу не берётся — без каймы по силуэту
-        '        la += dot(bb.rgb + bgT(bg, atl, clamp(pc + o, 0.0, 1.0)).rgb * (1.0 - bb.a), vec3(0.299, 0.587, 0.114)) * ws; lw += ws;',
-        '      }',
-        '      la = lw > 0.5 ? la / lw : L;',
-        '      float dl = clamp((L - la) * 1.4, -0.25, 0.0) * (1.0 - smoothstep(0.3, 0.7, sky));',
-        '      shd = max(shd, smoothstep(0.02, 0.15, -dl) * 0.8);',
-        '      cw *= max(0.0, 1.0 + dl);',
-        '      cw = mix(cw, cw * vec3(0.66, 0.70, 0.82), shd * 0.7);',
-        '      cw = mix(cw, skyCol * clamp(rel, 0.0, 1.06), nsw);'
-      ]
-    }[V];
-    return wb.concat(body).join('\n');
+      '      float nsw = smoothstep(0.35, 0.85, sky) * smoothstep(0.55, 0.85, rel) * (1.0 - smoothstep(skyRef.y - 0.03, skyRef.y + 0.01, uv.y));',
+      '      float sunK = ' + (this.hasWx(cfg) ? '1.0 - clamp(wx.x * 1.25, 0.0, 1.0)' : '1.0') + ';',     // пасмурно — солнца нет, теней от зенита тоже
+      flat ? '      cw *= 1.05;' : [
+        // карта полудня снята с рисунка: где герой или шоу двигаются (ролик в слое здания), тени рисунка уже не на месте —
+        // в прямоугольниках героев (и шоу, пока идёт) с запасом 24 px только свет к белому
+        '      vec2 hm = vec2(' + glf(24 / FW) + ', ' + glf(24 / FH) + ');',
+        '      float hk = 0.0;',
+        '      hk = max(hk, (1.0 - smoothstep(0.0, hm.x, max(hr0.x - uv.x, uv.x - hr0.z))) * (1.0 - smoothstep(0.0, hm.y, max(hr0.y - uv.y, uv.y - hr0.w))));',
+        '      hk = max(hk, (1.0 - smoothstep(0.0, hm.x, max(hr1.x - uv.x, uv.x - hr1.z))) * (1.0 - smoothstep(0.0, hm.y, max(hr1.y - uv.y, uv.y - hr1.w))));',
+        '      hk = max(hk, (1.0 - smoothstep(0.0, hm.x, max(hr2.x - uv.x, uv.x - hr2.z))) * (1.0 - smoothstep(0.0, hm.y, max(hr2.y - uv.y, uv.y - hr2.w))));',
+        '      hk = max(hk, (1.0 - smoothstep(0.0, hm.x, max(hr3.x - uv.x, uv.x - hr3.z))) * (1.0 - smoothstep(0.0, hm.y, max(hr3.y - uv.y, uv.y - hr3.w))));',
+        '      sunK *= 1.0 - hk;',
+        // карта полудня (core/prep.js noonMap, em.a): тень от зенита и нарисованная светотень — темнее и холоднее
+        '      float t = mix(eg.a, eb.a, b.a) * sunK;',
+        '      cw *= 1.0 - 0.2 * t;',
+        '      cw = mix(cw, cw * vec3(0.66, 0.70, 0.82), t * 0.7);'
+      ].join('\n'),
+      '      cw = mix(cw, skyCol * clamp(rel, 0.0, 1.06), nsw);'
+    ].join('\n');
+  },
+  // полдень внутри: свет из окон рисунка — яркость, не фигуры. key — где свет: нарисованные светлые пятна (карта em.b считается
+  // при подготовке кадра: размытая яркость против округи, штрих не в счёт) и маска окон em.a, сдвинутая на beam (пол и стена под окном)
+  noonIn: function (cfg) {
+    var glf = E2.glf, I = this.INSIDE;
+    return [
+      '      float key = eg.b;',     // карта нарисованного света (core/prep.js insideLight): пятна на полу и стенах
+      '      float wb = 0.0;',     // окна рисунка (em.a): свет ложится от окна на beam — сумма проб вдоль луча, ближние сильнее
+      '      for (int i = 0; i <= 6; i++) {',
+      '        float fi = float(i) / 6.0;',
+      '        wb = max(wb, texture2D(em, clamp(pc + beam * fi, 0.0, 1.0)).a * (1.0 - 0.5 * fi));',
+      '      }',
+      '      key = max(key, wb)' + (this.hasWx(cfg) ? ' * (1.0 - clamp(wx.x * 1.25, 0.0, 1.0))' : '') + ';',     // пасмурно снаружи — пятен света нет
+      // множителем, а не подъёмом к белому: штрих внутри пятна остаётся штрихом (G18 «мыло»); тёмный штрих — глубже (тушь, как у полудня снаружи);
+      // светлое мягко упирается в 0,99 (плечо от 0,85) — без выбитого белого
+      '      float L0 = dot(c, vec3(0.299, 0.587, 0.114));',
+      '      vec3 cw = c * mix(' + glf(I.shade) + ', ' + glf(1 + I.light) + ', key) * mix(0.84, 1.0, smoothstep(0.18, 0.5, L0));',
+      '      float Lc = dot(cw, vec3(0.299, 0.587, 0.114));',
+      '      if (Lc > 0.85) cw *= (0.85 + (Lc - 0.85) / (1.0 + (Lc - 0.85) / 0.14)) / Lc;'
+    ].join('\n');
   },
   // серый мир освещённых точек кадра (земля + слой здания): множители каналов, при которых средний свет — белый
   noonGains: function (r) {
@@ -1421,7 +1403,8 @@ E2.effect({
   glsl: function (cfg) {
     var T = cfg.effects.tod, D = T.day, N = T.noon, SP = T.sunsetProc, SH = T.sunsetShade, glf = E2.glf, v3 = E2.v3;
     var FW = cfg.look.frameSize[0], FH = cfg.look.frameSize[1], EW = (FW + 1) >> 1, EH = (FH + 1) >> 1;
-    var right = cfg.look.sunSide !== 'left';
+    var right = cfg.look.sunSide !== 'left', inside = this.hasInside(cfg), warmIn = E2.brk('inside-warm');
+    var sK = inside && !warmIn ? 'uSunset * (1.0 - inr)' : 'uSunset';     // интерьер: закатной окраски нет
     var tod = [
       '  vec4 eg = texture2D(em, pc);',
       '  vec4 eb = texture2D(em, pb);',
@@ -1454,51 +1437,30 @@ E2.effect({
       '    hv.y = clamp(hv.y * (1.0 + gw * (GREEN_SAT - 1.0)) + gw * 0.05, 0.0, 1.0);',
       '    c = mix(c, hsv2rgb(hv), step(0.001, gw));',
       '    c = mix(cOrig, c, DAY_MIX * uDayK);',
-      N && this.NOONV ? [
-        '    float nk = noonK * (1.0 - uSunset) * uDayK;',
+      N ? [
+        '    float nk = noonK * (1.0 - uSunset) * uDayK * uNoonOn;',
         '    if (nk > 0.001) {',
-        '      float nl = dot(c, vec3(0.299, 0.587, 0.114));',
-        this.noonVariant(this.NOONV, cfg),
+        inside ? '      if (inr > 0.5) {\n' + this.noonIn(cfg) + '\n      c = mix(c, clamp(cw, 0.0, 1.0), nk);\n      } else {' : '      {',
+        this.noonOut(cfg),
         '      c = mix(c, clamp(cw, 0.0, 1.0), nk);',
-        '    }'
-      ].join('\n') : N ? [
-        '    float nk = noonK * (1.0 - uSunset) * uDayK;',
-        '    if (nk > 0.001) {',
-        '      float nl = dot(c, vec3(0.299, 0.587, 0.114));',
-        '      vec3 cw = c * ' + v3(N.wb) + ';',
-        '      cw *= nl / max(dot(cw, vec3(0.299, 0.587, 0.114)), 0.001);',
-        '      vec3 nh = rgb2hsv(clamp(cw, 0.0, 1.0));',
-        '      nh.y *= 1.0 - ' + glf(1 - N.sat) + ' * smoothstep(0.0, 0.025, nh.x) * (1.0 - smoothstep(0.12, 0.17, nh.x));',
-        '      cw = hsv2rgb(nh);',
-        '      float nl2 = dot(cw, vec3(0.299, 0.587, 0.114));',
-        '      cw += ' + glf(N.lift) + ' * (1.0 - cw) * smoothstep(0.10, 0.28, nl2) * (1.0 - smoothstep(0.45, 0.80, nl2));',
-        '      cw = clamp(cw * ' + glf(N.bright) + ', 0.0, 1.0);',
-        '      float nsw = smoothstep(0.35, 0.85, sky) * smoothstep(0.55, 0.85, rel) * (1.0 - smoothstep(skyRef.y - 0.03, skyRef.y + 0.01, uv.y)) * ' + glf(N.sky) + ';',
-        '      cw = mix(cw, skyCol * clamp(rel, 0.0, 1.06), nsw);',
-        // тушь полудня (e2.0.25, отзыв Нарека 20.11 на e2.0.23: «полдень слишком ярко и размазано, глаз режет; тон — как у других времён»):
-        // закат кладёт поверх рисунка углубление тёмного (второй проход, sunsetShade.dark), ночь — свой рисунок; день оставался голой светлой
-        // акварелью ×1,04 — рядом с ними бледно и «мыльно». Теперь полдень тоже углубляет штрих (тёмное ×ink, плавно по яркости) и не светлее
-        // рисунка (trim снимает подъём bright). ?break=noon-old — день e2.0.23 (красный случай G18).
-        E2.brk('noon-old') ? '' : [
-          '      float nl3 = dot(cw, vec3(0.299, 0.587, 0.114));',
-          '      cw *= mix(' + glf(this.NOON.ink) + ', 1.0, smoothstep(' + glf(this.NOON.inkLo) + ', ' + glf(this.NOON.inkHi) + ', nl3)) * ' + glf(this.NOON.trim) + ';'
-        ].join('\n'),
-        '      c = mix(c, cw, nk);',
+        '      }',
         '    }'
       ].join('\n') : '',
       '  }',
       '  float winNight = eb.r * b.a + eg.g * inv;',
-      '  float winBase = max(eb.b * b.a, eg.a * inv);',
-      '  if (uSunset > 0.001 && hasS < 0.5) {',
+      '  float winBase = max(eb.b * b.a, eg.b * inv);',     // окна обоих слоёв — в em.b (core/prep.js); em.a — карта полудня
+      inside ? '  c *= mix(1.0, ' + glf(this.INSIDE.dusk) + ', uSunset * inr);' : '',     // интерьер на закате: тот же свет, только тусклее
+      '  float sK = ' + sK + ';',
+      '  if (sK > 0.001 && hasS < 0.5) {',
       '    vec3 warm = c * ' + v3(SP.tint) + ';',
       '    vec3 skyTint = mix(' + v3(SP.skyLow) + ', ' + v3(SP.skyHigh) + ', smoothstep(0.10, 0.62, sc.y));',
       '    warm = mix(warm, c * skyTint * 1.02 + skyTint * 0.05, sky * 0.85);',
       '    vec2 gd = (sc - vec2(' + (right ? '1.08' : '-0.08') + ', 0.52)) * vec2(uAspect * 0.9, 1.0);',
       '    warm += ' + v3(SP.glowColor) + ' * exp(-dot(gd, gd) * 5.0) * ' + glf(SP.glowStrength) + ';',
       '    warm += ' + v3(SP.windowColor) + ' * winBase * ' + glf(SP.windowStrength) + ';',
-      '    c = mix(c, warm, uSunset);',
+      '    c = mix(c, warm, sK);',
       '  }',
-      '  if (hasS > 0.5 && uSunMix > 0.001) c = mix(c, texture2D(sb, pb).rgb * b.a + texture2D(sg, pc).rgb * inv, uSunMix);',
+      '  if (hasS > 0.5 && uSunMix > 0.001) c = mix(c, texture2D(sb, pb).rgb * b.a + texture2D(sg, pc).rgb * inv, uSunMix' + (inside && !warmIn ? ' * (1.0 - inr)' : '') + ');',
       // ночной рисунок: земля — в координатах фона, главное здание — в своих; у мягкого края вырезки — сам ночной рисунок (как nightEdge solid e1.62)
       '  vec3 cn = c;',
       '  float nk = uNightMix * hasN;',
@@ -1531,16 +1493,8 @@ E2.effect({
       '    c = mix(c, dk, uSunsetPost);',
       '  }'
     ].join('\n');
-    var haze = this.NOONV === 'V2' ? [     // V2: марево — воздух дрожит над далью (глубина < 0,55, не небо); сдвиг выборки ≤ 1 px кадра, часы движка
-      '  {',
-      '    float hz = (1.0 - smoothstep(0.18, 0.55, env.r)) * (1.0 - smoothstep(0.3, 0.7, env.g)) * noonK * (1.0 - uSunset) * (1.0 - uNightMix) * uDayK;',
-      '    float ox = (0.6 * sin(uv.y * 420.0 + uNoonT * 5.3) + 0.4 * sin(uv.y * 977.0 - uNoonT * 7.1 + uv.x * 31.0)) * ' + glf(1.0 / FW) + ' * hz;',
-      '    p.x += ox; pc = clamp(p, 0.0, 1.0); pb.x += ox;',
-      '  }'
-    ].join('\n') : '';
     return {
-      uv: haze || undefined,
-      uniforms: ['uniform float uSunset; uniform float uSunMix; uniform float uNightMix; uniform vec2 uNightGS; uniform float uDayK;' + (haze ? ' uniform float uNoonT;' : '')],     // uDayK: 0 — ?off=daylook (проверки G18: «день» = сам рисунок)     // uNightGS: ночь земли и неба 0..1 (для погоды и теней облаков)
+      uniforms: ['uniform float uSunset; uniform float uSunMix; uniform float uNightMix; uniform vec2 uNightGS; uniform float uDayK; uniform float uNoonOn;'],     // uDayK: 0 — ?off=daylook (проверки G18: «день» = сам рисунок)     // uNightGS: ночь земли и неба 0..1 (для погоды и теней облаков)
       funcs: [
         'const vec3 DAY_SKY_TOP = ' + v3(D.skyTop) + ';',
         'const vec3 DAY_SKY_HOR = ' + v3(D.skyHor) + ';',
@@ -1567,9 +1521,9 @@ E2.effect({
       postUniforms: ['uniform float uSunsetPost;']
     };
   },
-  prepCfg: function (cfg) {   // подготовка картинок ждёт старые имена настроек дня (миниатюры); свет окон — эффект lights (П2), пока постоянные e1.62
+  prepCfg: function (cfg) {   // INSIDE — какие кадры интерьеры (карта нарисованного света, core/prep.js); подготовка картинок ждёт старые имена настроек дня (миниатюры); свет окон — эффект lights (П2), пока постоянные e1.62
     var D = cfg.effects.tod.day;
-    return { DAY: { SKY_TOP: D.skyTop, SKY_HOR: D.skyHor, MIX: D.mix, GREEN_HUE: D.greenHue, GREEN_PULL: D.greenPull, GREEN_SAT: D.greenSat,
+    return { INSIDE: cfg.frames.map(function (f) { return f.kind === 'interior'; }), NOON_MAP: !!cfg.effects.tod.noon && !E2.brk('noon-flat'), DAY: { SKY_TOP: D.skyTop, SKY_HOR: D.skyHor, MIX: D.mix, GREEN_HUE: D.greenHue, GREEN_PULL: D.greenPull, GREEN_SAT: D.greenSat,
       SKY_REF: cfg.frames.map(function (f) { return f.effects.tod.sky.ref; }), SKY_END: cfg.frames.map(function (f) { return f.effects.tod.sky.end; }) } };
   },
   upload: function (G, entry, r) {
@@ -1577,8 +1531,18 @@ E2.effect({
     var sk = entry.cfg.effects.tod.sky;
     entry.skyRef = [sk.ref, sk.end];
     entry.noonK = entry.cfg.effects.tod.noonK;
-    if (this.NOONV) entry.noonW = this.noonGains(r);
+    entry.noonW = this.noonGains(r);
+    entry.inr = entry.cfg.kind === 'interior' ? 1 : 0;
+    entry.beam = entry.cfg.effects.tod.beam || [0, 0];
     entry.sg = null; entry.sb = null; entry.ng = null; entry.nb = null; entry.nT = null;
+  },
+  NO_RECT: [-9, -9, -9, -9],
+  // прямоугольники кадра, где полдень не кладёт тени от зенита: герои (до 3) и шоу, пока оно идёт на этом кадре
+  heroRects: function (f) {
+    var fe = f.cfg.effects, R = ((fe.actors || {}).list || []).map(function (a) { return a.rect; }).filter(Boolean).slice(0, 3);
+    var sh = E2.fxGet('show');
+    if (sh && sh.run && sh.run.fr === f.idx && fe.show && fe.show.video && fe.show.video.rect) R.push(fe.show.video.rect);
+    return R;
   },
   // ночная картинка несёт в альфе карты погоды кадра (маска снега <кадр>_snow.webp и порядок <кадр>_wx.webp): см. договор в core/gl.js
   states: function (f) { return (f.files.sunset ? [['sunset', f.files.sunset]] : []).concat([['night', f.files.night, f.files.snow ? { alpha: f.files.snow, alpha2: f.files.wx } : null]]); },
@@ -1596,7 +1560,11 @@ E2.effect({
     gl.uniform1f(U['uHasS' + s], f.sg ? 1 : 0);
     gl.uniform1f(U['uNoonK' + s], f.noonK);
     gl.uniform1f(U['uHasN' + s], this.hasN(f));
-    if (this.NOONV) gl.uniform3f(U['uNoonW' + s], f.noonW[0], f.noonW[1], f.noonW[2]);
+    gl.uniform3f(U['uNoonW' + s], f.noonW[0], f.noonW[1], f.noonW[2]);
+    gl.uniform1f(U['uInr' + s], f.inr);
+    gl.uniform2f(U['uBeam' + s], f.beam[0], f.beam[1]);
+    var R = this.heroRects(f), self = this;
+    [0, 1, 2, 3].forEach(function (k) { var r = R[k] || self.NO_RECT; gl.uniform4f(U['uHr' + k + s], r[0], r[1], r[2], r[3]); });
   },
   // ночной рисунок кадра догрузился позже нажатия «Ночь» — проявляется за 0,6 с, без скачка
   hasN: function (f) { return f.ng ? E2.sstep(0, 600, E2.Clock.now() - f.nT) : 0; },
@@ -1632,10 +1600,13 @@ E2.effect({
   look: function () { var st = this.state; return E2.off('tod') ? { s: 0, sun: 0, night: 0, gnd: 0, sky: 0 } : st; },
   uniforms: function (gl, U, S) {
     var st = this.look(); gl.uniform1f(U.uSunset, st.s); gl.uniform1f(U.uSunMix, st.sun); gl.uniform1f(U.uNightMix, st.night); gl.uniform2f(U.uNightGS, st.gnd, st.sky); gl.uniform1f(U.uDayK, E2.off('daylook') ? 0 : 1);
-    if (this.NOONV === 'V2') { if (!S.still || this.hazeT === undefined) this.hazeT = (S.t / 1000) % 600; gl.uniform1f(U.uNoonT, this.hazeT); }     // марево стоит в стоп-кадре
+    gl.uniform1f(U.uNoonOn, E2.off('tod') ? 0 : 1);     // e2.0.48: полдень — тон времени суток; __e2.off('tod') (G16, G17, G19: «день того же мига») — без него, иначе тени от зенита попадают в эталон
   },
-  // второй проход нужен только на закате у кадров без закатного рисунка
-  postAmount: function (S) { return (S.fa && S.fa.sg && (!S.fb || S.fb.sg)) ? 0 : this.look().s; },
+  // второй проход нужен только на закате у кадров без закатного рисунка; интерьер — без длинных теней заката
+  postAmount: function (S) {
+    var no = function (f) { return !!f && (!!f.sg || (f.inr === 1 && !E2.brk('inside-warm'))); };
+    return (no(S.fa) && (!S.fb || no(S.fb))) ? 0 : this.look().s;
+  },
   needsPost: function (S) { return this.postAmount(S) > 0.001; },
   postUniforms: function (gl, U, S) { gl.uniform1f(U.uSunsetPost, this.postAmount(S)); }
 });
@@ -1879,7 +1850,8 @@ E2.effect({
 // состояния): два прогона с одинаковыми шагами дают одинаковые пиксели (гейт G6; дождь e1.62 этого не умел — находка П0).
 // Начало погоды: частица рождается только над верхним краем (или за наветренным краем) и только после нажатия кнопки; густота растёт
 // 2,5 с — середина экрана не «заселяется» из ниоткуда. Конец погоды: новые не рождаются, летящие долетают.
-// Погода у каждого кадра своя (effects.weather кадра): интерьер — без погоды; кадр без маски снега — только снежинки.
+// Погода у каждого кадра своя (effects.weather кадра): интерьер — без осадков, мокрого и снега (e2.0.48: пасмурно снаружи только
+// чуть гасит свет окон — доля tod.INSIDE.oc, кнопки погоды в меню гаснут); кадр без маски снега — только снежинки.
 // Радуга после дождя — рисунок Gemini кадра (rainbow.file), проявляется и тает; кадр без рисунка — без радуги.
 // «Тучи» (e2.0.42, кнопка меню «Небо и воздух», как у e1.62): то же «пасмурно» шейдера, что дают дождь и снег (и тени туч неба, fx/sky.js), без осадков;
 // сила — weather.cloudy.overcast (e1.62: тучи 1 против дождя 0,85 — та же пропорция к дождю e2). Включаются и гаснут за fadeMs; кадр без погоды — без туч.
@@ -1896,9 +1868,11 @@ E2.effect({
     spans: { rain: { on: null, off: null }, snow: { on: null, off: null } }, rainbowT: null, rainbowA: 0, cloudy: { v0: 0, t0: -1e9, to: 0 }, cloudyOn: false },
   glsl: function (cfg) {
     var W = cfg.effects.weather, glf = E2.glf, v3 = E2.v3;
+    var tod = E2.fxGet('tod'), inside = !!tod && (cfg.effectsOn || []).indexOf('tod') >= 0 && tod.hasInside(cfg);
     return {
       weather: [
         '  if (wx.x + wx.z + wx.w > 0.0) {',
+        inside ? '    wx.x *= mix(1.0, ' + glf(tod.INSIDE.oc) + ', inr);' : '',     // интерьер: пасмурно снаружи — окна тусклее, а не «серое небо в церкви»
         '    float lw = dot(c, vec3(0.299, 0.587, 0.114));',
         '    vec3 oc = mix(c, vec3(lw), ' + glf(W.overcast.gray) + ') * (1.0 - ' + glf(W.overcast.dim) + ' * (1.0 - 0.7 * uNightGS.x));',      // пасмурно: цвета глуше, свет ровнее
         '    oc = mix(oc, ' + v3(W.overcast.sky) + ' * mix(1.0, 0.22, uNightGS.y) * clamp(lw / skyRef.x * 1.05, 0.7, 1.05), sky * 0.85);',     // небо серое
@@ -1916,7 +1890,7 @@ E2.effect({
         '      c = mix(c, c * vec3(0.96, 0.98, 1.03), wx.w * 0.6);',                                                                            // холодный свет
         '    }',
         '  }'
-      ].join('\n')
+      ].filter(function (l) { return l !== ''; }).join('\n')
     };
   },
   // ---------- файлы ----------
@@ -1933,6 +1907,7 @@ E2.effect({
   upload: function (G, entry, r) {
     var fw = entry.cfg.effects.weather, interior = E2.brk('wx-interior');     // ?break=wx-interior — погода и там, где её быть не должно
     entry.land = r.land || null;
+    entry.inside = entry.cfg.kind === 'interior';
     entry.wxOn = { rain: fw.rain || interior, snow: fw.snow || interior };
     entry.wxMask = !!entry.cfg.files.snow;
     entry.rainbow = fw.rainbow ? { rect: fw.rainbow.rect, tex: null } : null;
@@ -1986,9 +1961,14 @@ E2.effect({
     var cl = (on.rain || on.snow) && st.cloudyK ? st.cloudyK * ((W.cloudy && W.cloudy.overcast) || 0) : 0;     // тучи — там, где у кадра есть погода
     return Math.max(on.rain ? (st.rainK || 0) * W.rain.overcast : 0, on.snow ? (st.snowK || 0) * W.snow.overcast : 0, cl);
   },
+  // пасмурно снаружи, 0..1 — как на кадре с погодой (интерьер берёт это для света окон: шейдер гасит до доли INSIDE.oc)
+  outside: function () {
+    var st = this.state, W = this.cfg.effects.weather;
+    return Math.max((st.rainK || 0) * W.rain.overcast, (st.snowK || 0) * W.snow.overcast, (st.cloudyK || 0) * ((W.cloudy && W.cloudy.overcast) || 0));
+  },
   bind: function (gl, U, f, s) {
     var st = this.state, W = this.cfg.effects.weather, on = f.wxOn || { rain: false, snow: false };
-    var oc = this.overcast(f);
+    var oc = f.inside && !on.rain && !on.snow ? this.outside() : this.overcast(f);
     var mask = f.wxMask && f.ng && on.snow ? E2.sstep(0, 1500, E2.Clock.now() - f.nT) : 0;      // маска догрузилась позже — проявляется без скачка
     gl.uniform4f(U['uWx' + s], oc, mask, on.rain ? (st.rainK || 0) * W.rain.wet : 0, mask > 0 ? (st.cover || 0) : 0);
   },
@@ -3450,20 +3430,18 @@ E2.effect({
 });
 
 // ===== fx/hotspots.js =====
-// fx/hotspots.js — точки-подсказки (перенос e1.62, viewer.js «точки-подсказки»): маленькая точка на объекте, по тапу — карточка-бумага с текстом.
+// fx/hotspots.js — точки-инфо: блик света на объекте, по касанию — текст прямо на рисунке («Луч»; решение Нарека 05.12, вариант V4 из 55-hotspots-variants,
+// e2.0.49: остальные варианты и прежняя карточка-бумага убраны).
 // Точка едет вместе с объектом при наклоне: глубина — та же, что у шейдера (слой здания — глубина по точкам, иначе средняя глубина здания;
 // земля — размытая карта глубины кадра), экранное место — обратный ход крючка uv (E2.Stage.view().project), считается ПОСЛЕ кадра (крючок after),
 // поэтому точка не отстаёт от камеры шоу. Текст — facts здания на языке страницы (E2.lang). Без шейдера, cost 0.
+// Касание: точка 44 px. Открыто: сцена мягко гаснет вокруг (круг света остаётся на точке), под текстом — тёмный мягкий подклад, текст проявляется
+// спокойно, как свет в зале музея; закрытие — так же мягко и без движения. Окно не закрывает героя кадра (прямоугольники actors.list[].rect на экране),
+// остальные точки при чтении притухают. Место и затемнение едут за точкой только transform-ом (120 Гц, без перекладки вёрстки).
 // Другие эффекты добавляют свои точки через E2.Spots.provide(fn(i) → [{key, layer, u, v, text, cls}]) — так надписи (fx/inscriptions.js).
-// e2.0.46–47 (отзыв Нарека 02.12 «точечки и окна дёшево, старьё»): ?hs=V1..V4 — четыре разных подхода на выбор (вид — page.html, html[data-hs]);
-// без параметра — прежние точка и карточка e2.0.45 без изменений. Общее у вариантов: касание 44 px, заголовок факта отдельно от текста,
-// окно не закрывает героя кадра (прямоугольники actors.list[].rect на экране), остальные точки при чтении притухают.
-//   V1 «Этикетка» — точка-капля света, тонкая нить к музейной этикетке; V2 «Акварель» — пятно краски, окно распускается из точки;
-//   V3 «Строка» — искорки по очереди, текст строкой у края экрана (где нет героя); V4 «Луч» — блик на рисунке, по касанию свет гаснет вокруг, текст прямо на сцене.
 E2.Spots = (function () {
-  var providers = [], box = null, pop = null, txt = null, btn = null, safe = null, fit = '', active = [], built = -1, forDot = null, cfgRef = null;
-  var HV = /^V[1-4]$/.test(String(E2.query('hs') || '').toUpperCase()) ? String(E2.query('hs')).toUpperCase() : null;
-  var ttl = null, line = null, dim = null, heroes = [], side = '';
+  var providers = [], box = null, pop = null, ttl = null, txt = null, btn = null, dim = null, disc = null, safe = null, fit = '', active = [], built = -1,
+      forDot = null, cfgRef = null, heroes = [], side = '', discS = 0;
   function el(tag, id, cls, parent) { var e = document.createElement(tag); if (id) e.id = id; if (cls) e.className = cls; (parent || document.body).appendChild(e); return e; }
   function text(h) {
     if (h.text) return h.text[E2.lang()] || h.text.en || '';
@@ -3485,12 +3463,12 @@ E2.Spots = (function () {
     return m ? [m[1], m[2]] : ['', s || ''];
   }
   function close() {
-    if (!pop) return; pop.classList.remove('show'); document.getElementById('stage').classList.remove('reading'); forDot = null;
-    if (HV) { document.getElementById('stage').classList.remove('hs-read'); box.classList.remove('hs-open'); if (line) line.classList.remove('show'); if (dim) dim.classList.remove('show');
-      active.forEach(function (a) { a.el.classList.remove('on'); }); }
+    if (!pop) return;
+    pop.classList.remove('show'); dim.classList.remove('show'); document.body.classList.remove('hs-reading'); box.classList.remove('hs-open'); forDot = null;
+    active.forEach(function (a) { a.el.classList.remove('on'); });
   }
-  // Место для карточки по высоте: от выреза сверху (Dynamic Island / статус, env(safe-area-inset-top) через пробник #hsSafe; не выше прежних 56 px)
-  // до верха нижнего ряда ‹ меню › (под ним — полоска iPhone). Карточка не выше этого места; лишний текст прокручивается внутри #hsText.
+  // Место для текста по высоте: от выреза сверху (Dynamic Island / статус, env(safe-area-inset-top) через пробник #hsSafe; не выше 56 px)
+  // до верха нижнего ряда ‹ меню › (под ним — полоска iPhone). Текст не выше этого места; лишнее прокручивается внутри #hsText.
   function room() {
     var H = window.innerHeight, s = safe ? safe.getBoundingClientRect() : null, bar = document.getElementById('bar');
     var top = Math.max(56, (s ? s.top : 0) + 8), bot = H - (s ? H - s.bottom : 0) - 8;
@@ -3498,30 +3476,6 @@ E2.Spots = (function () {
     if (br && br.height && br.top > top + 160) bot = Math.min(bot, br.top - 8);
     return [top, Math.max(top + 120, bot)];
   }
-  function place(a) {   // карточка над точкой; мало места сверху — под точкой; не влезает ни туда, ни туда — по центру свободного места (без хвостика)
-    var r = room(), cssW = window.innerWidth, gap = 11 + 16;
-    var key = r[0] + ':' + r[1] + ':' + cssW + ':' + txt.textContent;
-    if (key !== fit) {   // высоту текста пересчитывать только при новом тексте или размере экрана (place идёт каждый кадр)
-      fit = key; txt.style.maxHeight = '';   // без ограничения: сколько окна занимает всё, кроме текста (поля, рамка, промежуток, кнопка)
-      var rest = pop.offsetHeight - txt.offsetHeight;
-      txt.style.maxHeight = Math.max(48, r[1] - r[0] - rest) + 'px';
-    }
-    var w = pop.offsetWidth, h = pop.offsetHeight;
-    var by = Math.max(a.y + 11, r[0] - 16);   // под точкой, но не в вырезе (точка сама может стоять под Dynamic Island)
-    var above = a.y - gap - h >= r[0], below = !above && by + 16 + h <= r[1], center = !above && !below;
-    var sx = document.getElementById('stage').getBoundingClientRect().left;   // e2.0.26: на ПК сцена — столбик по центру, точка — в её координатах
-    var x = center ? cssW / 2 : a.x + sx, left = x - w / 2, cl = E2.clamp(left, 8, Math.max(8, cssW - 8 - w));
-    pop.classList.toggle('below', below); pop.classList.toggle('center', center);
-    pop.style.left = x + 'px'; pop.style.top = (center ? (r[0] + r[1]) / 2 : below ? by : a.y - 11) + 'px';     // сцена от верха экрана: y — тот же
-    pop.style.setProperty('--shift', (cl - left) + 'px');
-  }
-  function open(a) {
-    if (HV) return openV(a);
-    txt.textContent = text(a.hs); txt.scrollTop = 0;
-    forDot = a; place(a); pop.classList.add('show');
-    if (!a.hs.insc) document.getElementById('stage').classList.add('reading');   // у надписи фон не размывается — её же и смотрят
-  }
-  // ---------- варианты ?hs=V1..V4 ----------
   function heroRects(i, entry, view, css) {   // герои кадра на экране: углы rect через ту же проекцию, глубина — земля в центре героя
     var list = ((cfgRef.frames[i].effects.actors || {}).list || []), out = [];
     list.forEach(function (h) {
@@ -3536,43 +3490,34 @@ E2.Spots = (function () {
     var s = 0; heroes.forEach(function (r) { s += Math.max(0, Math.min(x0 + w, r[2]) - Math.max(x0, r[0])) * Math.max(0, Math.min(y0 + h, r[3]) - Math.max(y0, r[1])); });
     return s;
   }
-  function openV(a) {
+  function open(a) {
     var p = parts(text(a.hs));
     ttl.textContent = p[0]; ttl.hidden = !p[0]; txt.textContent = p[1]; txt.scrollTop = 0;
     active.forEach(function (b) { b.el.classList.toggle('on', b === a); });
     box.classList.add('hs-open'); fit = ''; side = '';
-    forDot = a; placeV(a);
-    void pop.offsetWidth;   // место и точка начала встали до перехода: окно растёт из своей точки, а не из прошлой
-    pop.classList.add('show'); if (line) line.classList.add('show'); if (dim) dim.classList.add('show');
-    if (!a.hs.insc) document.getElementById('stage').classList.add('hs-read');
+    forDot = a; place(a);
+    void pop.offsetWidth;   // место встало до перехода: текст проявляется на своём месте, а не едет из прошлого
+    pop.classList.add('show'); document.body.classList.add('hs-reading');   // плашки кадра тихо гаснут на время чтения
+    if (!a.hs.insc) dim.classList.add('show');   // у надписи сцена не гаснет — её же и смотрят (под текстом всё равно свой подклад)
   }
-  function placeV(a) {
+  function place(a) {   // текст над точкой, под ней, или у верхнего/нижнего края свободного места — где меньше героя; не прыгает, пока открыт
     var r = room(), W = window.innerWidth, sx = document.getElementById('stage').getBoundingClientRect().left, ax = a.x + sx, ay = a.y;
     var key = r[0] + ':' + r[1] + ':' + W + ':' + txt.textContent;
-    if (HV === 'V3') pop.style.width = Math.min(W - 20, 460) + 'px';
     if (key !== fit) { fit = key; txt.style.maxHeight = ''; var rest = pop.offsetHeight - txt.offsetHeight; txt.style.maxHeight = Math.max(48, r[1] - r[0] - rest) + 'px'; }
-    var w = pop.offsetWidth, h = pop.offsetHeight, gap = HV === 'V4' ? 70 : HV === 'V1' ? 46 : 22, cands;
-    var hx = function (x) { return E2.clamp(x - w / 2, 10, Math.max(10, W - 10 - w)); };
-    if (HV === 'V3') cands = [['top', (W - w) / 2, r[0]], ['bot', (W - w) / 2, r[1] - h]];
-    else cands = [['above', hx(ax), ay - gap - h], ['below', hx(ax), ay + gap], ['top', hx(ax), r[0]], ['bot', hx(ax), r[1] - h]];
-    var best = null;
+    var w = pop.offsetWidth, h = pop.offsetHeight, gap = 70;
+    var hx = E2.clamp(ax - w / 2, 12, Math.max(12, W - 12 - w));
+    var cands = [['above', hx, ay - gap - h], ['below', hx, ay + gap], ['top', hx, r[0]], ['bot', hx, r[1] - h]], best = null;
     cands.forEach(function (c, k) {
       var fits = c[2] >= r[0] - 0.5 && c[2] + h <= r[1] + 0.5, cover = c[0] === 'top' || c[0] === 'bot' ? (ay >= c[2] - 12 && ay <= c[2] + h + 12) : false;
-      var score = (fits ? 0 : 1e9) + overlap(c[1], c[2], w, h) * 20 + (cover ? 1e6 : 0) + k * 10 + (side && c[0] !== side ? 1500 : 0);   // side — не прыгать туда-сюда, пока окно открыто
+      var score = (fits ? 0 : 1e9) + overlap(c[1], c[2], w, h) * 20 + (cover ? 1e6 : 0) + k * 10 + (side && c[0] !== side ? 1500 : 0);   // side — не прыгать туда-сюда, пока открыто
       if (!best || score < best[3]) best = [c[0], c[1], c[2], score];
     });
     side = best[0];
-    pop.setAttribute('data-side', best[0]);
-    pop.style.left = best[1].toFixed(1) + 'px'; pop.style.top = best[2].toFixed(1) + 'px';
-    pop.style.setProperty('--ox', (ax - best[1]).toFixed(1) + 'px'); pop.style.setProperty('--oy', (ay - best[2]).toFixed(1) + 'px');
-    if (line) {   // V1: нить от точки до края этикетки (вертикально; на краю экрана — до ближайшего угла)
-      var ex = E2.clamp(ax, best[1] + 10, best[1] + w - 10), ey = ay < best[2] ? best[2] : best[2] + h, dx = ex - ax, dy = ey - ay, len = Math.max(0, Math.sqrt(dx * dx + dy * dy) - 7);
-      line.style.left = ax.toFixed(1) + 'px'; line.style.top = ay.toFixed(1) + 'px'; line.style.height = len.toFixed(1) + 'px';
-      line.style.setProperty('--rot', (Math.atan2(-dx, dy) * 180 / Math.PI).toFixed(2) + 'deg');
-    }
-    if (dim) { dim.style.setProperty('--sx', a.x.toFixed(1) + 'px'); dim.style.setProperty('--sy', a.y.toFixed(1) + 'px'); }
+    pop.style.transform = 'translate3d(' + best[1].toFixed(1) + 'px,' + best[2].toFixed(1) + 'px,0)';
+    var S = 2 * Math.max(window.innerWidth, window.innerHeight);   // диск затемнения: больше экрана вдвое, чтобы край не попал в кадр при любой точке
+    if (S !== discS) { discS = S; disc.style.width = disc.style.height = S + 'px'; }
+    disc.style.transform = 'translate3d(' + (a.x - S / 2).toFixed(1) + 'px,' + (a.y - S / 2).toFixed(1) + 'px,0)';
   }
-  function press(a, on) { a.el.classList.toggle('press', !!on); }
   function build(i, entry) {
     box.innerHTML = ''; active = []; close(); built = i;
     var list = ((cfgRef.frames[i].effects.hotspots || {}).list || []).slice();
@@ -3583,30 +3528,24 @@ E2.Spots = (function () {
       b.setAttribute('aria-label', text(hs) || hs.key);
       var a = { el: b, hs: hs, d: depth(entry, hs), x: -99, y: -99 };
       b.addEventListener('click', function (e) { e.stopPropagation(); if (forDot === a && pop.classList.contains('show')) close(); else open(a); });
-      if (HV) {   // нажатие видно сразу (до отпускания пальца); --i — свой такт у каждой точки, чтобы не мигали хором
-        b.style.setProperty('--i', String(active.length));
-        b.addEventListener('pointerdown', function () { press(a, true); });
-        ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (t) { b.addEventListener(t, function () { press(a, false); }); });
-      }
+      b.style.setProperty('--i', String(active.length));   // свой такт у каждой точки, чтобы не мигали хором
+      b.addEventListener('pointerdown', function () { press(a, true); });   // нажатие видно сразу, до отпускания пальца
+      ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (t) { b.addEventListener(t, function () { press(a, false); }); });
       box.appendChild(b); active.push(a);
     });
   }
+  function press(a, on) { a.el.classList.toggle('press', !!on); }
   return {
     provide: function (fn) { providers.push(fn); },
     init: function (cfg) {
       cfgRef = cfg;
-      box = el('div', 'hotspots', '', document.getElementById('stage'));
+      var stage = document.getElementById('stage');
+      dim = el('div', 'hsDim', '', stage); disc = el('div', 'hsDisc', '', dim);
+      box = el('div', 'hotspots', '', stage);
       safe = el('div', 'hsSafe');   // пробник вырезов экрана: top/bottom = env(safe-area-inset-*)
       pop = el('div', 'hsPopup');
-      if (HV) {
-        document.documentElement.setAttribute('data-hs', HV);
-        ttl = el('div', 'hsTitle', '', pop);
-        if (HV === 'V1') line = el('div', 'hsLine');
-        if (HV === 'V4') { dim = document.createElement('div'); dim.id = 'hsDim'; document.getElementById('stage').insertBefore(dim, box); }
-      }
-      txt = el('div', 'hsText', '', pop); btn = el('button', 'hsBack', '', pop); btn.type = 'button';
-      btn.textContent = { hy: '× փակել', ru: '× закрыть', en: '× close' }[E2.lang()];
-      if (HV) { btn.textContent = '×'; btn.setAttribute('aria-label', { hy: 'փակել', ru: 'закрыть', en: 'close' }[E2.lang()]); }
+      ttl = el('div', 'hsTitle', '', pop); txt = el('div', 'hsText', '', pop); btn = el('button', 'hsBack', '', pop); btn.type = 'button';
+      btn.textContent = '×'; btn.setAttribute('aria-label', { hy: 'փակել', ru: 'закрыть', en: 'close' }[E2.lang()]);
       btn.addEventListener('click', close);
       document.addEventListener('pointerdown', function (e) { if (forDot && pop.classList.contains('show') && !pop.contains(e.target) && e.target !== forDot.el) close(); });
       document.addEventListener('keydown', function (e) { if (e.key === 'Escape') close(); });
@@ -3616,25 +3555,24 @@ E2.Spots = (function () {
       var i = E2.Stage.frame(), fading = E2.Stage.fading(), css = view.css();
       if (fading || !S.fa) { if (active.length && active[0].el.classList.contains('show')) { close(); active.forEach(function (a) { a.el.classList.remove('show'); }); } return; }
       if (built !== i) build(i, S.fa);
-      if (HV) heroes = heroRects(i, S.fa, view, css);
+      heroes = heroRects(i, S.fa, view, css);
       active.forEach(function (a) {
         var q = view.project(a.hs.u, a.hs.v, a.d);
         a.x = q[0] * css[0]; a.y = q[1] * css[1];
         a.el.style.transform = 'translate(' + a.x.toFixed(1) + 'px,' + a.y.toFixed(1) + 'px)';
         if (!a.el.classList.contains('show')) a.el.classList.add('show');
       });
-      if (forDot && pop.classList.contains('show')) (HV ? placeV : place)(forDot);   // карточка едет вместе с точкой
+      if (forDot && pop.classList.contains('show')) place(forDot);   // текст и затемнение едут вместе с точкой
     },
     open: function (key) { var a = active.filter(function (x) { return x.hs.key === key; })[0]; if (!a) return false; open(a); return true; },
     close: function () { close(); },
-    press: function (key, on) { var a = active.filter(function (x) { return x.hs.key === key; })[0]; if (a) press(a, on); return !!a; },   // проверки и снимки вариантов
-    variant: function () { return HV; },
+    press: function (key, on) { var a = active.filter(function (x) { return x.hs.key === key; })[0]; if (a) press(a, on); return !!a; },   // проверки и снимки
     mark: function (key, cls) { var a = active.filter(function (x) { return x.hs.key === key; })[0]; if (a) a.el.classList.add(cls); return !!a; },
-    // для проверок (window.__e2.spots): точки текущего кадра — ключ, место на экране, видна ли; открытая карточка
+    // для проверок (window.__e2.spots): точки текущего кадра — ключ, место на экране, видна ли; открытый текст и его место
     state: function () {
       return { frame: built, dots: active.map(function (a) { return { key: a.hs.key, x: +a.x.toFixed(1), y: +a.y.toFixed(1), d: +a.d.toFixed(3), shown: a.el.classList.contains('show'), cls: a.el.className }; }),
-        open: forDot && pop.classList.contains('show') ? { key: forDot.hs.key, text: HV ? text(forDot.hs) : txt.textContent, box: HV ? (function (q) { return [q.left, q.top, q.right, q.bottom].map(function (v) { return +v.toFixed(1); }); })(pop.getBoundingClientRect()) : undefined, side: HV ? side : undefined } : null,
-        variant: HV, heroes: HV ? heroes.map(function (q) { return q.map(function (v) { return +v.toFixed(1); }); }) : undefined };
+        open: forDot && pop.classList.contains('show') ? { key: forDot.hs.key, text: text(forDot.hs), box: (function (q) { return [q.left, q.top, q.right, q.bottom].map(function (v) { return +v.toFixed(1); }); })(pop.getBoundingClientRect()), side: side } : null,
+        heroes: heroes.map(function (q) { return q.map(function (v) { return +v.toFixed(1); }); }) };
     }
   };
 })();

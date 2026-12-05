@@ -371,7 +371,9 @@
     // окна: главное здание (маска из analyzeBuilding) и другие здания (win2)
     var maskT = halfAvg(bld.win.d, w, h, 1, 0), maskO = halfAvg(w2px, w, h, 4, 0);
     var emis = new Uint8Array(en * 4);
-    for (i = 0; i < en; i++) { emis[i * 4 + 2] = maskT[i]; emis[i * 4 + 3] = maskO[i]; } // B, A — сами маски (закат)
+    // B — окна для заката без рисунка: главное здание и другие здания в одном канале (места разные; шейдер берёт B в своих координатах);
+    // A — окна других зданий; у кадра снаружи A потом занимает карта полудня (noonMap), у интерьера B — карта света (insideLight), A — окна рисунка
+    for (i = 0; i < en; i++) { emis[i * 4 + 2] = Math.max(maskT[i], maskO[i]); emis[i * 4 + 3] = maskO[i]; }
     var seed = 1000003 * (frameIdx + 1) + 91733;          // свой узор на каждом кадре, но фиксированный
     var winsT = labelWindows(maskT, ew, eh, 55, { amin: 0.9, amax: 3.6, fill: 0.5 });
     // окна у краёв главного здания, видные меньше чем наполовину (узкие из-за изгиба), не зажигаем
@@ -444,6 +446,58 @@
     return { w: LAND_W, z: LAND_Z, d: out };
   }
 
+  // Интерьер (e2.0.48, docs/STANOK.md §2.5): карта нарисованного света — где рисунок светлее своей округи на крупном масштабе (пятна света
+  // на полу и стенах), а не у отдельного штриха: яркость кадра, размытая на ≈ 20 px, против размытой на ≈ 120 px (вдвое мельче, бокс ×2).
+  // Кладётся в синий канал карты окон (em.b): у интерьера он свободен — окна главного здания для заката (em.b) там не нужны: закатной окраски нет;
+  // огни ночи и их номера (R, G) и окна рисунка (A) не трогаются. Шейдер полудня внутри (fx/tod.js) поднимает свет по этой карте.
+  function insideLight(img, env) {
+    var ew = env.ew, eh = env.eh, n = ew * eh, px = readChannels(img, ew, eh), near = new Uint8Array(n), far = new Uint8Array(n), i, d, L;
+    for (i = 0; i < n; i++) near[i] = far[i] = (0.299 * px[i * 4] + 0.587 * px[i * 4 + 1] + 0.114 * px[i * 4 + 2] + 0.5) | 0;
+    boxBlur(near, ew, eh, 3); boxBlur(near, ew, eh, 3);
+    boxBlur(far, ew, eh, 18); boxBlur(far, ew, eh, 18);
+    for (i = 0; i < n; i++) {
+      d = (near[i] - far[i]) / 255; L = near[i] / 255;
+      env.emis[i * 4 + 2] = Math.round(255 * sstep(0.02, 0.10, d) * sstep(0.40, 0.65, L));
+    }
+  }
+
+  // Полдень «тени от зенита» (V4, e2.0.48) — карта считается один раз здесь, а не в шейдере на каждый пиксель (в шейдере это было ~20 выборок
+  // на точку: в G16 SwiftShader не укладывался в свой срок; и слой здания, куда пишут ролики героев, давал ореол вокруг движущегося героя).
+  // t 0..1 в альфе карты окон (em.a), вдвое мельче кадра: max(тень от зенита — выше точки, до 12 px, карта глубины ближе к нам или стоит
+  // здание; нарисованная светотень — точка темнее своей округи 22 px, небо в округу не берётся). Шейдер: темнее и холоднее на t (fx/tod.js).
+  function noonMap(img, env, bld) {
+    var ew = env.ew, eh = env.eh, n = ew * eh, gd = env.gpuDepth, px = readChannels(img, ew, eh), w = bld.w, h = bld.h;
+    var L = new Float32Array(n), A = new Float32Array(n), S = new Float32Array(n), D = new Float32Array(n), x, y, i, k, j, yy;
+    for (y = 0; y < eh; y++) for (x = 0; x < ew; x++) {
+      i = y * ew + x;
+      L[i] = (0.299 * px[i * 4] + 0.587 * px[i * 4 + 1] + 0.114 * px[i * 4 + 2]) / 255;
+      D[i] = gd[i * 4] / 255; S[i] = gd[i * 4 + 1] / 255;
+      A[i] = bld.alpha[Math.min(h - 1, y * 2) * w + Math.min(w - 1, x * 2)] / 255;
+    }
+    var R = 11, nb = [[R, 0], [-R, 0], [0, R], [0, -R]];
+    for (y = 0; y < eh; y++) for (x = 0; x < ew; x++) {
+      i = y * ew + x;
+      var shd = 0;
+      for (k = 1; k <= 6; k++) {
+        yy = y - 2 * k;
+        if (yy >= 0) shd = Math.max(shd, sstep(0.008, 0.045, D[yy * ew + x] - D[i]) * (1 - k / 8));
+        yy = Math.round(y - 1.25 * k);
+        if (yy >= 0) shd = Math.max(shd, Math.max(A[yy * ew + x] - A[i], 0) * (1 - k / 7));
+      }
+      shd *= 1 - sstep(0.2, 0.6, S[i]);
+      var la = 0, lw = 0;
+      for (k = 0; k < 4; k++) {
+        var xx = clamp(x + nb[k][0], 0, ew - 1), y2 = clamp(y + nb[k][1], 0, eh - 1);
+        j = y2 * ew + xx;
+        var ws = 1 - sstep(0.2, 0.6, S[j] * (1 - A[j]));
+        la += L[j] * ws; lw += ws;
+      }
+      la = lw > 0.5 ? la / lw : L[i];
+      var dl = clamp((L[i] - la) * 1.4, -0.25, 0) * (1 - sstep(0.3, 0.7, S[i]));
+      env.emis[i * 4 + 3] = Math.round(255 * Math.max(shd, sstep(0.02, 0.15, -dl) * 0.8));
+    }
+  }
+
   // ---------- один кадр: день ----------
   function prepDay(f, i) {
     var swayOn = swayEnabled();
@@ -458,6 +512,8 @@
         var lp = readChannels(imgs[8], env.ew, env.eh), le = env.ew * env.eh;
         for (var li = 0; li < le; li++) { env.emis[li * 4] = lp[li * 4]; env.emis[li * 4 + 1] = lp[li * 4 + 1]; }
       }
+      if (CONFIG.INSIDE && CONFIG.INSIDE[i]) insideLight(imgs[0], env);
+      else if (CONFIG.NOON_MAP) noonMap(imgs[0], env, bld);
       if (swayOn) env.gpuDepth = addSway(env, imgs[7]);
       if (imgs[10]) env.gpuDepth = addWind(env, imgs[10]);
       // список окон главного здания (центр и размер, доли кадра) — для «живых» деталей ночью

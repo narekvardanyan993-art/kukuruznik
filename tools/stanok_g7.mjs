@@ -4,7 +4,7 @@
 // Телефон 390×844, dsf 1, адрес ?vt=1 (время идёт только через __e2.advance; снаружи ничего не подменяется). Интерфейс виден — тап настоящий.
 // Проверки (у каждой в самопроверке tools/stanok.py есть красный случай):
 //   все кнопки  — нет ошибок JS и 404; кадр не пустой; состояние изменилось как надо.
-//   «Закат»     — теплее дня.
+//   «Закат»     — теплее дня; интерьер (kind: interior) — НЕ теплее и тусклее дня (закатной окраски внутри нет).
 //   «Ночь»      — темнее дня; окна сначала погашены, зажигаются ПО ОДНОМУ (не разом), все за ≤ 6 с; конечное состояние — ровно ночной рисунок
 //                 (0 отличий от сцены без эффекта lights); мерцание — только в пятнах огней, мягкое, по огню целиком (без клеток).
 //   небо (в «Дне») — тени облаков видны, только темнят и не гуще своей силы, край мягкий, на небо не ложатся, плывут по часам движка;
@@ -12,7 +12,7 @@
 //   «Дождь», «Снег» — частицы есть и на экране стоят там, где их считает движок; в начале они входят сверху или из-за края (середина
 //                 кадра не «заселяется» из ниоткуда); садятся на свои поверхности, а не летят сквозь; дождь — мокрое темнее, после
 //                 дождя радуга (если у кадра есть её рисунок); снег — белого больше и ложится сверху вниз; кадр без погоды (интерьер) —
-//                 ни частиц, ни перемен.
+//                 кнопки погоды в меню погашены; погода, включённая снаружи, — ни частиц, ничего светлее (снега), свет гаснет не ниже ×0,85.
 // изюминки   — на каждом снимке листа: каждая видна (не пропала, ≥ 90 % в экране), кнопки её не закрывают (эффект actors).
 // Итог: OUT/g7.json (числа и проблемы) и OUT/sheet_<кадр>.png — лист: столбец на кнопку, снимок страницы с интерфейсом.
 // Код выхода 0 — проблем нет, 1 — есть.
@@ -263,7 +263,10 @@ try {
       const sun = await shot(), s = stats(sun), d = diff(dayRef, sun);
       F.m.sunset = { lum: r3(s.lum), warm: r3(s.warm), changed: r3(d.share) };
       if (d.share < 0.2) bad('«Закат»: кадр не изменился (отличается ' + (d.share * 100).toFixed(1) + ' % пикселей) — кнопка не работает');
-      else if (s.warm < sDay.warm + 0.01) bad('«Закат»: не теплее дня (R−B ' + s.warm.toFixed(3) + ' против ' + sDay.warm.toFixed(3) + ')');
+      else if (F.kind === 'interior') {     // интерьер (e2.0.48): закатной окраски нет — тот же свет, только тусклее
+        if (s.warm > sDay.warm + 0.005) bad('«Закат»: в интерьере закатной окраски быть не должно (R−B ' + s.warm.toFixed(3) + ' против ' + sDay.warm.toFixed(3) + ' днём)');
+        if (s.lum > sDay.lum * 0.95) bad('«Закат»: в интерьере не тусклее дня (яркость ' + s.lum.toFixed(3) + ' против ' + sDay.lum.toFixed(3) + ')');
+      } else if (s.warm < sDay.warm + 0.01) bad('«Закат»: не теплее дня (R−B ' + s.warm.toFixed(3) + ' против ' + sDay.warm.toFixed(3) + ')');
       if (s.sd < 0.04) bad('«Закат»: кадр пустой');
       await sheet('Закат');
     }
@@ -404,24 +407,34 @@ try {
         if (!BUTTONS.includes(kind)) continue;
         const nm = RU[kind], M = F.m[kind] = {};
         let w0 = await wxInfo();
-        if (w0.kind !== 'none') { await tap(`[data-wx=${w0.kind}]`); await adv(32000); }
+        if (w0.kind !== 'none') { await page.evaluate(() => window.__e2.setWx('none')); await adv(32000); }     // на интерьере кнопка погашена — выключаем как снаружи
         const base = await shot();                                     // тот же кадр без погоды, прямо перед нажатием
         const baseBare = await sceneBare();                            // он же без теней облаков — для сравнений «до/после погоды»
+        const allowed = !!(cfg.wx[f] && cfg.wx[f][kind]);      // по настройкам кадра, а не по словам движка: интерьер — никогда
+        M.allowed = allowed;
+        if (!allowed) {     // кадр без погоды (интерьер, e2.0.48): кнопка погоды в меню погашена; погода снаружи — ни частиц, ни мокрого, ни снега, только окна тусклее
+          const dis = await page.evaluate((k) => { const b = document.querySelector('[data-wx=' + k + ']'); return !!b && b.disabled; }, kind);
+          M.disabled = dis;
+          if (!dis && F.kind === 'interior') bad(nm + ': кнопка погоды на интерьере активна — внутри погоды нет, пункт должен быть погашен');
+          await tap(`[data-wx=${kind}]`);
+          if (dis && (await wxInfo()).kind !== 'none') bad(nm + ': погашенная кнопка всё равно включила погоду');
+          await page.evaluate((k) => window.__e2.setWx(k), kind);     // как будто включили снаружи и пришли в интерьер
+          await adv(SETTLE.rain);
+          const w = await wxInfo(), now = await sceneBare();
+          let up = 0, n = 0, l0 = 0, l1 = 0;
+          for (let i = 0; i < now.d.length; i += 4) { const a = lumAt(baseBare, i), b = lumAt(now, i); n++; l0 += a; l1 += b; if (b > a + 3 / 255) up++; }
+          M.parts = w.parts[kind].length; M.brighter = r3(up / n); M.dim = r3(l1 / Math.max(l0, 1e-6));
+          if (w.parts[kind].length > 0) bad(nm + ': осадки там, где их быть не должно (интерьер): частиц ' + w.parts[kind].length);
+          if (up > 0.002 * n) bad(nm + ': в интерьере погода не должна светлить (снег, белое): светлее стало ' + (100 * up / n).toFixed(2) + ' % пикселей');
+          if (M.dim < 0.85) bad(nm + ': в интерьере погода снаружи гасит свет сильнее, чем можно (×' + M.dim + ' < 0,85)');
+          await sheet(kind === 'rain' ? 'Дождь' : 'Снег');
+          await page.evaluate(() => window.__e2.setWx('none')); await adv(4500);
+          if ((await wxInfo()).kind !== 'none') bad(nm + ': погода не выключилась');
+          continue;
+        }
         if (!(await tap(`[data-wx=${kind}]`))) { bad('нет кнопки ' + nm); continue; }
         w0 = await wxInfo();
         if (w0.kind !== kind) { bad(nm + ': кнопка не работает (погода не включилась)'); continue; }
-        const allowed = !!(cfg.wx[f] && cfg.wx[f][kind]);      // по настройкам кадра, а не по словам движка: интерьер — никогда
-        M.allowed = allowed;
-        if (!allowed) {     // кадр без погоды (интерьер): ни частиц, ни перемен в сцене
-          await adv(SETTLE.rain);
-          const w = await wxInfo(), now = await sceneBare(), d = diff(baseBare, now);     // без теней облаков: они плывут и на кадре без погоды
-          M.parts = w.parts[kind].length; M.changed = r3(d.share);
-          if (w.parts[kind].length > 0 || d.share > 0.002) bad(nm + ': осадки там, где их быть не должно (кадр без погоды — интерьер): частиц ' + w.parts[kind].length + ', изменилось ' + (d.share * 100).toFixed(2) + ' % пикселей');
-          await sheet(kind === 'rain' ? 'Дождь' : 'Снег');
-          await tap(`[data-wx=${kind}]`); await adv(4500);
-          if ((await wxInfo()).kind !== 'none') bad(nm + ': повторное нажатие не выключило погоду');
-          continue;
-        }
         // 1) начало: частицы входят сверху или из-за наветренного края — середина кадра не «заселяется» из ниоткуда
         await adv(EARLY[kind]);
         let w = await wxInfo(), el = (w.t - w.spans[kind].on) / 1000, pop = w.parts[kind].filter((q) => q[2] > -w.M + VMAX[kind] * (el + 0.05) + 0.02 && q[1] > 0.03);

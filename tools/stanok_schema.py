@@ -520,8 +520,6 @@ def resolve(b, frames_dir=None, schema=None):
             if e not in FX:
                 fail('%s, effects.%s — такого эффекта нет. %s' % (tag, e, _known(FX)))
         g['effects'] = {e: _object(fe.get(e, {}), FX[e].get('frame', {}), tag + ', effects.' + e, g['kind']) for e in FX}
-        if g['kind'] == 'interior' and g['effects'].get('wind'):      # интерьер: ветра нет (kind: interior ставит on: false сам, как у неба и погоды)
-            g['effects']['wind']['on'] = False
         # --- файлы кадра ---
         g['files'] = {}
         for e in FX:
@@ -624,6 +622,10 @@ def _frame_rules(g, tag):
         soft('%s, effects.wind — ветер включён, а где искать качающееся не сказано: zones (деревья, кусты, трава, ткань, тенты) или box вокруг крон' % tag)
     if wd is not None and wd.get('zones') and not wd['on'] and g['kind'] != 'interior':      # в интерьере ветра нет по схеме (byKind) — зоны там просто не нужны
         fail('%s, effects.wind.zones — зоны ветра есть, а ветер выключен (on: false): ветер обязателен на каждом кадре (docs/STANOK.md §4.3.1)' % tag)
+    if wd is not None and g['kind'] == 'interior' and wd['on']:
+        fail('%s, effects.wind — интерьер: ветра внутри нет (on: false; kind: interior ставит это сам, docs/STANOK.md §2.5)' % tag)
+    if g['kind'] != 'interior' and (g['effects'].get('tod') or {}).get('beam') is not None:
+        fail('%s, effects.tod.beam — свет из окон только у интерьера (kind: interior)' % tag)
     wx = g['effects'].get('weather')
     if wx is not None and g['kind'] == 'interior' and (wx['rain'] or wx['snow'] or wx['snowMask'] or wx['rainbow']):
         fail('%s, effects.weather — интерьер: ни дождя, ни снега, ни радуги (rain, snow, snowMask — false; kind: interior ставит это сам)' % tag)
