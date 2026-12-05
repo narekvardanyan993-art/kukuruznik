@@ -1,0 +1,43 @@
+# Браузер для «C» — памятка
+
+«C» (заходы раннера) управляет **рабочим Chrome «G»** через официальный Playwright MCP (Microsoft, `@playwright/mcp`).
+Новый браузер не поднимается: MCP подключается к уже запущенному Chrome по CDP `127.0.0.1:9222`
+(профиль `~/chka-helper/chrome-agent`, там уже выполнен вход в соцсети музея).
+
+## Где что
+- Конфиг MCP — `_private/b-mcp.json` (вне git); раннер передаёт его обоим вызовам `claude` (`--mcp-config`).
+- Пакет — `_private/mcp-browser/node_modules/@playwright/mcp` (браузеры Playwright не скачиваются).
+- Права — `_private/b-allow.txt`: `mcp__playwright`; в `_private/b-deny.txt` закрыты куки, local/sessionStorage, storage_state и `browser_run_code_unsafe`.
+- Файлы MCP без имени (снимки страниц `page-*.yml`, логи консоли) — `report/browser-c/` (вне git).
+
+## Проверка (2 c)
+```
+python3 tools/browser_selftest.py          # chka.am → report/browser-c/selftest.png + заголовок; ИТОГ: ЗЕЛЁНЫЙ
+python3 tools/browser_selftest.py --port   # только порт 9222
+```
+Chrome закрыт → self-test сам кладёт пустой файл `~/chka-helper/inbox/agent-chrome` и ждёт до 40 с.
+
+## Как пользоваться в заходе
+1. Сначала `mcp__playwright__browser_tabs` action=`new` — **своя вкладка**. Вкладки «G» не трогать (CDP видит все вкладки профиля).
+2. `browser_navigate` → `browser_snapshot` (дерево страницы с ref) → `browser_click` / `browser_type` / `browser_fill_form` / `browser_select_option`.
+   Цель `target` — ref из последнего снимка или селектор: `getByRole('button', { name: 'Далее' })`, `text=…`, CSS.
+3. Загрузка файла с диска: `browser_click` по кнопке выбора файла → в ответе «File chooser» → `browser_file_upload` с **абсолютным** путём внутри репозитория.
+4. Скрин: `browser_take_screenshot` filename=`report/<папка>/<имя>.png`.
+5. В конце — `browser_tabs` action=`close` index=<своя>. Закрытие вкладки форму не отправляет.
+
+Нет инструментов `mcp__playwright` в заходе (старый процесс, другой агент) — то же самое из Bash:
+```
+python3 tools/browser_mcp.py --tabs
+python3 tools/browser_mcp.py --new browser_navigate '{"url":"https://chka.am"}'
+python3 tools/browser_mcp.py --tab tiktokstudio browser_click '{"target":"getByRole(…)","element":"…"}' browser_file_upload '{"paths":["/abs/path.mp4"]}'
+python3 tools/browser_mcp.py --tab studio.youtube browser_type @args.json     # длинный текст — аргументы из JSON-файла
+```
+Каждый запуск — новое подключение: ref живут только внутри одного запуска, а выбор файла (`click` → `file_upload`) — в одном запуске.
+
+## Правила
+- Пароли не вводить и не читать; не входить в аккаунты (разлогинило — стоп, строка в отчёте); куки и хранилища не читать.
+- Настройки аккаунтов и каналов не менять (пример: YouTube просит подтвердить телефон для своего значка — «Отмена»).
+- Ничего не покупать, рекламу («Продвигать») не запускать, чужие посты и сообщения не трогать.
+- «Опубликовать / Поделиться / Запланировать / Сохранить» на площадках — **только по явной задаче советника**, где прямо сказано, что и когда выходит. Без неё — дойти до последней кнопки, скрин, стоп.
+- YouTube Studio сохраняет черновик «с ограниченным доступом» сразу после загрузки файла — даже пробная загрузка оставляет черновик на канале; писать это в отчёт.
+- Пробный путь по площадкам с номерами шагов — `report/publish/2026-12-05/` (TikTok Studio, YouTube Studio, Meta Business Suite).
