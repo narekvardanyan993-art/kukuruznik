@@ -39,7 +39,7 @@
   python3 tools/stanok.py channel tests/<slug> [--out ПАПКА] [--frames a,b] [--dry-run] | --verify ПАПКА
         пакет контента здания для монтажа роликов: рисунки, ролики героев, шоу + index.json → content/raw/<slug>/
   python3 tools/stanok.py sheet   tests/<slug> [--frames 0,1] [--out DIR]   # листы 5 кнопок по кадрам (Chrome)
-  python3 tools/stanok.py interior tests/<slug>:4 … [--as-interior tests/<slug>:2] [--out report/interior]   # интерьер: день | полдень | закат | ночь | снег | меню (Chrome)
+  python3 tools/stanok.py interior tests/<slug>:4 … [--as-interior tests/<slug>:2] [--out report/interior]   # интерьер: день | полдень | ночь | (было) снег | снег | закат | меню (Chrome)
   python3 tools/stanok.py noon    tests/<slug>[:0,1,3] … [--out report/noon]   # полдень V4 (e2.0.48): «было | полдень | + дождь | + снег | закат» (Chrome)
   python3 tools/stanok.py panel   tests/<slug> [--e1url URL] [--out report/panel-weather] [--cpu 1]   # меню e2: снимки (и e1 по ссылке), погода, шторки ?sheet=A|B|C|0 по кадрам (Chrome)
 
@@ -2500,9 +2500,10 @@ def cmd_vcmp(a, b):
 MIN_FREE_GB = 10                                  # меньше свободного места — тяжёлую работу не начинаем (28.11: диск Мака переполнился)
 TMP_PREFIXES = ('stanok-', 'chka-beta-e2-', 'chka-live-e2-')   # временные папки самого станка (mkdtemp выше)
 # --- полдень V4 по умолчанию и интерьер (e2.0.48, решения Нарека 05.12): снимки состояний и листы для глаза ---
-def state_shots(bdir, chrome, out, frames=None, states='day', tag='day', cfg_mod=None, prefix=''):
+def state_shots(bdir, chrome, out, frames=None, states='day', tag='day', cfg_mod=None, prefix='', query=None):
     """Снимки состояний кадров здания (tools/stanok_noon.mjs) в out: <состояние>_<кадр>.png. cfg_mod(b) — правка настроек
     во временной копии здания (кадры — ссылками, building.e2.json — копия; в tests/ ничего не пишется). prefix — к имени файла.
+    query — добавка к адресу страницы (например break=wx-interior — «как было» до правила интерьера).
     Возвращает (имена кадров, проблемы)."""
     src = ROOT / bdir if not Path(bdir).is_absolute() else Path(bdir)
     b = read_building(bdir)[0]
@@ -2524,6 +2525,8 @@ def state_shots(bdir, chrome, out, frames=None, states='day', tag='day', cfg_mod
                 '--tag', tag, '--states', states]
         if frames:
             args += ['--frames', frames]
+        if query:
+            args += ['--query', query]
         r = run_node(args, 'NOON ' + bdir)
         if r.returncode:
             probs.append('%s: %s' % (bdir, (r.stdout + r.stderr).strip()[-300:]))
@@ -2601,7 +2604,7 @@ def cmd_noon(pos, opt, chrome):
     if probs:
         return 1
     cols = [('was', 'было (e2.0.47)'), ('noon', 'полдень V4'), ('rain', 'V4 + дождь'), ('snow', 'V4 + снег'), ('sunset', 'закат')]
-    print('лист: %s' % grid_sheet(rows, cols, 'Полдень = V4 «тени от зенита» (e2.0.48)', out / 'v4-default.jpg', cw=200,
+    print('лист: %s' % grid_sheet(rows, cols, 'Полдень = V4 «тени от зенита» по умолчанию (%s)' % (ROOT / 'e2' / 'VERSION').read_text().strip(), out / 'v4-default.jpg', cw=200,
                                   notes=('«было» — снимок прогона 53-noon-variants (полдень e2.0.25); прочерк — кадр тогда не снимался',)))
     return 0
 
@@ -2621,7 +2624,7 @@ def as_interior(names):
 
 def cmd_interior(pos, opt, chrome):
     """stanok.py interior tests/pogos-petros:4 tests/surb-nikolay:2 [--as-interior tests/surb-nikolay:2] [--out report/interior] —
-    лист интерьера «день (сам рисунок) | полдень | закат | ночь | снег снаружи | меню при снеге» → sheet.jpg. --as-interior — та же строка
+    лист интерьера «день (сам рисунок) | полдень | ночь | (было) снег — ?break=wx-interior | снег сейчас | закат | меню при снеге» → sheet.jpg. --as-interior — та же строка
     для кадра, который пока НЕ интерьер (временная копия настроек с kind: interior; в tests/ ничего не меняется)."""
     if not chrome:
         raise SystemExit('interior: нужен Chrome')
@@ -2640,15 +2643,19 @@ def cmd_interior(pos, opt, chrome):
         sel = [names[int(x)] for x in fr.split(',')] if fr else names
         n, pr = state_shots(bdir, chrome, shots, fr or None, states, 'noon', as_interior(sel) if mode else None, pre)
         probs += pr
+        # «(было) снег» — тот же кадр, как до правила интерьера: ?break=wx-interior пускает осадки внутрь (красный случай G7)
+        probs += state_shots(bdir, chrome, shots, fr or None, 'snow', 'noon', as_interior(sel) if mode else None, pre + 'was_', 'break=wx-interior')[1]
         for x in n:
             lab = x + (' — ЕСЛИ сделать интерьером (не включено)' if mode else ' · kind: ' + kinds[x] + ('' if kinds[x] == 'interior' else ' — сейчас НЕ интерьер, погода идёт'))
-            rows.append((lab, {c: shots / (pre + ('noon' if c == 'day' else c) + '_' + x + '.png') for c in ('raw', 'day', 'sunset', 'night', 'snow', 'menu')}))
+            cells = {c: shots / (pre + ('noon' if c == 'day' else c) + '_' + x + '.png') for c in ('raw', 'day', 'sunset', 'night', 'snow', 'menu')}
+            cells['was'] = shots / (pre + 'was_snow_' + x + '.png')
+            rows.append((lab, cells))
     for q in probs:
         print('   - ' + q)
     if probs:
         return 1
-    cols = [('raw', 'день: рисунок'), ('day', 'полдень («День»)'), ('sunset', 'закат'), ('night', 'ночь'), ('snow', 'снег включён'), ('menu', 'меню при снеге')]
-    print('лист: %s' % grid_sheet(rows, cols, 'Интерьер: день | полдень | закат | ночь | снег (e2.0.48)', out / 'sheet.jpg', cw=230,
+    cols = [('raw', 'день: рисунок'), ('day', 'полдень («День»)'), ('night', 'ночь'), ('was', '(было) снег'), ('snow', 'снег сейчас'), ('sunset', 'закат'), ('menu', 'меню при снеге')]
+    print('лист: %s' % grid_sheet(rows, cols, 'Интерьер: день | полдень | ночь | (было) снег | снег сейчас (%s)' % (ROOT / 'e2' / 'VERSION').read_text().strip(), out / 'sheet.jpg', cw=210,
                                   notes=('Интерьер (kind: interior): осадков, мокрого, снега, ветра и закатной окраски нет; пасмурно снаружи — свет чуть тусклее;',
                                          'полдень — ярче там, где свет нарисован (и под окнами рисунка, если есть маска окон); пункты погоды в меню погашены.')))
     return 0

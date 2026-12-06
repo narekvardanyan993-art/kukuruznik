@@ -1,7 +1,7 @@
-/* chka.am — движок e2 e2.0.55. СОБРАННЫЙ ФАЙЛ: не править. Исходники — e2/src/, сборка — tools/build_engine.py. */
+/* chka.am — движок e2 e2.0.56. СОБРАННЫЙ ФАЙЛ: не править. Исходники — e2/src/, сборка — tools/build_engine.py. */
 (function () {
 'use strict';
-var E2 = { version: 'e2.0.55', fx: [], effect: function (e) { E2.fx.push(e); return e; } };
+var E2 = { version: 'e2.0.56', fx: [], effect: function (e) { E2.fx.push(e); return e; } };
 window.E2 = E2;
 
 // ===== core/util.js =====
@@ -1361,7 +1361,10 @@ E2.effect({
         // карта полудня (core/prep.js noonMap, em.a): тень от зенита и нарисованная светотень — темнее и холоднее
         '      float t = mix(eg.a, eb.a, b.a) * sunK;',
         '      cw *= 1.0 - 0.2 * t;',
-        '      cw = mix(cw, cw * vec3(0.66, 0.70, 0.82), t * 0.7);'
+        '      cw = mix(cw, cw * vec3(0.66, 0.70, 0.82), t * 0.7);',
+        // тушь (e2.0.56): тёмный штрих рисунка чуть глубже — карта полудня вдвое мельче кадра и штрих не трогает, а на рисунке без
+        // нависающих частей (Никольский a) полдень иначе выходит мягче заката (G18 «мыло» ×0,998); как у полудня внутри (noonIn)
+        '      cw *= mix(0.9, 1.0, smoothstep(0.15, 0.5, nl));'
       ].join('\n'),
       '      cw = mix(cw, skyCol * clamp(rel, 0.0, 1.06), nsw);'
     ].join('\n');
