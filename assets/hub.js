@@ -98,6 +98,39 @@
     });
   });
 
+  /* ---------- 07.12: разрез «фото | рисунок» на карточке тянется пальцем или мышью ----------
+     Тянуть можно за кружок на линии и за саму картинку по горизонтали (вертикально — прокрутка страницы, touch-action: pan-y).
+     Сдвинули — нажатие не открывает страницу (обложка — ссылка). Положение — переменная --cut, двигается transform-ом в CSS. */
+  document.querySelectorAll('[data-cut]').forEach(function (pic) {
+    var link = pic.closest('a'), knob = pic.querySelector('.pic-knob'), st = null, moved = false;
+    function at(x) {
+      var b = pic.getBoundingClientRect(), v = Math.max(4, Math.min(96, (x - b.left) / b.width * 100));
+      pic.style.setProperty('--cut', v.toFixed(1) + '%');
+      if (knob) knob.setAttribute('aria-valuenow', String(Math.round(v)));
+    }
+    pic.addEventListener('pointerdown', function (e) {
+      if (e.button > 0) return;
+      st = { x: e.clientX, y: e.clientY, id: e.pointerId, knob: e.target === knob };
+      moved = false;
+      if (st.knob) { e.preventDefault(); pic.classList.add('dragging'); try { pic.setPointerCapture(e.pointerId); } catch (er) {} at(e.clientX); moved = true; }
+    });
+    pic.addEventListener('pointermove', function (e) {
+      if (!st || e.pointerId !== st.id) return;
+      if (!pic.classList.contains('dragging')) {
+        var dx = Math.abs(e.clientX - st.x), dy = Math.abs(e.clientY - st.y);
+        if (dy > 10 && dy > dx) { st = null; return; }   /* это прокрутка */
+        if (dx < 8) return;
+        pic.classList.add('dragging'); moved = true;
+        try { pic.setPointerCapture(e.pointerId); } catch (er) {}
+      }
+      at(e.clientX);
+    });
+    function end() { if (st) { st = null; pic.classList.remove('dragging'); } }
+    pic.addEventListener('pointerup', end);
+    pic.addEventListener('pointercancel', end);
+    if (link) link.addEventListener('click', function (e) { if (moved) { e.preventDefault(); moved = false; } }, true);
+  });
+
   /* ---------- s39: плавная прокрутка к блокам («Листайте вниз», кнопки открытки) ----------
      Своя прокрутка с кривой «быстрый старт — долгое торможение» (docs/ANIMATION.md): одинаково плавно в Safari и Chrome.
      Колесо, касание или клавиша посреди пути — прокрутка сразу отдаёт управление человеку. */
@@ -133,7 +166,7 @@
   var nums = document.querySelectorAll('.facts dd[data-num]');
   nums.forEach(function (dd) {
     var v = dd.getAttribute('data-num');
-    var n = v === 'exhibits' ? document.querySelectorAll('.cards .card:not(.soon)').length : parseInt(v, 10);
+    var n = v === 'exhibits' ? document.querySelectorAll('.cards .card:not(.soon):not(.wip)').length : parseInt(v, 10);
     if (!n) return;
     dd.textContent = String(n);
     if (window.ChkaReducedMotion || !('IntersectionObserver' in window)) return;

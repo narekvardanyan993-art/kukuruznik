@@ -786,8 +786,10 @@ def check_sale_pages():
         and all((n == en) == (sid in bs.EX2_SRC) for sid, _, n, _, en in exs) and all(tys[nos[en]] == ty for _, ty, _, _, en in exs)
         and 'class="ex-from"' in pages['buy'])
     hub = (ROOT / 'index.html').read_text(encoding='utf-8')
-    rec('shop: на главной круглая кнопка лавки r1 == build_pages.shop_link (одна, в шапке), старой ссылки нет, кнопка надписи у карточки на месте',
-        bp.hub_with_shop_link(hub) == hub and hub.count('shop-btn-r1" href="/shop/"') == 1 and 'class="shop-link"' not in hub and hub.index('shop-btn-r1" href') < hub.index('lang-switch-mount') and 'class="card-sale"' in hub)
+    # 07.12 (волна 1, решение Нарека): покупка — только в лавке; у карточек кнопки «Оставить надпись» нет, кнопка лавки — иконка без слова
+    rec('shop: на главной круглая кнопка лавки == build_pages.shop_link (одна, в шапке, значок без видимого слова), старой ссылки нет, кнопки надписи у карточек НЕТ',
+        bp.hub_with_shop_link(hub) == hub and hub.count('shop-btn-r1" href="/shop/"') == 1 and 'class="shop-link"' not in hub and hub.index('shop-btn-r1" href') < hub.index('lang-switch-mount')
+        and 'class="card-sale"' not in hub and '<svg' in bp.shop_link() and 'aria-label=' in bp.shop_link())
     return ok, out
 
 
@@ -835,9 +837,11 @@ def check_hub_cards():
     red = not card_ok('kukuruznik', old) and not card_ok('x', nest)
     lines.append('%s  красные случаи: старая «вся карточка = 3D» и вложенные ссылки ловятся' % ('OK   ' if red else 'ОШИБКА'))
     ok_all &= red
-    lab = bp._about_label('tests/lenin'), bp._about_label('kukuruznik')
-    ok_l = lab[0]['ru'] == 'О памятнике' and lab[1]['ru'] == 'О здании' and lab[0]['hy'] == 'Հուշարձանի մասին' and lab[1]['en'] == 'About the building'
-    lines.append('%s  подпись второй кнопки — со страницы экспоната: Ленин «О памятнике», Кукурузник «О здании» (hy/ru/en)' % ('OK   ' if ok_l else 'ОШИБКА'))
+    # 07.12 (волна 1, решение Нарека): у ВСЕХ карточек одна подпись второй кнопки — «О здании» (hy/ru/en), «О памятнике» на главной нет
+    abouts = re.findall(r'<a class="btn btn-ghost btn-about"[^>]*>.*?</a>', hub, re.S)
+    want_a = ''.join('<span class="i18n-inline" lang="%s">%s</span>' % (l, bp.ABOUT_DEFAULT[l]) for l in bp.LANGS)
+    ok_l = len(abouts) >= 3 and all(want_a in a for a in abouts) and 'О памятнике' not in hub and 'Հուշարձանի մասին' not in hub
+    lines.append('%s  подпись второй кнопки у всех карточек одна — «О здании» / «Շենքի մասին» / «About the building» (%d карточек)' % ('OK   ' if ok_l else 'ОШИБКА', len(abouts)))
     ok_all &= ok_l
     # s43: гранат «стены» — две совмещённые картинки Gemini (карандаш + акварель) вместо SVG; цифра архивных фото = фото в витринах
     from PIL import Image

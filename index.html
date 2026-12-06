@@ -21,6 +21,8 @@
 (function () {
   var d = document.documentElement;
   try { if (localStorage.getItem('chka-fs') === 'big') d.classList.add('fs-big'); } catch (e) {}
+  /* 07.12: варианты карточек ?card=2|3 (без параметра — 1 «Разрез»); строящееся здание: без параметра — «Луч» (класс wip-v2), ?wip=2 — «Карандаш» (wip-v1) */
+  try { var q = location.search, c = /[?&]card=([23])/.exec(q), w = /[?&]wip=2/.test(q); d.classList.add('card-v' + (c ? c[1] : '1'), w ? 'wip-v1' : 'wip-v2'); } catch (e) { d.classList.add('card-v1', 'wip-v2'); }
   try {
     d.classList.add(sessionStorage.getItem('chka-intro') ? 'intro-short' : 'intro');
     sessionStorage.setItem('chka-intro', '1');
@@ -39,8 +41,8 @@
 <link rel="icon" href="assets/favicon-32.png">
 <link rel="apple-touch-icon" href="assets/icon-180.png">
 <link rel="preload" as="font" type="font/woff2" crossorigin href="engine/fonts/NotoSerifArmenian-armenian.woff2">
-<link rel="stylesheet" href="assets/hub.css?v=15">
-<link rel="stylesheet" href="assets/hub-museum.css?v=11">
+<link rel="stylesheet" href="assets/hub.css?v=16">
+<link rel="stylesheet" href="assets/hub-museum.css?v=12">
 <!--chka-analytics--><script src="/assets/chka-count.js?v=1" data-token="4f01792791754703ad86dfbc0e762731" defer></script><!--/chka-analytics--></head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -58,77 +60,17 @@
   <a class="logo" href="./" aria-label="Չկա — на главную"><span class="hy">Չկա</span><span class="dot" aria-hidden="true"></span></a>
   <!-- shop-link — лавка музея (build_pages.shop_link; вписывает tools/build_sale_pages.py), руками не править -->
   <style>
-  /* Шапка: круглая кнопка лавки r1 (тонкое терракотовое кольцо), отступы 10px */
-  .nav-in {
-    gap: 10px !important;
-  }
-  .shop-btn-base {
-    margin-left: auto;
-    position: relative;
-    width: 48px;
-    height: 48px;
-    border-radius: 50%;
-    box-sizing: border-box;
-    text-decoration: none;
-    touch-action: manipulation;
-    -webkit-user-select: none;
-    user-select: none;
-    box-shadow: var(--shadow-sm);
-    flex-shrink: 0;
-    transition: transform 200ms var(--spring), background 220ms var(--ease), color 220ms var(--ease), box-shadow 220ms var(--ease), border-color 220ms var(--ease);
-  }
-  .shop-btn-base:active {
-    transform: scale(0.9);
-  }
-  .shop-btn-r1 {
-    display: grid;
-    place-items: center;
-    background: rgba(251, 246, 234, 0.95);
-    border: 1.5px solid var(--accent);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85), var(--shadow-sm);
-  }
-  .shop-btn-r1 .shop-btn-text {
-    color: var(--ink);
-    font-family: var(--font);
-    font-weight: 700;
-    line-height: 1;
-    text-align: center;
-    white-space: nowrap;
-    transition: color 200ms ease;
-  }
-  .shop-btn-r1 .shop-btn-text [lang="ru"] {
-    font-size: 11.5px;
-    letter-spacing: 0.01em;
-    display: inline-block;
-    transform: translate(0.2px, -2.8px);
-  }
-  .shop-btn-r1 .shop-btn-text [lang="en"] {
-    font-size: 11.5px;
-    letter-spacing: 0.02em;
-    display: inline-block;
-    transform: translate(0.25px, -4.2px);
-  }
-  .shop-btn-r1 .shop-btn-text [lang="hy"] {
-    font-family: var(--hy);
-    font-size: 9.9px;
-    letter-spacing: -0.02em;
-    display: inline-block;
-    transform: translate(-0.1px, -4.3px);
-  }
-  .shop-btn-r1:hover {
-    background: #fbf5e6;
-    border-color: var(--accent-strong);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), var(--shadow);
-    transform: translateY(-1px);
-  }
-  .shop-btn-r1:hover .shop-btn-text {
-    color: var(--accent-strong);
-  }
+  /* Шапка: лавка — круглая кнопка-иконка как «Aa» и язык (07.12) */
+  .nav-in { gap: 10px !important; }
+  .shop-btn-base { margin-left: auto; flex-shrink: 0; text-decoration: none; }
+  .shop-btn-r1 svg { width: 22px; height: 22px; }
+  .shop-btn-r1 .shop-btn-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  @media (hover: hover) and (pointer: fine) { .shop-btn-r1:hover { color: var(--accent); border-color: var(--accent); } }
   </style>
 
-  <!-- shop-btn r1 (Тонкое кольцо) -->
-  <a class="shop-btn-base shop-btn-r1" href="/shop/" aria-label="Խանութ · Лавка музея">
-    <span class="shop-btn-text">
+  <!-- shop-btn r1 (иконка, 07.12) -->
+  <a class="ctl shop-btn-base shop-btn-r1" href="/shop/" aria-label="Խանութ · Лавка музея · Museum shop" title="Խանութ · Лавка · Shop">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 8.5h13l-1 11.5h-11z"/><path d="M9 8.5V7a3 3 0 0 1 6 0v1.5"/></svg><span class="shop-btn-text">
       <span class="i18n-inline" lang="hy">Խանութ</span>
       <span class="i18n-inline" lang="ru">Лавка</span>
       <span class="i18n-inline" lang="en">Shop</span>
@@ -180,7 +122,12 @@
         <div class="card-in sticker">
           <p class="st-top"><span class="lbl-no"><span class="i18n-inline" lang="hy">Սրահ I · Ցուցանմուշ № 001</span><span class="i18n-inline" lang="ru">Зал I · Экспонат № 001</span><span class="i18n-inline" lang="en">Room I · Exhibit No. 001</span></span><span class="inv" aria-hidden="true">ՉԿԱ · 001</span></p>
           <a class="cover" href="kukuruznik/about.html" aria-labelledby="t-kukuruznik">
-            <div class="pic"><img src="kukuruznik/card.webp" width="480" height="480" alt="" loading="lazy" decoding="async"></div>
+            <div class="pic pic-pair" data-cut>
+              <img class="pic-draw" src="assets/hub-cards/kukuruznik-draw.webp" width="600" height="750" alt="" loading="lazy" decoding="async">
+              <span class="pic-photo"><span class="pic-photo-in"><img src="assets/hub-cards/kukuruznik-photo.webp" width="600" height="750" alt="" loading="lazy" decoding="async"></span></span>
+              <span class="pic-cut"><span class="pic-knob" role="slider" tabindex="-1" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50" aria-label="Фото и рисунок"></span></span>
+              <span class="pic-tag pic-tag-a"><span class="i18n-inline" lang="hy">Լուսանկար</span><span class="i18n-inline" lang="ru">Фото</span><span class="i18n-inline" lang="en">Photo</span></span><span class="pic-tag pic-tag-b"><span class="i18n-inline" lang="hy">Նկար</span><span class="i18n-inline" lang="ru">Рисунок</span><span class="i18n-inline" lang="en">Drawing</span></span>
+            </div>
           </a>
           <div class="txt">
             <span class="eyebrow"><span class="i18n-inline" lang="hy">Ինտերակտիվ · 1979–2006</span><span class="i18n-inline" lang="ru">Интерактив · 1979–2006</span><span class="i18n-inline" lang="en">Interactive · 1979–2006</span></span>
@@ -199,7 +146,12 @@
         <div class="card-in sticker">
           <p class="st-top"><span class="lbl-no"><span class="i18n-inline" lang="hy">Սրահ I · Ցուցանմուշ № 002</span><span class="i18n-inline" lang="ru">Зал I · Экспонат № 002</span><span class="i18n-inline" lang="en">Room I · Exhibit No. 002</span></span><span class="inv" aria-hidden="true">ՉԿԱ · 002</span></p>
           <a class="cover" href="lenin/about.html" aria-labelledby="t-lenin">
-            <div class="pic"><img src="lenin/card.webp" width="480" height="480" alt="" loading="lazy" decoding="async"></div>
+            <div class="pic pic-pair" data-cut>
+              <img class="pic-draw" src="assets/hub-cards/lenin-draw.webp" width="600" height="750" alt="" loading="lazy" decoding="async">
+              <span class="pic-photo"><span class="pic-photo-in"><img src="assets/hub-cards/lenin-photo.webp" width="600" height="750" alt="" loading="lazy" decoding="async"></span></span>
+              <span class="pic-cut"><span class="pic-knob" role="slider" tabindex="-1" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50" aria-label="Фото и рисунок"></span></span>
+              <span class="pic-tag pic-tag-a"><span class="i18n-inline" lang="hy">Լուսանկար</span><span class="i18n-inline" lang="ru">Фото</span><span class="i18n-inline" lang="en">Photo</span></span><span class="pic-tag pic-tag-b"><span class="i18n-inline" lang="hy">Նկար</span><span class="i18n-inline" lang="ru">Рисунок</span><span class="i18n-inline" lang="en">Drawing</span></span>
+            </div>
           </a>
           <div class="txt">
             <span class="eyebrow"><span class="i18n-inline" lang="hy">Ինտերակտիվ · 1977–1991</span><span class="i18n-inline" lang="ru">Интерактив · 1977–1991</span><span class="i18n-inline" lang="en">Interactive · 1977–1991</span></span>
@@ -207,7 +159,7 @@
             <p class="meta"><span class="i18n-inline" lang="hy">Լենինի հրապարակ · Երևան</span><span class="i18n-inline" lang="ru">Площадь Ленина · Ереван</span><span class="i18n-inline" lang="en">Lenin Square · Yerevan</span></p>
             <div class="card-actions">
               <a class="btn btn-3d" href="lenin/" data-transition><svg class="cube-i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M12 12v9M4 7.5l8 4.5 8-4.5"/></svg><span><span class="i18n-inline" lang="hy">Դիտել ինտերակտիվը</span><span class="i18n-inline" lang="ru">Смотреть интерактив</span><span class="i18n-inline" lang="en">View interactive</span></span></a>
-              <a class="btn btn-ghost btn-about" href="lenin/about.html"><svg class="page-i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4M10 12h5M10 16h5"/></svg><span><span class="i18n-inline" lang="hy">Հուշարձանի մասին</span><span class="i18n-inline" lang="ru">О памятнике</span><span class="i18n-inline" lang="en">About the monument</span></span></a>
+              <a class="btn btn-ghost btn-about" href="lenin/about.html"><svg class="page-i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4M10 12h5M10 16h5"/></svg><span><span class="i18n-inline" lang="hy">Շենքի մասին</span><span class="i18n-inline" lang="ru">О здании</span><span class="i18n-inline" lang="en">About the building</span></span></a>
             </div>
           </div>
         </div>
@@ -219,7 +171,12 @@
         <div class="card-in sticker">
           <p class="st-top"><span class="lbl-no"><span class="i18n-inline" lang="hy">Սրահ I · Ցուցանմուշ № 003</span><span class="i18n-inline" lang="ru">Зал I · Экспонат № 003</span><span class="i18n-inline" lang="en">Room I · Exhibit No. 003</span></span><span class="inv" aria-hidden="true">ՉԿԱ · 003</span></p>
           <a class="cover" href="pogos-petros/about.html" aria-labelledby="t-pogos-petros">
-            <div class="pic"><img src="pogos-petros/card.webp" width="480" height="480" alt="" loading="lazy" decoding="async"></div>
+            <div class="pic pic-pair" data-cut>
+              <img class="pic-draw" src="assets/hub-cards/pogos-petros-draw.webp" width="600" height="750" alt="" loading="lazy" decoding="async">
+              <span class="pic-photo"><span class="pic-photo-in"><img src="assets/hub-cards/pogos-petros-photo.webp" width="600" height="750" alt="" loading="lazy" decoding="async"></span></span>
+              <span class="pic-cut"><span class="pic-knob" role="slider" tabindex="-1" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50" aria-label="Фото и рисунок"></span></span>
+              <span class="pic-tag pic-tag-a"><span class="i18n-inline" lang="hy">Լուսանկար</span><span class="i18n-inline" lang="ru">Фото</span><span class="i18n-inline" lang="en">Photo</span></span><span class="pic-tag pic-tag-b"><span class="i18n-inline" lang="hy">Նկար</span><span class="i18n-inline" lang="ru">Рисунок</span><span class="i18n-inline" lang="en">Drawing</span></span>
+            </div>
           </a>
           <div class="txt">
             <span class="eyebrow"><span class="i18n-inline" lang="hy">Ինտերակտիվ · 1915–1929</span><span class="i18n-inline" lang="ru">Интерактив · 1915–1929</span><span class="i18n-inline" lang="en">Interactive · 1915–1929</span></span>
@@ -229,21 +186,30 @@
               <a class="btn btn-3d" href="pogos-petros/" data-transition><svg class="cube-i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M12 12v9M4 7.5l8 4.5 8-4.5"/></svg><span><span class="i18n-inline" lang="hy">Դիտել ինտերակտիվը</span><span class="i18n-inline" lang="ru">Смотреть интерактив</span><span class="i18n-inline" lang="en">View interactive</span></span></a>
               <a class="btn btn-ghost btn-about" href="pogos-petros/about.html"><svg class="page-i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4M10 12h5M10 16h5"/></svg><span><span class="i18n-inline" lang="hy">Շենքի մասին</span><span class="i18n-inline" lang="ru">О здании</span><span class="i18n-inline" lang="en">About the building</span></span></a>
             </div>
-            <a class="card-sale" href="/buy/"><svg class="carve-i" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.4 25.6 Q9.6 21.2 13.8 16.9"/><path d="M12.2 15.3 L19.6 7.8 Q21.4 6.2 23.4 7.4 Q25.2 9.1 23.8 11 L16.4 18.6 Z"/><path d="M6.2 28.2 Q15.8 27.6 26.6 28.3"/></svg><span><span class="i18n-inline" lang="hy">Թողնել քո անունը</span><span class="i18n-inline" lang="ru">Оставить надпись</span><span class="i18n-inline" lang="en">Leave your name</span></span></a>
           </div>
         </div>
       </li>
       <!-- /card:pogos-petros -->
 
-      <li class="card soon reveal">
-        <div class="card-in">
-          <div class="pic">
-            <svg class="ghost" viewBox="0 0 200 200" aria-hidden="true"><use href="#ghost-tower"/></svg>
-            <span class="chip"><span class="i18n-inline" lang="hy">շուտով</span><span class="i18n-inline" lang="ru">скоро</span><span class="i18n-inline" lang="en">soon</span></span>
+      <!-- wip:surb-nikolay — строящееся здание (build_pages.wip_card_markup; готовность — шаги станка work/surb-nikolay/STEPS.md) -->
+      <li class="card wip reveal">
+        <div class="card-in sticker wip-in">
+          <p class="st-top"><span class="lbl-no"><span class="i18n-inline" lang="hy">Սրահ I · Ցուցանմուշ № 004</span><span class="i18n-inline" lang="ru">Зал I · Экспонат № 004</span><span class="i18n-inline" lang="en">Room I · Exhibit No. 004</span></span><span class="inv" aria-hidden="true">ՉԿԱ · 004</span></p>
+          <div class="pic wip-pic" style="--p: 0.75" aria-hidden="true">
+            <img class="wip-under" src="assets/hub-wip/surb-nikolay-under.webp" width="600" height="750" alt="" loading="lazy" decoding="async">
+            <span class="wip-ink"><span class="wip-ink-in"><img src="assets/hub-wip/surb-nikolay-ink.webp" width="600" height="750" alt="" loading="lazy" decoding="async"></span></span>
+            <span class="wip-light"></span>
           </div>
-          <div class="txt"><p class="lbl-no"><span class="i18n-inline" lang="hy">Ցուցանմուշ № 004</span><span class="i18n-inline" lang="ru">Экспонат № 004</span><span class="i18n-inline" lang="en">Exhibit No. 004</span></p><p class="meta"><span class="i18n-inline" lang="hy">պատրաստվում է</span><span class="i18n-inline" lang="ru">в подготовке</span><span class="i18n-inline" lang="en">in preparation</span></p></div>
+          <div class="txt">
+            <span class="eyebrow"><span class="i18n-inline" lang="hy">Նկարվում է · մոտ 1906</span><span class="i18n-inline" lang="ru">Рисуется · около 1906</span><span class="i18n-inline" lang="en">Being drawn · around 1906</span></span>
+            <h3><span class="ttl"><span class="i18n-inline" lang="hy">Սուրբ Նիկոլայ</span><span class="i18n-inline" lang="ru">Никольский собор</span><span class="i18n-inline" lang="en">St Nikolai Cathedral</span></span></h3>
+            <p class="meta"><span class="i18n-inline" lang="hy">Մայր տաճարի հրապարակ · Երևան</span><span class="i18n-inline" lang="ru">Соборная площадь · Ереван</span><span class="i18n-inline" lang="en">Cathedral Square · Yerevan</span></p>
+            <div class="wip-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="75" style="--p: 0.75"><i></i></div>
+            <p class="wip-pct"><span class="i18n-inline" lang="hy">Պատրաստ է 75%</span><span class="i18n-inline" lang="ru">Готово на 75%</span><span class="i18n-inline" lang="en">75% done</span></p>
+          </div>
         </div>
       </li>
+      <!-- /wip:surb-nikolay -->
 
     </ul>
   </section>
@@ -282,9 +248,9 @@
 
 </main>
 
-<script src="assets/i18n.js?v=2" defer></script>
+<script src="assets/i18n.js?v=3" defer></script>
 <script src="assets/chka-common.js?v=4" defer></script>
-<script src="assets/hub.js?v=11" defer></script>
+<script src="assets/hub.js?v=12" defer></script>
 
 </body>
 </html>

@@ -13,6 +13,9 @@
    Листы стопки главной (портрет 4:5, здание целиком, 480×600):
      python3 tools/images.py --sheets   -> assets/hub-sheets/<slug>.webp (вырезка из полного кадра, ничего не дорисовывается)
 
+   Карточки главной «до и после» и набросок строящегося здания (07.12):
+     python3 tools/images.py --hub-cards  -> assets/hub-cards/<slug>-draw|photo.webp, assets/hub-wip/<slug>-ink|under.webp
+
    Запуск:  python3 tools/images.py
 """
 import os, sys
@@ -108,8 +111,92 @@ def galleries(dirs=None):
             print('галерея  %s/gallery/%s.webp + %s-thumb.webp' % (d, base, base))
 
 
+# 07.12 (волна 1): карточки главной «до и после» — архивное фото и наш рисунок ОДНОЙ рамкой 4:5 (600×750). Ничего не дорисовывается:
+# фото кладётся на кадр по его fit из building.e2.json (effects.original.photo.fit — та же привязка, что у «Оригинала»), либо кадрируется
+# по своему центру (у Ленина свободного снимка того же ракурса нет — фото 1940-х, PD-Armenia). Кукурузник — готовая пара compare-kuk.
+# slug -> (рисунок, фото, режим, параметры)
+HUB_PAIRS = {
+    'pogos-petros': ('tests/pogos-petros/frames/pogos_a.webp', 'tests/pogos-petros/frames/pogos_a_orig.webp', 'fit', (0.1333, 0.089, 1.05, 0.8595)),
+    'lenin': ('tests/lenin/frames/lenin_1.webp', 'tests/lenin/gallery/lenin-1940s.webp', 'center', ((0.62, 0.42), (0.42, 0.45))),
+    'kukuruznik': ('assets/compare-kuk-drawing-1080.jpg', 'assets/compare-kuk-photo-1080.jpg', 'same', None),
+}
+HUB_W, HUB_H = 600, 750
+
+
+def _crop45(img, cx, cy, scale=1.0):
+    """Окно 4:5 вокруг точки (cx, cy в долях), максимально большое (scale < 1 — ближе), в пределах картинки."""
+    w, h = img.size
+    cw = min(w, h * 4 / 5) * scale
+    ch = cw * 5 / 4
+    x0 = min(max(0, cx * w - cw / 2), w - cw)
+    y0 = min(max(0, cy * h - ch / 2), h - ch)
+    return img.crop((round(x0), round(y0), round(x0 + cw), round(y0 + ch))).resize((HUB_W, HUB_H), Image.LANCZOS)
+
+
+def hub_cards():
+    out = os.path.join(HERE, 'assets', 'hub-cards')
+    os.makedirs(out, exist_ok=True)
+    for slug, (dr, ph, mode, par) in sorted(HUB_PAIRS.items()):
+        d = Image.open(os.path.join(HERE, dr)).convert('RGB')
+        f = ImageOps.exif_transpose(Image.open(os.path.join(HERE, ph))).convert('RGB')
+        if mode == 'same':
+            a, b = d.resize((HUB_W, HUB_H), Image.LANCZOS), f.resize((HUB_W, HUB_H), Image.LANCZOS)
+        elif mode == 'fit':   # фото на холсте кадра по fit; окно — где есть и фото, и рисунок
+            fx, fy, fw, fh = par
+            W, H = d.size
+            rx, ry, rw, rh = fx * W, fy * H, fw * W, fh * H
+            x0, x1 = max(0, rx), min(W, rx + rw)
+            y0, y1 = max(0, ry), min(H, ry + rh)
+            cw = min(x1 - x0, (y1 - y0) * 4 / 5); ch = cw * 5 / 4
+            cx0 = x0 + (x1 - x0 - cw) / 2; cy0 = y0 + (y1 - y0 - ch) * 0.35
+            box = (cx0, cy0, cx0 + cw, cy0 + ch)
+            a = d.crop(tuple(round(v) for v in box)).resize((HUB_W, HUB_H), Image.LANCZOS)
+            sx, sy = f.width / rw, f.height / rh   # тот же прямоугольник в пикселях фото
+            pb = ((box[0] - rx) * sx, (box[1] - ry) * sy, (box[2] - rx) * sx, (box[3] - ry) * sy)
+            b = f.crop(tuple(round(v) for v in pb)).resize((HUB_W, HUB_H), Image.LANCZOS)
+        else:
+            (dx, dy), (px, py) = par
+            a, b = _crop45(d, dx, dy), _crop45(f, px, py)
+        a.save(os.path.join(out, slug + '-draw.webp'), 'WEBP', quality=78, method=6)
+        b.save(os.path.join(out, slug + '-photo.webp'), 'WEBP', quality=78, method=6)
+        print('карточка  assets/hub-cards/%s-draw.webp + -photo.webp  (%s)' % (slug, mode))
+
+
+# 07.12: строящееся здание на главной — карандашный набросок ИЗ ГОТОВОГО рисунка (обработка, ничего не рисуется):
+# серый → «осветление основы» (карандашные линии) → тон графита на бумаге; второй слой — только контур (подмалёвок).
+HUB_WIP = {'surb-nikolay': ('work/surb-nikolay/day/a.jpeg', (150, 420, 1530, 2145))}
+
+
+def hub_wip():
+    from PIL import ImageFilter, ImageChops
+    out = os.path.join(HERE, 'assets', 'hub-wip')
+    os.makedirs(out, exist_ok=True)
+    for slug, (rel, box) in HUB_WIP.items():
+        src = os.path.join(HERE, rel)
+        if not os.path.isfile(src):
+            print('нет исходника %s — пропуск' % rel); continue
+        g = ImageOps.grayscale(Image.open(src).convert('RGB').crop(box)).resize((HUB_W, HUB_H), Image.LANCZOS)
+        inv = ImageOps.invert(g).filter(ImageFilter.GaussianBlur(9))
+        # color dodge: g / (1 - blur)
+        import numpy as np
+        G = np.asarray(g, dtype=np.float32) / 255; B = np.asarray(inv, dtype=np.float32) / 255
+        dodge = np.clip(G / np.maximum(1e-3, 1 - B), 0, 1)
+        line = np.clip((dodge - 0.55) / 0.45, 0, 1) ** 1.6          # 1 = бумага, 0 = штрих
+        tone = np.clip(G * 1.15, 0, 1)
+        full = np.clip(line * (0.82 + 0.18 * tone), 0, 1)           # штрих + лёгкая тень тона
+        under = np.clip(1 - (1 - line) * 0.2, 0, 1)                 # подмалёвок: тот же штрих, бледно (20 %)
+        paper, ink = np.array([246, 240, 228.]), np.array([52, 48, 46.])
+        for name, v in (('ink', full), ('under', under)):
+            rgb = (ink + (paper - ink) * v[..., None]).astype('uint8')
+            Image.fromarray(rgb).save(os.path.join(out, '%s-%s.webp' % (slug, name)), 'WEBP', quality=80, method=6)
+        print('набросок  assets/hub-wip/%s-ink.webp + -under.webp  <- %s' % (slug, rel))
+
+
 if len(sys.argv) == 2 and sys.argv[1] == '--sheets':
     sheets()
+elif len(sys.argv) == 2 and sys.argv[1] == '--hub-cards':
+    hub_cards()
+    hub_wip()
 elif len(sys.argv) == 3 and sys.argv[1] == '--gallery':
     galleries([sys.argv[2].rstrip('/')])
 else:

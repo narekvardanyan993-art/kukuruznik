@@ -955,10 +955,23 @@ def _about_label(src, root=None):
     return out if all(out.get(l) for l in LANGS) else dict(ABOUT_DEFAULT)
 
 
-def card_markup(slug, image, eyebrow, title, meta, about, no=None, hall='I', base=None, sale=None):
+PIC_TAG = {'photo': {'hy': 'Լուսանկար', 'ru': 'Фото', 'en': 'Photo'}, 'draw': {'hy': 'Նկար', 'ru': 'Рисунок', 'en': 'Drawing'}}
+CUT_LABEL = {'hy': 'Լուսանկար և նկար', 'ru': 'Фото и рисунок', 'en': 'Photo and drawing'}
+
+
+def hub_pair(slug, root=None):
+    """07.12: пара «до и после» для карточки главной — assets/hub-cards/<slug>-photo.webp и -draw.webp (tools/images.py --hub-cards).
+    Нет обеих — None (карточка с одним card.webp, как раньше)."""
+    r = Path(root or ROOT)
+    f = ['assets/hub-cards/%s-%s.webp' % (slug, k) for k in ('photo', 'draw')]
+    return tuple(f) if all((r / x).is_file() for x in f) else None
+
+
+def card_markup(slug, image, eyebrow, title, meta, about=None, no=None, hall='I', base=None, sale=None, pair=None):
     """Разметка живой карточки главной (<li class="card">…</li>); одна на все здания, чтобы карточки не расходились.
-    s43: вся карточка — ОДНА наклейка с вырубкой (.card-in.sticker, стили — assets/hub-museum.css, блок «наклейка»): внутри
-    всё про здание — «Зал · Экспонат №» и инв. номер, обложка, годы, название, место, обе кнопки; снаружи ничего."""
+    07.12 (волна 1, решение Нарека): все карточки одинаковые — одна подпись «О здании» у всех (about не используется), кнопки
+    «Оставить надпись» нет (покупка — только в лавке; sale не используется). Обложка — «до и после»: архивное фото и рисунок
+    одной рамкой с разрезом (pair из hub_pair); вид карточки — три варианта в CSS (assets/hub-museum.css, ?card=2/3)."""
     e = lambda t: html.escape(t, quote=True)
     pre = base or slug   # адрес папки здания от главной: у живого — slug, у ещё не живого на бете — beta/tests/<имя>
     lines = [
@@ -967,9 +980,18 @@ def card_markup(slug, image, eyebrow, title, meta, about, no=None, hall='I', bas
     if no:
         lbl = {l: '%s · %s' % (HALL_WORD[l] % hall, EXHIBIT_WORD[l] % no) for l in LANGS}
         lines.append('          <p class="st-top"><span class="lbl-no">%s</span><span class="inv" aria-hidden="true">ՉԿԱ · %03d</span></p>' % (_i18n_spans(lbl), no))
+    lines.append('          <a class="cover" href="%s/about.html" aria-labelledby="t-%s">' % (e(pre), e(slug)))
+    if pair:
+        lines += [
+            '            <div class="pic pic-pair" data-cut>',
+            '              <img class="pic-draw" src="%s" width="600" height="750" alt="" loading="lazy" decoding="async">' % e(pair[1]),
+            '              <span class="pic-photo"><span class="pic-photo-in"><img src="%s" width="600" height="750" alt="" loading="lazy" decoding="async"></span></span>' % e(pair[0]),
+            '              <span class="pic-cut"><span class="pic-knob" role="slider" tabindex="-1" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50" aria-label="%s"></span></span>' % e(CUT_LABEL['ru']),
+            '              <span class="pic-tag pic-tag-a">%s</span><span class="pic-tag pic-tag-b">%s</span>' % (_i18n_spans(PIC_TAG['photo']), _i18n_spans(PIC_TAG['draw'])),
+            '            </div>']
+    else:
+        lines.append('            <div class="pic"><img src="%s/%s" width="480" height="480" alt="" loading="lazy" decoding="async"></div>' % (e(pre), e(image)))
     lines += [
-        '          <a class="cover" href="%s/about.html" aria-labelledby="t-%s">' % (e(pre), e(slug)),
-        '            <div class="pic"><img src="%s/%s" width="480" height="480" alt="" loading="lazy" decoding="async"></div>' % (e(pre), e(image)),
         '          </a>',
         '          <div class="txt">',
         '            <span class="eyebrow">%s</span>' % _i18n_spans(eyebrow),
@@ -977,15 +999,46 @@ def card_markup(slug, image, eyebrow, title, meta, about, no=None, hall='I', bas
         '            <p class="meta">%s</p>' % _i18n_spans(meta),
         '            <div class="card-actions">',
         '              <a class="btn btn-3d" href="%s/" data-transition>%s<span>%s</span></a>' % (e(pre), CUBE_ICON, _i18n_spans(VIEW_3D_WORD)),
-        '              <a class="btn btn-ghost btn-about" href="%s/about.html">%s<span>%s</span></a>' % (e(pre), PAGE_ICON, _i18n_spans(about)),
+        '              <a class="btn btn-ghost btn-about" href="%s/about.html">%s<span>%s</span></a>' % (e(pre), PAGE_ICON, _i18n_spans(ABOUT_DEFAULT)),
         '            </div>',
-    ] + ([   # e1.58: «Оставить надпись» — у здания с продажей мест (building.json sale)
-        '            <a class="card-sale" href="%s">%s<span>%s</span></a>' % (e(sale['url']), CARVE_ICON, _i18n_spans(SALE_WORD))
-    ] if sale and sale.get('left', 0) > 0 else []) + [
         '          </div>',
         '        </div>',
         '      </li>']
     return lines
+
+
+WIP_WORD = {'hy': 'Նկարվում է', 'ru': 'Рисуется', 'en': 'Being drawn'}
+WIP_READY = {'hy': 'Պատրաստ է %d%%', 'ru': 'Готово на %d%%', 'en': '%d%% done'}
+
+
+def wip_card_markup(slug, no, title, years, meta, pct, root=None):
+    """07.12 (волна 1): карточка здания, которое ещё рисуется (на месте «скоро»): карандашный набросок из готового рисунка
+    (assets/hub-wip/<slug>-under|ink.webp, tools/images.py --hub-cards) «дорисовывается» до готовности pct и тонкая полоска готовности.
+    Ссылок нет — здания ещё нет на сайте. pct — доля шагов станка (work/<slug>/STEPS.md), вписывается руками при сборке главной."""
+    e = lambda s: html.escape(s, quote=True)
+    lbl = {l: '%s · %s' % (HALL_WORD[l] % 'I', EXHIBIT_WORD[l] % no) for l in LANGS}
+    eyebrow = {l: '%s · %s' % (WIP_WORD[l], years[l]) for l in LANGS}
+    ready = {l: WIP_READY[l] % pct for l in LANGS}
+    return '\n'.join([
+        '      <!-- wip:%s — строящееся здание (build_pages.wip_card_markup; готовность — шаги станка work/%s/STEPS.md) -->' % (slug, slug),
+        '      <li class="card wip reveal">',
+        '        <div class="card-in sticker wip-in">',
+        '          <p class="st-top"><span class="lbl-no">%s</span><span class="inv" aria-hidden="true">ՉԿԱ · %03d</span></p>' % (_i18n_spans(lbl), no),
+        '          <div class="pic wip-pic" style="--p: %.2f" aria-hidden="true">' % (pct / 100),
+        '            <img class="wip-under" src="assets/hub-wip/%s-under.webp" width="600" height="750" alt="" loading="lazy" decoding="async">' % e(slug),
+        '            <span class="wip-ink"><span class="wip-ink-in"><img src="assets/hub-wip/%s-ink.webp" width="600" height="750" alt="" loading="lazy" decoding="async"></span></span>' % e(slug),
+        '            <span class="wip-light"></span>',
+        '          </div>',
+        '          <div class="txt">',
+        '            <span class="eyebrow">%s</span>' % _i18n_spans(eyebrow),
+        '            <h3><span class="ttl">%s</span></h3>' % _i18n_spans(title),
+        '            <p class="meta">%s</p>' % _i18n_spans(meta),
+        '            <div class="wip-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="%d" style="--p: %.2f"><i></i></div>' % (pct, pct / 100),
+        '            <p class="wip-pct">%s</p>' % _i18n_spans(ready),
+        '          </div>',
+        '        </div>',
+        '      </li>',
+        '      <!-- /wip:%s -->' % slug])
 
 
 SALE_WORD = {'hy': 'Թողնել քո անունը', 'ru': 'Оставить надпись', 'en': 'Leave your name'}   # бирка B без цены и остатка (18.11)
@@ -995,14 +1048,25 @@ SHOP_WORD = {'hy': 'Թանգարանի խանութ', 'ru': 'Лавка музе
 
 
 SHOP_BTN_WORD = {'hy': 'Խանութ', 'ru': 'Лавка', 'en': 'Shop'}
-SHOP_BTN_CSS = '<style>\n  /* Шапка: круглая кнопка лавки r1 (тонкое терракотовое кольцо), отступы 10px */\n  .nav-in {\n    gap: 10px !important;\n  }\n  .shop-btn-base {\n    margin-left: auto;\n    position: relative;\n    width: 48px;\n    height: 48px;\n    border-radius: 50%;\n    box-sizing: border-box;\n    text-decoration: none;\n    touch-action: manipulation;\n    -webkit-user-select: none;\n    user-select: none;\n    box-shadow: var(--shadow-sm);\n    flex-shrink: 0;\n    transition: transform 200ms var(--spring), background 220ms var(--ease), color 220ms var(--ease), box-shadow 220ms var(--ease), border-color 220ms var(--ease);\n  }\n  .shop-btn-base:active {\n    transform: scale(0.9);\n  }\n  .shop-btn-r1 {\n    display: grid;\n    place-items: center;\n    background: rgba(251, 246, 234, 0.95);\n    border: 1.5px solid var(--accent);\n    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85), var(--shadow-sm);\n  }\n  .shop-btn-r1 .shop-btn-text {\n    color: var(--ink);\n    font-family: var(--font);\n    font-weight: 700;\n    line-height: 1;\n    text-align: center;\n    white-space: nowrap;\n    transition: color 200ms ease;\n  }\n  .shop-btn-r1 .shop-btn-text [lang="ru"] {\n    font-size: 11.5px;\n    letter-spacing: 0.01em;\n    display: inline-block;\n    transform: translate(0.2px, -2.8px);\n  }\n  .shop-btn-r1 .shop-btn-text [lang="en"] {\n    font-size: 11.5px;\n    letter-spacing: 0.02em;\n    display: inline-block;\n    transform: translate(0.25px, -4.2px);\n  }\n  .shop-btn-r1 .shop-btn-text [lang="hy"] {\n    font-family: var(--hy);\n    font-size: 9.9px;\n    letter-spacing: -0.02em;\n    display: inline-block;\n    transform: translate(-0.1px, -4.3px);\n  }\n  .shop-btn-r1:hover {\n    background: #fbf5e6;\n    border-color: var(--accent-strong);\n    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), var(--shadow);\n    transform: translateY(-1px);\n  }\n  .shop-btn-r1:hover .shop-btn-text {\n    color: var(--accent-strong);\n  }\n  </style>'
-SHOP_BTN_HTML = '<!-- shop-btn r1 (Тонкое кольцо) -->\n  <a class="shop-btn-base shop-btn-r1" href="/shop/" aria-label="Խանութ · Лавка музея">\n    @@\n  <!-- /shop-btn r1 -->'
+# 07.12 (волна 1, решение Нарека): кнопка лавки — круглая ИКОНКА в стиле остальных круглых кнопок шапки (.ctl: 48 px, кольцо --line,
+# светлая бумага), без слова; слово — в aria-label/title на трёх языках. Классы shop-btn-base shop-btn-r1 оставлены (на них тесты и лавка).
+SHOP_BTN_CSS = ('<style>\n'
+    '  /* Шапка: лавка — круглая кнопка-иконка как «Aa» и язык (07.12) */\n'
+    '  .nav-in { gap: 10px !important; }\n'
+    '  .shop-btn-base { margin-left: auto; flex-shrink: 0; text-decoration: none; }\n'
+    '  .shop-btn-r1 svg { width: 22px; height: 22px; }\n'
+    '  .shop-btn-r1 .shop-btn-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }\n'
+    '  @media (hover: hover) and (pointer: fine) { .shop-btn-r1:hover { color: var(--accent); border-color: var(--accent); } }\n'
+    '  </style>')
+SHOP_ICON = ('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+             '<path d="M5.5 8.5h13l-1 11.5h-11z"/><path d="M9 8.5V7a3 3 0 0 1 6 0v1.5"/></svg>')
+SHOP_BTN_HTML = '<!-- shop-btn r1 (иконка, 07.12) -->\n  <a class="ctl shop-btn-base shop-btn-r1" href="/shop/" aria-label="Խանութ · Лавка музея · Museum shop" title="Խանութ · Лавка · Shop">\n    @@\n  <!-- /shop-btn r1 -->'
 
 
 def shop_link():
     """Круглая кнопка лавки r1 в шапке главной (решение Нарека 27.11; hy/ru/en). Метки <!-- shop-link --> — для hub_with_shop_link."""
     return ('<!-- shop-link — лавка музея (build_pages.shop_link; вписывает tools/build_sale_pages.py), руками не править -->\n  '
-            + SHOP_BTN_CSS + '\n\n  ' + SHOP_BTN_HTML.replace('@@', '<span class="shop-btn-text">\n      %s\n    </span>\n  </a>' % '\n      '.join(
+            + SHOP_BTN_CSS + '\n\n  ' + SHOP_BTN_HTML.replace('@@', SHOP_ICON + '<span class="shop-btn-text">\n      %s\n    </span>\n  </a>' % '\n      '.join(
                 '<span class="i18n-inline" lang="%s">%s</span>' % (l, SHOP_BTN_WORD[l]) for l in LANGS)) + '\n  <!-- /shop-link -->')
 
 
@@ -1036,7 +1100,7 @@ def render_card(slug, root=None):
         raise SystemExit('СТОП: в %s/building.json нет блока card (карточка главной)' % src)
     no = (b.get('postcard') or {}).get('no')
     lines = ['      <!-- card:%s — собирается из %s/building.json (card, postcard.no), руками не править -->' % (slug, src)]
-    lines += card_markup(slug, cd['image'], cd['eyebrow'], cd.get('title') or b['text']['title'], cd['meta'], _about_label(src, root), no, sale=b.get('sale'))
+    lines += card_markup(slug, cd['image'], cd['eyebrow'], cd.get('title') or b['text']['title'], cd['meta'], no=no, pair=hub_pair(slug, root))
     lines.append('      <!-- /card:%s -->' % slug)
     return '\n'.join(lines)
 
@@ -1131,7 +1195,7 @@ def render_pending_card(slug, root=None):
     cd = b['card']
     no = (b.get('postcard') or {}).get('no')
     lines = ['      <!-- card:%s — БЕТА: наклейка из %s/building.json, на живом сайте скрыта до блока live -->' % (slug, src)]
-    lines += card_markup(slug, cd['image'], cd['eyebrow'], cd.get('title') or b['text']['title'], cd['meta'], _about_label(src, root), no, base='beta/' + src)
+    lines += card_markup(slug, cd['image'], cd['eyebrow'], cd.get('title') or b['text']['title'], cd['meta'], no=no, base='beta/' + src, pair=hub_pair(slug, root))
     lines.append('      <!-- /card:%s -->' % slug)
     return '\n'.join(lines)
 

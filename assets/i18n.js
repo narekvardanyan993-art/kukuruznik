@@ -87,8 +87,8 @@
       var i = 0;
       opts.forEach(function (b) {
         var me = b.getAttribute('data-l') === current;
-        b.hidden = me;
-        if (!me) b.style.setProperty('--i', ++i);
+        b.hidden = me;   /* .lang-opt[hidden] в hub.css: display: none (иначе .ctl display: grid перебивает) */
+        if (me) b.style.removeProperty('--i'); else b.style.setProperty('--i', ++i);
       });
     }
     cur.addEventListener('click', function () { toggle(!el.classList.contains('open')); });
@@ -103,7 +103,7 @@
     return el;
   }
 
-  /* «А+» — весь текст крупнее на 15%. Выбор хранится в браузере и
+  /* Кнопка «Aa» — весь текст крупнее на 15%. Выбор хранится в браузере и
      применяется до отрисовки маленьким скриптом в <head> страницы. */
   function buildFontButton() {
     var b = document.createElement('button');
@@ -111,8 +111,10 @@
     b.className = 'ctl fs-btn';
     function paint() {
       var big = document.documentElement.classList.contains('fs-big');
-      b.textContent = big ? 'A−' : 'A+';
+      /* 07.12: ОДНА кнопка размера текста — значок «Aa» вместо A+/A−; нажата = крупный текст (заливка), ещё раз — обратно */
+      if (!b.firstChild) b.innerHTML = '<span class="fs-s" aria-hidden="true">A</span><span class="fs-l" aria-hidden="true">A</span>';
       b.setAttribute('aria-pressed', big ? 'true' : 'false');
+      b.title = UI.bigger[current];
       b.setAttribute('aria-label', UI.bigger[current]);
     }
     b.addEventListener('click', function () {
