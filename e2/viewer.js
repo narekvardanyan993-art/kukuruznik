@@ -1,7 +1,7 @@
-/* chka.am — движок e2 e2.0.54. СОБРАННЫЙ ФАЙЛ: не править. Исходники — e2/src/, сборка — tools/build_engine.py. */
+/* chka.am — движок e2 e2.0.55. СОБРАННЫЙ ФАЙЛ: не править. Исходники — e2/src/, сборка — tools/build_engine.py. */
 (function () {
 'use strict';
-var E2 = { version: 'e2.0.54', fx: [], effect: function (e) { E2.fx.push(e); return e; } };
+var E2 = { version: 'e2.0.55', fx: [], effect: function (e) { E2.fx.push(e); return e; } };
 window.E2 = E2;
 
 // ===== core/util.js =====
@@ -3436,7 +3436,8 @@ E2.effect({
 // земля — размытая карта глубины кадра), экранное место — обратный ход крючка uv (E2.Stage.view().project), считается ПОСЛЕ кадра (крючок after),
 // поэтому точка не отстаёт от камеры шоу. Текст — facts здания на языке страницы (E2.lang). Без шейдера, cost 0.
 // Касание: точка 44 px. Открыто: сцена мягко гаснет вокруг (круг света остаётся на точке), под текстом — тёмный мягкий подклад, текст проявляется
-// спокойно, как свет в зале музея; закрытие — так же мягко и без движения. Окно не закрывает героя кадра (прямоугольники actors.list[].rect на экране),
+// спокойно, как свет в зале музея; закрытие — так же мягко (не быстрее появления, ~600 мс ease-in-out, текст чуть позже затемнения) и без движения.
+// Текст — по центру экрана (чуть ниже середины, под большой палец), крестик под текстом на широкой зоне; закрыть — касание в любое место, короткое касание текста, смах вниз. Окно не закрывает героя кадра (прямоугольники actors.list[].rect на экране),
 // остальные точки при чтении притухают. Место и затемнение едут за точкой только transform-ом (120 Гц, без перекладки вёрстки).
 // Другие эффекты добавляют свои точки через E2.Spots.provide(fn(i) → [{key, layer, u, v, text, cls}]) — так надписи (fx/inscriptions.js).
 E2.Spots = (function () {
@@ -3500,20 +3501,21 @@ E2.Spots = (function () {
     pop.classList.add('show'); document.body.classList.add('hs-reading');   // плашки кадра тихо гаснут на время чтения
     if (!a.hs.insc) dim.classList.add('show');   // у надписи сцена не гаснет — её же и смотрят (под текстом всё равно свой подклад)
   }
-  function place(a) {   // текст над точкой, под ней, или у верхнего/нижнего края свободного места — где меньше героя; не прыгает, пока открыт
-    var r = room(), W = window.innerWidth, sx = document.getElementById('stage').getBoundingClientRect().left, ax = a.x + sx, ay = a.y;
+  function place(a) {   // текст по центру экрана (чуть ниже середины — под большой палец); героя не закрывает: сдвиг выше/ниже; пока открыт — не прыгает
+    var r = room(), W = window.innerWidth, st = document.getElementById('stage').getBoundingClientRect();
     var key = r[0] + ':' + r[1] + ':' + W + ':' + txt.textContent;
-    if (key !== fit) { fit = key; txt.style.maxHeight = ''; var rest = pop.offsetHeight - txt.offsetHeight; txt.style.maxHeight = Math.max(48, r[1] - r[0] - rest) + 'px'; }
-    var w = pop.offsetWidth, h = pop.offsetHeight, gap = 70;
-    var hx = E2.clamp(ax - w / 2, 12, Math.max(12, W - 12 - w));
-    var cands = [['above', hx, ay - gap - h], ['below', hx, ay + gap], ['top', hx, r[0]], ['bot', hx, r[1] - h]], best = null;
-    cands.forEach(function (c, k) {
-      var fits = c[2] >= r[0] - 0.5 && c[2] + h <= r[1] + 0.5, cover = c[0] === 'top' || c[0] === 'bot' ? (ay >= c[2] - 12 && ay <= c[2] + h + 12) : false;
-      var score = (fits ? 0 : 1e9) + overlap(c[1], c[2], w, h) * 20 + (cover ? 1e6 : 0) + k * 10 + (side && c[0] !== side ? 1500 : 0);   // side — не прыгать туда-сюда, пока открыто
-      if (!best || score < best[3]) best = [c[0], c[1], c[2], score];
-    });
-    side = best[0];
-    pop.style.transform = 'translate3d(' + best[1].toFixed(1) + 'px,' + best[2].toFixed(1) + 'px,0)';
+    if (key !== fit) {
+      fit = key; txt.style.maxHeight = ''; var rest = pop.offsetHeight - txt.offsetHeight; txt.style.maxHeight = Math.max(48, r[1] - r[0] - rest) + 'px';
+      var w = pop.offsetWidth, h = pop.offsetHeight, x = E2.clamp(st.left + st.width / 2 - w / 2, 12, Math.max(12, W - 12 - w));
+      var lo = r[0], hi = Math.max(lo, r[1] - h), ideal = E2.clamp((r[0] + r[1]) / 2 + 0.04 * (r[1] - r[0]) - h / 2, lo, hi), best = null;
+      for (var y = lo; y <= hi + 0.5; y += 8) {   // ближе к центру — лучше; герой под текстом — дорого; точка под текстом — тоже невыгодно
+        var cover = (a.x + st.left >= x - 28 && a.x + st.left <= x + w + 28 && a.y >= y - 28 && a.y <= y + h + 28) ? 600 : 0;
+        var score = overlap(x, y, w, h) * 20 + cover + Math.abs(y - ideal);
+        if (!best || score < best[1]) best = [y, score];
+      }
+      place.x = x; place.y = best ? best[0] : ideal; side = Math.abs(place.y - ideal) < 12 ? 'center' : (place.y < ideal ? 'up' : 'down');
+    }
+    pop.style.transform = 'translate3d(' + place.x.toFixed(1) + 'px,' + place.y.toFixed(1) + 'px,0)';
     var S = 2 * Math.max(window.innerWidth, window.innerHeight);   // диск затемнения: больше экрана вдвое, чтобы край не попал в кадр при любой точке
     if (S !== discS) { discS = S; disc.style.width = disc.style.height = S + 'px'; }
     disc.style.transform = 'translate3d(' + (a.x - S / 2).toFixed(1) + 'px,' + (a.y - S / 2).toFixed(1) + 'px,0)';
@@ -3547,7 +3549,17 @@ E2.Spots = (function () {
       ttl = el('div', 'hsTitle', '', pop); txt = el('div', 'hsText', '', pop); btn = el('button', 'hsBack', '', pop); btn.type = 'button';
       btn.textContent = '×'; btn.setAttribute('aria-label', { hy: 'փակել', ru: 'закрыть', en: 'close' }[E2.lang()]);
       btn.addEventListener('click', close);
+      // закрыть: касание в любое место затемнения; на самом тексте — короткое касание или смахивание вниз (протяжка внутри прокручиваемого текста — это чтение, не закрытие)
       document.addEventListener('pointerdown', function (e) { if (forDot && pop.classList.contains('show') && !pop.contains(e.target) && e.target !== forDot.el) close(); });
+      var sw = null;
+      pop.addEventListener('pointerdown', function (e) { sw = { id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp, scroll: txt.scrollHeight > txt.clientHeight + 2 && txt.contains(e.target) }; });
+      pop.addEventListener('pointercancel', function () { sw = null; });
+      pop.addEventListener('pointerup', function (e) {
+        var g = sw; sw = null; if (!g || g.id !== e.pointerId || !pop.classList.contains('show')) return;
+        var dx = e.clientX - g.x, dy = e.clientY - g.y;
+        if (Math.abs(dx) < 10 && Math.abs(dy) < 10 && e.timeStamp - g.t < 600) close();
+        else if (!g.scroll && dy > 56 && dy > Math.abs(dx) * 1.4) close();
+      });
       document.addEventListener('keydown', function (e) { if (e.key === 'Escape') close(); });
     },
     // после каждого кадра: при смене кадра точки прячутся, на новом — строятся заново; иначе едут за наклоном

@@ -346,22 +346,23 @@
   .hs-dot.insc-me { animation: inscPulse 1.6s var(--ease) 3; border-radius: 50%; }
   @keyframes inscPulse { 0% { box-shadow: 0 0 0 0 rgba(255,236,190,.9); } 100% { box-shadow: 0 0 0 22px rgba(255,236,190,0); } }
   /* затемнение: большой диск с круглым просветом на точке; двигается transform-ом (fx/hotspots.js), гаснет и зажигается плавно */
-  #hsDim { position: absolute; inset: 0; z-index: 5; overflow: hidden; pointer-events: none; opacity: 0; transition: opacity 600ms cubic-bezier(0.45, 0, 0.25, 1); will-change: opacity; }
-  #hsDim.show { opacity: 1; transition: opacity 800ms var(--out); }
+  #hsDim { position: absolute; inset: 0; z-index: 5; overflow: hidden; pointer-events: none; opacity: 0; transition: opacity 640ms cubic-bezier(0.45, 0, 0.25, 1) 120ms; will-change: opacity; }   /* уходит последним: сначала гаснет текст */
+  #hsDim.show { opacity: 1; transition: opacity 600ms cubic-bezier(0.45, 0, 0.25, 1); }   /* затемнение — первым, текст чуть позже */
   #hsDisc { position: absolute; left: 0; top: 0; will-change: transform;
     background: radial-gradient(circle closest-side, rgba(12, 9, 6, 0) 0, rgba(12, 9, 6, 0) 36px, rgba(12, 9, 6, 0.34) 84px, rgba(12, 9, 6, 0.58) 170px, rgba(12, 9, 6, 0.72) 300px, rgba(12, 9, 6, 0.72) 100%); }
-  #hsPopup { position: fixed; z-index: 7; left: 0; top: 0; box-sizing: border-box; width: min(calc(100vw - 24px), 340px); display: grid; row-gap: 7px; padding: 4px 46px 4px 4px;
+  #hsPopup { position: fixed; z-index: 7; left: 0; top: 0; box-sizing: border-box; width: min(calc(100vw - 24px), 340px); display: grid; row-gap: 7px; padding: 4px; touch-action: none;
     font: 17px/1.45 var(--font); color: #fbf5e8; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7), 0 0 14px rgba(0, 0, 0, 0.6);
-    opacity: 0; pointer-events: none; will-change: opacity, transform; transition: opacity 520ms cubic-bezier(0.45, 0, 0.25, 1); }
-  #hsPopup.show { opacity: 1; pointer-events: auto; transition: opacity 700ms var(--out) 160ms; }
+    opacity: 0; pointer-events: none; will-change: opacity, transform; transition: opacity 600ms cubic-bezier(0.45, 0, 0.25, 1); }
+  #hsPopup.show { opacity: 1; pointer-events: auto; transition: opacity 600ms cubic-bezier(0.45, 0, 0.25, 1) 160ms; }
   #hsPopup::before { content: ''; position: absolute; z-index: -1; inset: -16px -20px -16px -16px; border-radius: 28px; background: rgba(12, 9, 6, 0.36); box-shadow: 0 0 36px 30px rgba(12, 9, 6, 0.42); pointer-events: none; }
-  #hsPopup > * { opacity: 0; transform: translateY(8px); transition: opacity 420ms cubic-bezier(0.45, 0, 0.25, 1), transform 0s linear 420ms; }   /* закрытие — только растворение, без движения */
-  #hsPopup.show > * { opacity: 1; transform: none; transition: opacity 720ms var(--out) 320ms, transform 900ms var(--out) 320ms; }
-  #hsPopup.show > #hsText { transition-delay: 480ms; }
+  #hsPopup > * { opacity: 0; transform: translateY(8px); transition: opacity 600ms cubic-bezier(0.45, 0, 0.25, 1), transform 0s linear 600ms; }   /* закрытие — только растворение, без движения */
+  #hsPopup.show > * { opacity: 1; transform: none; transition: opacity 600ms cubic-bezier(0.45, 0, 0.25, 1) 240ms, transform 600ms cubic-bezier(0.45, 0, 0.25, 1) 240ms; }
+  #hsPopup.show > #hsText { transition-delay: 320ms; }
+  #hsPopup.show > #hsBack { transition-delay: 480ms; }
   #hsTitle { font: 600 20px/1.25 var(--font); letter-spacing: 0.01em; text-wrap: balance; }
   #hsTitle[hidden] { display: none; }
   #hsText { min-height: 0; overflow-y: auto; overflow-wrap: break-word; text-wrap: pretty; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; touch-action: pan-y; }   /* не влезает — прокрутка внутри (max-height ставит fx/hotspots.js) */
-  #hsBack { position: absolute; top: 0; right: 0; width: 44px; height: 44px; min-height: 0; padding: 0; border: 0; background: none; font: 300 24px/1 var(--font); color: rgba(251, 245, 232, 0.8); -webkit-tap-highlight-color: transparent; }
+  #hsBack { justify-self: center; width: min(100%, 220px); height: 56px; min-height: 0; margin-top: 2px; padding: 0; border: 0; background: none; font: 300 30px/1 var(--font); color: rgba(251, 245, 232, 0.85); text-shadow: inherit; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }   /* под текстом, широкая зона под большой палец */
   #hsSafe { position: fixed; left: 0; width: 0; top: env(safe-area-inset-top, 0px); bottom: env(safe-area-inset-bottom, 0px); visibility: hidden; pointer-events: none; }
   @media (prefers-reduced-motion: reduce) { .hs-dot.show::before { animation: none; } #hsPopup > * { transform: none !important; } }
   /* Открытка (fx/postcard.js): кнопка живёт в панели (#pnCard), окно снизу — превью лица и оборота, «Добавить оборот», «Сохранить» */

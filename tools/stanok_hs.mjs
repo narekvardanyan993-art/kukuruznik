@@ -110,7 +110,7 @@ try {
           if (!ok) { bad(`кадр ${names[f]} ${st}: точку ${key} не открыть`); continue; }
           await sleep(2200);   // проявление текста идёт по часам браузера (до ~1,3 с)
           const s = await page.evaluate(() => window.__e2.spots());
-          const o = s.open, row = { frame: f, name: names[f], tod: st, key, box: o && o.box, side: o && o.side };
+          const o = s.open, row = { frame: f, name: names[f], tod: st, key, box: o && o.box, side: o && o.side, cy: o && +((o.box[1] + o.box[3]) / 2 / 844).toFixed(2) };
           if (!o) { bad(`кадр ${names[f]} ${st} ${key}: текст не открылся`); rows.push(row); continue; }
           const safe = await rect(page, '#hsSafe'), bar = await rect(page, '#bar'), sx = await page.evaluate(() => document.getElementById('stage').getBoundingClientRect().left);
           for (const h of s.heroes || []) { const hr = [h[0] + sx, h[1], h[2] + sx, h[3]], a = inter(o.box, hr); if (a > 0.02 * (hr[2] - hr[0]) * (hr[3] - hr[1])) bad(`кадр ${names[f]} ${st} ${key}: текст задевает героя (${Math.round(a)} px²)`); }
@@ -185,7 +185,7 @@ try {
         if (t <= 0) document.querySelectorAll('.hs-dot').forEach((b) => b.classList.add('show'));
         if (t >= tp && !window.__hsP) { window.__hsP = 1; E2.Spots.press(key, true); }
         if (t >= to && !window.__hsO) { window.__hsO = 1; E2.Spots.press(key, false); E2.Spots.open(key); }
-        if (t >= tc && !window.__hsC) { window.__hsC = 1; E2.Spots.close(); }
+        if (t >= tc && !window.__hsC) { window.__hsC = 1; document.getElementById('stage').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch', clientX: 30, clientY: 420 })); }   // касание мимо текста
         document.querySelectorAll('#hsPopup, #hsPopup > *, #hsDim, .hs-dot').forEach((e) => getComputedStyle(e).opacity);   // переходы родились в этом кадре
         window.__hsTick(t);
         window.__e2.redraw();
