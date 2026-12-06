@@ -341,6 +341,34 @@
     },
     "weather": {
      "snowMask": true
+    },
+    "hotspots": {
+     "list": [
+      {
+       "key": "domes",
+       "layer": "building",
+       "u": 0.57,
+       "v": 0.27
+      },
+      {
+       "key": "tuff",
+       "layer": "building",
+       "u": 0.52,
+       "v": 0.5
+      },
+      {
+       "key": "military",
+       "layer": "building",
+       "u": 0.82,
+       "v": 0.65
+      },
+      {
+       "key": "building",
+       "layer": "building",
+       "u": 0.34,
+       "v": 0.52
+      }
+     ]
     }
    }
   },
@@ -548,6 +576,34 @@
        ]
       }
      ]
+    },
+    "hotspots": {
+     "list": [
+      {
+       "key": "domes",
+       "layer": "building",
+       "u": 0.57,
+       "v": 0.4
+      },
+      {
+       "key": "place",
+       "layer": "building",
+       "u": 0.6,
+       "v": 0.46
+      },
+      {
+       "key": "square",
+       "layer": "building",
+       "u": 0.66,
+       "v": 0.58
+      },
+      {
+       "key": "demolished",
+       "layer": "bg",
+       "u": 0.5,
+       "v": 0.1
+      }
+     ]
     }
    }
   },
@@ -706,6 +762,34 @@
        "note": "пучок травы у ступени"
       }
      ]
+    },
+    "hotspots": {
+     "list": [
+      {
+       "key": "tuff",
+       "layer": "building",
+       "u": 0.12,
+       "v": 0.3
+      },
+      {
+       "key": "building",
+       "layer": "building",
+       "u": 0.5,
+       "v": 0.18
+      },
+      {
+       "key": "builders",
+       "layer": "building",
+       "u": 0.82,
+       "v": 0.4
+      },
+      {
+       "key": "demolished",
+       "layer": "building",
+       "u": 0.55,
+       "v": 0.5
+      }
+     ]
     }
    }
   },
@@ -829,6 +913,28 @@
     },
     "weather": {
      "snowMask": true
+    },
+    "hotspots": {
+     "list": [
+      {
+       "key": "domes",
+       "layer": "building",
+       "u": 0.55,
+       "v": 0.27
+      },
+      {
+       "key": "tuff",
+       "layer": "building",
+       "u": 0.4,
+       "v": 0.5
+      },
+      {
+       "key": "builders",
+       "layer": "building",
+       "u": 0.78,
+       "v": 0.52
+      }
+     ]
     }
    }
   },
@@ -930,14 +1036,14 @@
          {
           "name": "vid_e_photographer",
           "rect": [
-           0.2487,
-           0.73114,
-           0.70443,
-           0.87546
+           0.05208,
+           0.67253,
+           0.81641,
+           0.91429
           ],
           "video": "vid_e_photographer.mp4",
           "mask": "vid_e_photographer_mask.png",
-          "end": 7.55
+          "end": 7.51
          }
         ],
         "rain": [
@@ -1003,6 +1109,28 @@
     },
     "weather": {
      "snowMask": true
+    },
+    "hotspots": {
+     "list": [
+      {
+       "key": "place",
+       "layer": "building",
+       "u": 0.12,
+       "v": 0.5
+      },
+      {
+       "key": "square",
+       "layer": "building",
+       "u": 0.46,
+       "v": 0.6
+      },
+      {
+       "key": "demolished",
+       "layer": "building",
+       "u": 0.5,
+       "v": 0.38
+      }
+     ]
     }
    }
   }

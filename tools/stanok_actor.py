@@ -526,7 +526,7 @@ SLOTS = ('day', 'sunset', 'night', 'rain', 'snow', 'tap')
 
 def actor(bdir, name, clip_path, window, aid, slot='day', vname=None, back_path=None, seg=None, out_end=None, away=1.0, mode='auto',
           scale=2.0, hours=None, image=None, image_rect=None, emotion=None, hit=None, night_drawing=False, pingpong=False, kind='hero',
-          crf=20, max_kb=900, work=None, dry=False, quiet=False, _post_shift=None, _reverse_back=False, mask_mode='diff'):
+          crf=20, max_kb=900, work=None, dry=False, quiet=False, _post_shift=None, _reverse_back=False, mask_mode='diff', mask_clip=None):
     """Ролик героя Veo → файлы героя и запись в building.e2.json. mode: loop (герой остаётся в кадре: первый кадр = последний = рисунок),
     exit (герой уходит; нужен ролик возврата back_path — играется вперёд), auto — по ролику. Возвращает отчёт (числа гейтов).
     Красное — остановка: ни файлы кадра, ни настройки не меняются."""
@@ -628,6 +628,13 @@ def actor(bdir, name, clip_path, window, aid, slot='day', vname=None, back_path=
             rep['gates'].append(m)
         seq = [('o', k) for k in range(k_end + 1)] + [None] * int(round(away * fps)) + [('r', k) for k in range(len(HB.WG))]
         hard = np.max(np.stack([H.AL[k] for k in range(k_end + 1)] + HB.AL), 0) > 0.3
+    if mask_clip:                                                 # --mask-clip u0,v0,u1,v1 (доли кадра): маска только внутри (06.12: кнопки G7 задевали кончики ботинок и штатива)
+        hh, hw = hard.shape[:2]
+        cx0, cy0 = int(round((mask_clip[0] * FW - x0) / (x1 - x0) * hw)), int(round((mask_clip[1] * FH - y0) / (y1 - y0) * hh))
+        cx1, cy1 = int(round((mask_clip[2] * FW - x0) / (x1 - x0) * hw)), int(round((mask_clip[3] * FH - y0) / (y1 - y0) * hh))
+        keep = np.zeros(hard.shape[:2], bool)
+        keep[max(cy0, 0):max(cy1, 0), max(cx0, 0):max(cx1, 0)] = True
+        hard = hard & keep if hard.ndim == 2 else hard & keep[..., None]
     rep['frames'], rep['len_s'] = len(seq), round(len(seq) / fps, 3)
     if kind == 'hero':                                            # G21 при приёме: движение героя целиком внутри окна (фотограф 28.11)
         p, rep['window_motion'] = window_motion(clip, None, free)

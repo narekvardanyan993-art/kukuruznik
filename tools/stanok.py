@@ -20,7 +20,7 @@
   python3 tools/stanok.py clip    <ролик.mp4> --out файл.mp4 [--seg с0,с1] [--crop x,y,w,h]   # удачный отрезок и зона героя из сырого ролика Veo
   python3 tools/stanok.py actor   tests/<slug> <кадр> <ролик.mp4> --window x,y,w,h --id <герой> [--slot day|sunset|night|rain|snow|tap]
         [--back возврат.mp4] [--seg с0,с1] [--out-end с] [--away с] [--hours ч0,ч1] [--image show_wx_….png] [--hit u0,v0,u1,v1]
-        [--emotion true] [--night-drawing] [--name vid_…] [--mask diff|motion] [--dry-run]     # ролик героя Veo → vid_*.mp4/.webm + маска + запись в настройках
+        [--emotion true] [--night-drawing] [--name vid_…] [--mask diff|motion] [--mask-clip u0,v0,u1,v1] [--dry-run]     # ролик героя Veo → vid_*.mp4/.webm + маска + запись в настройках
         --mask motion (петля, 02.12): маска — только то, что шевелится (размытый серый против первого кадра > 12), а не «ролик ≠ рисунок»:
         мелкий герой (собака, голубь) в окне, которое Veo перерисовал целиком, — вне героя остаётся сам рисунок (G16, G19)
         герой остаётся в кадре — петля (первый кадр = последний = рисунок); уходит — нужен --back: ролик Flow «первый кадр = пусто,
@@ -2452,7 +2452,7 @@ def cmd_actor(bdir, pos, opt):
                        image_rect=_nums(opt['image-rect'], 4, '--image-rect') if opt.get('image-rect') else None, emotion=_flag(opt, 'emotion') if 'emotion' in opt else None,
                        hit=_nums(opt['hit'], 4, '--hit') if opt.get('hit') else None, night_drawing=bool(opt.get('night-drawing')), pingpong=bool(opt.get('pingpong')),
                        kind=opt.get('kind', 'hero'), crf=int(opt.get('crf', 20)), max_kb=int(opt.get('max-kb', 900)), work=opt.get('work'), dry=bool(opt.get('dry-run')),
-                       mask_mode=opt.get('mask', 'diff'))
+                       mask_mode=opt.get('mask', 'diff'), mask_clip=_nums(opt['mask-clip'], 4, '--mask-clip') if opt.get('mask-clip') else None)
     return 0
 
 
