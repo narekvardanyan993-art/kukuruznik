@@ -33,7 +33,8 @@ E2.UI = {
       insideNA: { hy: 'Ներսում եղանակ չկա', ru: 'Внутри погоды нет', en: 'No weather indoors' },     // e2.0.48: кадр-интерьер; hy — вычитать
       wxN_clear: { hy: 'Պարզ', ru: 'Ясно', en: 'Clear' }, wxN_breezy: { hy: 'Քամոտ', ru: 'Ветрено', en: 'Breezy' }, wxN_gale: { hy: 'Փոթորիկ', ru: 'Буря', en: 'Gale' },
       wxN_overcast: { hy: 'Ամպամած', ru: 'Пасмурно', en: 'Overcast' }, wxN_rain: { hy: 'Անձրև', ru: 'Дождь', en: 'Rain' },
-      wxN_snow: { hy: 'Ձյուն է գալիս', ru: 'Снегопад', en: 'Snowfall' }, wxN_rainbow: { hy: 'Ծիածան', ru: 'Радуга', en: 'Rainbow' }
+      wxN_snow: { hy: 'Ձյուն է գալիս', ru: 'Снегопад', en: 'Snowfall' }, wxN_rainbow: { hy: 'Ծիածան', ru: 'Радуга', en: 'Rainbow' },
+      more: { hy: 'Ավելին', ru: 'Ещё', en: 'More' }, back: { hy: 'Հետ', ru: 'Назад', en: 'Back' }   // e2.0.65: меню M4 «Веер»; hy — вычитать
     };
     function lg() { return E2.lang(); }
     function tx(k) { return TX[k][lg()] || TX[k].en; }
@@ -103,8 +104,8 @@ E2.UI = {
     function fadeOut(t0) {
       if (fadeA) { fadeA.cancel(); fadeA = null; }
       if (!panel.animate || reduced() || html.getAttribute('data-sheet') === '0') return;
-      var ms = parseFloat(getComputedStyle(html).getPropertyValue('--sh-fade')) || 60;
-      fadeA = panel.animate([{ opacity: 1 }, { opacity: 0 }], { duration: ms, easing: 'cubic-bezier(0.25, 0.5, 0.5, 1)', fill: 'forwards' });
+      var cs = getComputedStyle(html), ms = parseFloat(cs.getPropertyValue('--sh-fade')) || 60, ez = cs.getPropertyValue('--sh-fade-ease').trim() || 'cubic-bezier(0.25, 0.5, 0.5, 1)';
+      fadeA = panel.animate([{ opacity: 1 }, { opacity: 0 }], { duration: ms, easing: ez, fill: 'forwards' });
       if (t0 && document.timeline && document.timeline.currentTime !== null) fadeA.startTime = Math.min(t0, document.timeline.currentTime);
       var a = fadeA; a.onfinish = function () { if (fadeA === a && !panelOn()) { a.cancel(); fadeA = null; } };
     }
@@ -122,6 +123,7 @@ E2.UI = {
         if (!thumbsSet) E2.Clock.after(450, fillThumbs);
         E2.Clock.after(700, function () { if (k === settleT && panelOn()) body.classList.add('panel-settled'); });
       }
+      if (menuV) mOnPanel(on, k);
       return on;
     }
     // Закрытие — на касании (pointerdown), а не на click: click приходит только после отпускания пальца и ждёт занятый кадр (ночь, ×4 —
@@ -141,6 +143,13 @@ E2.UI = {
     // ---------- ощущение шторки (e2.0.42): ?sheet=A|B|C (без параметра — A; 0 — прежняя e2.0.41), вид — page.html (--sh-*) ----------
     var sheetV = String(E2.query('sheet') || 'A').toUpperCase();
     html.setAttribute('data-sheet', /^[ABC0]$/.test(sheetV) ? sheetV : 'A');
+    // ---------- меню e2.0.65: четыре цельных комплекта на выбор (отзыв Нарека 05.12 на e2.0.47) — ?menu=M1|M2|M3|M4; без параметра — прежнее меню ----------
+    //   M1 «Лист» — компактная шторка снизу (iOS), фон отступает · M2 «Карточка» — растёт из кнопки и стоит над ней · M3 «Закладка» — лента справа,
+    //   страница выезжает сбоку, сцена сдвигается · M4 «Веер» — главные кнопки раскрываются дугой вокруг кнопки, остальное — «Ещё».
+    //   У всех: бумага без обводок, мягкие тени, «О здании» свёрнут (раскрывается кнопкой), открытие и закрытие — одна пружина, фон уходит и
+    //   возвращается одинаково мягко (page.html, html[data-menu]); кнопка меню и стрелки — в стиле комплекта.
+    var menuV = String(E2.query('menu') || '').toUpperCase();
+    if (!/^M[1-4]$/.test(menuV)) menuV = '';
     // Смахнуть вниз пальцем (как шторку iOS): тянется за пальцем, когда список вверху (или палец на заголовке); вверх — с сопротивлением.
     // Отпустил: дальше четверти высоты или быстрый взмах (> 0,45 px/мс) — уезжает вниз со скоростью пальца, иначе пружиной на место.
     // Касания шторки до сцены не доходят (наклон и смена кадров слушают только #stage) — конфликта нет. На ПК — то же мышью за заголовок.
@@ -173,7 +182,7 @@ E2.UI = {
       }
     }
     function dragStart(x, y, ts) {
-      if (!panelOn() || reduced()) return;
+      if (!panelOn() || reduced() || (menuV && menuV !== 'M1')) return;   // смахнуть вниз — только у шторок снизу (прежняя и M1)
       var head = y - panel.getBoundingClientRect().top < 64;      // заголовок шторки — тянется всегда
       panel.__dragged = false;
       dragS = { x0: x, y0: y, d: 0, on: false, head: head, top: pScroll.scrollTop <= 0, hist: [[ts, y]] };
@@ -536,6 +545,99 @@ E2.UI = {
       E2.Clock.after(100, tick);
     }
     tag.addEventListener('click', function () { if (plateFr < 0) return; tag.classList.remove('on'); showPlate(E2.Stage.frame()); });
+    // ---------- меню M1–M4 (e2.0.65): те же пункты и обработчики — узлы только переставляются (id сохраняются: гейты G7/G12 жмут те же кнопки) ----------
+    var aboutSec = null, fanEl = null, mT = 0;
+    function aboutOpen(on) {
+      if (!aboutSec) return;
+      aboutSec.classList.toggle('open', on); $('aboutTgl').setAttribute('aria-expanded', on ? 'true' : 'false');
+      if (on) {     // раскрылся — довести его в видимую часть списка (список прокручивается, если шторка упёрлась в верх экрана)
+        var sc = aboutSec.closest('.panel-scroll');
+        E2.Clock.after(460, function () { if (sc && aboutSec.classList.contains('open')) sc.scrollTo({ top: sc.scrollHeight, behavior: reduced() ? 'auto' : 'smooth' }); });
+      }
+    }
+    function fanLayout() {      // M4: места кнопок веера — две дуги над кнопкой меню (внутренняя — время суток, внешняя — погода, шоу, «Оригинал», «Ещё»)
+      if (!fanEl) return;
+      var W = window.innerWidth, mb = menu.getBoundingClientRect(), cx = mb.left + mb.width / 2, cy = mb.top + mb.height / 2;
+      var vis = function (b) { return b && !b.closest('[hidden]') && b.style.display !== 'none'; };
+      var inner = Array.prototype.filter.call(fanEl.querySelectorAll('#pnTod .chip'), vis);
+      var outer = Array.prototype.filter.call(fanEl.querySelectorAll(':scope > .chip, :scope > section > .p-tag'), vis);
+      var ro = Math.min(180, (W / 2 - 34) / Math.cos(20 * Math.PI / 180)), ri = ro * 0.55;
+      function put(list, r, a0, a1, d0) {
+        list.forEach(function (b, i) {
+          var a = (list.length < 2 ? 90 : a0 + (a1 - a0) * i / (list.length - 1)) * Math.PI / 180;
+          var x = E2.clamp(cx + r * Math.cos(a), 34, W - 34), y = cy - r * Math.sin(a);
+          b.style.setProperty('--fx', x.toFixed(1) + 'px'); b.style.setProperty('--fy', y.toFixed(1) + 'px'); b.style.setProperty('--d', (d0 + i * 22) + 'ms');
+        });
+      }
+      put(inner, ri, 146, 34, 0); put(outer, ro, 162, 18, 50);
+      panel.style.setProperty('--cx', cx.toFixed(1) + 'px'); panel.style.setProperty('--cy', cy.toFixed(1) + 'px'); panel.style.setProperty('--fr', (ro + 64).toFixed(0) + 'px');
+    }
+    function mOnPanel(on, k) {
+      if (on) { fanLayout(); return; }
+      E2.Clock.after(620, function () {      // закрылась и улеглась: в следующий раз — снова свёрнутый блок «О здании» и веер (не «Ещё»)
+        if (k !== settleT || panelOn()) return;
+        if (aboutSec) { aboutSec.classList.remove('open'); $('aboutTgl').setAttribute('aria-expanded', 'false'); }
+        panel.classList.remove('more');
+      });
+    }
+    function layoutM() {
+      html.setAttribute('data-menu', menuV);
+      function box(cls, kids) { var d = document.createElement('div'); d.className = cls; kids.forEach(function (x) { if (x) d.appendChild(x); }); return d; }
+      // кнопки: стрелки — простой карандашный шеврон; меню — значок комплекта + слово (значок без слова не читается, lessons §10), открыто — × «Закрыть»
+      var ARW = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.6 5.4 Q11 9 8 12 Q11 15 14.6 18.6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+      each('[data-go]', function (b) { b.innerHTML = ARW; });
+      var G = '<g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">';
+      var IC = {
+        M1: '<svg class="pb-ic ic-menu" viewBox="0 0 24 24">' + G + '<path d="M3.5 8h17M3.5 16h17" stroke-width="2"/><circle class="mk" cx="9" cy="8" r="2.9" stroke-width="1.9"/><circle class="mk" cx="15.5" cy="16" r="2.9" stroke-width="1.9"/></g></svg>',
+        M2: '<svg class="pb-ic ic-menu" viewBox="0 0 24 24"><g stroke="currentColor" stroke-width="1.5"><rect x="3.6" y="3.6" width="7" height="7" rx="2.3" fill="#f2c45e"/><rect x="13.4" y="3.6" width="7" height="7" rx="2.3" fill="#9fc3dd"/>' +
+          '<rect x="3.6" y="13.4" width="7" height="7" rx="2.3" fill="#e8a593"/><rect x="13.4" y="13.4" width="7" height="7" rx="2.3" fill="#abc99c"/></g></svg>',
+        M3: '<svg class="pb-ic ic-menu" viewBox="0 0 24 24">' + G + '<path d="M12 7 Q7.6 4.9 3.4 5.9 V18 Q7.6 17 12 19.1 Q16.4 17 20.6 18 V5.9 Q16.4 4.9 12 7Z M12 7 V19.1" stroke-width="1.8"/></g></svg>',
+        M4: '<svg class="pb-ic ic-menu" viewBox="0 0 24 24"><g stroke="currentColor" stroke-width="1.3"><circle cx="3.9" cy="16.5" r="2.2" fill="#f2c45e"/><circle cx="6.3" cy="9.7" r="2.2" fill="#ef9a5a"/><circle cx="12" cy="6.4" r="2.2" fill="#8f9fc6"/>' +
+          '<circle cx="17.7" cy="9.7" r="2.2" fill="#9fc3dd"/><circle cx="20.1" cy="16.5" r="2.2" fill="#abc99c"/><circle cx="12" cy="16.5" r="3" fill="currentColor"/></g></svg>'
+      };
+      var X = '<svg class="pb-ic ic-x" viewBox="0 0 24 24">' + G + '<path d="M7 7 Q12 12 17 17 M17 7 Q12 12 7 17" stroke-width="2.3"/></g></svg>';
+      var STOP = '<svg class="pb-ic ic-stop" viewBox="0 0 24 24">' + G + '<rect x="6.5" y="6.5" width="11" height="11" rx="2.6" fill="currentColor" fill-opacity=".18" stroke-width="2.1"/></g></svg>';
+      var RIB = menuV === 'M3' ? '<svg class="m-rib" viewBox="0 0 52 100" preserveAspectRatio="none" aria-hidden="true"><path d="M1 0 L26 11 L51 0 V100 H1Z"/></svg>' : '';
+      menu.innerHTML = '<span class="m-btn" aria-hidden="true">' + RIB + IC[menuV] + X + STOP + '<span class="pb-txt"></span></span>';
+      // пункты: время суток · погода · шоу / «Оригинал» / надпись · кадры · язык и размер · экран и открытка · «О здании» (свёрнут)
+      var sc = pScroll, secTod = $('pnTod').closest('section'), secWx = $('pnWx').closest('section'), secSky = $('pnSky');
+      var secFrames = thumbsEl.closest('section'), secActs = $('pnActs'), secSize = $('sizeSeg').closest('section'), secLang = $('langSeg').closest('section');
+      aboutSec = sc.querySelector('.p-about');
+      var tg = document.createElement('button'); tg.type = 'button'; tg.id = 'aboutTgl'; tg.className = 'm-about-tg'; tg.setAttribute('aria-expanded', 'false'); tg.setAttribute('aria-controls', 'aboutBody');
+      tg.innerHTML = '<span data-i18n="about"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10 Q9.5 12.5 12 15 Q14.5 12.5 17 10"/></svg>';
+      var bd = box('m-about-body', [box('m-about-in', [$('aboutText'), $('pHist'), $('homeLink').closest('section')])]); bd.id = 'aboutBody';
+      aboutSec.querySelector('h3').hidden = true; aboutSec.insertBefore(tg, aboutSec.firstChild); aboutSec.appendChild(bd);
+      tg.addEventListener('click', function () { aboutOpen(!aboutSec.classList.contains('open')); });
+      var tools = box('m-tools', [secLang, secSize]), tools2 = box('m-tools m-tools2', [$('pnTilt'), secActs]);
+      if (menuV !== 'M4') {
+        [secTod, box('m-wx', [secWx, secSky, $('wxName')]), box('m-acts', [$('pnShow'), $('pnOrig'), $('pSale')]), secFrames, tools, tools2, aboutSec].forEach(function (r) { sc.appendChild(r); });
+      } else {
+        // M4: веер — время суток, дождь, снег, «Ожить», «Оригинал», «Ещё»; карточка «Ещё» — остальное (сухо, тучи, ветер, надпись, кадры, язык, размер, экран, открытка, о здании)
+        var moreB = document.createElement('button'); moreB.type = 'button'; moreB.className = 'chip m4-more-btn'; moreB.id = 'm4More';
+        moreB.innerHTML = '<svg viewBox="0 0 32 32" aria-hidden="true"><g fill="currentColor" stroke="none"><circle cx="9" cy="16" r="2.3"/><circle cx="16" cy="16" r="2.3"/><circle cx="23" cy="16" r="2.3"/></g></svg><span data-i18n="more"></span>';
+        fanEl = box('m4-fan', [secTod, document.querySelector('[data-wx=rain]'), document.querySelector('[data-wx=snow]'), $('pnShow'), $('pnOrig'), moreB]); fanEl.id = 'm4Fan';
+        var backB = document.createElement('button'); backB.type = 'button'; backB.className = 'm4-back'; backB.id = 'm4Back';
+        backB.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.6 5.4 Q11 9 8 12 Q11 15 14.6 18.6"/></svg><span data-i18n="back"></span>';
+        [box('m-wx', [secWx, secSky, $('wxName')]), box('m-acts', [$('pSale')]), secFrames, tools, tools2, aboutSec].forEach(function (r) { sc.appendChild(r); });
+        var card = panel.querySelector('.panel-card');
+        card.appendChild(fanEl); card.appendChild(box('m4-card', [backB, sc]));
+        moreB.addEventListener('click', function () { panel.classList.add('more'); });
+        backB.addEventListener('click', function () { panel.classList.remove('more'); });
+        fanLayout();
+        window.addEventListener('resize', function () { if (!panelOn()) fanLayout(); });
+      }
+      var ts = $('pnTilt');
+      if (ts) {      // «Наклон» — одна кнопка-переключатель со значком (слова «Выкл/Вкл» на hy длинные и съедали ряд); жмёт прежние кнопки — тот же датчик и то же окно iPhone
+        var tb = document.createElement('button'); tb.type = 'button'; tb.className = 'chip chip-act act-pair m-tilt'; tb.id = 'mTilt'; tb.setAttribute('aria-pressed', 'false');
+        tb.innerHTML = '<svg viewBox="0 0 32 32" aria-hidden="true"><rect x="10.5" y="5" width="11" height="20" rx="2.6" transform="rotate(-14 16 15)"/><path d="M6.5 25.5 Q16 29.5 25.5 25.5"/></svg><span data-i18n="tilt"></span>';
+        tb.addEventListener('click', function () { var on = !!ts.querySelector('[data-tilt=on].on'); ts.querySelector('[data-tilt=' + (on ? 'off' : 'on') + ']').click(); });
+        new MutationObserver(function () { var on = !!ts.querySelector('[data-tilt=on].on'); tb.classList.toggle('on', on); tb.setAttribute('aria-pressed', on ? 'true' : 'false'); })
+          .observe(ts, { subtree: true, attributes: true, attributeFilter: ['class'] });
+        ts.hidden = true; secActs.insertBefore(box('act', [tb]), secActs.firstChild);
+      }
+      each('.panel-scroll > *', function (el, i) { el.style.setProperty('--n', Math.min(i, 10)); });
+    }
+    if (menuV) layoutM();
     applyLang();
     E2.Clock.after(100, tick);
     window.__e2 = {

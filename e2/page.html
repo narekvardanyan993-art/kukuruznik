@@ -381,6 +381,197 @@
   #cardCfgClose { grid-column: 1 / -1; }
   #cardToast { grid-column: 1 / -1; display: none; padding: 12px; text-align: center; border: 2px dashed var(--ink); }
   #cardToast.on { display: block; }
+  /* ================= Меню e2.0.65 — четыре цельных комплекта за ?menu=M1..M4 (core/ui.js ставит html[data-menu]; без параметра — прежнее меню выше) =================
+     Отзыв Нарека 05.12 (бета e2.0.47): из шторок лучше A (iOS, фон отступает), но закрытие резкое (панель гаснет за 60 мс, фон возвращается за 120 мс
+     ускоряющейся кривой — рывок), резкая обводка, панель большая, меню «из кусков». Общее у всех четырёх:
+     — бумага с лёгкой акварельной заливкой (зерно SVG-фильтром убрано: его растеризация на прогреве шторки задерживала плашку и открытие, G12), мягкие тени, НИ ОДНОЙ обводки (рамка, перо, пунктир убраны);
+     — компактно: заголовков групп нет (значок + слово на каждой кнопке), «О здании» свёрнут и раскрывается кнопкой;
+     — открытие и закрытие — одна и та же пружина без отскока (--sh-ease); фон отступает и возвращается одинаково (560 мс, та же пружина);
+       панель при закрытии растворяется плавно (150 мс, ease-in-out, от касания) и при этом уходит к кнопке — G12: закрытие ≤ 60 % открытия + 50 мс;
+     — только transform и opacity (120 Гц), раскрытие «О здании» — grid-строка 0fr → 1fr. */
+  html[data-menu] { --m-bg: #f7f0e2; --m-ink: #2f2a25; --m-tray: rgba(96, 74, 42, 0.075); --m-tile: rgba(255, 252, 245, 0.78); --m-on: #3b332b;
+    --m-sh: 0 18px 44px -14px rgba(44, 30, 10, 0.42), 0 4px 14px -2px rgba(44, 30, 10, 0.16); --m-sh-s: 0 1px 2px rgba(60, 44, 20, 0.12), 0 2px 6px -2px rgba(60, 44, 20, 0.10);
+    --m-in: 560ms; --m-bgt: 560ms; --sh-fade: 150ms; --sh-fade-ease: cubic-bezier(0.45, 0, 0.55, 1); --sh-y: 0px;
+    --m-wash: linear-gradient(160deg, rgba(236, 204, 146, 0.30) 0, rgba(236, 204, 146, 0) 42%, rgba(150, 180, 200, 0) 64%, rgba(150, 180, 200, 0.22) 100%); }   /* акварельная заливка: охра сверху, голубизна снизу (линейная — дешевле радиальной в отрисовке, G12) */
+  /* фон: темнеет и отступает — туда и обратно одной пружиной (закрытие больше не «рывком») */
+  html[data-menu] #panelScrim, html[data-menu] body.panel-open #panelScrim { transition: opacity var(--m-bgt) cubic-bezier(0.33, 0.1, 0.25, 1); }
+  html[data-menu] #stage, html[data-menu] body.panel-open #stage { transition: transform var(--m-bgt) var(--sh-ease); }
+  html[data-menu] #panel { height: auto; transition: transform var(--m-in) var(--sh-ease), visibility 0s linear var(--sh-fade); }
+  html[data-menu] body.panel-warm #panel { transition: none; }   /* прогрев без переходов: иначе панель на прогреве анимировалась — задача главного потока 1,1–1,6 с, плашка задерживалась (G12) */
+  html[data-menu] body.panel-open #panel { transition: transform var(--m-in) var(--sh-ease), opacity 160ms cubic-bezier(0, 0, 0.2, 1); }   /* G12: первая строка нажимается ≤ 300 мс при ×4 (300 мс с медленным стартом давали 303–312, 200 мс — 220–460 на загруженном Маке) */
+  html[data-menu] .panel-card { position: relative; inset: auto; display: block; color: var(--m-ink); background: var(--m-wash), var(--m-bg); border: 0; outline: 0; box-shadow: var(--m-sh); animation: none !important; }
+  html[data-menu] .panel-card::before, html[data-menu] .panel-card::after { display: none; }
+  html[data-menu] .pen-m, html[data-menu] #sheetClose, html[data-menu] .p-title { display: none; }
+  html[data-menu] .panel-scroll { margin: 0; padding: 4px 12px 6px; row-gap: 7px; grid-template-columns: minmax(0, 1fr); max-height: var(--m-maxh, 60vh); scroll-padding: 8px 0; }
+  html[data-menu] .p-sec h3, html[data-menu] .grp-hint { display: none; }
+  html[data-menu] .p-grp .grp-h { margin: 0; }
+  html[data-menu] #pnTilt h3 { display: block; font: 600 13px/1.2 var(--font); }
+  /* появление: строки проступают снизу лесенкой (украшение; первая строка — время суток — без задержки, сразу нажимается) */
+  html[data-menu] :is(body.panel-open, body.panel-warm) :is(.chips > .chip, #thumbs button) { animation: none; }
+  html[data-menu] body.panel-open .panel-scroll > *:not(:first-child) { animation: mRowIn 420ms var(--sh-ease) backwards; animation-delay: calc(30ms + var(--n, 0) * 24ms); }
+  @keyframes mRowIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+  /* кнопки внутри: лотки «одно из» и плитки — без рамок; включённая — тёмная тушь */
+  html[data-menu] #panel .chips { gap: 4px; }
+  html[data-menu] #panel :is(.chips-one, .chips-many) { padding: 3px; border-radius: 17px; background: var(--m-tray); box-shadow: none; }
+  html[data-menu] #panel .chip { min-height: 44px; padding: 4px 2px 3px; gap: 2px; border: 0; border-radius: 14px; background: transparent; box-shadow: none; font: 600 11.5px/1.2 var(--font); color: var(--m-ink); }
+  html[data-menu] #panel .chip svg { width: 25px; height: 25px; }
+  html[data-menu] #panel .chip.on { background: var(--m-on); color: #f7f0e2; box-shadow: 0 4px 10px -4px rgba(40, 28, 12, 0.5); }
+  html[data-menu] #panel .chips-many .chip::after { display: none; }
+  html[data-menu] #panel .chip:disabled { opacity: 0.32; }
+  html[data-menu] .m-wx { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 6px; }
+  html[data-menu] .m-wx:has(#pnSky[hidden]) { grid-template-columns: minmax(0, 1fr); }
+  html[data-menu] #wxName { grid-column: 1 / -1; margin: -2px 0 0; min-height: 15px; font: italic 500 12.5px/1.2 var(--font); color: rgba(47, 42, 37, 0.66); }
+  html[data-menu] .m-acts { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; }
+  html[data-menu] .m-acts .p-tag { width: 100%; height: 100%; min-height: 48px; margin: 0; padding: 5px 4px 4px; flex-direction: column; justify-content: center; gap: 3px; border: 0; border-radius: 14px;
+    background: var(--m-tile); box-shadow: var(--m-sh-s); font: 600 12px/1.15 var(--font); white-space: normal; text-align: center; }
+  html[data-menu] .p-tag::before { display: none; }
+  html[data-menu] .m-acts .p-tag svg { width: 24px; height: 24px; }
+  html[data-menu] .m-acts .p-tag:active { transform: scale(0.96); }
+  html[data-menu] #thumbs { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 5px; }
+  html[data-menu] #thumbs button { border: 0; border-radius: 10px; aspect-ratio: 4 / 5; max-height: 56px; box-shadow: var(--m-sh-s); }
+  html[data-menu] #thumbs button.on { transform: translateY(-3px); box-shadow: 0 6px 12px -4px rgba(40, 28, 12, 0.45); }
+  html[data-menu] #thumbs button:not(.on) canvas { filter: saturate(0.7) brightness(1.04); opacity: 0.82; }
+  html[data-menu] #thumbs .th-num { left: 4px; bottom: 4px; min-width: 16px; height: 16px; line-height: 16px; font-size: 10px; padding: 0 4px; box-shadow: none; }
+  html[data-menu] .m-tools { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; justify-content: space-between; }
+  html[data-menu] .m-tools > section { margin: 0; }
+  html[data-menu] .m-tools > section:first-child { flex: 1 1 auto; }
+  html[data-menu] #langSeg .chip { min-height: 40px; font-size: 14px; }
+  html[data-menu] .size-mini { grid-auto-columns: 44px; }
+  html[data-menu] .size-mini .chip { min-height: 40px; }
+  html[data-menu] #pnTilt .grp-h { gap: 8px; }
+  html[data-menu] .p-acts { display: flex; gap: 6px; }
+  html[data-menu] .p-acts .act { grid-column: auto; flex: 1 1 0; min-width: 0; display: flex; }
+  html[data-menu] .p-acts .act > .act { flex: 1 1 auto; }
+  html[data-menu] .p-acts .act[hidden] { display: none; }
+  html[data-menu] .p-acts .act-pair { width: 100%; }
+  html[data-menu] .m-tools2 { flex-wrap: nowrap; }
+  html[data-menu] .m-tools2 > .p-acts { flex: 1 1 auto; min-width: 0; }
+  html[data-menu] .m-tools2 .act-pair { flex-direction: row; }
+  html[data-menu] .m-tools2:has(#mTilt) .act-pair { flex-direction: column; gap: 1px; min-height: 44px; padding: 3px 2px; }
+  html[data-menu] .m-tools2:has(#mTilt) .act-pair span { font-size: 11px; line-height: 1.1; text-align: center; white-space: normal; }
+  html[data-menu] .m-tools2:has(#mTilt) .act-pair svg { width: 21px; height: 21px; }
+  html[data-menu] .m-tilt svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  html[data-menu] #panel .p-acts .act-pair.on { background: var(--m-on); color: #f7f0e2; }
+  html[data-menu] .p-about { margin: 0; }
+  html[data-menu] .m-about-tg { display: flex; align-items: center; justify-content: space-between; box-sizing: border-box; width: 100%; min-height: 44px; padding: 0 12px 0 14px; border: 0; border-radius: 14px;
+    background: var(--m-tray); color: var(--m-ink); font: 700 15px/1.2 var(--font); cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+  html[data-menu] .m-about-tg svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; transition: transform 460ms var(--sh-ease); }
+  html[data-menu] .p-about.open .m-about-tg svg { transform: rotate(180deg); }
+  html[data-menu] .m-about-body { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 480ms var(--sh-ease); }
+  html[data-menu] .p-about.open .m-about-body { grid-template-rows: 1fr; }
+  html[data-menu] .m-about-in { min-height: 0; overflow: hidden; display: grid; row-gap: 8px; opacity: 0; transform: translateY(-4px); transition: opacity 260ms ease, transform 480ms var(--sh-ease); }
+  html[data-menu] .p-about.open .m-about-in { opacity: 1; transform: none; transition: opacity 360ms ease 90ms, transform 480ms var(--sh-ease); }
+  html[data-menu] #aboutText { padding: 10px 4px 0; }
+  html[data-menu] #aboutText p { margin: 0 0 6px; font-size: 14.5px; line-height: 1.4; }
+  html[data-menu] .m-about-in .p-sec { margin: 0; }
+  html[data-menu] .m-about-in .p-btn { min-height: 44px; border: 0; border-radius: 14px; background: var(--m-tray); font-size: 15px; }
+  html[data-menu] .m-about-in .p-btn.p-history { background: var(--m-on); color: #f7f0e2; }
+  /* кнопки на сцене (общее): бумажный диск/плашка с мягкой тенью; ночью — тёмно-синие (--bk) */
+  html[data-menu] #bar { gap: 12px; }
+  html[data-menu] #bar .arrow-btn { width: 48px; height: 48px; background: rgba(var(--bk), 0.92); box-shadow: 0 6px 16px -6px rgba(36, 24, 8, 0.45), 0 1px 3px rgba(36, 24, 8, 0.16);
+    transition: transform 360ms var(--sh-ease), opacity 360ms ease; }
+  html[data-menu] #bar .arrow-btn svg { width: 24px; height: 24px; }
+  html[data-menu] body.panel-open #bar .arrow-btn { opacity: 0; transform: scale(0.82); pointer-events: none; }
+  html[data-menu] #bar #menuBtn { min-width: 0; width: auto; height: auto; transform-origin: 50% 50%; }
+  .m-btn { position: relative; display: flex; align-items: center; justify-content: center; gap: 8px; box-sizing: border-box; color: var(--fg); background: rgba(var(--bk), 0.94);
+    box-shadow: 0 6px 16px -6px rgba(36, 24, 8, 0.45), 0 1px 3px rgba(36, 24, 8, 0.16); transition: transform 460ms var(--sh-ease), background-color 300ms ease; }
+  .m-btn .pb-ic { width: 22px; height: 22px; flex: none; }
+  .m-btn .mk { fill: rgb(var(--bk)); }
+  .m-btn .pb-txt { margin: 0; font: 700 14px/1 var(--font); }
+  html[lang="hy"] .m-btn .pb-txt { font-size: 13px; }
+  /* ---------- M1 «Лист»: шторка снизу во всю ширину (как в iOS), край экрана, ручка сверху; нижний ряд кнопок лежит на ней. Фон отступает (0,94) ---------- */
+  html[data-menu="M1"] { --sh-dim: 0.30; --m-maxh: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 150px); }
+  html[data-menu="M1"] #panel { bottom: calc(env(safe-area-inset-bottom, 0px) + 6px); width: min(calc(100vw - 12px), 440px); transform: translate(-50%, 42%); }
+  html[data-menu="M1"] body.panel-open #panel, html[data-menu="M1"] body.panel-warm #panel { transform: translate(-50%, 0); }
+  html[data-menu="M1"] .panel-card { padding: 18px 0 58px; border-radius: 30px; }
+  html[data-menu="M1"] .panel-card::before { display: block; content: ''; position: absolute; top: 8px; left: 50%; right: auto; width: 38px; height: 5px; margin-left: -19px; border-radius: 3px; background: rgba(47, 42, 37, 0.2); }
+  html[data-menu="M1"] body.panel-open #stage { transform: scale(0.94); }
+  html[data-menu="M1"] .m-btn { height: 48px; padding: 0 18px 0 14px; border-radius: 24px; }
+  html[data-menu="M1"] body.panel-open .m-btn { background: rgba(96, 74, 42, 0.10); box-shadow: none; }
+  html[data-night="1"][data-menu="M1"] body.panel-open .m-btn { color: var(--m-ink); }
+  /* ---------- M2 «Карточка»: растёт из кнопки и стоит над ней (как меню у кнопки в iOS), уголок указывает на кнопку; фон чуть темнеет ---------- */
+  html[data-menu="M2"] { --sh-dim: 0.16; --m-maxh: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 130px); }
+  html[data-menu="M2"] #panel { bottom: calc(env(safe-area-inset-bottom, 0px) + 86px); width: min(calc(100vw - 24px), 360px); transform-origin: 50% calc(100% + 46px); transform: translate(-50%, 10px) scale(0.5); }
+  html[data-menu="M2"] body.panel-open #panel, html[data-menu="M2"] body.panel-warm #panel { transform: translate(-50%, 0) scale(1); }
+  html[data-menu="M2"] .panel-card { padding: 12px 0 4px; border-radius: 26px; }
+  html[data-menu="M2"] .panel-card::after { display: block; content: ''; position: absolute; left: 50%; right: auto; top: auto; bottom: -6px; width: 18px; height: 18px; margin-left: -9px; border-radius: 4px;
+    background: var(--m-bg); transform: rotate(45deg); box-shadow: 5px 5px 10px -5px rgba(44, 30, 10, 0.35); z-index: -1; }
+  html[data-menu="M2"] body.panel-open #stage { transform: scale(0.985); }
+  html[data-menu="M2"] .m-btn { flex-direction: column; gap: 3px; width: 62px; height: 62px; border-radius: 50%; }
+  html[data-menu="M2"] .m-btn .pb-txt { font-size: 10.5px; }
+  html[lang="hy"][data-menu="M2"] .m-btn .pb-txt { font-size: 10px; }
+  html[data-menu="M2"] body.panel-open .m-btn { transform: scale(0.92); }
+  /* ---------- M3 «Закладка»: лента-закладка выходит из нижнего края справа; страница выезжает справа с поворотом, как лист книги; сцена сдвигается влево ---------- */
+  html[data-menu="M3"] { --sh-dim: 0.22; --m-maxh: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 140px); }
+  html[data-menu="M3"] #panel { left: auto; right: 0; bottom: calc(env(safe-area-inset-bottom, 0px) + 100px); width: min(88vw, 340px); transform-origin: 100% 60%;
+    transform: perspective(1100px) translateX(104%) rotateY(-24deg); }
+  html[data-menu="M3"] body.panel-open #panel, html[data-menu="M3"] body.panel-warm #panel { transform: perspective(1100px) translateX(0) rotateY(0); }
+  html[data-menu="M3"] .panel-card { padding: 14px 0 6px; border-radius: 26px 0 0 26px; background: linear-gradient(to left, rgba(110, 80, 40, 0.13), rgba(110, 80, 40, 0) 26px), var(--m-wash), var(--m-bg);
+    box-shadow: -16px 6px 40px -14px rgba(44, 30, 10, 0.45), -2px 2px 8px -2px rgba(44, 30, 10, 0.14); }
+  html[data-menu="M3"] body.panel-open #stage { transform: translateX(-6%) scale(0.97); }
+  html[data-menu="M3"] body.panel-open #bar .arrow-btn { opacity: 1; transform: none; pointer-events: auto; }
+  html[data-menu="M3"] #bar { justify-content: flex-start; align-items: flex-end; gap: 0; padding: 0 0 0 calc(var(--e2-sx) + 14px); }
+  html[data-menu="M3"] #bar .arrow-btn { width: 54px; height: 48px; margin-bottom: 6px; }
+  html[data-menu="M3"] #bar .nav-btn:not(.nav-next) { order: 1; border-radius: 24px 8px 8px 24px; }
+  html[data-menu="M3"] #bar .nav-next { order: 2; margin-left: 3px; border-radius: 8px 24px 24px 8px; }
+  html[data-menu="M3"] #bar #menuBtn { order: 3; margin: 0 calc(var(--e2-sx) + 18px) calc(-10px - env(safe-area-inset-bottom, 0px)) auto; }
+  html[data-menu="M3"] .m-btn { flex-direction: column; justify-content: flex-start; gap: 4px; width: 52px; height: calc(84px + env(safe-area-inset-bottom, 0px)); padding-top: 20px; background: none; box-shadow: none; color: #fbf3e2; }
+  html[data-menu="M3"] .m-rib { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 4px 8px rgba(36, 24, 8, 0.35)); }
+  html[data-menu="M3"] .m-rib path { fill: #93333a; }
+  html[data-menu="M3"] .m-btn .pb-ic, html[data-menu="M3"] .m-btn .pb-txt { position: relative; }
+  html[data-menu="M3"] .m-btn .pb-txt { font-size: 10.5px; }
+  html[lang="hy"][data-menu="M3"] .m-btn .pb-txt { font-size: 9.5px; }
+  html[data-menu="M3"] body.panel-open .m-btn { transform: translateY(-8px); }
+  /* ---------- M4 «Веер»: главные кнопки раскрываются двумя дугами над кнопкой (время суток — ближе, погода, шоу, «Оригинал», «Ещё» — дальше),
+     подписи на бумажных плашках; «Ещё» — карточка с остальным. Кнопки вылетают из кнопки меню и складываются обратно в неё ---------- */
+  html[data-menu="M4"] { --sh-dim: 0.30; --m-maxh: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 160px); }
+  html[data-menu="M4"] #panel, html[data-menu="M4"] body.panel-open #panel, html[data-menu="M4"] body.panel-warm #panel { inset: 0; left: 0; bottom: 0; width: auto; transform: none; will-change: opacity; }
+  html[data-menu="M4"] body.panel-open #panel { pointer-events: none; }
+  html[data-menu="M4"] .panel-card { position: absolute; inset: 0; background: none; box-shadow: none; }
+  html[data-menu="M4"] body.panel-open #stage { transform: scale(0.97); }
+  /* прогрев (как у шторки): веер, пятно бумаги и карточка «Ещё» один раз рисуются почти прозрачными на своих местах — первое касание не ждёт растеризации
+     (без этого первый кадр открытия M4 — 550 мс, G12 944 мс) */
+  html[data-menu="M4"] body.panel-warm #panel .m4-fan :is(.chip, .p-tag) { transform: translate(var(--fx), var(--fy)) scale(1); opacity: 0.01; transition: none; }
+  html[data-menu="M4"] body.panel-warm .m4-card { transform: translate(-50%, 0) scale(1); opacity: 0.01; transition: none; }
+  html[data-menu="M4"] .m-wx { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
+  /* пятно бумаги за веером убрано: большой радиальный градиент рисовался в момент касания (первый кадр 550 мс, G12 944 мс) — подписи кнопок на своих бумажных плашках */
+  html[data-menu="M4"] .m4-halo { display: none; }
+  html[data-menu="M4"] .m4-fan :is(section, #pnTod) { display: contents; }
+  html[data-menu="M4"] .m4-fan section[hidden] { display: none; }
+  html[data-menu="M4"] .m4-fan .grp-h { display: none; }
+  html[data-menu="M4"] #panel .m4-fan :is(.chip, .p-tag) { position: absolute; left: 0; top: 0; box-sizing: border-box; width: 56px; height: 56px; min-height: 0; margin: -28px 0 0 -28px; padding: 0; border: 0; border-radius: 50%;
+    display: grid; place-items: center; background: var(--m-bg); box-shadow: 0 6px 14px -6px rgba(44, 30, 10, 0.45), 0 1px 3px rgba(44, 30, 10, 0.14); color: var(--m-ink); pointer-events: auto;
+    transform: translate(var(--cx), var(--cy)) scale(0.3); opacity: 0;
+    transition: transform var(--m-in) var(--sh-ease), opacity 200ms ease, background-color 220ms ease, color 220ms ease; }
+  html[data-menu="M4"] body.panel-open #panel .m4-fan :is(.chip, .p-tag) { transform: translate(var(--fx), var(--fy)) scale(1); opacity: 1;
+    transition: transform var(--m-in) var(--sh-ease) var(--d, 0ms), opacity 220ms ease var(--d, 0ms), background-color 220ms ease, color 220ms ease; }
+  html[data-menu="M4"] body.panel-open #panel.more .m4-fan :is(.chip, .p-tag) { transform: translate(var(--cx), var(--cy)) scale(0.3); opacity: 0; pointer-events: none; transition: transform var(--m-in) var(--sh-ease), opacity 200ms ease; }
+  html[data-menu="M4"] #panel .m4-fan :is(.chip, .p-tag) svg { width: 28px; height: 28px; }
+  html[data-menu="M4"] #panel .m4-fan :is(.chip, .p-tag) span { position: absolute; left: 50%; top: calc(100% + 3px); transform: translateX(-50%); max-width: 92px; overflow: visible; padding: 0;
+    font: 600 11.5px/1.15 var(--font); white-space: nowrap; color: var(--m-ink); padding: 2px 7px 3px; border-radius: 9px; background: rgba(247, 240, 226, 0.94); box-shadow: 0 2px 6px -2px rgba(44, 30, 10, 0.35); }
+  html[data-menu="M4"] #panel .m4-fan #pnTod .chip { z-index: 2; }   /* внутренняя дуга (время суток) вылетает первой и поверх внешней: на вылете её не накрывают «Дождь» и др. (G12 M4: 1056 мс) */
+  html[data-menu="M4"] #panel .m4-fan .chip.on { background: var(--m-on); color: #f7f0e2; }
+  html[data-menu="M4"] #panel .m4-fan .chip.on span { color: var(--m-ink); }
+  html[data-menu="M4"] body.panel-open #panel:not(.more) .m4-fan :is(.chip, .p-tag):disabled { opacity: 0.4; filter: grayscale(1); }
+  html[data-menu="M4"] body.panel-open #panel:not(.more) .m4-fan :is(.chip, .p-tag):active { transform: translate(var(--fx), var(--fy)) scale(0.92); transition-delay: 0ms; }
+  html[data-menu="M4"] .m4-card { position: absolute; left: 50%; bottom: calc(env(safe-area-inset-bottom, 0px) + 92px); box-sizing: border-box; width: min(calc(100vw - 24px), 360px); padding: 6px 0 4px; border-radius: 26px;
+    background: var(--m-wash), var(--m-bg); box-shadow: var(--m-sh); transform-origin: 50% calc(100% + 54px); transform: translate(-50%, 10px) scale(0.5); opacity: 0; pointer-events: none;
+    transition: transform var(--m-in) var(--sh-ease), opacity 220ms ease; }
+  html[data-menu="M4"] body.panel-open #panel.more .m4-card { transform: translate(-50%, 0) scale(1); opacity: 1; pointer-events: auto; }
+  html[data-menu="M4"] .m4-back { display: inline-flex; align-items: center; gap: 2px; min-height: 40px; margin: 0 0 0 6px; padding: 0 10px 0 4px; border: 0; background: none; color: var(--m-ink);
+    font: 600 14px/1 var(--font); cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+  html[data-menu="M4"] .m4-back svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2.3; stroke-linecap: round; stroke-linejoin: round; }
+  html[data-menu="M4"] #bar { gap: 34px; }
+  html[data-menu="M4"] .m-btn { flex-direction: column; gap: 3px; width: 64px; height: 64px; border-radius: 50%; }
+  html[data-menu="M4"] .m-btn .pb-ic { width: 26px; height: 26px; }
+  html[data-menu="M4"] .m-btn .pb-txt { font-size: 10.5px; }
+  html[lang="hy"][data-menu="M4"] .m-btn .pb-txt { font-size: 10px; }
+  html[data-menu="M4"] body.panel-open .m-btn { background: var(--m-bg); color: var(--m-ink); }
+  html.no-anim[data-menu] :is(.m4-fan .chip, .m4-fan .p-tag, .m4-halo, .m4-card, .m-about-body, .m-about-in, #bar .arrow-btn, .m-btn) { transition: none !important; }
+  @media (prefers-reduced-motion: reduce) {
+    html[data-menu] :is(#panel, .m4-fan .chip, .m4-fan .p-tag, .m4-halo, .m4-card, .m-about-body, .m-about-in) { transition-duration: 1ms !important; }
+    html[data-menu] body.panel-open .panel-scroll > * { animation: none !important; }
+  }
 </style>
 </head>
 <body>

@@ -42,6 +42,7 @@
   python3 tools/stanok.py interior tests/<slug>:4 … [--as-interior tests/<slug>:2] [--out report/interior]   # интерьер: день | полдень | ночь | (было) снег | снег | закат | меню (Chrome)
   python3 tools/stanok.py noon    tests/<slug>[:0,1,3] … [--out report/noon]   # полдень V4 (e2.0.48): «было | полдень | + дождь | + снег | закат» (Chrome)
   python3 tools/stanok.py panel   tests/<slug> [--e1url URL] [--out report/panel-weather] [--cpu 1]   # меню e2: снимки (и e1 по ссылке), погода, шторки ?sheet=A|B|C|0 по кадрам (Chrome)
+  python3 tools/stanok.py menus   tests/<slug> [--variants M1,M2,M3,M4] [--video 0] [--gates 0]   # 4 комплекта меню ?menu=M1..M4: снимки, проверки, ролики, G12/G7 → report/menu4/
 
   python3 tools/stanok.py migrate tests/pogos-petros            # building.json (v1) → building.e2.json (format 2): эффекты e2, точки, надписи, открытка,
         продажа, данные страницы (meta, facts, live, card…); чего в e2 ещё нет — в notYet. Повторный прогон — те же байты (кроме source)
@@ -2712,6 +2713,58 @@ def cmd_hotspots(pos, opt, chrome):
     return r.returncode
 
 
+def cmd_menus(pos, opt, chrome):
+    """stanok.py menus tests/<slug> [--variants M1,M2,M3,M4] [--video 0] [--gates 0] [--fps 60] [--out report/menu4] —
+    четыре комплекта меню e2 (?menu=M1..M4, e2.0.65; tools/stanok_menu.mjs): снимки закрыто / открыто / «О здании» раскрыт и проверки (все пункты,
+    в экране на 390×844 и 375×667, ru и hy, без обводок, ≤ 62 % высоты, интерьер — погода неактивна) → OUT/compare.jpg; ролики OUT/<V>.mp4
+    (открыть → пощёлкать → закрыть, 6,8 с); G12 и G7 (кадр 0) каждого комплекта по их порогам (?menu=V) → OUT/gates.json."""
+    if not chrome:
+        raise SystemExit('menus: нужен Chrome')
+    global RUN_TIMEOUT_S
+    RUN_TIMEOUT_S = int(opt.get('run-timeout', 3000))
+    bdir = pos[0].rstrip('/')
+    out = Path(opt.get('out') or (ROOT / 'report' / 'menu4'))
+    out.mkdir(parents=True, exist_ok=True)
+    variants = opt.get('variants', 'M1,M2,M3,M4')
+    site = Path(tempfile.mkdtemp(prefix='stanok-menu-'))
+    page = build(bdir, site, quiet=True)
+    base = ['node', str(ROOT / 'tools' / 'stanok_menu.mjs'), '--site', str(site), '--page', page, '--out', str(out), '--chrome', chrome]
+    code = 0
+    if opt.get('shots', '1') != '0':
+        r = run_node(base + ['--mode', 'shots', '--variants', variants], 'MENU')
+        print((r.stdout + r.stderr).strip()[-3000:])
+        code |= r.returncode
+        r = run_node(base + ['--mode', 'compare', '--variants', variants], 'MENU-cmp')
+        print((r.stdout + r.stderr).strip()[-600:])
+        code |= r.returncode
+    if opt.get('video', '1') != '0':
+        ff = shutil.which('ffmpeg', path=str(ROOT / '_bin') + os.pathsep + os.environ.get('PATH', ''))
+        for V in variants.split(','):
+            r = run_node(base + ['--mode', 'video', '--variant', V, '--fps', str(opt.get('fps', 60))], 'MENU-' + V)
+            print((r.stdout + r.stderr).strip()[-600:])
+            code |= r.returncode
+            if r.returncode == 0:
+                mp4 = out / (V + '.mp4')
+                if mp4.exists():
+                    mp4.rename(out / (V + '.prev.mp4'))
+                subprocess.run([ff, '-v', 'error', '-y', '-framerate', str(opt.get('fps', 60)), '-i', str(out / V / 'f%04d.png'), '-vf', 'scale=780:-2:flags=lanczos',
+                                '-c:v', 'libx264', '-preset', 'slow', '-crf', '18', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', str(mp4)], check=True)
+                print('   ' + str(mp4))
+    if opt.get('gates', '1') != '0':
+        gates = {}
+        for V in variants.split(','):
+            p12 = g12_run(site, page, chrome, out / ('g12-' + V), query='menu=' + V)
+            m12 = json.loads((out / ('g12-' + V) / 'g12.json').read_text(encoding='utf-8')).get('m', {}) if (out / ('g12-' + V) / 'g12.json').is_file() else {}
+            p7 = g7_run(site, page, chrome, out / ('g7-' + V), frames=opt.get('g7frames', '0'), query='menu=' + V) if opt.get('g7', '1') != '0' else []
+            gates[V] = {'G12': p12, 'G12_open_ms': m12.get('panelOpenMs'), 'G12_close_ms': m12.get('panelCloseMs'), 'G7': p7}
+            print('%s: G12 %s (открытие %s мс, закрытие %s мс) · G7 %s' % (V, 'зелёный' if not p12 else 'КРАСНЫЙ: ' + '; '.join(p12), m12.get('panelOpenMs'), m12.get('panelCloseMs'),
+                                                                        'зелёный' if not p7 else 'КРАСНЫЙ: ' + '; '.join(p7[:4])))
+            code |= 1 if (p12 or p7) else 0
+        (out / 'gates.json').write_text(json.dumps(gates, ensure_ascii=False, indent=1), encoding='utf-8')
+    shutil.rmtree(site, ignore_errors=True)
+    return 1 if code else 0
+
+
 LIGHT_CMDS = ('reap', 'status', 'init', 'vcmp', 'channel')     # лёгкие команды — без проверки места
 
 
@@ -2804,6 +2857,8 @@ def main(argv):
         return cmd_panel(pos, opt, chrome_path(opt.get('chrome')))
     if cmd == 'hotspots':                                        # варианты точек-инфо ?hs=V1..V4 → report/hotspots/compare.jpg, V*.jpg, V*.mp4
         return cmd_hotspots(pos, opt, chrome_path(opt.get('chrome')))
+    if cmd == 'menus':                                           # четыре комплекта меню ?menu=M1..M4 → report/menu4/compare.jpg, M*.mp4, gates.json
+        return cmd_menus(pos, opt, chrome_path(opt.get('chrome')))
     if cmd == 'noon':                                            # полдень V4 на всех кадрах (+ дождь, снег, закат): здания[:кадры] → report/noon/v4-default.jpg
         return cmd_noon(pos, opt, chrome_path(opt.get('chrome')))
     if cmd == 'interior':                                        # лист интерьера: здания:кадры [--as-interior здание:кадр] → report/interior/sheet.jpg
