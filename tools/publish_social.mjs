@@ -301,7 +301,7 @@ async function chooseFile(page, btn, what, file) {
     page.waitForEvent('filechooser', { timeout: 15000 }).catch(() => { throw new Error(`«${what}» не открыла выбор файла`); }),
     el.click(),
   ]);
-  await fc.setFiles(file);
+  await fc.setFiles(file, { timeout: 300000 }); // видео ~26 МБ по CDP дольше 30 с
 }
 async function metaCover(page) {
   await click(page.getByRole('button', { name: /^(Загрузить изображение|Upload image)$/ }), 'Загрузить изображение');
@@ -344,8 +344,9 @@ async function meta(page) {
   const last = page.getByRole('button', { name: opt.now ? /^(Поделиться|Share)$/ : /^(Запланировать|Schedule)$/ });
   await need(last, opt.now ? 'Поделиться' : 'Запланировать');
   if (!opt.go) { await page.screenshot({ path: path.join(OUT, 'meta-final.png') }); return `DRY-RUN: дошёл до «${opt.now ? 'Поделиться' : 'Запланировать'}», не нажал`; }
-  await waitEnabled(last.first(), 'Поделиться', 600000);
-  await last.first().click();
+  // first() — это переключатель «Поделиться/Запланировать» вверху формы (уже выбран, ничего не публикует); кнопка внизу — последняя
+  await waitEnabled(last.last(), 'Поделиться', 600000);
+  await last.last().click();
   await page.waitForTimeout(15000);
   await page.screenshot({ path: path.join(OUT, 'meta-final.png') });
   return opt.now ? 'опубликован сейчас' : `запланирован ${opt.at}`;
