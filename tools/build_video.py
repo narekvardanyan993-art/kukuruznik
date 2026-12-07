@@ -37,6 +37,13 @@
   · проверка голоса пишет <имя>-voice.json с "voice": "none" (зелёный только если голоса нет и в миксе голос не стоял);
   · --publish-check: подпись поста <имя>-caption.txt обязана быть и содержать «Չկա» и chka.am (код 4).
   Все остальные проверки (вопрос виден, читаемость, начало, картинки, стиль, текст, рамки, пустота, обложка) — те же.
+
+V2 (07.12, docs/VIDEO-V2.md; решение Нарека: шаблон из шагов, голос-факты и «Семейный архив» исчерпаны): сцена с "v2": "A"|"B"|"C"
+  проверяется gate_v2 (строка rN календаря, формат ≠ двух прошлых, тип вопроса ≠ прошлого — только если оба вопросы; запреты V2:
+  нет family_ask / ask / vo / подсказок; правило 16; у каждого плана — год и файл из пула архива или кадр станка) и собирается
+  content/remotion/v2/build_v2.py (без Remotion). Проверки качества — там же (<имя>-v2.json: 1080×1920, 60 к/с, 12–25 с,
+  −20 ± 1 LUFS, пик ≤ −1,8 dBFS, резкость, текст в безопасной зоне TikTok); обложка = первый кадр — здесь. Требования старого
+  шаблона (story-шаги, девиз голосом, 6 типов начала, стиль по 5 осям, R1–R32, пустота бумаги) к V2 не применяются.
 """
 import json, os, re, shutil, subprocess, sys, time
 from pathlib import Path
@@ -122,6 +129,8 @@ def hook_seen_heard(S, hook):
 
 def gate(S, calendar=None, stats=None):
     """Список причин, по которым ролик не может выйти; пусто — можно собирать."""
+    if S.get('v2'):
+        return gate_v2(S, calendar, stats)
     m = S.get('meta')
     if not isinstance(m, dict):
         return ['в сцене нет "meta" — ролик без строки календаря не собирается. Нужно: "meta": {"release": "rN", "format": "NN", '
@@ -162,6 +171,115 @@ def gate(S, calendar=None, stats=None):
         err.append(f'hook_text «{hook}» по словам — вопрос «{k}», а meta.hook_type «{kind}»')
     return (err + law_silent(S, row) + hook_seen_heard(S, hook) + law_final(S) + law_readable(S) + law_opening(S, past) + law_pictures(S)
             + law_first_second(S) + law_style(S, past))
+
+
+# ---------- V2 (07.12, docs/VIDEO-V2.md): три формата лидеров ниши вместо шаблона из шагов ----------
+V2_FORMATS = ('A', 'B', 'C')
+V2_SRC_OK = ('work/archive-pool/', 'tests/', 'work/today-places/', 'content/remotion/assets/')
+# правило 16 календаря (Нарек 05.12): темы, где виновник жив или известен сегодня, — не брать (hy / ru / en)
+RULE16_TOPICS = ('Փակ շուկա', 'Пак Шука', 'Крытый рынок', 'Հյուսիսային պողոտա', 'Северный проспект', 'կրկես', 'цирк',
+                 'Ֆիրդուսի', 'Фирдуси', 'Սևան', 'Севан', 'Իսահակյան', 'Исаакян')
+# решение Нарека 07.12: без «Семейного архива», подсказок и просьб прислать фото
+V2_BANNED = ('ընտանեկան', 'ուղարկիր', 'ուղարկեք', 'տատիկ', 'Հուշում', 'հուշում', 'Direct')
+
+
+def _v2_texts(S):
+    out = [str((S.get('meta') or {}).get('hook_text') or ''), str(S.get('caption') or '')]
+    for d in S.get('shots') or []:
+        out += [str(d.get('cap') or ''), str(d.get('sub') or '')]
+    return out
+
+
+def gate_v2(S, calendar=None, stats=None):
+    """Закон V2: строка календаря, запреты решения Нарека 07.12, правило 16, источники кадров. Пусто — можно собирать."""
+    m = S.get('meta')
+    if not isinstance(m, dict):
+        return ['V2: в сцене нет "meta" (release, format, hook_type, hook_text из строки rN календаря)']
+    err = [f'meta.{k} пусто' for k in ('release', 'format', 'hook_type', 'hook_text') if not str(m.get(k) or '').strip()]
+    if err:
+        return err
+    rel, fmt, kind, hook = (str(m[k]).strip() for k in ('release', 'format', 'hook_type', 'hook_text'))
+    if S.get('v2') not in V2_FORMATS:
+        err.append(f'"v2": «{S.get("v2")}» — формат V2 один из {", ".join(V2_FORMATS)} (docs/VIDEO-V2.md §3)')
+    if kind not in vl.HOOK_TYPES + [vl.NO_Q]:
+        err.append(f'meta.hook_type «{kind}» — тип из календаря ({" / ".join(vl.HOOK_TYPES)}) или «{vl.NO_Q}»')
+    try:
+        cal = vl.read_calendar(calendar)
+    except FileNotFoundError as e:
+        return err + [f'{e} — без закона ролик не собирается']
+    row = cal.get(rel)
+    if not row:
+        return err + [f'meta.release «{rel}»: строки {rel} в календаре нет']
+    if fmt != row['format']:
+        err.append(f'формат {fmt} ≠ строке {rel} календаря («{row["format_text"]}»)')
+    if kind != row['hook_type']:
+        err.append(f'тип вопроса «{kind}» ≠ строке {rel} календаря: там «{row["hook_type"]}»')
+    if 'V2' not in row['building']:
+        err.append(f'строка {rel} календаря не объявляет V2 (в колонке «Здание» нет «V2-{S.get("v2")}») — формат V2 ставит советник/календарь')
+    past = vl.previous(vl.read_stats(stats), row['date'], rel) if row['date'] else []
+    two = [r for r in past[-2:] if r['формат'] == fmt]
+    if two:
+        err.append(f'формат {fmt} уже был в одном из двух прошлых роликов: ' + ', '.join(f'{r["дата"]} {r["файл"]}' for r in two) + ' — правило 1 rotation.md')
+    if past and kind != vl.NO_Q and past[-1]['тип вопроса'] == kind:
+        err.append(f'тип вопроса «{kind}» — как у прошлого ролика {past[-1]["файл"]} — правило 3 календаря')
+    k = vl.hook_kind(hook)
+    if kind != vl.NO_Q and k == vl.NO_Q:
+        err.append(f'hook_text «{hook}» — не вопрос, а meta.hook_type «{kind}»')
+    shots = S.get('shots') or []
+    if not shots:
+        return err + ['V2: в сцене нет "shots"']
+    first = ' '.join(str(shots[0].get(x) or '') for x in ('cap', 'sub', 'year'))
+    if vl.norm(hook) not in vl.norm(first) or float(shots[0].get('cap_at', 0.1)) > HOOK_SEC:
+        err.append(f'крючок «{hook}» не виден в первые {HS} с: строка первого плана «{first.strip()}» (cap_at ≤ {HS})')
+    # запреты решения Нарека 07.12
+    if S.get('vo') or not silent(S) and S.get('voice') not in (None, 'none'):
+        err.append('V2: голоса, читающего факты, нет (решение Нарека 07.12) — блок "vo" убрать')
+    if m.get('family_ask') or any(str(d.get('key') or '') == 'ask' for d in shots):
+        err.append('V2: «Семейный архив» (family_ask / шаг ask) убран решением Нарека 07.12')
+    tx = ' '.join(_v2_texts(S))
+    for w in V2_BANNED:
+        if w in tx:
+            err.append(f'V2: «{w}» в тексте — подсказки и просьбы прислать фото убраны (решение Нарека 07.12)')
+    # правило 16
+    if len(str(m.get('rule16') or '').split()) < 3:
+        err.append('правило 16: meta.rule16 пусто — одной фразой, почему в ролике нет живых людей и нынешних виновников')
+    for w in RULE16_TOPICS:
+        if w.lower() in tx.lower():
+            err.append(f'правило 16: «{w}» — тема с живым/нынешним виновником, не брать')
+    # источники и годы
+    for i, d in enumerate(shots, 1):
+        for key in ('src', 'then'):
+            f = d.get(key)
+            if not f:
+                continue
+            f = str(f)[5:] if str(f).startswith('repo:') else str(f)
+            if not (ROOT / f).exists():
+                err.append(f'план {i}: файла {f} нет')
+            elif not f.startswith(V2_SRC_OK):
+                err.append(f'план {i}: {f} — не из пула архива / кадров станка ({", ".join(V2_SRC_OK)})')
+            elif f.startswith('work/archive-pool/'):
+                pool = ROOT / 'work/archive-pool' / (Path(f).parent.name + '.md')
+                if not pool.exists() or Path(f).name not in pool.read_text(encoding='utf-8'):
+                    err.append(f'план {i}: {Path(f).name} нет в таблице {pool.relative_to(ROOT)} (год и лицензия)')
+        if not re.fullmatch(r'\d{4}', str(d.get('year') or '')) and S.get('v2') == 'A':
+            err.append(f'план {i}: у формата A у каждого плана год (year)')
+    return err
+
+
+def v2_mp4(mp4):
+    f = Path(mp4).parent / f'{Path(mp4).stem}-v2.json'
+    try:
+        return f.exists() and json.loads(f.read_text(encoding='utf-8')).get('format') == 'v2'
+    except ValueError:
+        return False
+
+
+def v2_publish_errors(mp4):
+    """V2: отчёт <имя>-v2.json зелёный и от этого же mp4."""
+    R = json.loads((Path(mp4).parent / f'{Path(mp4).stem}-v2.json').read_text(encoding='utf-8'))
+    if Path(mp4).exists() and R.get('sha1') != _sha1(mp4):
+        return [f'{Path(mp4).stem}-v2.json — от другой сборки (mp4 изменился): пересобрать']
+    return [f'V2 красный: {e}' for e in R.get('errors', [])] or ([] if R.get('verdict') == 'green' else ['V2 красный'])
 
 
 # ---------- правила 7–9 (Нарек 27.11: «начало везде одинаковое… крутится одна и та же картинка»): начало, повторы, доли ----------
@@ -1205,7 +1323,7 @@ def silent_mp4(mp4):
 
 def caption_publish_errors(mp4):
     """Загадка без голоса (07.12): знак и адрес не звучат — значит, подпись поста обязана их нести."""
-    if not (silent_mp4(mp4) or screen_mp4(mp4)):
+    if not (silent_mp4(mp4) or screen_mp4(mp4) or v2_mp4(mp4)):
         return []
     f = Path(mp4).parent / f'{Path(mp4).stem}-caption.txt'
     if not f.exists():
@@ -1279,6 +1397,19 @@ def main(argv):
             print('--publish-check: нужен content/out/<имя>.mp4 или content/scenes/<имя>.json', file=sys.stderr)
             return 4
         cov = argv[argv.index('--cover') + 1] if '--cover' in argv else None
+        if v2_mp4(mp4):   # V2: голоса и шаблонного текста нет — свои проверки качества (<имя>-v2.json)
+            bad = publish_check(mp4, cov) + v2_publish_errors(mp4) + caption_publish_errors(mp4)
+            if bad:
+                print(f'СТОП: {Path(mp4).name} не публикуется:', file=sys.stderr)
+                for b in bad:
+                    print(f'  ✗ {b}', file=sys.stderr)
+                return 4
+            R = json.loads((Path(mp4).parent / f'{Path(mp4).stem}-v2.json').read_text(encoding='utf-8'))
+            print(f'обложка: зелёная — {Path(mp4).stem}-cover.jpg (1080×1920, первый кадр ролика = обложка)')
+            print(f'V2-{R.get("v2")}: зелёный — {R["size"]}, {R["fps"]} к/с, {R["dur"]} с, {R["lufs"]} LUFS, пик {R["peak_dbfs"]} dBFS, '
+                  f'увеличение ≤ ×{max(x["upscale"] for x in R["shots"])}, резкость ≥ {min(x["sharp"] for x in R["shots"])}, текст в зоне TikTok')
+            print(f'голос: нет (V2); подпись поста несёт «{SIGN}» и chka.am')
+            return 0
         scr = screen_mp4(mp4)   # формат 07: голоса, произношения и текста в кадре нет — проверки шаблонных роликов к записи экрана не применяются
         bad = (publish_check(mp4, cov) + (screen_publish_errors(mp4) if scr else voice_publish_errors(mp4) + pron_publish_errors(mp4)
                + text_publish_errors(mp4)) + caption_publish_errors(mp4))
@@ -1373,6 +1504,8 @@ def main(argv):
                   + ' — не как у прошлых: ' + ('; '.join(f'{x["файл"]} {"/".join(str(v) for v in (x["style"] or {}).values())}' for x in J['past']) or 'прошлых нет'))
         if '--gate-only' in argv:
             return 0
+        if S.get('v2'):
+            return build_v2(S, scene, argv)
     elif not any(a in argv for a in NO_SCENE):
         print('нужен сценарий: python3 tools/build_video.py content/scenes/<имя>.json', file=sys.stderr)
         return 2
@@ -1434,6 +1567,30 @@ def main(argv):
         row = vl.add(scene)
         print(f'журнал роликов: {vl.stats_path()} ← {row["дата"]} {row["ролик"]} {row["файл"]} {row["формат"]} «{row["тип вопроса"]}»')
     return rc
+
+
+def build_v2(S, scene, argv):
+    """V2: сборка content/remotion/v2/build_v2.py (там же проверки качества) → обложка = первый кадр → журнал роликов."""
+    if '--check' in argv:
+        return 0
+    stop = need_space('сборка ролика V2')
+    if stop:
+        print(stop, file=sys.stderr)
+        return 8
+    rc = subprocess.call([sys.executable, str(ROOT / 'content/remotion/v2/build_v2.py'), scene], cwd=ROOT, env=_env())
+    if rc != 0:
+        print(f'СТОП: V2 {S["name"]} красный (проверки качества — content/out/{S["name"]}-v2.json)', file=sys.stderr)
+        return rc
+    name = S.get('name') or Path(scene).stem
+    bad = publish_check(OUT / f'{name}.mp4')
+    if bad:
+        for b in bad:
+            print(f'  ✗ {b}', file=sys.stderr)
+        return 5
+    print(f'обложка: зелёная — первый кадр {name}.mp4 = {name}-cover.jpg')
+    row = vl.add(scene)
+    print(f'журнал роликов: {vl.stats_path()} ← {row["дата"]} {row["ролик"]} {row["файл"]} {row["формат"]} «{row["тип вопроса"]}»')
+    return 0
 
 
 if __name__ == '__main__':

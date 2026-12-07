@@ -1,0 +1,159 @@
+{
+ "name": "g-v2-01",
+ "v2": "A",
+ "fps": 60,
+ "meta": {
+  "release": "r22",
+  "format": "01",
+  "hook_type": "нет вопроса",
+  "hook_text": "«Մոսկվա» կինոթատրոն",
+  "v2_format": "A «одна точка, сто лет» (docs/VIDEO-V2.md §3)",
+  "rule16": "живых людей и нынешних виновников нет: только годы, здание и безличное «քանդում են» (власть 1930-х)",
+  "facts": "годы — work/archive-pool/pogos-petros.md (PastVu / Commons) и tests/pogos-petros/history.html (снос 1930–1931, фото 1915, 1923, 1927, 1929)"
+ },
+ "audio": {
+  "music": "content/music/pogos-walk-110.mp3",
+  "music_from": 0,
+  "music_db": -4,
+  "tick": "content/sfx/tick_1.mp3",
+  "tick_db": -14,
+  "wind": "content/sfx/scroll_watch-1.mp3",
+  "wind_db": -20,
+  "final": "content/sfx/pop_soft-ui.mp3",
+  "final_db": -16
+ },
+ "shots": [
+  {
+   "year": 2014,
+   "dur": 1.9,
+   "src": "work/archive-pool/pogos-petros/pogos_20_today_moscow_cinema_facade.jpg",
+   "cap": "«Մոսկվա» կինոթատրոն",
+   "cap_at": 0.0,
+   "zoom": [
+    1.0,
+    1.05
+   ]
+  },
+  {
+   "year": 1968,
+   "dur": 1.3,
+   "src": "work/archive-pool/pogos-petros/pogos_19_aznavour_square_1968.jpg",
+   "crop": [
+    0,
+    0,
+    1,
+    0.965
+   ]
+  },
+  {
+   "year": 1939,
+   "dur": 1.3,
+   "src": "work/archive-pool/pogos-petros/pogos_16_moscow_cinema_tram_1939.jpg",
+   "crop": [
+    0,
+    0,
+    1,
+    0.96
+   ]
+  },
+  {
+   "year": 1936,
+   "dur": 1.4,
+   "src": "work/archive-pool/pogos-petros/pogos_15_moscow_cinema_opened_1936.jpg",
+   "crop": [
+    0,
+    0,
+    1,
+    0.955
+   ]
+  },
+  {
+   "year": 1931,
+   "dur": 1.9,
+   "src": "work/archive-pool/pogos-petros/pogos_04_belltower_demolition_1931.jpg",
+   "crop": [
+    0,
+    0,
+    1,
+    0.97
+   ],
+   "cap": "եկեղեցին քանդում են",
+   "cap_at": 0.15
+  },
+  {
+   "year": 1930,
+   "dur": 1.6,
+   "src": "work/archive-pool/pogos-petros/pogos_06_demolition_overview_1930.png",
+   "crop": [
+    0,
+    0,
+    1,
+    0.96
+   ]
+  },
+  {
+   "year": 1929,
+   "dur": 1.6,
+   "src": "work/archive-pool/pogos-petros/pogos_13_construction_start_1929.jpg",
+   "crop": [
+    0,
+    0,
+    1,
+    0.965
+   ]
+  },
+  {
+   "year": 1927,
+   "dur": 2.2,
+   "src": "work/archive-pool/pogos-petros/pogos_01_west_facade_belltower_1927.jpg",
+   "crop": [
+    0,
+    0,
+    1,
+    0.975
+   ],
+   "cap": "Պողոս-Պետրոս եկեղեցի",
+   "cap_at": 0.15
+  },
+  {
+   "year": 1923,
+   "dur": 1.6,
+   "src": "work/archive-pool/pogos-petros/pogos_12_street_shaar_quarter_1923.jpg",
+   "crop": [
+    0,
+    0,
+    1,
+    0.98
+   ]
+  },
+  {
+   "year": 1915,
+   "dur": 1.6,
+   "src": "work/archive-pool/pogos-petros/pogos_07_carved_portal_door_1915.jpg",
+   "crop": [
+    0,
+    0,
+    1,
+    0.97
+   ]
+  },
+  {
+   "year": 2026,
+   "dur": 3.4,
+   "full": true,
+   "spin_from": 1915,
+   "src": "tests/pogos-petros/frames/pogos_a.webp",
+   "then": "tests/pogos-petros/frames/pogos_a_night.webp",
+   "zoom": [
+    1.0,
+    1.05
+   ],
+   "cap": "Չկա, բայց կա",
+   "cap_at": 0.55,
+   "sub": "chka.am",
+   "sub_at": 0.9,
+   "shift": 300
+  }
+ ],
+ "caption": "«Մոսկվա» կինոթատրոնի տեղում 1930–1931 թվականներին քանդեցին Սուրբ Պողոս-Պետրոս եկեղեցին։ Պտտում ենք ժամանակը հետ՝ 2014-ից մինչև 1915։\nՉկա, բայց կա՝ chka.am\n\nԼուսանկարները՝ PastVu (1915, 1923, 1927, 1929, 1930, 1931, 1936, 1939, 1968; հանրային սեփականություն), Travis K. Witt / Wikimedia Commons, CC BY-SA 4.0 (2014)։ Նկարը՝ chka.am\n#Երևան #հինԵրևան #chkaam"
+}

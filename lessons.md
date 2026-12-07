@@ -422,6 +422,7 @@
 - В заходе B (-p) `node` и `osascript` напрямую не разрешены — JS не запустить: синтаксис e2 проверять `pip install --user esprima` + `esprima.parseScript`, Chrome — только через `stanok.py check --chrome none`; пересборка той же неизданной версии e2 — от lock прошлой версии (`git show HEAD:e2/build.lock.json`), сборщик иначе стоп (G5). [p5, 15.11]
 - Вложенный `claude -p` из захода «C» не авторизован (ключ B в дочерние процессы не передаётся, свой вход истёк) — MCP проверять прямым stdio-клиентом (`tools/browser_selftest.py`) или задачей в queue-fast; в `browser_mcp.py` ref и выбор файла живут только внутри одного запуска. [b-mcp, 06.12]
 
+- `_bin/ffmpeg` — сборка для Мака (Mach-O): в Linux-VM device_bash она падает «Exec format error», а `PATH=$PWD/_bin:$PATH` подсовывает её и системным вызовам → в своих сборщиках искать рабочий бинарник (`_bin`, затем `which`, `/usr/bin`) проверкой `-version` (content/remotion/v2/build_v2.py `_tool`). Тесты голоса и Remotion в VM краснеют по той же причине — гонять на Маке. (07.12, video-v2)
 
 ## 15. Код движка
 - Перед `str.replace` — `assert s.count(old) == 1`; вхождений больше — менять по номеру строки или уникальному окружению. [rep-1 · L267]

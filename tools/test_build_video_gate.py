@@ -396,7 +396,7 @@ def t_hook_kind():
 
 
 def t_real_calendar_rows():
-    """Настоящий календарь (если есть на этой машине): у каждой строки формат 01–10 и тип из списка."""
+    """Настоящий календарь (если есть на этой машине): у каждой строки формат 01–10 и тип из списка или «нет вопроса» (07.12: r21, V2)."""
     os.environ.pop('CHKA_CALENDAR', None)
     p = vl.calendar_path()
     if not p.exists():
@@ -405,7 +405,7 @@ def t_real_calendar_rows():
     cal = vl.read_calendar(p)
     assert 'r6' in cal and cal['r6']['format'] == '01' and cal['r6']['hook_type'] == 'помнишь?', cal.get('r6')
     for r in cal.values():
-        assert r['format'] != '?' and r['hook_type'] in vl.HOOK_TYPES and r['date'], r
+        assert r['format'] != '?' and r['hook_type'] in vl.HOOK_TYPES + [vl.NO_Q] and r['date'], r   # «нет вопроса» — r21 (07) и V2
 
 
 # ---------- обложка (25.11: лист кадров ушёл обложкой на Pinterest) ----------
@@ -849,6 +849,73 @@ def t_silent_voice_and_publish():
         assert bv.caption_publish_errors(d / 'g-r98.mp4') == []   # ролик с голосом — подпись не проверяется этим правилом
     finally:
         bv.OUT = old_out
+
+
+# ---------- V2 (07.12, docs/VIDEO-V2.md) ----------
+V2ROW = '| r40 | 10.12 | Погос — V2-A «одна точка, сто лет» (без голоса) | 01 было/стало | нет вопроса | «Մոսկվա» կինոթատրոն |\n'
+V2HOOK = '«Մոսկվա» կինոթատրոն'
+
+
+def _v2_scene():
+    return copy.deepcopy({
+        'name': 'g-v2-t', 'v2': 'A', 'fps': 60,
+        'meta': {'release': 'r40', 'format': '01', 'hook_type': 'нет вопроса', 'hook_text': V2HOOK,
+                 'rule16': 'живых людей нет, только годы и здание'},
+        'shots': [{'year': 2014, 'dur': 2, 'src': 'work/archive-pool/pogos-petros/pogos_20_today_moscow_cinema_facade.jpg', 'cap': V2HOOK, 'cap_at': 0},
+                  {'year': 1927, 'dur': 2, 'src': 'work/archive-pool/pogos-petros/pogos_01_west_facade_belltower_1927.jpg'},
+                  {'year': 2026, 'dur': 3, 'full': True, 'src': 'tests/pogos-petros/frames/pogos_a.webp', 'cap': 'Չկա, բայց կա', 'sub': 'chka.am'}],
+        'caption': 'Չկա, բայց կա՝ chka.am'})
+
+
+def _v2_setup(past=PAST, row=V2ROW):
+    cal, st = setup(past)
+    cal.write_text(CAL + row, encoding='utf-8')
+    return cal, st
+
+
+def t_v2_green():
+    _v2_setup()
+    assert bv.gate(_v2_scene()) == [], bv.gate(_v2_scene())
+
+
+def t_v2_bans():
+    """Решение Нарека 07.12: «Семейный архив», просьбы прислать фото, подсказки, голос — красные."""
+    _v2_setup()
+    S = _v2_scene(); S['meta']['family_ask'] = 'B'; has(bv.gate(S), 'Семейный архив')
+    S = _v2_scene(); S['caption'] = 'Ուղարկիր ընտանեկան լուսանկար Չկա, բայց կա՝ chka.am'; has(bv.gate(S), 'ընտանեկան')
+    S = _v2_scene(); S['shots'][1]['cap'] = 'Հուշում՝ գմբեթ'; has(bv.gate(S), 'Հուշում')
+    S = _v2_scene(); S['vo'] = {'at': 0.05}; has(bv.gate(S), 'голоса')
+
+
+def t_v2_rule16_sources_hook():
+    _v2_setup()
+    S = _v2_scene(); S['meta']['rule16'] = ''; has(bv.gate(S), 'meta.rule16')
+    S = _v2_scene(); S['shots'][1]['cap'] = 'Փակ շուկա'; has(bv.gate(S), 'правило 16')
+    S = _v2_scene(); S['shots'][1]['src'] = 'content/out/x.jpg'; has(bv.gate(S), 'нет')
+    S = _v2_scene(); S['shots'][0]['cap'] = 'այլ'; has(bv.gate(S), 'не виден')
+    S = _v2_scene(); del S['shots'][1]['year']; has(bv.gate(S), 'год')
+
+
+def t_v2_calendar():
+    _v2_setup(row=V2ROW.replace('V2-A', 'старый'))
+    has(bv.gate(_v2_scene()), 'не объявляет V2')
+    _v2_setup(past=PAST + [('2026-12-09', 'r39', 'g-r39', '01', 'нет вопроса')])
+    has(bv.gate(_v2_scene()), 'формат 01 уже был')
+    _v2_setup(past=PAST + [('2026-12-09', 'r39', 'g-r39', '07', 'нет вопроса')])
+    assert bv.gate(_v2_scene()) == []          # «нет вопроса» подряд — не повтор типа вопроса (правило 3 — только для вопросов)
+
+
+def t_v2_publish():
+    d = TMP / 'v2'; d.mkdir(exist_ok=True)
+    mp4 = d / 'g-v2-t.mp4'; mp4.write_bytes(b'v2-1')
+    (d / 'g-v2-t-v2.json').write_text(json.dumps({'format': 'v2', 'verdict': 'green', 'errors': [], 'sha1': bv._sha1(mp4)}), encoding='utf-8')
+    assert bv.v2_mp4(mp4) and bv.v2_publish_errors(mp4) == []
+    has(bv.caption_publish_errors(mp4), 'нет подписи поста')
+    (d / 'g-v2-t-caption.txt').write_text('Չկա, բայց կա՝ chka.am', encoding='utf-8')
+    assert bv.caption_publish_errors(mp4) == []
+    mp4.write_bytes(b'v2-2'); has(bv.v2_publish_errors(mp4), 'от другой сборки')
+    (d / 'g-v2-t-v2.json').write_text(json.dumps({'format': 'v2', 'verdict': 'red', 'errors': ['план 1: мыло'], 'sha1': bv._sha1(mp4)}), encoding='utf-8')
+    has(bv.v2_publish_errors(mp4), 'мыло')
 
 
 if __name__ == '__main__':
