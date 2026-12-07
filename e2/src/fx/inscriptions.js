@@ -46,7 +46,7 @@ E2.Sale = (function () {
     var l = E2.lang();
     // e2.0.20: компактная бирка как кнопка B на главной (без счётчика на самой бирке — он в подсказке title/aria)
     var left = (T.left[l] || T.left.en).replace('{n}', S.left).replace('{t}', S.total);
-    a.innerHTML = PEN() + '<span>' + (T.go[l] || T.go.en) + '</span>';
+    a.innerHTML = PEN() + '<span class="tip-src">' + (T.go[l] || T.go.en) + '</span>';   // e2.0.67: меню без слов — слово для подписи при касании
     a.title = left; a.setAttribute('aria-label', (T.go[l] || T.go.en) + ' · ' + left);
   }
   return {

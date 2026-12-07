@@ -17,103 +17,112 @@
   #stage { position: fixed; top: 0; bottom: 0; left: var(--e2-sx); width: var(--e2-sw); touch-action: none; }
   body.fit-old #stage { left: 0; width: 100%; }
   #stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-  /* ================= Меню e2.0.66 «Камера» — одно меню по умолчанию (решение Нарека 07.12; дизайн-система — docs/ANIMATION.md, раздел «Меню») =================
-     Нижний ряд: ‹ › слева, «Меню» справа (форма кнопки M1). Панель рождается из правого края на высоте кнопки, как камера iPhone 16 от боковой кнопки:
-     бумага (#menuSkin, clip-path) течёт вверх-влево и раскрывается одной пружиной, тень (#menuShade) растёт transform-ом, ряды проявляются следом за
-     бумагой — от кнопки вверх (--r). Закрытие — тот же путь обратно: содержимое растворяется сразу от касания (--mf-fade, G12), бумага втекает в край.
-     Ни одной обводки; состояния — плашкой и светом; только transform / opacity / clip-path (раскрытие «О здании» — grid-строкой, помечено). */
+  /* ================= Меню e2.0.67 «Камера» v2 — одно меню по умолчанию (Нарек 07.12; дизайн-система — docs/ANIMATION.md, раздел «Меню») =================
+     Только значки: слов в меню нет — при касании над значком на ~1 с всплывает короткая подпись (#mfTip, hy/ru/en, core/ui.js). «Меню» — кнопка-значок
+     справа внизу; стрелки кадров — тонкие по бокам экрана на середине высоты, гаснут через 3 с без касаний; кадры листаются и свайпом по рисунку.
+     Открытие — как камера iPhone 16 от боковой кнопки: бумага (#menuSkin, clip-path) рождается каплей у правого края на высоте кнопки и выстреливает
+     вверх-влево короткой упругой пружиной (--mf-kick: 0,9 к ~100 мс, перелёт 4,6 % и мгновенная остановка к ~280 мс), тень — transform-ом той же
+     пружиной, ряды — следом. Закрытие — тот же путь обратно, быстро и мягко, без перелёта (содержимое тает за 70 мс от касания — G12).
+     Ни одной обводки; только transform / opacity / clip-path (раскрытие «О здании» — grid-строкой, помечено). */
   :root { --mf-paper: #f8f2e6; --mf-paper-hi: #fffcf6; --mf-paper-lo: #f2e8d6; --mf-ink: #2b2620; --mf-ink-2: rgba(43, 38, 32, 0.6); --mf-tray: rgba(70, 52, 28, 0.065); --mf-tray-2: rgba(70, 52, 28, 0.13);
     --mf-sel: #2b2620; --mf-sel-ink: #f8eedb; --mf-glow: #f2d39a; --mf-red: #8a2c33;
-    --mf-r: 28px; --mf-r-ctl: 16px; --mf-r-in: 12px; --mf-gap: 10px; --mf-pad: 12px; --mf-bar: 48px; --mf-lift: 10px;
+    --mf-r: 28px; --mf-r-ctl: 16px; --mf-r-in: 12px; --mf-gap: 10px; --mf-pad: 12px; --mf-bar: 48px; --mf-lift: 10px; --mf-over: 28px;
     --mf-sh: 0 26px 50px -20px rgba(34, 22, 8, 0.5), 0 8px 18px -8px rgba(34, 22, 8, 0.22); --mf-sh-sel: 0 5px 12px -5px rgba(34, 22, 8, 0.55), 0 1px 2px rgba(34, 22, 8, 0.18);
     --mf-sh-btn: 0 6px 16px -6px rgba(36, 24, 8, 0.45), 0 1px 3px rgba(36, 24, 8, 0.16);
-    --mf-ease: var(--spring); --mf-back: var(--ios); --mf-in: 520ms; --mf-out: 420ms; --mf-fade: 80ms; --mf-back-ease: cubic-bezier(0.32, 0.08, 0.24, 1); }
+    --mf-ease: var(--spring); --mf-kick: cubic-bezier(0.2, 1.35, 0.4, 1); --mf-back: cubic-bezier(0.3, 0.1, 0.2, 1);
+    --mf-in: 340ms; --mf-out: 260ms; --mf-fade: 70ms; }
+  @supports (transition-timing-function: linear(0, 1)) {   /* пружина ζ 0,7, 340 мс: 0,9 к 104 мс, пик 1,046 к ~160 мс, стоит к ~280 мс */
+    :root { --mf-kick: linear(0, 0.02944, 0.1039, 0.2055, 0.3204, 0.4383, 0.5516, 0.6555, 0.747, 0.8248, 0.8888, 0.9396, 0.9783, 1.006, 1.026, 1.038, 1.044, 1.046, 1.045, 1.041, 1.037, 1.032, 1.026, 1.021, 1.016, 1.012, 1.008, 1.005, 1.003, 1.001, 0.9998, 0.9989, 0.9983, 0.998, 0.9979, 0.9979, 1); } }
   /* --- значки (E2.ICON, core/ui.js): тонкая линия одного веса на сетке 24, без заливок --- */
   .ic { display: block; flex: none; overflow: visible; fill: none; stroke: currentColor; stroke-width: var(--ic-w, 1.5); stroke-linecap: round; stroke-linejoin: round; }
   .ic .mk { fill: rgb(var(--bk)); }
-  .ic .dash { stroke-dasharray: 1.6 1.9; }
-  /* --- нижний ряд --- */
-  #bar { position: fixed; left: var(--e2-sx); width: var(--e2-sw); bottom: calc(env(safe-area-inset-bottom, 0px) + 10px); box-sizing: border-box; padding: 0 12px; display: flex; gap: 10px; align-items: center; z-index: 5; pointer-events: none; }
+  .ic .dot { fill: currentColor; stroke: none; }
+  .tip-src, .mf-vh { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }   /* слово для подписи и экранного диктора, глазу не видно */
+  /* --- нижний ряд: только кнопка-значок «Меню» справа --- */
+  #bar { position: fixed; left: var(--e2-sx); width: var(--e2-sw); bottom: calc(env(safe-area-inset-bottom, 0px) + 10px); box-sizing: border-box; padding: 0 12px; display: flex; justify-content: flex-end; align-items: center; z-index: 5; pointer-events: none; }
   body.panel-open #bar { z-index: 12; }
-  #bar button { pointer-events: auto; touch-action: manipulation; -webkit-tap-highlight-color: transparent; cursor: pointer; box-sizing: border-box; margin: 0; padding: 0; border: 0; color: var(--fg);
-    background: rgba(var(--bk), 0.94); box-shadow: var(--mf-sh-btn); }
-  #bar .arrow-btn { display: grid; place-items: center; flex: none; width: var(--mf-bar); height: var(--mf-bar); border-radius: 50%; transition: transform 460ms var(--mf-ease), opacity 280ms ease; }
-  #bar .nav-next { margin-right: auto; }
-  #bar .arrow-btn .ic { width: 22px; height: 22px; --ic-w: 1.9; }
-  #bar .arrow-btn:active { transform: scale(0.92); }
-  body.panel-open #bar .arrow-btn { opacity: 0; transform: translateX(-8px) scale(0.9); pointer-events: none; }
-  #bar #menuBtn { position: relative; display: flex; align-items: center; gap: 8px; flex: none; height: var(--mf-bar); padding: 0 18px 0 14px; border-radius: 24px; transition: transform 460ms var(--mf-ease); }
-  #bar #menuBtn:active { transform: scale(0.95); }
-  #menuBtn .pb-ic { display: none; width: 22px; height: 22px; --ic-w: 1.9; }
+  #bar #menuBtn { pointer-events: auto; touch-action: manipulation; -webkit-tap-highlight-color: transparent; cursor: pointer; position: relative; display: grid; place-items: center; flex: none; box-sizing: border-box;
+    width: var(--mf-bar); height: var(--mf-bar); margin: 0; padding: 0; border: 0; border-radius: 50%; color: var(--fg); background: rgba(var(--bk), 0.94); box-shadow: var(--mf-sh-btn); transition: transform 300ms var(--mf-kick); }
+  #bar #menuBtn:active { transform: scale(0.92); }
+  #menuBtn .pb-ic { display: none; width: 22px; height: 22px; --ic-w: 1.9; grid-area: 1 / 1; }
   #menuBtn .pb-ic.ic-menu { display: block; }
   body.panel-open #menuBtn .pb-ic.ic-menu, body.show-on #menuBtn .pb-ic.ic-menu { display: none; }
-  body.panel-open #menuBtn .pb-ic.ic-x { display: block; animation: mfIcIn 320ms var(--mf-ease); }
+  body.panel-open #menuBtn .pb-ic.ic-x { display: block; animation: mfIcIn 260ms var(--mf-kick); }
   body.show-on:not(.panel-open) #menuBtn .pb-ic.ic-stop { display: block; }
-  body.orig-on #menuBtn .pb-ic.ic-menu { display: none; } body.orig-on:not(.show-on) #menuBtn .pb-ic.ic-x { display: block; }   /* открыт «Оригинал»: «Меню» = «Закрыть» */
-  .pb-txt { font: 700 14px/1 var(--font); letter-spacing: 0.01em; white-space: nowrap; }
-  html[lang="hy"] .pb-txt { font-size: 13px; letter-spacing: 0; }
+  body.orig-on #menuBtn .pb-ic.ic-menu { display: none; } body.orig-on:not(.show-on) #menuBtn .pb-ic.ic-x { display: block; }   /* открыт «Оригинал»: кнопка = «Закрыть» */
+  #menuBtn .pb-txt { display: none; }   /* слово кнопки (Меню / Закрыть / Стоп) — только для aria и проверок (G20), на экране — значок */
   @keyframes mfIcIn { from { opacity: 0; transform: rotate(-90deg) scale(0.6); } to { opacity: 1; transform: none; } }
-  /* --- фон: чуть темнеет и отступает — туда одной пружиной, обратно мягко (без разгона в конце) --- */
+  /* --- стрелки кадров: тонкие, по бокам на середине высоты; гаснут через 3 с без касаний (body.arrows-idle), но остаются нажимаемыми --- */
+  #bar .side-arrow { pointer-events: auto; }   /* стрелки живут в #bar (их видят G7 и G20), но стоят по бокам экрана: position: fixed от окна */
+  .side-arrow { position: fixed; z-index: 5; top: 50%; display: grid; place-items: center; width: 44px; height: 72px; margin: -36px 0 0; padding: 0; border: 0; background: none; color: rgb(var(--bk));
+    cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; filter: drop-shadow(0 1px 1.5px rgba(20, 14, 6, 0.55)) drop-shadow(0 0 6px rgba(20, 14, 6, 0.25));
+    opacity: 0.92; transition: opacity 600ms cubic-bezier(0.45, 0, 0.25, 1), transform 260ms var(--mf-kick); }
+  .side-arrow .ic { width: 30px; height: 30px; --ic-w: 1.4; }
+  .side-arrow:not(.nav-next) { left: calc(var(--e2-sx) + 2px); } .side-arrow.nav-next { right: calc(var(--e2-sx) + 2px); }
+  .side-arrow:active { transform: scale(0.88); }
+  body.arrows-idle .side-arrow { opacity: 0; transition-duration: 900ms; }
+  body.panel-open .side-arrow, body.orig-on .side-arrow, body.show-on .side-arrow, body.card-open .side-arrow, body.hs-reading .side-arrow { opacity: 0; pointer-events: none; transition-duration: 200ms; }
+  html[data-ui="0"] .side-arrow, body.immersive .side-arrow { display: none; }
+  /* --- фон: чуть темнеет и отступает --- */
   #panelScrim { position: fixed; inset: 0; z-index: 10; background: rgba(20, 14, 6, 0.22); opacity: 0; pointer-events: none; transition: opacity var(--mf-out) var(--mf-back); }
-  body.panel-open #panelScrim { opacity: 1; pointer-events: auto; transition: opacity var(--mf-in) var(--mf-ease); }
+  body.panel-open #panelScrim { opacity: 1; pointer-events: auto; transition: opacity 300ms cubic-bezier(0, 0, 0.2, 1); }
   #stage { transition: transform var(--mf-out) var(--mf-back); }
-  body.panel-open #stage { transform: translateX(-1.5%) scale(0.975); transition: transform var(--mf-in) var(--mf-ease); }
-  /* --- панель: обёртка (#menuWrap) — бумага, тень и содержимое; бумага — капля у правого края на высоте кнопки → панель --- */
+  body.panel-open #stage { transform: translateX(-1.5%) scale(0.975); transition: transform var(--mf-in) var(--mf-kick); }
+  /* --- панель: обёртка (#menuWrap) — бумага, тень и содержимое. Бумага шире панели на --mf-over сверху и слева: туда уходит перелёт пружины --- */
   #menuWrap { position: fixed; z-index: 11; right: var(--e2-sx); bottom: calc(env(safe-area-inset-bottom, 0px) + 10px); box-sizing: border-box; width: min(calc(var(--e2-sw) - 8px), 408px);
     padding: 0 8px calc(var(--mf-bar) + var(--mf-lift)) 0; pointer-events: none; }
   #menuSkin, #menuShade { position: absolute; pointer-events: none; }
-  #menuSkin { inset: 0; background: linear-gradient(170deg, var(--mf-paper-hi) 0, var(--mf-paper) 34%, var(--mf-paper-lo) 100%);
+  #menuSkin { top: calc(-1 * var(--mf-over)); left: calc(-1 * var(--mf-over)); right: 0; bottom: 0; background: linear-gradient(170deg, var(--mf-paper-hi) 0, var(--mf-paper) 34%, var(--mf-paper-lo) 100%);
     clip-path: inset(calc(100% - var(--mf-bar)) 0 0 calc(100% - 12px) round 24px); opacity: 0; visibility: hidden;
-    transition: clip-path var(--mf-out) var(--mf-back-ease) 30ms, opacity 130ms ease calc(var(--mf-out) - 100ms), visibility 0s linear calc(var(--mf-out) + 30ms); }   /* обратно — когда содержимое уже растаяло (30 мс), мягко в край */
-  body.panel-open #menuSkin { clip-path: inset(0 8px calc(var(--mf-bar) + var(--mf-lift)) 0 round var(--mf-r)); opacity: 1; visibility: visible;
-    transition: clip-path var(--mf-in) var(--mf-ease), opacity 120ms ease; }
+    transition: clip-path var(--mf-out) var(--mf-back) 20ms, opacity 90ms ease calc(var(--mf-out) - 70ms), visibility 0s linear calc(var(--mf-out) + 20ms); }
+  body.panel-open #menuSkin { clip-path: inset(var(--mf-over) 8px calc(var(--mf-bar) + var(--mf-lift)) var(--mf-over) round var(--mf-r)); opacity: 1; visibility: visible;
+    transition: clip-path var(--mf-in) var(--mf-kick), opacity 80ms ease; }
   #menuShade { top: 0; left: 0; right: 8px; bottom: calc(var(--mf-bar) + var(--mf-lift)); border-radius: var(--mf-r); box-shadow: var(--mf-sh);
-    transform-origin: calc(100% + 2px) calc(100% + var(--mf-lift) + var(--mf-bar) / 2); transform: scale(0.03, 0.1); opacity: 0; transition: transform var(--mf-out) var(--mf-back-ease) 30ms, opacity 220ms ease 160ms; }
-  body.panel-open #menuShade { transform: none; opacity: 1; transition: transform var(--mf-in) var(--mf-ease), opacity 300ms ease; }
+    transform-origin: calc(100% + 2px) calc(100% + var(--mf-lift) + var(--mf-bar) / 2); transform: scale(0.03, 0.1); opacity: 0; transition: transform var(--mf-out) var(--mf-back) 20ms, opacity 160ms ease 100ms; }
+  body.panel-open #menuShade { transform: none; opacity: 1; transition: transform var(--mf-in) var(--mf-kick), opacity 200ms ease; }
   /* содержимое всегда нарисовано (opacity 0, не visibility): слой не пересобирается при касании — первый кадр открытия дешёвый (G12 ×4);
      закрытое меню не нажимается и не в фокусе — pointer-events: none + inert (core/ui.js) */
-  #panel { position: relative; box-sizing: border-box; color: var(--mf-ink); font: 16px/1.4 var(--font); opacity: 0; pointer-events: none; will-change: opacity; transition: opacity 90ms ease; }
+  #panel { position: relative; box-sizing: border-box; color: var(--mf-ink); font: 16px/1.4 var(--font); opacity: 0; pointer-events: none; will-change: opacity; transition: opacity 70ms ease; }
   body.panel-open #panel { opacity: 1; pointer-events: auto; transition: opacity 160ms cubic-bezier(0, 0, 0.2, 1); }   /* G12: «День» видно и нажимается сразу; проявление рядов — ниже (mfRow) */
   #panel [hidden] { display: none !important; }   /* hidden сильнее любых display у классов (lessons §10) */
   body.mf-drag #menuWrap { will-change: transform; }
   .panel-card { position: relative; }
   .panel-scroll { box-sizing: border-box; max-height: calc(100vh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 10px - var(--mf-bar) - var(--mf-lift) - 18px); overflow-y: auto; overscroll-behavior: contain;
-    -webkit-overflow-scrolling: touch; scrollbar-width: none; display: grid; grid-template-columns: minmax(0, 1fr); row-gap: var(--mf-gap); padding: 12px var(--mf-pad) var(--mf-pad); }
+    -webkit-overflow-scrolling: touch; scrollbar-width: none; display: grid; grid-template-columns: minmax(0, 1fr); row-gap: var(--mf-gap); padding: var(--mf-pad); }
   @supports (height: 100dvh) { .panel-scroll { max-height: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 10px - var(--mf-bar) - var(--mf-lift) - 18px); } }
   .panel-scroll::-webkit-scrollbar { display: none; }
   .p-title { display: none; }
-  /* ряды проявляются следом за бумагой: ближний к кнопке — первым */
+  /* ряды проявляются следом за бумагой: ближний к кнопке — первым; слово не появляется раньше бумаги под ним */
   .mf-row { will-change: transform, opacity; }
-  body.panel-open .mf-row { animation: mfRow 380ms var(--mf-ease) backwards; animation-delay: calc(var(--r, 0) * 36ms); }   /* ряд проявляется, когда бумага до него дотекла: ближний к кнопке первым, верхний — через ~145 мс */
-  @keyframes mfRow { 0% { opacity: 0; transform: translate(16px, 12px); } 30% { opacity: 0; animation-timing-function: cubic-bezier(0.2, 0, 0.2, 1); } 100% { opacity: 1; transform: none; } }   /* слово не появляется раньше бумаги под ним */
-  /* --- подписи групп: как этикетка в музее — мелко, разрядка, приглушённо; справа — название погоды --- */
-  .mf-cap { display: flex; align-items: baseline; gap: 8px; min-height: 14px; margin: 0 4px 5px; font: 600 10.5px/1.25 var(--font); letter-spacing: 0.1em; text-transform: uppercase; color: var(--mf-ink-2); }
-  html[lang="hy"] .mf-cap { font-size: 11.5px; letter-spacing: 0.03em; text-transform: none; }
-  .mf-cap .wx-name { margin-left: auto; font: italic 500 12px/1.25 var(--font); letter-spacing: 0; text-transform: none; text-align: right; white-space: nowrap; }
-  /* --- кнопка меню (.mf-b): значок над словом; состояния — обычная / нажата (меньше) / выбрана (тёмная плашка, свет на значке) / недоступна (бледная) --- */
-  .mf-b { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; box-sizing: border-box; min-width: 0; min-height: 48px; margin: 0; padding: 5px 4px 4px;
-    border: 0; border-radius: var(--mf-r-in); background: transparent; color: var(--mf-ink); font: 600 11.5px/1.15 var(--font); text-align: center; text-decoration: none; cursor: pointer;
+  body.panel-open .mf-row { animation: mfRow 300ms var(--mf-kick) backwards; animation-delay: calc(var(--r, 0) * 20ms); }
+  @keyframes mfRow { 0% { opacity: 0; transform: translate(14px, 10px); } 30% { opacity: 0; animation-timing-function: cubic-bezier(0.2, 0, 0.2, 1); } 100% { opacity: 1; transform: none; } }
+  /* --- кнопка меню (.mf-b): только значок (зона ≥ 44×44); состояния — обычная / нажата (меньше) / выбрана (тёмная плашка, свет на значке) / недоступна (бледная) --- */
+  .mf-b { position: relative; display: grid; place-items: center; box-sizing: border-box; min-width: 0; min-height: 48px; margin: 0; padding: 0;
+    border: 0; border-radius: var(--mf-r-in); background: transparent; color: var(--mf-ink); font: 600 14px/1 var(--font); text-decoration: none; cursor: pointer;
     touch-action: manipulation; -webkit-tap-highlight-color: transparent; outline: none;
-    transition: color 240ms ease, background-color 240ms ease, box-shadow 240ms ease, transform 180ms var(--mf-ease), opacity 240ms ease; }
-  .mf-b .ic { width: 22px; height: 22px; transition: color 240ms ease; }
-  .mf-b span { display: block; max-width: 100%; overflow-wrap: break-word; text-wrap: balance; }
-  .mf-b:active { transform: scale(0.95); }
+    transition: color 220ms ease, background-color 220ms ease, box-shadow 220ms ease, transform 200ms var(--mf-kick), opacity 220ms ease; }
+  .mf-b .ic { width: 24px; height: 24px; transition: color 220ms ease; }
+  .mf-b:active { transform: scale(0.92); }
   .mf-b:disabled { opacity: 0.32; cursor: default; transform: none; }
   .mf-b:focus-visible { box-shadow: inset 0 0 0 2px rgba(43, 38, 32, 0.5); }
   .tile { border-radius: var(--mf-r-ctl); background: var(--mf-tray); }
   .tile:active { background-color: var(--mf-tray-2); }
-  .tile.on { background: var(--mf-sel); color: var(--mf-sel-ink); box-shadow: var(--mf-sh-sel); }
-  .tile.on .ic, .seg .mf-b.on .ic { color: var(--mf-glow); }   /* «Луч»: у выбранного значок светится тёплым светом */
+  .tile.on, .tile[aria-expanded="true"] { background: var(--mf-sel); color: var(--mf-sel-ink); box-shadow: var(--mf-sh-sel); }
+  .tile.on .ic, .tile[aria-expanded="true"] .ic, .seg .mf-b.on .ic { color: var(--mf-glow); }   /* «Луч»: у выбранного значок светится тёплым светом */
+  /* --- подпись при касании (#mfTip): короткое слово над значком на ~1 с; тёмная плашка, как текст точек «Луч» --- */
+  #mfTip { position: fixed; z-index: 30; left: 0; top: 0; max-width: 200px; padding: 6px 11px 7px; border-radius: 11px; background: rgba(28, 23, 18, 0.92); color: #fbf4e6; font: 600 13px/1.15 var(--font);
+    white-space: nowrap; pointer-events: none; box-shadow: 0 8px 18px -8px rgba(0, 0, 0, 0.5); opacity: 0; transform: translateY(4px) scale(0.96); transform-origin: 50% 100%;
+    transition: opacity 180ms ease, transform 180ms ease; }
+  #mfTip.on { opacity: 1; transform: none; transition: opacity 120ms ease, transform 220ms var(--mf-kick); }
+  html[data-ui="0"] #mfTip { display: none; }
   /* --- «одно из» (.seg): общая дорожка, выбранное — одна тёмная плашка, которая переезжает пружиной (core/ui.js segSync: --n, --k) --- */
   .seg { position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); padding: 3px; border-radius: var(--mf-r-ctl); background: var(--mf-tray); isolation: isolate; }
   .seg-ind { position: absolute; z-index: -1; top: 3px; bottom: 3px; left: 3px; width: calc((100% - 6px) / var(--n, 3)); border-radius: var(--mf-r-in); background: var(--mf-sel); box-shadow: var(--mf-sh-sel);
-    transform: translateX(calc(var(--k, 0) * 100%)); transition: transform 440ms var(--mf-ease), opacity 240ms ease; }
+    transform: translateX(calc(var(--k, 0) * 100%)); transition: transform 320ms var(--mf-kick), opacity 220ms ease; }
   .seg.none .seg-ind { opacity: 0; }
   .seg:has(button:disabled) .seg-ind { opacity: 0.3; }
   .seg .mf-b { min-height: 44px; }
   .seg .mf-b.on { color: var(--mf-sel-ink); }
-  .seg .mf-b:active { transform: scale(0.94); }
-  .seg-text .mf-b { min-height: 44px; font: 600 14px/1 var(--font); }
   .seg-text .mf-b b { font-weight: 600; }
   .aa { font-family: var(--font); font-weight: 600; line-height: 1; } .aa-s { font-size: 13px; } .aa-l { font-size: 19px; }
   /* --- погода: «одно из» (сухо / дождь / снег) + «можно вместе» (тучи, ветер); ветер по кругу — уровень точками --- */
@@ -122,12 +131,12 @@
   #pnSky { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; }
   #pnSky .mf-b { min-height: 50px; }
   #windBtn .lvl { position: absolute; top: 7px; right: 9px; display: flex; gap: 2px; }
-  #windBtn .lvl u { width: 4px; height: 4px; border-radius: 50%; background: currentColor; opacity: 0.22; transition: opacity 240ms ease; }
+  #windBtn .lvl u { width: 4px; height: 4px; border-radius: 50%; background: currentColor; opacity: 0.22; transition: opacity 220ms ease; }
   #windBtn[data-wind="1"] .lvl u:first-child, #windBtn[data-wind="2"] .lvl u { opacity: 1; }
   /* --- кадры: миниатюры; выбранная — приподнята и обведена тенью-кольцом (не рамкой) --- */
   #thumbs { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; }
   #thumbs button { position: relative; height: 52px; padding: 0; border: 0; border-radius: 10px; overflow: hidden; cursor: pointer; background: var(--mf-tray); box-shadow: 0 1px 2px rgba(34, 22, 8, 0.16);
-    touch-action: manipulation; -webkit-tap-highlight-color: transparent; transition: transform 340ms var(--mf-ease), box-shadow 280ms ease; }
+    touch-action: manipulation; -webkit-tap-highlight-color: transparent; transition: transform 260ms var(--mf-kick), box-shadow 240ms ease; }
   #thumbs button canvas, #thumbs button img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 58%; }
   #thumbs button:not(.on) canvas { opacity: 0.86; }
   #thumbs button.on { transform: translateY(-2px); box-shadow: 0 0 0 2px var(--mf-paper), 0 0 0 3.5px var(--mf-ink), 0 7px 12px -5px rgba(34, 22, 8, 0.45); }
@@ -138,34 +147,31 @@
   .mf-acts, .mf-view { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; }
   .mf-acts { margin-top: 6px; }
   .mf-acts > section, .mf-view > .act { display: contents; }
-  .mf-acts .mf-b, .mf-view .mf-b { min-height: 48px; }
   #saleBtn .ic { color: var(--mf-red); }
-  .mf-ls { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 6px; margin-top: 6px; }
-  /* --- «О здании»: свёрнут; раскрывается кнопкой (исключение из правила 2: высота блока — grid-строкой 0fr → 1fr, иначе текст не раскрыть плавно) --- */
-  .m-about-tg { flex-direction: row; justify-content: space-between; width: 100%; min-height: 46px; padding: 0 12px 0 16px; font: 600 15px/1.2 var(--font); text-align: left; }
-  .m-about-tg .ic { transition: transform 460ms var(--mf-ease); }
-  .p-about.open .m-about-tg .ic { transform: rotate(180deg); }
-  .m-about-body { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 460ms var(--mf-ease); }
+  .mf-ls { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr) 50px; gap: 6px; margin-top: 6px; }
+  /* --- «О здании»: значок «i» в ряду языка; блок раскрывается под ним (исключение из правила 2: высота — grid-строкой 0fr → 1fr) --- */
+  #mfAbout { margin-top: calc(-1 * var(--mf-gap)); }
+  #aboutTgl .ic { transition: transform 320ms var(--mf-kick), color 220ms ease; }
+  .m-about-body { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 360ms var(--mf-ease); }
   .p-about.open .m-about-body { grid-template-rows: 1fr; }
-  .m-about-in { min-height: 0; overflow: hidden; display: grid; row-gap: 8px; opacity: 0; transform: translateY(-4px); transition: opacity 220ms ease, transform 460ms var(--mf-ease); }
-  .p-about.open .m-about-in { opacity: 1; transform: none; transition: opacity 320ms ease 80ms, transform 460ms var(--mf-ease); }
-  #aboutText { padding: 10px 6px 0; }
+  .m-about-in { min-height: 0; overflow: hidden; display: grid; row-gap: 8px; opacity: 0; transform: translateY(-4px); transition: opacity 200ms ease, transform 360ms var(--mf-ease); }
+  .p-about.open .m-about-in { opacity: 1; transform: none; transition: opacity 280ms ease 60ms, transform 360ms var(--mf-ease); }
+  #aboutText { padding: 14px 6px 0; }
   #aboutText p { margin: 0 0 8px; font-size: var(--fs-small); line-height: 1.45; text-wrap: pretty; }
-  .p-btn { display: flex; align-items: center; justify-content: center; box-sizing: border-box; width: 100%; min-height: 46px; padding: 6px 14px; border-radius: var(--mf-r-ctl); background: var(--mf-tray); color: var(--mf-ink);
-    font: 600 15px/1.2 var(--font); text-align: center; text-decoration: none; touch-action: manipulation; -webkit-tap-highlight-color: transparent; transition: background-color 200ms ease, transform 180ms var(--mf-ease); }
-  .p-btn:active { background-color: var(--mf-tray-2); transform: scale(0.98); }
-  .p-btn.p-history { background: var(--mf-sel); color: var(--mf-sel-ink); box-shadow: var(--mf-sh-sel); }
-  /* --- прогрев (core/ui.js, через 3 с после первого кадра — после плашки): меню один раз рисуется почти прозрачным на своём месте — первое касание не ждёт растеризации --- */
-  body.panel-warm:not(.panel-open) #menuSkin { visibility: visible; opacity: 0.01; clip-path: inset(0 8px calc(var(--mf-bar) + var(--mf-lift)) 0 round var(--mf-r)); transition: none; }
+  .mf-links { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; }
+  .mf-links > section { display: contents; }
+  .p-history { background: var(--mf-sel); color: var(--mf-sel-ink); box-shadow: var(--mf-sh-sel); } .p-history .ic { color: var(--mf-glow); }
+  /* --- прогрев (core/ui.js, через 3 с после первого кадра — после плашки): меню один раз рисуется почти прозрачным на своём месте --- */
+  body.panel-warm:not(.panel-open) #menuSkin { visibility: visible; opacity: 0.01; clip-path: inset(var(--mf-over) 8px calc(var(--mf-bar) + var(--mf-lift)) var(--mf-over) round var(--mf-r)); transition: none; }
   body.panel-warm:not(.panel-open) #menuShade { opacity: 0.01; transform: none; transition: none; }
   body.panel-warm:not(.panel-open) #panel { opacity: 0.01; pointer-events: none; transition: none; }
-  html.no-anim :is(#panel, #panelScrim, #menuSkin, #menuShade, #menuWrap, #stage, #gl, #plate, #plateTag, .mf-row, .seg-ind, .m-about-body, .m-about-in, #bar .arrow-btn, #menuBtn, #menuBtn .ic) { transition: none !important; animation: none !important; }
+  html.no-anim :is(#panel, #panelScrim, #menuSkin, #menuShade, #menuWrap, #stage, #gl, #plate, #plateTag, .mf-row, .seg-ind, .m-about-body, .m-about-in, .side-arrow, #menuBtn, #menuBtn .ic, #mfTip) { transition: none !important; animation: none !important; }
   html[data-ui="0"] #menuWrap { display: none; }
   html[data-textsize="normal"] { --fs-body: 15px; --fs-small: 13px; --fs-card: 17px; }
   @keyframes chipIn { 0% { opacity: 0; transform: translateY(8px) scale(0.86); } 70% { opacity: 1; transform: scale(1.04); } 100% { transform: none; } }
   /* «Уменьшить движение»: бумага не течёт — меню просто проявляется; отклик на нажатие остаётся */
   @media (prefers-reduced-motion: reduce) {
-    #menuSkin, body.panel-open #menuSkin { clip-path: inset(0 8px calc(var(--mf-bar) + var(--mf-lift)) 0 round var(--mf-r)); }
+    #menuSkin, body.panel-open #menuSkin { clip-path: inset(var(--mf-over) 8px calc(var(--mf-bar) + var(--mf-lift)) var(--mf-over) round var(--mf-r)); }
     #menuSkin { transition: opacity 200ms ease, visibility 0s linear 200ms; } body.panel-open #menuSkin { transition: opacity 200ms ease; }
     #menuShade, body.panel-open #menuShade { transform: none; transition: opacity 200ms ease; }
     body.panel-open .mf-row, body.panel-open #menuBtn .pb-ic.ic-x { animation: none; }
@@ -328,11 +334,12 @@
 <body>
 <div id="stage"></div>
 <div id="bar">
-  <button type="button" class="arrow-btn nav-btn" data-go="-1" aria-label="prev"><i data-ic="chev-l"></i></button>
-  <button type="button" class="arrow-btn nav-btn nav-next" data-go="1" aria-label="next"><i data-ic="chev-r"></i></button>
+  <button type="button" class="arrow-btn side-arrow nav-btn" data-go="-1" aria-label="prev"><i data-ic="chev-l"></i></button>
+  <button type="button" class="arrow-btn side-arrow nav-btn nav-next" data-go="1" aria-label="next"><i data-ic="chev-r"></i></button>
   <button type="button" id="menuBtn" aria-label="menu" aria-expanded="false" aria-controls="panel"><i data-ic="menu" class="pb-ic ic-menu"></i><i data-ic="x" class="pb-ic ic-x"></i><i data-ic="stop" class="pb-ic ic-stop"></i><span class="pb-txt"></span></button>
 </div>
 <div id="panelScrim"></div>
+<div id="mfTip" role="status" aria-hidden="true"></div>
 <div id="menuWrap">
 <div id="menuShade" aria-hidden="true"></div>
 <div id="menuSkin" aria-hidden="true"></div>
@@ -341,60 +348,59 @@
     <div class="panel-scroll">
       <span class="p-title" id="pnTitle"></span>
       <section class="mf-row" id="mfTod">
-        <div class="mf-cap"><span data-i18n="tod">Время суток</span></div>
         <div class="seg" id="pnTod" role="group"><i class="seg-ind"></i>
-          <button type="button" class="mf-b on" data-tod="day"><i data-ic="day"></i><span data-i18n="day">День</span></button>
-          <button type="button" class="mf-b" data-tod="sunset"><i data-ic="sunset"></i><span data-i18n="sunset">Закат</span></button>
-          <button type="button" class="mf-b" data-tod="night"><i data-ic="night"></i><span data-i18n="night">Ночь</span></button>
+          <button type="button" class="mf-b on" data-tod="day" data-tip="day"><i data-ic="day"></i></button>
+          <button type="button" class="mf-b" data-tod="sunset" data-tip="sunset"><i data-ic="sunset"></i></button>
+          <button type="button" class="mf-b" data-tod="night" data-tip="night"><i data-ic="night"></i></button>
         </div>
       </section>
       <section class="mf-row" id="mfWx">
-        <div class="mf-cap"><span data-i18n="weather">Погода</span><span class="wx-name" id="wxName" aria-live="polite"></span></div>
+        <span class="mf-vh" id="wxName" aria-live="polite"></span>
         <div class="mf-wx">
           <div class="seg" id="pnWx" role="group"><i class="seg-ind"></i>
-            <button type="button" class="mf-b on" data-wxoff><i data-ic="dry"></i><span data-i18n="precipNone">Сухо</span></button>
-            <button type="button" class="mf-b" data-wx="rain"><i data-ic="rain"></i><span data-i18n="wxRain">Дождь</span></button>
-            <button type="button" class="mf-b" data-wx="snow"><i data-ic="snow"></i><span data-i18n="wxSnow">Снег</span></button>
+            <button type="button" class="mf-b on" data-wxoff data-tip="precipNone"><i data-ic="dry"></i></button>
+            <button type="button" class="mf-b" data-wx="rain" data-tip="wxRain"><i data-ic="rain"></i></button>
+            <button type="button" class="mf-b" data-wx="snow" data-tip="wxSnow"><i data-ic="snow"></i></button>
           </div>
           <div id="pnSky" role="group">
-            <button type="button" class="mf-b tile" data-sky="cloudy" aria-pressed="false"><i data-ic="clouds"></i><span data-i18n="wxCloudy">Тучи</span></button>
-            <button type="button" class="mf-b tile" data-wind="0" id="windBtn" aria-pressed="false"><i data-ic="wind"></i><i class="lvl" aria-hidden="true"><u></u><u></u></i><span data-i18n="wind">Ветер</span></button>
+            <button type="button" class="mf-b tile" data-sky="cloudy" data-tip="wxCloudy" aria-pressed="false"><i data-ic="clouds"></i></button>
+            <button type="button" class="mf-b tile" data-wind="0" id="windBtn" data-tip="wind" aria-pressed="false"><i data-ic="wind"></i><i class="lvl" aria-hidden="true"><u></u><u></u></i></button>
           </div>
         </div>
       </section>
       <section class="mf-row" id="mfFrames">
-        <div class="mf-cap"><span data-i18n="frames">Кадры</span></div>
         <div id="thumbs"></div>
         <div class="mf-acts">
-          <section id="pnShow"><button type="button" class="mf-b tile" data-show><i data-ic="life"></i><span data-i18n="show">Ожить</span></button></section>
-          <section id="pnOrig" hidden><button type="button" class="mf-b tile" data-orig><i data-ic="orig"></i><span data-i18n="original">Оригинал</span></button></section>
-          <section class="p-sale" id="pSale" hidden><a id="saleBtn" class="mf-b tile" href="#" target="_blank" rel="noopener"></a></section>
+          <section id="pnShow"><button type="button" class="mf-b tile" data-show data-tip="show"><i data-ic="life"></i></button></section>
+          <section id="pnOrig" hidden><button type="button" class="mf-b tile" data-orig data-tip="original"><i data-ic="orig"></i></button></section>
+          <section class="p-sale" id="pSale" hidden><a id="saleBtn" class="mf-b tile" data-tip="@" href="#" target="_blank" rel="noopener"></a></section>
         </div>
       </section>
       <section class="mf-row" id="mfView">
-        <div class="mf-cap"><span data-i18n="view">Вид</span></div>
         <div class="mf-view" id="pnActs">
-          <div class="act act-fs"><button type="button" id="fsBtn" class="mf-b tile"><i data-ic="full"></i><span data-i18n="fullscreen">Во весь экран</span></button></div>
+          <div class="act act-fs"><button type="button" id="fsBtn" class="mf-b tile" data-tip="fullscreen"><i data-ic="full"></i></button></div>
           <div class="act act-card" id="pnCard"></div>
         </div>
         <div class="mf-ls">
           <div class="seg seg-text" id="langSeg" role="group"><i class="seg-ind"></i>
-            <button type="button" class="mf-b" data-lang="hy"><b>Հայ</b></button>
-            <button type="button" class="mf-b" data-lang="ru"><b>Рус</b></button>
-            <button type="button" class="mf-b" data-lang="en"><b>Eng</b></button>
+            <button type="button" class="mf-b" data-lang="hy" data-tip="langHy"><b>Հայ</b></button>
+            <button type="button" class="mf-b" data-lang="ru" data-tip="langRu"><b>Рус</b></button>
+            <button type="button" class="mf-b" data-lang="en" data-tip="langEn"><b>Eng</b></button>
           </div>
           <div class="seg seg-text" id="sizeSeg" role="group"><i class="seg-ind"></i>
-            <button type="button" class="mf-b" data-size="normal" aria-label="Обычный"><b class="aa aa-s" aria-hidden="true">Aa</b></button>
-            <button type="button" class="mf-b on" data-size="large" aria-label="Крупный"><b class="aa aa-l" aria-hidden="true">Aa</b></button>
+            <button type="button" class="mf-b" data-size="normal" data-tip="sizeNormal"><b class="aa aa-s" aria-hidden="true">Aa</b></button>
+            <button type="button" class="mf-b on" data-size="large" data-tip="sizeLarge"><b class="aa aa-l" aria-hidden="true">Aa</b></button>
           </div>
+          <button type="button" id="aboutTgl" class="mf-b tile" data-tip="about" aria-expanded="false" aria-controls="aboutBody"><i data-ic="info"></i></button>
         </div>
       </section>
       <section class="mf-row p-about" id="mfAbout">
-        <button type="button" id="aboutTgl" class="mf-b tile m-about-tg" aria-expanded="false" aria-controls="aboutBody"><span data-i18n="about">О здании</span><i data-ic="chev-d"></i></button>
         <div class="m-about-body" id="aboutBody"><div class="m-about-in">
           <div id="aboutText"></div>
-          <section id="pHist" hidden><a class="p-btn p-history" id="historyLink" href="#" data-i18n="history">История здания ›</a></section>
-          <section><a class="p-btn" id="homeLink" href="/" data-i18n="home">На главную</a></section>
+          <div class="mf-links">
+            <section id="pHist" hidden><a class="mf-b tile p-history" id="historyLink" href="#" data-tip="historyShort"><i data-ic="book"></i></a></section>
+            <section><a class="mf-b tile" id="homeLink" href="/" data-tip="home"><i data-ic="home"></i></a></section>
+          </div>
         </div></div>
       </section>
     </div>

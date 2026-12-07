@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// stanok_menu — меню e2 «Камера» (e2.0.66; одно меню по умолчанию, решение Нарека 07.12): снимки, проверки, ролик открытия/закрытия, листы.
+// stanok_menu — меню e2 «Камера» (e2.0.66; v2 — e2.0.67: только значки, подпись при касании, стрелки по бокам, свайп): снимки, проверки, ролик, листы.
 //   node tools/stanok_menu.mjs --site DIR --page PAGE --out DIR --chrome PATH --mode shots [--frame 0]
 //   node tools/stanok_menu.mjs … --mode video [--fps 60]        → OUT/open/f0000.png… (ролик собирает stanok.py → OUT/open.mp4)
 //   node tools/stanok_menu.mjs … --mode sheet [--fps 60]        (после video: покадровый лист открытия и закрытия → OUT/open-sheet.jpg)
@@ -11,6 +11,8 @@
 //   у каждой кнопки меню зона ≥ 44×44; ни одна подпись не обрезана и не вылезает из кнопки (hy длиннее); панель прижата к правому краю, кнопка меню —
 //   справа внизу; бумага (#menuSkin) в открытом виде точно под панелью, в закрытом — капля у правого края на высоте кнопки; «О здании» закрыт при
 //   открытии и раскрывается кнопкой; после закрытия меню открывается с начала; кадр-интерьер — кнопки погоды неактивны; ошибок JS нет.
+//   v2: в меню и на кнопке «Меню» нет видимых слов (кроме кодов языка, Aa, номеров кадров и текста «О здании»); у каждой кнопки — подпись при касании
+//   (#mfTip над значком, в экране, гаснет к ~1 с) и aria-label; стрелки кадров — по бокам на середине высоты, гаснут через 3 с, свайп по рисунку листает.
 // video: ролик 6,8 с по виртуальным часам (CSS-переходы на паузе и ставятся на время от рождения — ровно, сколько бы ни шёл снимок):
 //   0,7 с открыть · 1,9 «Закат» · 3,0 «Дождь» · 4,1 «О здании» · 5,4 закрыть · до 6,8 с. Кружок — место касания.
 // Код выхода 0 — проблем нет, 1 — есть.
@@ -113,13 +115,20 @@ async function audit(page, tag) {
     // зона касания ≥ 44 × 44 (миниатюры — по высоте ≥ 44)
     const small = ctl.filter((b) => { const x = b.getBoundingClientRect(); return x.height < 43.5 || (x.width < 43.5 && !b.closest('#thumbs')); }).map((b) => (b.id || b.getAttribute('data-tod') || b.getAttribute('data-wx') || b.getAttribute('data-lang') || b.textContent.trim().slice(0, 12)) + ' ' + Math.round(b.getBoundingClientRect().width) + '×' + Math.round(b.getBoundingClientRect().height));
     // подписи не обрезаны и не вылезают за кнопку
-    const cut = ctl.filter((b) => { const bb = b.getBoundingClientRect(); return [...b.querySelectorAll('span, b')].some((s) => { const x = s.getBoundingClientRect(); return (s.clientWidth > 0 && s.scrollWidth > s.clientWidth + 1) || x.left < bb.left - 0.5 || x.right > bb.right + 0.5 || x.bottom > bb.bottom + 0.5; }); })
+    const cut = ctl.filter((b) => { const bb = b.getBoundingClientRect(); return [...b.querySelectorAll('span:not(.tip-src):not(.mf-vh), b')].some((s) => { const x = s.getBoundingClientRect(); return (s.clientWidth > 0 && s.scrollWidth > s.clientWidth + 1) || x.left < bb.left - 0.5 || x.right > bb.right + 0.5 || x.bottom > bb.bottom + 0.5; }); })
       .map((b) => b.textContent.trim().slice(0, 18));
     // бумага в открытом виде — точно под панелью (видимая форма = clip-path бумаги)
     const cp = getComputedStyle(skin).clipPath, shape = window.__clipShape(skin);
     const skinOff = shape ? Math.max(...shape.map((v, i) => Math.abs(v - pr[i]))) : 99;
     const mb = R(q('#menuBtn')), sg = q('#stage'), st = { right: sg.offsetLeft + sg.offsetWidth };   // сцена при открытом меню отступает (transform) — край берём по раскладке
-    return { W, H, missing, out, share: (pr[3] - pr[1]) / H, top: pr[1], right: st.right - pr[2], edge, small, cut, skinOff, clip: cp, menuRight: st.right - mb[2], menuBottom: H - mb[3],
+    // слов нет: видимый текст в меню — только коды языка, Aa, номера кадров, текст «О здании»; на кнопке «Меню» — ничего
+    const okText = (n) => n.parentElement.closest('#langSeg, #sizeSeg, .th-num, .tip-src, .mf-vh, #aboutText, [hidden]');
+    const words = []; const tw = document.createTreeWalker(q('#panel'), NodeFilter.SHOW_TEXT);
+    for (let n = tw.nextNode(); n; n = tw.nextNode()) { if (!n.textContent.trim() || okText(n)) continue; const r = n.parentElement.getBoundingClientRect(), cs = getComputedStyle(n.parentElement);
+      if (r.width > 1 && r.height > 1 && cs.visibility !== 'hidden' && cs.display !== 'none') words.push(n.textContent.trim().slice(0, 16)); }
+    const mbt = q('#menuBtn .pb-txt'); if (mbt && getComputedStyle(mbt).display !== 'none' && mbt.getBoundingClientRect().width > 1) words.push('кнопка меню: ' + mbt.textContent);
+    const noTip = [...document.querySelectorAll('#panel [data-tip]')].filter(shown).filter((b) => !(b.getAttribute('aria-label') || '').trim()).map((b) => b.id || b.getAttribute('data-tip'));
+    return { W, H, missing, out, words, noTip, share: (pr[3] - pr[1]) / H, top: pr[1], right: st.right - pr[2], edge, small, cut, skinOff, clip: cp, menuRight: st.right - mb[2], menuBottom: H - mb[3],
       scrollW: document.documentElement.scrollWidth, aboutOpen: q('.p-about').classList.contains('open') };
   });
   res.m[tag] = r;
@@ -129,6 +138,8 @@ async function audit(page, tag) {
   if (r.edge > 0) bad(tag + ': у меню есть обводка (' + r.edge + ' px)');
   if (r.small.length) bad(tag + ': кнопки меньше 44×44: ' + r.small.slice(0, 5).join(', '));
   if (r.cut.length) bad(tag + ': подписи обрезаны или вылезают: ' + r.cut.slice(0, 5).join(', '));
+  if (r.words.length) bad(tag + ': в меню видны слова: ' + r.words.slice(0, 6).join(', '));
+  if (r.noTip.length) bad(tag + ': у кнопок нет подписи (aria-label): ' + r.noTip.slice(0, 6).join(', '));
   if (r.right > 12.5) bad(tag + ': панель не у правого края (' + Math.round(r.right) + ' px)');
   if (r.menuRight > 16) bad(tag + ': кнопка меню не справа (' + Math.round(r.menuRight) + ' px от края)');
   if (r.skinOff > 1.5) bad(tag + ': бумага меню не совпадает с панелью (' + r.skinOff.toFixed(1) + ' px; ' + r.clip + ')');
@@ -159,6 +170,19 @@ try {
         if (a.aboutOpen) bad(tag + ': «О здании» раскрыт сразу (нужно: свёрнут, раскрывается кнопкой)');
         if (w === '390' && a.share > 0.62) bad(tag + ': открытая панель занимает ' + Math.round(a.share * 100) + ' % высоты экрана (> 62 %)');
         await page.screenshot({ path: path.join(out, tag + '-open.png') });
+        // подпись при касании: над значком, в экране, слово на языке страницы; гаснет к ~1 с
+        const tip = await page.evaluate(() => {
+          const b = document.querySelector('[data-tod=sunset]'); b.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch', isPrimary: true }));
+          const t = document.getElementById('mfTip'), r = t.getBoundingClientRect(), br = b.getBoundingClientRect();
+          return { on: t.classList.contains('on'), text: t.textContent, r: [r.left, r.top, r.right, r.bottom], above: r.bottom <= br.top + 0.5, W: innerWidth };
+        });
+        await page.screenshot({ path: path.join(out, tag + '-tip.png') });
+        await page.evaluate(() => window.__e2.advance(1150));
+        tip.after = await page.evaluate(() => document.getElementById('mfTip').classList.contains('on'));
+        res.m[tag + ':tip'] = tip;
+        if (!tip.on || !tip.text.trim()) bad(tag + ': касание значка не показало подпись');
+        else if (!tip.above || tip.r[0] < 0 || tip.r[2] > tip.W) bad(tag + ': подпись не над значком или за краем экрана');
+        if (tip.after) bad(tag + ': подпись не погасла за ~1 с');
         await openAbout(page);
         const ab = await page.evaluate(() => ({ open: document.querySelector('.p-about').classList.contains('open'), h: document.getElementById('aboutText').getBoundingClientRect().height }));
         res.m[tag + ':about'] = ab;
@@ -172,6 +196,28 @@ try {
         const again = await page.evaluate(() => document.querySelector('.p-about').classList.contains('open'));
         if (again) bad(tag + ': после закрытия меню открылось с раскрытым «О здании»');
         await closeMenu(page);
+        // стрелки кадров: по бокам на середине высоты; после 3 с без касаний гаснут; касание рисунка — снова видны; свайп влево — следующий кадр
+        const ar = await page.evaluate(() => {
+          const H = innerHeight, sg = document.getElementById('stage'), L = sg.offsetLeft, R = L + sg.offsetWidth;
+          const a = [...document.querySelectorAll('.side-arrow')].map((b) => { const r = b.getBoundingClientRect(); return { l: r.left - L, r: R - r.right, cy: (r.top + r.bottom) / 2 / H, w: r.width, h: r.height, op: +getComputedStyle(b).opacity }; });
+          return { a, idle: document.body.classList.contains('arrows-idle'), inBar: [...document.querySelectorAll('.side-arrow')].some((b) => b.getBoundingClientRect().bottom > innerHeight * 0.8) };
+        });
+        await page.evaluate(() => { const sg = document.getElementById('stage'), y = innerHeight * 0.6;
+          sg.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch', isPrimary: true, pointerId: 7, clientX: 300, clientY: y }));
+          sg.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerType: 'touch', isPrimary: true, pointerId: 7, clientX: 160, clientY: y + 10 })); });
+        ar.wake = await page.evaluate(() => !document.body.classList.contains('arrows-idle'));
+        for (let k = 0; k < 30; k++) { await page.evaluate(() => window.__e2.advance(100)); if (await page.evaluate(() => window.__e2.state().frame === 1)) break; }
+        ar.frame = await page.evaluate(() => window.__e2.state().frame);
+        await page.evaluate(() => window.__e2.advance(3200)); ar.idle2 = await page.evaluate(() => document.body.classList.contains('arrows-idle'));
+        res.m[tag + ':arrows'] = ar;
+        if (ar.inBar || ar.a.length !== 2) bad(tag + ': стрелки не по бокам (внизу экрана или не две)');
+        else if (ar.a.some((x) => Math.abs(x.cy - 0.5) > 0.05) || ar.a[0].l > 8 || ar.a[1].r > 8 || ar.a.some((x) => x.w < 44 || x.h < 44)) bad(tag + ': стрелки не у краёв на середине высоты или меньше 44 px: ' + JSON.stringify(ar.a));
+        if (!ar.idle) bad(tag + ': стрелки не погасли через 3 с без касаний');
+        if (!ar.wake) bad(tag + ': касание рисунка не вернуло стрелки');
+        if (ar.frame !== 1) bad(tag + ': свайп влево не перелистнул кадр (кадр ' + ar.frame + ')');
+        if (!ar.idle2) bad(tag + ': после свайпа стрелки не погасли снова');
+        await page.evaluate(() => window.__e2.go(0)); for (let k = 0; k < 30; k++) { await page.evaluate(() => window.__e2.advance(100)); if (await page.evaluate(() => window.__e2.state().frame === 0)) break; }
+        await page.evaluate(() => window.__e2.advance(1500));
         // кадр-интерьер: кнопки погоды неактивны
         const fi = await page.evaluate(() => (window.E2_BUILDING.frames || []).findIndex((f) => f.kind === 'interior'));
         if (fi >= 0) {
@@ -230,11 +276,11 @@ try {
     // покадровый лист: открытие (0–600 мс от касания) и закрытие (0–480 мс), каждые 2 кадра при 60 к/с (33 мс)
     const fdir = path.join(out, 'open'), fr = (ms) => Math.round(ms * FPS / 1000);
     const pick = (t0, span, step) => { const a = []; for (let ms = 0; ms <= span; ms += step) a.push([ms, fr(t0 + ms)]); return a; };
-    const rows = [['Открытие', pick(T_OPEN, 594, 33)], ['Закрытие', pick(T_CLOSE, 462, 33)]];
+    const rows = [['Открытие', pick(T_OPEN, 450, 25)], ['Закрытие', pick(T_CLOSE, 350, 25)]];
     const img = (k) => 'data:image/png;base64,' + fs.readFileSync(path.join(fdir, 'f' + String(k).padStart(4, '0') + '.png')).toString('base64');
     let h = '<!doctype html><meta charset="utf-8"><style>body{margin:0;background:#efe6d3;font:15px/1.3 Georgia,serif;color:#2b2620}.w{padding:16px}h1{margin:0 0 4px;font-size:22px}p{margin:0 0 12px}' +
       '.r{display:grid;grid-template-columns:repeat(10,150px);gap:8px;margin-bottom:18px}.c{font-size:12px;text-align:center}.c img{width:150px;height:auto;display:block;border-radius:10px;box-shadow:0 2px 6px rgba(0,0,0,.18);margin-bottom:3px}h2{margin:6px 0 8px;font-size:17px}</style><div class="w">' +
-      '<h1>Меню «Камера» — покадровый лист (60 к/с, каждый 2-й кадр)</h1><p>Панель рождается из правого края на высоте кнопки и течёт вверх-влево одной пружиной; закрытие — тот же путь обратно. Время — от касания.</p>';
+      '<h1>Меню «Камера» v2 — покадровый лист (60 к/с, шаг 25 мс)</h1><p>Панель рождается из правого края на высоте кнопки и выстреливает вверх-влево короткой упругой пружиной (перелёт ~4,6 % и остановка к ~280 мс); закрытие — тот же путь обратно, быстро и мягко. Время — от касания.</p>';
     for (const [title, list] of rows) { h += '<h2>' + title + '</h2><div class="r">'; for (const [ms, k] of list) h += '<div class="c"><img src="' + img(k) + '">' + ms + ' мс</div>'; h += '</div>'; }
     h += '</div>';
     const page = await browser.newPage();
@@ -243,17 +289,17 @@ try {
     await page.screenshot({ path: path.join(out, 'open-sheet.jpg'), type: 'jpeg', quality: 84, fullPage: true });
     await page.close();
   } else if (MODE === 'board') {
-    const COLS = [['closed', 'Закрыто'], ['open', 'Открыто'], ['about', '«О здании» раскрыт'], ['interior', 'Интерьер']];
+    const COLS = [['closed', 'Закрыто'], ['open', 'Открыто'], ['tip', 'Касание: подпись'], ['about', '«О здании» раскрыт'], ['interior', 'Интерьер']];
     const ROWS = [['390-ru', 'iPhone 390×844 · ru'], ['390-hy', 'iPhone 390×844 · hy'], ['375-ru', 'iPhone 375×667 · ru'], ['375-hy', 'iPhone 375×667 · hy']];
     const img = (f) => fs.existsSync(path.join(out, f)) ? 'data:image/png;base64,' + fs.readFileSync(path.join(out, f)).toString('base64') : '';
-    let h = '<!doctype html><meta charset="utf-8"><style>body{margin:0;background:#efe6d3;font:15px/1.3 Georgia,serif;color:#2b2620}.g{display:grid;grid-template-columns:150px repeat(4,260px);gap:12px;padding:18px;align-items:start}' +
+    let h = '<!doctype html><meta charset="utf-8"><style>body{margin:0;background:#efe6d3;font:15px/1.3 Georgia,serif;color:#2b2620}.g{display:grid;grid-template-columns:150px repeat(5,260px);gap:12px;padding:18px;align-items:start}' +
       '.t{grid-column:1/-1;font-size:22px;font-weight:700}.h{font-weight:700;text-align:center}.r{font-weight:700;align-self:center}img{width:260px;display:block;border-radius:16px;box-shadow:0 3px 10px rgba(0,0,0,.18)}</style>' +
-      '<div class="g"><div class="t">Меню «Камера» — e2.0.66, одно меню по умолчанию</div><div></div>';
+      '<div class="g"><div class="t">Меню «Камера» v2 — e2.0.67: только значки, подпись при касании, стрелки по бокам</div><div></div>';
     for (const [, t] of COLS) h += '<div class="h">' + t + '</div>';
     for (const [k, t] of ROWS) { h += '<div class="r">' + t + '</div>'; for (const [c] of COLS) { const s = img(k + '-' + c + '.png'); h += s ? '<img src="' + s + '">' : '<div></div>'; } }
     h += '</div>';
     const page = await browser.newPage();
-    await page.setViewport({ width: 150 + 4 * 272 + 36 + 12, height: 800, deviceScaleFactor: 1.25 });
+    await page.setViewport({ width: 150 + 5 * 272 + 36 + 12, height: 800, deviceScaleFactor: 1.25 });
     await page.setContent(h, { waitUntil: 'load' });
     await page.screenshot({ path: path.join(out, 'board.jpg'), type: 'jpeg', quality: 84, fullPage: true });
     await page.close();

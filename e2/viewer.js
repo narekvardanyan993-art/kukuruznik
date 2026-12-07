@@ -1,7 +1,7 @@
-/* chka.am — движок e2 e2.0.66. СОБРАННЫЙ ФАЙЛ: не править. Исходники — e2/src/, сборка — tools/build_engine.py. */
+/* chka.am — движок e2 e2.0.67. СОБРАННЫЙ ФАЙЛ: не править. Исходники — e2/src/, сборка — tools/build_engine.py. */
 (function () {
 'use strict';
-var E2 = { version: 'e2.0.66', fx: [], effect: function (e) { E2.fx.push(e); return e; } };
+var E2 = { version: 'e2.0.67', fx: [], effect: function (e) { E2.fx.push(e); return e; } };
 window.E2 = E2;
 
 // ===== core/util.js =====
@@ -658,13 +658,14 @@ E2.Stage = (function () {
 })();
 
 // ===== core/ui.js =====
-// core/ui.js — интерфейс страницы: нижний ряд (‹ › слева, «Меню» справа), МЕНЮ «Камера» (e2.0.66), ПЛАШКА с названием и подписью кадра,
-// стрелки кадров и доступ для проверок window.__e2. Точки, надписи и открытка — эффекты fx/hotspots.js, fx/inscriptions.js, fx/postcard.js.
-// На экране только ‹ › и «Меню»; всё остальное — в меню: время суток, погода, кадры («Ожить», «Оригинал», «Оставить надпись»), вид (наклон,
-// во весь экран, открытка, язык, размер текста), «О здании» (свёрнут: текст, история, на главную). Шоу — пункт меню: нажал → меню уходит → показ.
-// Меню «Камера» (решение Нарека 07.12; дизайн-система — docs/ANIMATION.md, раздел «Меню»; вид — page.html): панель рождается из правого края
-// на высоте кнопки, как камера iPhone 16 от боковой кнопки — бумага (#menuSkin) течёт вверх-влево одной пружиной, пункты проявляются следом от
-// кнопки вверх; закрытие — тот же путь обратно (содержимое растворяется сразу от касания, бумага втекает в край). Смахнуть вправо — закрыть.
+// core/ui.js — интерфейс страницы: кнопка-значок «Меню» справа внизу, тонкие стрелки кадров по бокам, МЕНЮ «Камера» (e2.0.66; v2 — e2.0.67),
+// ПЛАШКА с названием и подписью кадра и доступ для проверок window.__e2. Точки, надписи и открытка — эффекты fx/hotspots.js, fx/inscriptions.js, fx/postcard.js.
+// В меню: время суток, погода, кадры («Ожить», «Оригинал», «Оставить надпись»), вид (наклон, во весь экран, открытка, язык, размер текста),
+// «О здании» (значок «i»: текст, история, на главную). Шоу — пункт меню: нажал → меню уходит → показ.
+// Меню «Камера» (решения Нарека 07.12; дизайн-система — docs/ANIMATION.md, раздел «Меню»; вид — page.html): ТОЛЬКО ЗНАЧКИ — при касании над значком
+// на ~1 с всплывает короткая подпись (#mfTip, hy/ru/en). Панель рождается из правого края на высоте кнопки, как камера iPhone 16 от боковой кнопки:
+// бумага (#menuSkin) выстреливает вверх-влево короткой упругой пружиной с маленьким перелётом; закрытие — тот же путь обратно, быстро и мягко.
+// Смахнуть вправо — закрыть. Стрелки кадров гаснут через 3 с без касаний; свайп по рисунку влево/вправо листает кадры.
 // Бюджет (docs/STANOK.md §5.4, G12): первая строка видна и нажимается ≤ 300 мс при ×4, закрытие ≤ 60 % открытия + 50 мс. Во время шоу «Меню» = «Стоп».
 // Плашка (§5.5): один раз за заход 2,4 с, потом бирка; тап по бирке — снова. Красные случаи: ?break=tod, ?break=bar-cover, ?break=plate-cover,
 // ?break=panel-slow — панель открывается 1,2 с (G12).
@@ -686,12 +687,15 @@ E2.ICON = (function () {
     'snow': '<g><path d="M12 3.5v17M10.2 5.1 12 6.7l1.8-1.6M10.2 18.9 12 17.3l1.8 1.6"/></g><g transform="rotate(60 12 12)"><path d="M12 3.5v17M10.2 5.1 12 6.7l1.8-1.6M10.2 18.9 12 17.3l1.8 1.6"/></g><g transform="rotate(-60 12 12)"><path d="M12 3.5v17M10.2 5.1 12 6.7l1.8-1.6M10.2 18.9 12 17.3l1.8 1.6"/></g>',
     'clouds': '<path d="M5.8 19h9.4a3.4 3.4 0 0 0 .35-6.8A4.7 4.7 0 0 0 6.4 12.4 3.3 3.3 0 0 0 5.8 19z"/><path d="M11.6 8.3a4.2 4.2 0 0 1 7.7 1.8 2.9 2.9 0 0 1-.6 5.6"/>',
     'wind': '<path d="M3.5 9h10.8a2.5 2.5 0 1 0-2.5-2.5M3.5 13h14.3a2.7 2.7 0 1 1-2.7 2.7M3.5 17h6.5"/>',
-    'life': '<path d="M10.5 5.5c.6 3.8 2.4 5.6 6.2 6.2-3.8.6-5.6 2.4-6.2 6.2-.6-3.8-2.4-5.6-6.2-6.2 3.8-.6 5.6-2.4 6.2-6.2z"/><path d="M18.3 3.3c.25 1.3.8 1.85 2.1 2.1-1.3.25-1.85.8-2.1 2.1-.25-1.3-.8-1.85-2.1-2.1 1.3-.25 1.85-.8 2.1-2.1z"/>',
-    'orig': '<rect x="3.8" y="6" width="16.4" height="12" rx="1.6"/><path d="M6.8 15.4 10 12l2.4 2.2 1.9-1.7 2.9 2.9"/><path class="dash" d="M12 3.5v17"/>',
+    'life': '<circle cx="11.5" cy="12.5" r="8"/><path d="M9.7 9.1v6.8l5.5-3.4z"/><path d="M19.6 2.8v2.6M18.3 4.1h2.6"/>',   // «Ожить»: пуск (треугольник в круге) + искра
+    'orig': '<path d="M4.2 8.4h3l1.6-2.3h6.4l1.6 2.3h3a1 1 0 0 1 1 1v8.7a1 1 0 0 1-1 1H4.2a1 1 0 0 1-1-1V9.4a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.4" r="3.3"/>',   // «Оригинал»: фотоаппарат — настоящее фото
     'pen': '<path d="M5 19.2l3.6-.9L18.4 8.5a2 2 0 0 0-2.9-2.9L5.7 15.4z"/><path d="M14 7.1l2.9 2.9M12.8 19.5h6.4"/>',
-    'tilt': '<rect x="8.4" y="3.6" width="7.2" height="12.8" rx="1.7" transform="rotate(-14 12 10)"/><path d="M5.2 19.4q6.8 2.8 13.6 0"/>',
+    'tilt': '<rect x="9" y="5" width="6" height="14" rx="1.6"/><path d="M5.6 9.2a6.8 6.8 0 0 0 0 5.6M4.2 13.3l1.4 1.5 1.5-1.2M18.4 14.8a6.8 6.8 0 0 0 0-5.6M19.8 10.7l-1.4-1.5-1.5 1.2"/>',   // «Наклон»: телефон и стрелки поворота
     'full': '<path d="M4.5 9V4.5H9M15 4.5h4.5V9M19.5 15v4.5H15M9 19.5H4.5V15"/>',
-    'card': '<rect x="3.5" y="5.5" width="17" height="13" rx="1.6"/><rect x="14.4" y="8" width="3.6" height="4.2" rx=".6"/><path d="M6.5 10h5M6.5 13h5M6.5 15.8h3.4"/>'
+    'card': '<rect x="3" y="5.5" width="18" height="13" rx="1.6"/><path d="M12 8.2v7.6"/><rect x="15" y="7.8" width="3.6" height="4" rx=".5"/><path d="M14.4 14.4h4.6M14.4 16.4h3.2M5.8 9.4l1.2-.6 1.2.6 1.2-.6 1.2.6M5.8 12.2h4.4M5.8 14.6h3.2"/>',   // «Открытка»: оборот — марка, адрес, строки
+    'info': '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.4"/><circle class="dot" cx="12" cy="7.9" r="1.05"/>',
+    'book': '<path d="M12 6.6C10 5.2 7.2 4.8 4 5.4v12.4c3.2-.6 6-.2 8 1.2 2-1.4 4.8-1.8 8-1.2V5.4c-3.2-.6-6-.2-8 1.2zM12 6.6V19"/>',
+    'home': '<path d="M4.5 11.4 12 5l7.5 6.4M6.6 9.8V19h4.1v-4.8h2.6V19h4.1V9.8"/>'
   };
   return function (name, cls) {
     return '<svg class="ic' + (cls ? ' ' + cls : '') + '" viewBox="0 0 24 24" aria-hidden="true" focusable="false">' + (P[name] || '') + '</svg>';
@@ -724,7 +728,8 @@ E2.UI = {
       wxN_clear: { hy: 'Պարզ', ru: 'Ясно', en: 'Clear' }, wxN_breezy: { hy: 'Քամոտ', ru: 'Ветрено', en: 'Breezy' }, wxN_gale: { hy: 'Փոթորիկ', ru: 'Буря', en: 'Gale' },
       wxN_overcast: { hy: 'Ամպամած', ru: 'Пасмурно', en: 'Overcast' }, wxN_rain: { hy: 'Անձրև', ru: 'Дождь', en: 'Rain' },
       wxN_snow: { hy: 'Ձյուն է գալիս', ru: 'Снегопад', en: 'Snowfall' }, wxN_rainbow: { hy: 'Ծիածան', ru: 'Радуга', en: 'Rainbow' },
-      weather: { hy: 'Եղանակ', ru: 'Погода', en: 'Weather' }, view: { hy: 'Տեսք', ru: 'Вид', en: 'View' }   // e2.0.66: подписи групп меню «Камера»; hy — вычитать
+      langHy: { hy: 'Հայերեն', ru: 'Армянский', en: 'Armenian' }, langRu: { hy: 'Ռուսերեն', ru: 'Русский', en: 'Russian' }, langEn: { hy: 'Անգլերեն', ru: 'Английский', en: 'English' },
+      historyShort: { hy: 'Պատմությունը', ru: 'История здания', en: 'History' }   // e2.0.67: подписи при касании (меню без слов); hy — вычитать
     };
     function lg() { return E2.lang(); }
     function tx(k) { return TX[k][lg()] || TX[k].en; }
@@ -745,7 +750,7 @@ E2.UI = {
     if (cardBtn) {
       var lbl = cardBtn.textContent;
       cardBtn.className = 'mf-b tile'; cardBtn.setAttribute('aria-haspopup', 'dialog');
-      cardBtn.innerHTML = E2.ICON('card') + '<span></span>'; cardBtn.querySelector('span').textContent = lbl;
+      cardBtn.setAttribute('data-tip', '@'); cardBtn.innerHTML = E2.ICON('card') + '<span class="tip-src"></span>'; cardBtn.querySelector('span').textContent = lbl;   // слово — только для подписи при касании
       $('pnCard').appendChild(cardBtn);
     }
     if (E2.brk('panel-slow')) panel.style.transition = 'opacity 1200ms linear, transform 1200ms linear';   // красный случай G12: непрозрачность панели — 1,2 с
@@ -809,6 +814,7 @@ E2.UI = {
       else if (!on && !instant && !noFade) fadeOut(t0);
       var k = ++settleT;
       body.classList.toggle('panel-open', on);
+      if (!on) tipHide();
       panel.inert = !on; panel.setAttribute('aria-hidden', on ? 'false' : 'true');   // закрытое меню нарисовано прозрачным — его не нажать и не выбрать с клавиатуры
       menu.setAttribute('aria-expanded', on ? 'true' : 'false');
       if (on) { if (!thumbsSet) E2.Clock.after(450, fillThumbs); }
@@ -989,7 +995,7 @@ E2.UI = {
       if (lsGet('chka-tilt') === 'on' && !tiltAsk) setTilt(true);   // Android: разрешения нет — выбор человека помнится; iPhone — только новым нажатием
       // «Наклон» — одна плитка-переключатель первой в ряду «Вид» (слова «Выкл/Вкл» на hy длинные и съедали ряд)
       var tb = document.createElement('button'); tb.type = 'button'; tb.className = 'mf-b tile'; tb.id = 'mTilt'; tb.setAttribute('aria-pressed', 'false');
-      tb.innerHTML = E2.ICON('tilt') + '<span data-i18n="tilt"></span>';
+      tb.setAttribute('data-tip', 'tilt'); tb.innerHTML = E2.ICON('tilt');
       tb.addEventListener('click', function () { var on = !!tiltSec.querySelector('[data-tilt=on].on'); tiltSec.querySelector('[data-tilt=' + (on ? 'off' : 'on') + ']').click(); });
       new MutationObserver(function () { var on = !!tiltSec.querySelector('[data-tilt=on].on'); tb.classList.toggle('on', on); tb.setAttribute('aria-pressed', on ? 'true' : 'false'); })
         .observe(tiltSec, { subtree: true, attributes: true, attributeFilter: ['class'] });
@@ -1144,6 +1150,7 @@ E2.UI = {
       $('immExit').setAttribute('aria-label', tx('exit'));
       each('[data-size]', function (b) { b.setAttribute('aria-label', tx(b.getAttribute('data-size') === 'normal' ? 'sizeNormal' : 'sizeLarge')); });
       each('[data-go]', function (b) { b.setAttribute('aria-label', tx(+b.getAttribute('data-go') < 0 ? 'prev' : 'next')); });
+      each('[data-tip]', function (b) { b.setAttribute('aria-label', tipText(b)); });   // меню без слов: имя кнопки — для диктора и подписи при касании
       each('[data-lang]', function (b) { var on = b.getAttribute('data-lang') === l; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); });
       if (loc(t.pageTitle)) document.title = loc(t.pageTitle) + ' · e2';
       if (E2.Sale && E2.Sale.relang) E2.Sale.relang();
@@ -1168,11 +1175,12 @@ E2.UI = {
     })();
     if (histHref) { $('historyLink').href = histHref; $('pHist').hidden = false; }
     // ---------- 10 раз в секунду: плашка, бирка меню, отметки кнопок, ночь ----------
-    var showCapNow = '', wordNow = '', lastNight = null, lastFr = -1, lastWx = null, lastTod = null, warm = 0, warmAt = 0;
+    var arrWoke = false, showCapNow = '', wordNow = '', lastNight = null, lastFr = -1, lastWx = null, lastTod = null, warm = 0, warmAt = 0;
     function tick() {
       var st = html.getAttribute('data-e2'), ready = st === 'first' || st === 'all', fr = E2.Stage.frame(), fading = E2.Stage.fading();
       var wl = window.__wl && document.querySelector('.wl');   // e2.0.30: пока виден экран загрузки — плашка кадра ждёт (её 2,4 с начинаются после него)
       if (wl && !wl.hidden && !wl.classList.contains('out')) ready = false;
+      if (ready && !arrWoke) { arrWoke = true; arrowsWake(); }   // стрелки видны 3 с после того, как зритель впервые увидел сцену
       if (ready && !fading) {
         if (fr !== plateFr) {
           plateFr = fr; tag.textContent = tagText(fr);
@@ -1216,11 +1224,48 @@ E2.UI = {
       E2.Clock.after(100, tick);
     }
     tag.addEventListener('click', function () { if (plateFr < 0) return; tag.classList.remove('on'); showPlate(E2.Stage.frame()); });
+    // ---------- подпись при касании (меню без слов): над значком на ~1 с всплывает короткое слово на языке страницы ----------
+    var tipEl = $('mfTip'), tipT = 0;
+    function tipText(b) {
+      var k = b.getAttribute('data-tip');
+      if (k && TX[k]) return tx(k);
+      var src = b.querySelector('.tip-src'); return src ? src.textContent.trim() : (b.textContent || '').trim();
+    }
+    function tipHide() { tipT++; tipEl.classList.remove('on'); }
+    function tipShow(b) {
+      var t = tipText(b); if (!t) return;
+      var k = ++tipT; tipEl.textContent = t; tipEl.classList.remove('on');
+      var r = b.getBoundingClientRect(), w = tipEl.offsetWidth, h = tipEl.offsetHeight, W = window.innerWidth;
+      var x = E2.clamp(r.left + r.width / 2 - w / 2, 8, W - w - 8), y = Math.max(8, r.top - h - 8);
+      tipEl.style.left = x.toFixed(1) + 'px'; tipEl.style.top = y.toFixed(1) + 'px';
+      void tipEl.offsetWidth; tipEl.classList.add('on');
+      E2.Clock.after(1000, function () { if (k === tipT) tipEl.classList.remove('on'); });
+    }
+    panel.addEventListener('pointerdown', function (e) { var b = e.target.closest && e.target.closest('[data-tip]'); if (b && panel.contains(b)) tipShow(b); });
+    // ---------- стрелки кадров по бокам: видны после касания, гаснут через 3 с без касаний (остаются нажимаемыми); свайп по рисунку листает кадры ----------
+    var arrT = 0;
+    function arrowsWake() {
+      var k = ++arrT; body.classList.remove('arrows-idle');
+      E2.Clock.after(3000, function () { if (k === arrT) body.classList.add('arrows-idle'); });
+    }
+    each('.side-arrow', function (b) { b.addEventListener('pointerdown', arrowsWake); });
+    var stageEl = $('stage'), sw = null;
+    function swipeOff() { return panelOn() || body.classList.contains('orig-on') || body.classList.contains('card-open') || body.classList.contains('hs-reading') || !!(show0 && show0.run); }
+    stageEl.addEventListener('pointerdown', function (e) {
+      arrowsWake();
+      sw = e.isPrimary && !swipeOff() ? { x: e.clientX, y: e.clientY, t: e.timeStamp, id: e.pointerId } : null;
+    }, { passive: true });
+    stageEl.addEventListener('pointerup', function (e) {   // быстрый взмах вбок (≥ 50 px, ≤ 600 мс, ≥ 0,25 px/мс, вбок больше, чем вверх-вниз) — кадр; медленная протяжка — наклон, как было
+      var s = sw; sw = null; if (!s || e.pointerId !== s.id || swipeOff()) return;
+      var dx = e.clientX - s.x, dy = e.clientY - s.y, dt = Math.max(1, e.timeStamp - s.t);
+      if (Math.abs(dx) >= 50 && Math.abs(dy) < Math.abs(dx) * 0.6 && dt <= 600 && Math.abs(dx) / dt >= 0.25) E2.Stage.go(E2.Stage.frame() + (dx < 0 ? 1 : -1));
+    }, { passive: true });
+    stageEl.addEventListener('pointercancel', function () { sw = null; }, { passive: true });
     // ---------- «О здании»: свёрнут при каждом открытии меню, раскрывается кнопкой (высота — grid-строкой 0fr → 1fr, page.html) ----------
     var aboutSec = $('mfAbout');
     function aboutOpen(on) {
       if (!aboutSec) return;
-      aboutSec.classList.toggle('open', on); $('aboutTgl').setAttribute('aria-expanded', on ? 'true' : 'false');
+      aboutSec.classList.toggle('open', on); $('aboutTgl').setAttribute('aria-expanded', on ? 'true' : 'false');   // значок «i» тёмный, пока блок раскрыт
       if (on) {     // раскрылся — довести его в видимую часть списка (список прокручивается, если панель упёрлась в верх экрана)
         var sc = aboutSec.closest('.panel-scroll');
         E2.Clock.after(460, function () { if (sc && aboutSec.classList.contains('open')) sc.scrollTo({ top: sc.scrollHeight, behavior: reduced() ? 'auto' : 'smooth' }); });
@@ -3680,7 +3725,7 @@ E2.Sale = (function () {
     var l = E2.lang();
     // e2.0.20: компактная бирка как кнопка B на главной (без счётчика на самой бирке — он в подсказке title/aria)
     var left = (T.left[l] || T.left.en).replace('{n}', S.left).replace('{t}', S.total);
-    a.innerHTML = PEN() + '<span>' + (T.go[l] || T.go.en) + '</span>';
+    a.innerHTML = PEN() + '<span class="tip-src">' + (T.go[l] || T.go.en) + '</span>';   // e2.0.67: меню без слов — слово для подписи при касании
     a.title = left; a.setAttribute('aria-label', (T.go[l] || T.go.en) + ' · ' + left);
   }
   return {
