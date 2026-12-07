@@ -1179,6 +1179,21 @@ def pron_errors(name):
     return err, [n for n in notes if 'наблюдения' in n]
 
 
+def screen_mp4(mp4):
+    """Формат 07 «живой музей» (07.12): ролик — запись экрана сайта (tools/build_site_video.py), отчёт <имя>-screen.json."""
+    f = Path(mp4).parent / f'{Path(mp4).stem}-screen.json'
+    try:
+        return f.exists() and json.loads(f.read_text(encoding='utf-8')).get('format') == '07'
+    except ValueError:
+        return False
+
+
+def screen_publish_errors(mp4):
+    """Запись экрана: размер, 60 к/с, 12–15 с, звук есть и тихий, меню и кнопок в кадре нет, ошибок движка нет."""
+    R = json.loads((Path(mp4).parent / f'{Path(mp4).stem}-screen.json').read_text(encoding='utf-8'))
+    return [f'запись экрана красная: {e}' for e in R.get('errors', [])] or ([] if R.get('verdict') == 'green' else ['запись экрана красная'])
+
+
 def silent_mp4(mp4):
     """Ролик собран как загадка без голоса: его -voice.json говорит "voice": "none"."""
     f = voice_path(Path(mp4).stem)
@@ -1190,7 +1205,7 @@ def silent_mp4(mp4):
 
 def caption_publish_errors(mp4):
     """Загадка без голоса (07.12): знак и адрес не звучат — значит, подпись поста обязана их нести."""
-    if not silent_mp4(mp4):
+    if not (silent_mp4(mp4) or screen_mp4(mp4)):
         return []
     f = Path(mp4).parent / f'{Path(mp4).stem}-caption.txt'
     if not f.exists():
@@ -1264,14 +1279,18 @@ def main(argv):
             print('--publish-check: нужен content/out/<имя>.mp4 или content/scenes/<имя>.json', file=sys.stderr)
             return 4
         cov = argv[argv.index('--cover') + 1] if '--cover' in argv else None
-        bad = (publish_check(mp4, cov) + voice_publish_errors(mp4) + pron_publish_errors(mp4) + caption_publish_errors(mp4)
-               + text_publish_errors(mp4))
+        scr = screen_mp4(mp4)   # формат 07: голоса, произношения и текста в кадре нет — проверки шаблонных роликов к записи экрана не применяются
+        bad = (publish_check(mp4, cov) + (screen_publish_errors(mp4) if scr else voice_publish_errors(mp4) + pron_publish_errors(mp4)
+               + text_publish_errors(mp4)) + caption_publish_errors(mp4))
         if bad:
             print(f'СТОП: {Path(mp4).name} не публикуется — обложка / голос:', file=sys.stderr)
             for b in bad:
                 print(f'  ✗ {b}', file=sys.stderr)
             return 4
         print(f'обложка: зелёная — {Path(mp4).with_name(Path(mp4).stem + "-cover.jpg")} (1080×1920, первый кадр ролика = обложка)')
+        if scr:
+            print('запись экрана (формат 07): зелёная — 1080×1920, 60 к/с, 12–15 с, музыка тихо, меню и кнопок в кадре нет, голоса нет')
+            return 0
         if silent_mp4(mp4):
             print(f'голос: нет — загадка без голоса ({voice_path(Path(mp4).stem).name}: "voice": "none", голоса в сборке нет; тот же mp4); '
                   f'подпись поста несёт «{SIGN}» и chka.am')
