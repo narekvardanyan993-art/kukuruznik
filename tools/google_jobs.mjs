@@ -1,0 +1,317 @@
+#!/usr/bin/env node
+// «Поставил и пошёл дальше» для Google-сервисов в рабочем Chrome «C» (CDP 9222).
+//   node tools/google_jobs.mjs submit <gemini|task|flow|notebook> <#N|N|auto> <файл-запроса> [--expect мин]
+//        [--want text|image|video] [--out путь] [--notebook id|ссылка] [--model lite|omni]
+//   node tools/google_jobs.mjs collect [--all]   БЕЗ ИИ: забрать готовое у заданий, у которых подошло время
+//   node tools/google_jobs.mjs status
+// Задания — _private/google-jobs.json (вне git, там адреса чатов/проектов), результаты по умолчанию — report/google-pool/async/.
+// Правило: submit → своя работа дальше → collect. Ждать у окна нельзя. Снимков экрана нет: страница читается текстом/DOM.
+// Не входит в аккаунты, пароли не трогает, #1 (never) не выдаёт. Вызывается и как `google_pool.mjs submit|collect|status`.
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright-core';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const POOL = path.join(ROOT, '_private/google-pool.json');
+const LEDGER = path.join(ROOT, '_private/google-pool-ledger.json');
+const JOBS = path.join(ROOT, '_private/google-jobs.json');
+const ASYNC_DIR = path.join(ROOT, 'report/google-pool/async');
+const CDP = process.env.CDP || 'http://127.0.0.1:9222';
+
+const SERVICES = ['gemini', 'task', 'flow', 'notebook'];
+const EXPECT = { gemini: 2, task: 30, flow: 6, notebook: 2 }; // минут; картинка Gemini — 3
+const RECHECK_MIN = { gemini: 1, task: 5, flow: 2, notebook: 1 }; // на сколько переносить, если не готово
+const GIVE_UP_X = 4; // сдаёмся, когда прошло expect*4 (минимум +10 мин)
+const LIMIT_RE = /(достигли|исчерпа\w+|превышен\w*|превысили)\s+(лимит|квот)|лимит\w*\s+(запрос|использован|исчерпан)|you('| ha)ve (reached|hit)[^.\n]{0,40}limit|quota|rate limit|too many requests|try again (later|tomorrow)|слишком много запросов/i;
+const STOP_RE = /^(останов|stop|arrêter|прервать)/i;
+
+const now = () => Date.now();
+const iso = (t) => new Date(t).toISOString();
+const today = () => new Date(Date.now() + 4 * 3600e3).toISOString().slice(0, 10);
+const mask = (a) => a.slice(0, 2) + '***';
+const readJson = (f, d) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return d; } };
+const pool = () => readJson(POOL, []);
+const loadJobs = () => readJson(JOBS, { seq: 0, jobs: [] });
+const saveJobs = (j) => fs.writeFileSync(JOBS, JSON.stringify(j, null, 1));
+const num = (a) => (String(a).startsWith('#') ? String(a) : '#' + a);
+const rel = (p) => path.relative(ROOT, p);
+
+function ledgerLimit(n) { const l = readJson(LEDGER, { days: {} }); return !!l.days?.[today()]?.gemini?.[n]?.limit; }
+function markLimit(n, note) {
+  const l = readJson(LEDGER, { days: {} });
+  const d = (l.days[today()] ||= { flow: {}, gemini: {} });
+  const e = ((d.gemini ||= {})[n] ||= {});
+  e.limit = true; (e.notes ||= []).push('limit (async) ' + note);
+  fs.writeFileSync(LEDGER, JSON.stringify(l, null, 1));
+}
+
+// auto: не #1, не с пометкой «лимит» сегодня, не упавший по лимиту сегодня; меньше всего ждущих заданий
+function pickAuto(service, jobs) {
+  const busy = {}; const limited = new Set();
+  for (const j of jobs.jobs) {
+    if (j.status === 'waiting') busy[j.account] = (busy[j.account] || 0) + 1;
+    if (j.status === 'limit' && j.finishedAt && j.finishedAt.slice(0, 10) === new Date().toISOString().slice(0, 10)) limited.add(j.account);
+  }
+  const cand = pool().filter((p) => p.role !== 'never').filter((p) => !ledgerLimit(p.num) && !limited.has(p.num));
+  if (service === 'flow') { // Flow готов не у всех: берём тех, у кого уже был рабочий Flow (кредиты в учёте), иначе — по порядку
+    const l = readJson(LEDGER, { days: {} }); const f = l.days?.[today()]?.flow || {};
+    const ok = cand.filter((p) => (f[p.num]?.credits ?? 0) > 0 && !f[p.num]?.blocked);
+    if (ok.length) cand.splice(0, cand.length, ...ok);
+  }
+  cand.sort((a, b) => (busy[a.num] || 0) - (busy[b.num] || 0));
+  return cand[0] || null;
+}
+
+async function withBrowser(fn) {
+  const browser = await chromium.connectOverCDP(CDP);
+  const ctx = browser.contexts()[0];
+  const page = await ctx.newPage(); // своя вкладка, чужие не трогаем
+  try { return await fn(page); } finally { await page.close().catch(() => {}); await browser.close().catch(() => {}); }
+}
+
+const body = (page) => page.evaluate(() => document.body.innerText);
+const loggedOut = (page) => /accounts\.google\.com|signin|ServiceLogin/i.test(page.url());
+
+// ---------- Gemini (чат и «Задача») ----------
+async function geminiOpen(page, n) {
+  await page.goto(`https://gemini.google.com/u/${n}/app`, { waitUntil: 'domcontentloaded', timeout: 45000 });
+  await page.locator('.ql-editor, [contenteditable="true"]').first().waitFor({ timeout: 25000 });
+}
+async function geminiSubmit(page, job, text) {
+  await geminiOpen(page, job.authuser);
+  if (job.service === 'task') { // переключатель «Чат | Задача» под полем ввода
+    const on = await page.evaluate(() => {
+      const b = [...document.querySelectorAll('button,[role="tab"],[role="radio"]')].find((e) => /^(Задача|Task)$/i.test(e.innerText.trim()));
+      if (b) b.click(); return !!b;
+    });
+    if (!on) throw new Error('нет переключателя «Задача» (на этом аккаунте её может не быть)');
+    await page.waitForTimeout(800);
+  }
+  const box = page.locator('.ql-editor, [contenteditable="true"]').first();
+  await box.click(); await box.fill(text); await page.waitForTimeout(500);
+  await page.keyboard.press('Enter');
+  const t0 = now(); // pushState без навигации: waitForURL тут виснет → опрос адреса
+  while (now() - t0 < 30000 && !/\/app\/[0-9a-f]{8,}/i.test(page.url())) await page.waitForTimeout(500);
+  if (!/\/app\/[0-9a-f]{8,}/i.test(page.url())) throw new Error('запрос не ушёл (адрес чата не появился)');
+  await page.waitForTimeout(1500); // дать запросу уйти до закрытия вкладки
+  job.url = page.url();
+  job.note = 'отправлено';
+}
+async function geminiRead(page, job) {
+  await page.goto(job.url, { waitUntil: 'domcontentloaded', timeout: 45000 });
+  await page.locator('model-response, .ql-editor').first().waitFor({ timeout: 25000 }).catch(() => {});
+  await page.waitForTimeout(2500);
+  const st = await page.evaluate((stopSrc) => {
+    const stopRe = new RegExp(stopSrc, 'i');
+    const stop = [...document.querySelectorAll('button[aria-label]')].some((b) => stopRe.test(b.getAttribute('aria-label').trim()) && b.offsetParent);
+    const rs = [...document.querySelectorAll('model-response')];
+    const last = rs[rs.length - 1];
+    if (!last) return { stop, text: '', imgs: [] };
+    const mc = last.querySelector('message-content') || last;
+    const imgs = [...last.querySelectorAll('img')].filter((i) => i.naturalWidth >= 256).map((i) => i.currentSrc || i.src);
+    return { stop, text: mc.innerText.trim(), imgs, actions: !!last.querySelector('[aria-label*="Копировать"], [aria-label*="Copy"], [aria-label*="Хороший"], [aria-label*="Good"]') };
+  }, STOP_RE.source.replace('^', '^'));
+  if (st.stop) return { state: 'pending', why: 'ещё пишет' };
+  if (!st.text && !st.imgs.length) return LIMIT_RE.test(await body(page)) ? { state: 'limit' } : { state: 'pending', why: 'ответа пока нет' };
+  if (job.service === 'task') { // «Задача» долго работает: ждём, пока текст перестанет меняться между проверками
+    if (job.lastLen !== st.text.length) { job.lastLen = st.text.length; return { state: 'pending', why: 'задача ещё меняет ответ' }; }
+  }
+  if (job.want === 'image') {
+    if (!st.imgs.length) return LIMIT_RE.test(st.text) ? { state: 'limit' } : { state: 'pending', why: 'картинки пока нет' };
+    const data = await page.evaluate(async (src) => {
+      const r = await fetch(src); const b = await r.blob();
+      return await new Promise((res) => { const f = new FileReader(); f.onload = () => res(f.result); f.readAsDataURL(b); });
+    }, st.imgs[0]);
+    return { state: 'done', buffer: Buffer.from(data.split(',')[1], 'base64'), ext: /png/.test(data.slice(0, 30)) ? 'png' : 'jpg', text: st.text };
+  }
+  if (LIMIT_RE.test(st.text) && st.text.length < 400) return { state: 'limit', text: st.text };
+  return { state: 'done', text: st.text };
+}
+
+// ---------- NotebookLM («Gemini Notebook») ----------
+const nbUrl = (job) => `https://notebook.google.com/notebook/${job.notebook}?authuser=${job.authuser}`;
+const nbCount = (page) => page.evaluate(() => document.querySelectorAll('chat-message').length);
+async function nbOpen(page, job) {
+  await page.goto(nbUrl(job), { waitUntil: 'domcontentloaded', timeout: 45000 });
+  await page.locator('chat-panel').first().waitFor({ timeout: 30000 });
+  await page.waitForTimeout(3500);
+  if (/accessrequest/.test(page.url())) throw new Error('блокнот не открывается под этим аккаунтом (нет доступа)');
+}
+async function nbSubmit(page, job, text) {
+  await nbOpen(page, job);
+  job.baseline = await nbCount(page);
+  const box = page.locator('chat-panel query-box textarea, query-box textarea').last();
+  await box.click(); await box.fill(text); await page.waitForTimeout(400);
+  await page.keyboard.press('Enter');
+  const t0 = now();
+  while (now() - t0 < 25000) { if ((await nbCount(page)) > job.baseline) break; await page.waitForTimeout(700); }
+  if ((await nbCount(page)) <= job.baseline) throw new Error('вопрос не ушёл (число сообщений не выросло)');
+  job.url = nbUrl(job); job.note = 'отправлено';
+}
+async function nbRead(page, job) {
+  await nbOpen(page, job);
+  const st = await page.evaluate(() => {
+    const ms = [...document.querySelectorAll('chat-message')];
+    const last = ms[ms.length - 1];
+    return { n: ms.length, text: last ? last.innerText.trim() : '', done: !!last?.querySelector('[aria-label*="Копировать ответ"], [aria-label*="Copy"]'), thinking: !!last?.querySelector('thinking-chain-view') && !last?.querySelector('[aria-label*="Копировать ответ"]') };
+  });
+  if (st.n < (job.baseline ?? 0) + 2 || !st.done) return LIMIT_RE.test(st.text) ? { state: 'limit', text: st.text } : { state: 'pending', why: 'блокнот ещё отвечает' };
+  // чистка интерфейсного мусора: «Thoughts/expand_more/more_horiz», номера сносок отдельной строкой → [n] в тексте
+  const text = st.text.split('\n').filter((l) => !/^\s*(Thoughts|Мысли|expand_more|more_horiz|content_copy|thumb_\w+|keep|bookmark\w*)\s*$/.test(l)).join('\n')
+    .replace(/\s*\n(\d{1,3})\n/g, ' [$1] ').replace(/\] \./g, '].').replace(/\n{3,}/g, '\n\n').trim();
+  return { state: 'done', text };
+}
+
+// ---------- Flow (ролик Veo) ----------
+async function flowSubmit(page, job, text) {
+  await page.goto(`https://labs.google/fx/tools/flow?authuser=${job.authuser}`, { waitUntil: 'domcontentloaded', timeout: 45000 });
+  await page.waitForTimeout(4000);
+  if (loggedOut(page)) throw new Error('Flow: нужен вход в аккаунт');
+  // «Новый проект»: ярлык зависит от языка → ищем кнопку по тексту/иконке add
+  const created = await page.evaluate(() => {
+    const b = [...document.querySelectorAll('button,a')].find((e) => /новый проект|new project|nouveau projet/i.test(e.innerText || e.getAttribute('aria-label') || ''));
+    if (b) b.click(); return !!b;
+  });
+  if (!created) throw new Error('Flow: нет кнопки «Новый проект» (окно согласия / первый вход?)');
+  await page.waitForURL(/\/project\//, { timeout: 30000 });
+  await page.waitForTimeout(2500);
+  const box = page.locator('textarea, [contenteditable="true"]').last();
+  await box.click(); await box.fill(text); await page.waitForTimeout(500);
+  const sent = await page.evaluate(() => {
+    const b = [...document.querySelectorAll('button')].find((e) => /arrow_forward|создать|generate|create/i.test((e.innerText || '') + (e.getAttribute('aria-label') || '')) && !e.disabled);
+    if (b) b.click(); return !!b;
+  });
+  if (!sent) await page.keyboard.press('Enter');
+  await page.waitForTimeout(3000);
+  job.url = page.url(); job.note = 'отправлено';
+}
+async function flowRead(page, job) {
+  await page.goto(job.url, { waitUntil: 'domcontentloaded', timeout: 45000 });
+  await page.waitForTimeout(5000);
+  const st = await page.evaluate(() => {
+    const vids = [...document.querySelectorAll('video')].map((v) => v.currentSrc || v.src || v.querySelector('source')?.src).filter(Boolean);
+    const busy = /\b\d{1,3}\s?%/.test(document.body.innerText) || !!document.querySelector('[role="progressbar"]');
+    return { vids, busy, text: document.body.innerText.slice(0, 2000) };
+  });
+  if (st.vids.length && !st.busy) {
+    const data = await page.evaluate(async (src) => {
+      const r = await fetch(src); const b = await r.blob();
+      return await new Promise((res) => { const f = new FileReader(); f.onload = () => res(f.result); f.readAsDataURL(b); });
+    }, st.vids[0]);
+    return { state: 'done', buffer: Buffer.from(data.split(',')[1], 'base64'), ext: 'mp4' };
+  }
+  if (!st.busy && LIMIT_RE.test(st.text)) return { state: 'limit', text: st.text.slice(0, 200) };
+  return { state: 'pending', why: st.busy ? 'ролик рендерится' : 'видео пока нет' };
+}
+
+const IMPL = {
+  gemini: { submit: geminiSubmit, read: geminiRead },
+  task: { submit: geminiSubmit, read: geminiRead },
+  notebook: { submit: nbSubmit, read: nbRead },
+  flow: { submit: flowSubmit, read: flowRead },
+};
+
+function argv() {
+  const a = process.argv.slice(2); const pos = []; const o = {};
+  for (let i = 0; i < a.length; i++) {
+    if (a[i].startsWith('--')) { const k = a[i].slice(2); o[k] = (a[i + 1] && !a[i + 1].startsWith('--')) ? a[++i] : true; } else pos.push(a[i]);
+  }
+  return { pos, o };
+}
+
+function outPath(job, ext, o) {
+  if (job.out) return path.isAbsolute(job.out) ? job.out : path.join(ROOT, job.out);
+  return path.join(ASYNC_DIR, `${job.id}-${job.service}.${ext}`);
+}
+
+async function submit(pos, o) {
+  const [service, acc, file] = pos;
+  if (!SERVICES.includes(service) || !acc || !file) { console.error('submit <gemini|task|flow|notebook> <#N|N|auto> <файл-запроса> [--expect мин] [--want text|image|video] [--out путь] [--notebook id]'); process.exit(2); }
+  if (!fs.existsSync(file)) { console.error('нет файла запроса: ' + file); process.exit(2); }
+  let text = fs.readFileSync(file, 'utf8').trim();
+  const jobs = loadJobs();
+  let notebook = o.notebook;
+  const m = text.match(/^notebook:\s*(\S+)\s*\n/i); // первая строка файла «notebook: <id|ссылка>» (в запрос не попадает)
+  if (m) { notebook ||= m[1]; text = text.slice(m[0].length).trim(); }
+  if (service === 'notebook') {
+    if (!notebook) { console.error('notebook: нужен --notebook <id|ссылка> или строка «notebook: …» первой в файле'); process.exit(2); }
+    notebook = String(notebook).replace(/^.*\/notebook\//, '').replace(/[?#].*$/, '');
+    if (acc === 'auto') { console.error('notebook: аккаунт укажи явно — блокнот принадлежит одному аккаунту'); process.exit(2); }
+  }
+  let p;
+  if (acc === 'auto') p = pickAuto(service, jobs);
+  else p = pool().find((x) => x.num === num(acc));
+  if (!p) { console.error('нет подходящего аккаунта'); process.exit(1); }
+  if (p.role === 'never') { console.error('аккаунт ' + p.num + ' — never, не выдаётся'); process.exit(2); }
+  const want = o.want || (service === 'flow' ? 'video' : 'text');
+  const expect = Number(o.expect) || (want === 'image' && service === 'gemini' ? 3 : EXPECT[service]);
+  jobs.seq += 1;
+  const id = 'j' + String(jobs.seq).padStart(3, '0');
+  const job = { id, service, account: p.num, authuser: p.authuser, want, request: rel(path.resolve(file)), expectMin: expect, submittedAt: iso(now()), readyAt: iso(now() + expect * 60e3), status: 'submitting', attempts: 0, out: o.out ? String(o.out) : null, notebook: notebook || null, url: null, note: '' };
+  try {
+    await withBrowser((page) => IMPL[service].submit(page, job, text));
+    job.status = 'waiting';
+  } catch (e) {
+    job.status = 'failed'; job.note = 'submit: ' + String(e.message).split('\n')[0].slice(0, 160); job.finishedAt = iso(now());
+    if (LIMIT_RE.test(e.message)) { job.status = 'limit'; markLimit(p.num, id); }
+  }
+  jobs.jobs.push(job); saveJobs(jobs);
+  console.log(`${id} ${service} ${p.num} ${mask(p.address)} → ${job.status}${job.status === 'waiting' ? ', готово примерно ' + job.readyAt.slice(11, 16) + 'Z' : ' (' + job.note + ')'}`);
+  if (job.status !== 'waiting') process.exit(1);
+}
+
+async function collect(o) {
+  const jobs = loadJobs();
+  const due = jobs.jobs.filter((j) => j.status === 'waiting' && (o.all || Date.parse(j.readyAt) <= now()));
+  if (!due.length) { console.log('collect: нечего собирать (' + jobs.jobs.filter((j) => j.status === 'waiting').length + ' ждут своего времени)'); return; }
+  fs.mkdirSync(ASYNC_DIR, { recursive: true });
+  const browser = await chromium.connectOverCDP(CDP);
+  const ctx = browser.contexts()[0];
+  try {
+    for (const job of due) {
+      const page = await ctx.newPage();
+      job.attempts += 1;
+      try {
+        const r = await IMPL[job.service].read(page, job);
+        if (r.state === 'done') {
+          const ext = r.ext || 'txt';
+          const f = outPath(job, ext, o);
+          fs.mkdirSync(path.dirname(f), { recursive: true });
+          fs.writeFileSync(f, r.buffer || r.text + '\n');
+          if (r.buffer && r.text) fs.writeFileSync(f.replace(/\.[^.]+$/, '.txt'), r.text + '\n');
+          job.status = 'done'; job.result = rel(f); job.finishedAt = iso(now()); job.note = '';
+        } else if (r.state === 'limit') {
+          job.status = 'limit'; job.finishedAt = iso(now()); job.note = 'лимит на ' + job.account + ': ' + (r.text || '').slice(0, 100).replace(/\s+/g, ' ');
+          markLimit(job.account, job.id);
+        } else {
+          const give = Math.max(job.expectMin * GIVE_UP_X, job.expectMin + 10) * 60e3;
+          if (now() - Date.parse(job.submittedAt) > give) { job.status = 'failed'; job.finishedAt = iso(now()); job.note = 'не дождались за ' + Math.round(give / 60e3) + ' мин: ' + r.why; } else {
+            job.readyAt = iso(now() + RECHECK_MIN[job.service] * 60e3); job.note = r.why;
+          }
+        }
+      } catch (e) {
+        const msg = String(e.message).split('\n')[0].slice(0, 160);
+        if (job.attempts >= 4) { job.status = 'failed'; job.finishedAt = iso(now()); job.note = 'collect: ' + msg; } else { job.readyAt = iso(now() + 2 * 60e3); job.note = 'сбой чтения (' + job.attempts + '): ' + msg; }
+      } finally { await page.close().catch(() => {}); }
+      saveJobs(jobs); // после каждого — не терять собранное при обрыве
+      console.log(`${job.id} ${job.service} ${job.account}: ${job.status}${job.result ? ' → ' + job.result : ''}${job.status === 'waiting' ? ' (перенесено на ' + job.readyAt.slice(11, 16) + 'Z: ' + job.note + ')' : job.note ? ' (' + job.note + ')' : ''}`);
+    }
+  } finally { await browser.close().catch(() => {}); }
+}
+
+function status() {
+  const js = loadJobs().jobs;
+  const by = (s) => js.filter((j) => j.status === s);
+  console.log(`ждут: ${by('waiting').length} | готово: ${by('done').length} | лимит: ${by('limit').length} | упало: ${by('failed').length}`);
+  for (const j of js.filter((x) => x.status !== 'done' || !x.reported).slice(-20)) {
+    console.log(`  ${j.id} ${j.service} ${j.account} ${j.status}${j.status === 'waiting' ? ' готово ~' + j.readyAt.slice(11, 16) + 'Z' : ''}${j.result ? ' → ' + j.result : ''}${j.note && j.status !== 'done' ? ' | ' + j.note : ''}`);
+  }
+}
+
+const [cmd, ...restArgs] = process.argv.slice(2);
+const { pos, o } = argv();
+if (cmd === 'submit') await submit(pos.slice(1), o);
+else if (cmd === 'collect') await collect(o);
+else if (cmd === 'status') status();
+else { console.error('submit <gemini|task|flow|notebook> <#N|N|auto> <файл-запроса> [--expect мин] [--want text|image|video] [--out путь] [--notebook id] | collect [--all] | status'); process.exit(2); }

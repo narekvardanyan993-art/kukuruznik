@@ -3,6 +3,7 @@
 //   node tools/google_pool.mjs list [--no-probe]   номер, маска, роль, кредиты Flow сегодня
 //   node tools/google_pool.mjs pick flow|gemini     номер аккаунта (#N) с остатком; never не выдаёт
 //   node tools/google_pool.mjs spend flow|gemini N [кредиты] [заметка]   записать трату в учёт
+//   node tools/google_pool.mjs submit|collect|status …   отправить и уйти / забрать готовое / сводка (tools/google_jobs.mjs)
 // Не входит и не выходит из аккаунтов, пароли не трогает; капча/логин → аккаунт пропущен (status).
 import fs from 'node:fs';
 import path from 'node:path';
@@ -69,6 +70,12 @@ async function probe(kind, p) {
 }
 
 const [cmd, a1, a2, a3, ...rest] = process.argv.slice(2);
+
+if (['submit', 'collect', 'status'].includes(cmd)) { // «поставил и пошёл дальше» — tools/google_jobs.mjs
+  const { spawnSync } = await import('node:child_process');
+  const r = spawnSync(process.execPath, [path.join(ROOT, 'tools/google_jobs.mjs'), ...process.argv.slice(2)], { stdio: 'inherit' });
+  process.exit(r.status ?? 1);
+}
 
 if (cmd === 'list') {
   const noProbe = process.argv.includes('--no-probe');
