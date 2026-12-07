@@ -28,6 +28,15 @@
   одни и те же слова не звучат дважды, речь не обрезана концом ролика, лишней речи нет. Итог — content/out/<имя>-voice.json
   (с отпечатком mp4); красное — код 7. --publish-check без зелёного -voice.json того же mp4 — код 4.
   --voice-check content/scenes/<имя>.json — только эта проверка по готовому mp4.
+
+БЕЗ ГОЛОСА (07.12, r18 — загадка zagadka-01): "voice": "none" — законный режим только для ЗАГАДКИ: meta.format 06 и в строке rN
+  календаря (колонка «Здание») слова «без голоса» — их ставит советник. Иначе красное (код 3). В этом режиме:
+  · вопрос первой секунды — только виден (крупный текст первого плана), «слышно» не проверяется — голоса нет;
+  · финал без девиза голосом: последний план в последних ~3 с, ≥ 1 с, на экране знак «Չկա» (logo content/brand/… или «Չկա»
+    в тексте) И chka.am; голоса на самом деле нет (нет блока vo в сцене и файла content/vo/<имя>.mp3|wav|m4a);
+  · проверка голоса пишет <имя>-voice.json с "voice": "none" (зелёный только если голоса нет и в миксе голос не стоял);
+  · --publish-check: подпись поста <имя>-caption.txt обязана быть и содержать «Չկա» и chka.am (код 4).
+  Все остальные проверки (вопрос виден, читаемость, начало, картинки, стиль, текст, рамки, пустота, обложка) — те же.
 """
 import json, os, re, shutil, subprocess, sys, time
 from pathlib import Path
@@ -51,8 +60,40 @@ def _plans_text(S, until):
     return ' '.join(acc)
 
 
+SILENT_FMT = '06'            # без голоса — только загадка (content/formats/06-zagadka.md)
+SILENT_MARK = 'без голоса'   # слова в строке rN календаря: советник разрешил ролик без голоса
+VOICE_EXT = ('mp3', 'wav', 'm4a')
+
+
+def silent(S):
+    """Сцена объявила ролик без голоса ("voice": "none")."""
+    return str(S.get('voice') or '').strip().lower() == 'none'
+
+
+def voice_files(name):
+    return [ROOT / 'content/vo' / f'{name}.{e}' for e in VOICE_EXT if (ROOT / 'content/vo' / f'{name}.{e}').exists()]
+
+
+def law_silent(S, row):
+    """voice:none — законно только у загадки (формат 06) и только если строка календаря говорит «без голоса»; голоса нет на деле."""
+    if not silent(S):
+        return []
+    err, m = [], S.get('meta') or {}
+    if str(m.get('format') or '').strip() != SILENT_FMT:
+        err.append(f'"voice": "none" — без голоса можно только загадку (формат {SILENT_FMT}), а meta.format «{m.get("format")}»')
+    if SILENT_MARK not in str(row.get('building') or '').lower():
+        err.append(f'"voice": "none" — в строке {row.get("release")} календаря нет слов «{SILENT_MARK}»: ролик без голоса разрешает только строка календаря')
+    if S.get('vo'):
+        err.append('"voice": "none", а в сцене блок "vo" — голос или есть, или нет')
+    name = S.get('name') or ''
+    for f in voice_files(name):
+        err.append(f'"voice": "none", а голос лежит: {f.relative_to(ROOT)} — убрать "voice": "none" (ролик с голосом) или голос не ставить')
+    return err
+
+
 def hook_seen_heard(S, hook):
-    """Ошибки «вопрос не виден / не слышен в первые 1,5 с» (как build.mjs ставит подписи и голос)."""
+    """Ошибки «вопрос не виден / не слышен в первые 1,5 с» (как build.mjs ставит подписи и голос).
+    Без голоса ("voice": "none", загадка) — только «виден»: слышать нечего."""
     err, h = [], vl.norm(hook)
     steps = (S.get('story') or {}).get('steps') or []
     if not steps:
@@ -64,6 +105,8 @@ def hook_seen_heard(S, hook):
     if h not in vl.norm(seen):
         err.append(f'вопрос не виден в первые {HS} с: на экране «{seen.strip() or "пусто"}», а hook_text «{hook}» '
                    f'(крупный текст первого плана{"" if v3 else " / подпись первого шага"} должен содержать hook_text целиком)')
+    if silent(S):
+        return err
     # слышно: v3 — голос одним куском с vo.at; старые — фраза шага с at + vo.lead
     vo = S.get('vo') or {}
     early = [s for s in steps if float(s.get('at', 0)) + (float(vo.get('at', 0.05)) if v3 else float(s.get('vo_lead', vo.get('lead', 0.25)))) < HOOK_SEC]
@@ -117,7 +160,7 @@ def gate(S, calendar=None, stats=None):
         err.append(f'hook_text «{hook}» — не вопрос (нет ՞ или ?): первая секунда — ВОПРОС зрителю про знакомое место, не факт')
     elif k != '?' and k != kind:
         err.append(f'hook_text «{hook}» по словам — вопрос «{k}», а meta.hook_type «{kind}»')
-    return (err + hook_seen_heard(S, hook) + law_final(S) + law_readable(S) + law_opening(S, past) + law_pictures(S)
+    return (err + law_silent(S, row) + hook_seen_heard(S, hook) + law_final(S) + law_readable(S) + law_opening(S, past) + law_pictures(S)
             + law_first_second(S) + law_style(S, past))
 
 
@@ -435,8 +478,35 @@ def screens(S):
     return out
 
 
+BRAND_DIR = 'repo:content/brand/'
+SIGN = 'Չկա'
+
+
+def law_final_silent(S):
+    """Финал загадки без голоса (07.12): последний план — в последних ~3 с, ≥ 1 с, на экране знак «Չկա» и chka.am."""
+    sc = screens(S)
+    if not sc:
+        return ['финал: нет планов / шагов — нечем проверить знак «Չկա» и chka.am']
+    total = max(t + d for t, d, _, _ in sc)
+    t0, d, tx, p = sc[-1]
+    err = []
+    if t0 < total - FINAL_SEC - FINAL_SLACK:
+        err.append(f'финал без голоса: последний план с {t0:.1f} с, а ролик {total:.1f} с — знак и chka.am должны стоять в последних ~{FINAL_SEC:g} с')
+    if d < 1.0:
+        err.append(f'финал без голоса: последний план {d:.1f} с — меньше 1 с')
+    if 'chka.am' not in tx.lower().replace('*', ''):
+        err.append(f'финал без голоса: последний экран «{tx.strip() or "без текста"}» — без chka.am')
+    logo = str((p or {}).get('logo') or '')
+    if not (logo.startswith(BRAND_DIR) or vl.norm(SIGN) in vl.norm(tx)):
+        err.append(f'финал без голоса: на последнем экране нет знака «{SIGN}» (logo из content/brand/ или «{SIGN}» в тексте)')
+    return err
+
+
 def law_final(S):
-    """Правило 1: последние ~3 с — девиз «Չկա, բայց կա» (голос и текст на экране), затем экран chka.am."""
+    """Правило 1: последние ~3 с — девиз «Չկա, բայց կա» (голос и текст на экране), затем экран chka.am.
+    Загадка без голоса ("voice": "none", law_silent) — law_final_silent: знак «Չկա» и chka.am на последнем экране."""
+    if silent(S):
+        return law_final_silent(S)
     sc = screens(S)
     if not sc:
         return ['финал: нет планов / шагов — нечем проверить девиз и экран chka.am']
@@ -1044,6 +1114,17 @@ def voice_check(S, name, mp4=None):
     mp4 = Path(mp4 or OUT / f'{name}.mp4').resolve()
     err, rep = [], {'mp4': str(mp4.relative_to(ROOT)) if ROOT in mp4.parents else str(mp4)}
     vj = OUT / f'{name}-vo.json'
+    if silent(S):   # загадка без голоса (07.12): зелёное — только если голоса нет нигде
+        if not mp4.exists():
+            err.append(f'нет ролика {mp4}')
+        err += [f'"voice": "none", а голос лежит: {f.relative_to(ROOT)}' for f in voice_files(name)]
+        if not vj.exists():
+            err.append(f'нет {vj.name} — сборка не записала, что голоса нет')
+        elif json.loads(vj.read_text(encoding='utf-8')).get('voice'):
+            err.append(f'"voice": "none", а в сборке стоял голос {json.loads(vj.read_text(encoding="utf-8")).get("voice")}')
+        rep.update(errors=err, verdict='red' if err else 'green', sha1=_sha1(mp4) if mp4.exists() else None, voice='none')
+        voice_path(name).write_text(json.dumps(rep, ensure_ascii=False, indent=1), encoding='utf-8')
+        return err, rep
     src = next((ROOT / 'content/vo' / f'{name}.{e}' for e in ('mp3', 'wav', 'm4a') if (ROOT / 'content/vo' / f'{name}.{e}').exists()), None)
     if not mp4.exists():
         err.append(f'нет ролика {mp4}')
@@ -1098,7 +1179,29 @@ def pron_errors(name):
     return err, [n for n in notes if 'наблюдения' in n]
 
 
+def silent_mp4(mp4):
+    """Ролик собран как загадка без голоса: его -voice.json говорит "voice": "none"."""
+    f = voice_path(Path(mp4).stem)
+    try:
+        return f.exists() and json.loads(f.read_text(encoding='utf-8')).get('voice') == 'none'
+    except ValueError:
+        return False
+
+
+def caption_publish_errors(mp4):
+    """Загадка без голоса (07.12): знак и адрес не звучат — значит, подпись поста обязана их нести."""
+    if not silent_mp4(mp4):
+        return []
+    f = Path(mp4).parent / f'{Path(mp4).stem}-caption.txt'
+    if not f.exists():
+        return [f'без голоса: нет подписи поста {f.name} — в ней обязательны «{SIGN}» и chka.am']
+    tx = f.read_text(encoding='utf-8')
+    return [f'без голоса: в подписи {f.name} нет «{w}»' for w in (SIGN, 'chka.am') if w not in tx]
+
+
 def pron_publish_errors(mp4):
+    if silent_mp4(mp4):
+        return []   # голоса нет — произносить нечего
     m = re.match(r'g-r(\d+)$', Path(mp4).stem)
     return pron_errors(Path(mp4).stem)[0] if m and int(m.group(1)) >= 11 else []
 
@@ -1161,15 +1264,20 @@ def main(argv):
             print('--publish-check: нужен content/out/<имя>.mp4 или content/scenes/<имя>.json', file=sys.stderr)
             return 4
         cov = argv[argv.index('--cover') + 1] if '--cover' in argv else None
-        bad = publish_check(mp4, cov) + voice_publish_errors(mp4) + pron_publish_errors(mp4) + text_publish_errors(mp4)
+        bad = (publish_check(mp4, cov) + voice_publish_errors(mp4) + pron_publish_errors(mp4) + caption_publish_errors(mp4)
+               + text_publish_errors(mp4))
         if bad:
             print(f'СТОП: {Path(mp4).name} не публикуется — обложка / голос:', file=sys.stderr)
             for b in bad:
                 print(f'  ✗ {b}', file=sys.stderr)
             return 4
         print(f'обложка: зелёная — {Path(mp4).with_name(Path(mp4).stem + "-cover.jpg")} (1080×1920, первый кадр ролика = обложка)')
-        print(f'голос: зелёный — {voice_path(Path(mp4).stem).name} (темп 1,000, паузы не резаны, повторов нет; тот же mp4)')
-        if re.match(r'g-r(\d+)$', Path(mp4).stem) and int(Path(mp4).stem[3:]) >= 11:
+        if silent_mp4(mp4):
+            print(f'голос: нет — загадка без голоса ({voice_path(Path(mp4).stem).name}: "voice": "none", голоса в сборке нет; тот же mp4); '
+                  f'подпись поста несёт «{SIGN}» и chka.am')
+        else:
+            print(f'голос: зелёный — {voice_path(Path(mp4).stem).name} (темп 1,000, паузы не резаны, повторов нет; тот же mp4)')
+        if re.match(r'g-r(\d+)$', Path(mp4).stem) and int(Path(mp4).stem[3:]) >= 11 and not silent_mp4(mp4):
             print('произношение: зелёное — цифры и аббревиатуры в голосе записаны словами, озвучка совпадает со словарём')
             for w in pron_errors(Path(mp4).stem)[1]:
                 print(f'  · {w}')
@@ -1298,7 +1406,8 @@ def main(argv):
                 for b in bad:
                     print(f'  ✗ {b}', file=sys.stderr)
                 return 7
-            print(f'голос: зелёный — темп ×{rep.get("tempo")}, сдвиг кусков ≤ {rep.get("drift_max")} с, '
+            print('голос: нет — загадка без голоса, голоса в сборке нет' if silent(S) else
+                  f'голос: зелёный — темп ×{rep.get("tempo")}, сдвиг кусков ≤ {rep.get("drift_max")} с, '
                   f'найден на {rep.get("found_share")} кусков, повторов нет')
     if rc == 0 and scene and not any(a in argv for a in NO_VIDEO):
         mb = cleanup_build(S.get('name') or Path(scene).stem)

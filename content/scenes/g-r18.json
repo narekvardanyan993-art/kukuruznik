@@ -1,0 +1,461 @@
+{
+ "name": "g-r18",
+ "meta": {
+  "release": "r18",
+  "format": "06",
+  "hook_type": "знаешь, что стояло?",
+  "hook_text": "Գիտե՞ս՝ ինչ էր կանգնած այստեղ",
+  "type": "загадка без голоса: вопрос над «тогда | сейчас» → 3 подсказки → «пиши в комментариях, ответ — на chka.am» + знак Չկա и chka.am; ответ (Никольский собор) НЕ показывается и не называется",
+  "cover_src": "repo:work/today-places/shaumyan-square/02_shahumyan_square_overview_2018.jpg",
+  "opening": "split",
+  "kinds": {
+   "repo:work/today-places/shaumyan-square/02_shahumyan_square_overview_2018.jpg": "today",
+   "repo:content/out/zagadka-01-archive-1923.jpg": "archive",
+   "repo:content/out/zagadka-01-archive-1920.jpg": "archive",
+   "repo:content/out/zagadka-01-archive-1928.jpg": "archive",
+   "repo:content/out/zagadka-01-archive-dome.jpg": "archive",
+   "repo:content/out/zagadka-01-archive-1931.jpg": "archive",
+   "repo:content/brand/avatar-1080.png": "prop"
+  }
+ },
+ "engine": "remotion",
+ "template": "v3d",
+ "voice": "none",
+ "build": "PATH=$PWD/_bin:$PATH python3 tools/build_video.py content/scenes/g-r18.json (закон: режим без голоса — строка r18 календаря «без голоса», формат 06)",
+ "title": "r18 — загадка без голоса: «Что стояло здесь?» — пл. Шаумяна тогда (1920) | сейчас (2018) → 3 подсказки → пиши в комментариях, ответ — на chka.am. Сценарий — content/scripts/zagadka-01.md.",
+ "format": "06 загадка (без ответа, без голоса)",
+ "hook": "Գիտե՞ս՝ ինչ էր կանգնած այստեղ",
+ "fps": 60,
+ "size": [
+  1080,
+  1920
+ ],
+ "zone": "tiktok-2026",
+ "seed": 29,
+ "dur": 13.2,
+ "source": "Сегодня: площадь Шаумяна, 2018 — Tiia Monto, Wikimedia Commons, CC BY-SA 3.0 (work/today-places/shaumyan-square/02_shahumyan_square_overview_2018.jpg; не перерисовано). Архив (пул work/archive-pool/surb-nikolay.md, PD; полоса pastvu срезана → content/out/zagadka-01-archive-*.jpg): Соборная площадь с арбой, 1920–1921 (PastVu 433205); зимняя улица у площади, 1928 (PastVu 434413); караван верблюдов на рынке Гантар у Соборной площади, 1923 (PastVu 1391003); купола — вырезка из открытки фот. Г. Тарвердяна, 1900–1906 (PastVu 1370700; надписи открытки не попали); площадь сразу после разборки собора, 1931 (PastVu 1358521). Знак музея — content/brand/avatar-1080.png. Голоса нет (решение Нарека 28.11 23:07: ролики без голоса тоже можно). Музыка: content/music/lenin-pulse-116.mp3 (Eleven Music, каталог; music_pick: формат 06 tense/pulse). Звуки: content/sfx/ (SOURCES.md).",
+ "bg": {
+  "paper": "repo:engine/paper/old-paper-1.webp",
+  "grid": 60
+ },
+ "fonts": [
+  {
+   "file": "repo:engine/fonts/NotoSerif-latin.woff2",
+   "range": "U+0000-00FF, U+0131, U+0152-0153, U+2000-206F, U+2190-21FF"
+  },
+  {
+   "file": "repo:engine/fonts/NotoSerifArmenian-armenian.woff2",
+   "range": "U+0530-058F, U+FB13-FB17"
+  }
+ ],
+ "brand": {
+  "accent": "#A3262E"
+ },
+ "soft": {
+  "lowpass": 4500
+ },
+ "music": {
+  "file": "repo:content/music/lenin-pulse-116.mp3",
+  "db": -9,
+  "fade_in": 0.6,
+  "fade_out": 1.8,
+  "duck_threshold": 0.05,
+  "duck_ratio": 2,
+  "offset": 0,
+  "bpm": 116,
+  "beats": "content/music/lenin-pulse-116.mp3.beats.json"
+ },
+ "story": {
+  "message": "Загадка: что стояло на месте памятника Шаумяну — напиши в комментариях, ответ — на chka.am.",
+  "path": "вопрос над «тогда 1920 | сейчас» площади Шаумяна → подсказка 1: 100 лет назад (жизнь у площади в 1920-х) → подсказка 2: купол (размыт) → подсказка 3: 1931 (площадь уже пустая) → пиши в комментариях, ответ — на chka.am + знак Չկա и chka.am",
+  "stranger": {
+   "1": "Вопрос: что раньше стояло здесь, на площади Шаумяна?",
+   "3": "Это загадка — сейчас дадут подсказки.",
+   "10": "Подсказки: 100 лет назад, какой-то купол, 1931 — угадать и написать в комментариях; ответ — на chka.am."
+  },
+  "steps": [
+   {
+    "id": "hook",
+    "thought": "Знаешь, что стояло здесь? (площадь Шаумяна тогда, 1920 | сегодня)",
+    "caption": "*Գիտե՞ս*՝ ինչ էր կանգնած այստեղ",
+    "caption_ru": "Знаешь, что стояло здесь?",
+    "vo": "Գիտե՞ս՝ ինչ էր կանգնած այստեղ։",
+    "vo_ru": "Знаешь, что стояло здесь? (не озвучивается)",
+    "at": 0.0,
+    "dur": 2.4
+   },
+   {
+    "id": "hint1",
+    "thought": "Подсказка 1: это было 100 лет назад.",
+    "caption": "Հուշում 1՝ *100 տարի* առաջ",
+    "caption_ru": "Подсказка 1: 100 лет назад",
+    "vo": "Հուշում 1՝ 100 տարի առաջ։",
+    "vo_ru": "Подсказка 1: 100 лет назад (не озвучивается)",
+    "at": 2.4,
+    "dur": 3.0
+   },
+   {
+    "id": "hint2",
+    "thought": "Подсказка 2: купол (размыт, кусок).",
+    "caption": "Հուշում 2՝ այստեղ *գմբեթ* կար",
+    "caption_ru": "Подсказка 2: здесь был купол",
+    "vo": "Հուշում 2՝ այստեղ գմբեթ կար։",
+    "vo_ru": "Подсказка 2: здесь был купол (не озвучивается)",
+    "at": 5.4,
+    "dur": 2.6
+   },
+   {
+    "id": "hint3",
+    "thought": "Подсказка 3: 1931 — площадь уже другая.",
+    "caption": "Հուշում 3՝ հրապարակը *1931*-ին",
+    "caption_ru": "Подсказка 3: площадь в 1931-м",
+    "vo": "Հուշում 3՝ հրապարակը 1931-ին։",
+    "vo_ru": "Подсказка 3: площадь в 1931-м (не озвучивается)",
+    "at": 8.0,
+    "dur": 2.6
+   },
+   {
+    "id": "ask",
+    "thought": "Напиши в комментариях — ответ на chka.am (знак Չկա).",
+    "caption": "Գրիր մեկնաբանություններում 👇 Պատասխանը՝ chka.am",
+    "caption_ru": "Напиши в комментариях 👇 Ответ — chka.am",
+    "vo": "Գրիր մեկնաբանություններում՝ պատասխանը՝ chka.am։",
+    "vo_ru": "Напиши в комментариях — ответ на chka.am (не озвучивается)",
+    "at": 10.6,
+    "dur": 2.6
+   }
+  ]
+ },
+ "plans": [
+  {
+   "key": "split",
+   "word": "Գիտե՞ս",
+   "why": "части: тогда и сейчас — та же площадь в 1920-м (толпа, пусто за ней) и сегодня с памятником: что было между?",
+   "src": "repo:content/out/zagadka-01-archive-1920.jpg",
+   "src2": "repo:work/today-places/shaumyan-square/02_shahumyan_square_overview_2018.jpg",
+   "box": [
+    165,
+    600,
+    915,
+    1500
+   ],
+   "gap": 60,
+   "cut_y": 0.5,
+   "split_at": 0.15,
+   "labels": [
+    "1920",
+    "Այսօր"
+   ],
+   "cam": [
+    [
+     0,
+     0.5,
+     0.5,
+     1
+    ],
+    [
+     2.4,
+     0.5,
+     0.46,
+     1.12,
+     "lin"
+    ]
+   ],
+   "cam2": [
+    [
+     0,
+     0.5,
+     0.55,
+     1
+    ],
+    [
+     2.4,
+     0.5,
+     0.5,
+     1.12,
+     "lin"
+    ]
+   ],
+   "text": "*Գիտե՞ս*՝ ինչ էր կանգնած այստեղ",
+   "tpos": [
+    123,
+    285,
+    957,
+    465
+   ],
+   "dur": 2.4,
+   "sfx": [
+    {
+     "at": 0,
+     "role": "in",
+     "type": "paper_card",
+     "what": "появление плана",
+     "gain": -26
+    },
+    {
+     "at": 0.15,
+     "role": "move",
+     "type": "paper_slide",
+     "what": "части разъезжаются",
+     "gain": -26
+    },
+    {
+     "at": 0.87,
+     "role": "inner",
+     "type": "tick_1",
+     "what": "подписи частей",
+     "gain": -26
+    },
+    {
+     "at": 1.6,
+     "role": "inner",
+     "type": "tick_2",
+     "what": "камера наезжает — вопрос висит",
+     "gain": -28
+    }
+   ]
+  },
+  {
+   "key": "stack",
+   "word": "տարի",
+   "why": "событие: три снимка жизни у этой площади в 1920-х — арба, зима, караван: так здесь было 100 лет назад",
+   "srcs": [
+    {
+     "file": "repo:content/out/zagadka-01-archive-1920.jpg",
+     "look": {
+      "sepia": 0.35
+     }
+    },
+    {
+     "file": "repo:content/out/zagadka-01-archive-1928.jpg",
+     "look": {
+      "sepia": 0.35
+     }
+    },
+    {
+     "file": "repo:content/out/zagadka-01-archive-1923.jpg",
+     "look": {
+      "sepia": 0.35
+     }
+    }
+   ],
+   "box": [
+    165,
+    600,
+    915,
+    1560
+   ],
+   "boxes": [
+    [
+     165,
+     620,
+     915,
+     1180
+    ],
+    [
+     175,
+     960,
+     905,
+     1560
+    ],
+    [
+     185,
+     760,
+     915,
+     1290
+    ]
+   ],
+   "times": [
+    0,
+    0.5,
+    1.0
+   ],
+   "text": "Հուշում 1՝ *100 տարի* առաջ",
+   "tpos": [
+    123,
+    415,
+    957,
+    580
+   ],
+   "dur": 3,
+   "sfx": [
+    {
+     "at": 0,
+     "role": "in",
+     "type": "pop_drop-2",
+     "what": "появление плана",
+     "gain": -26
+    },
+    {
+     "at": 0.5,
+     "role": "in",
+     "type": "paper_card",
+     "what": "карточка 2",
+     "gain": -26
+    },
+    {
+     "at": 1.0,
+     "role": "in",
+     "type": "pop_drop-2",
+     "what": "карточка 3",
+     "gain": -26
+    },
+    {
+     "at": 1.95,
+     "role": "inner",
+     "type": "tick_1",
+     "what": "стопка легла — 100 лет назад",
+     "gain": -28
+    }
+   ]
+  },
+  {
+   "key": "iris",
+   "word": "գմբեթ",
+   "why": "вопрос: из размытого круга проступает только купол — чей он?",
+   "src": {
+    "file": "repo:content/out/zagadka-01-archive-dome.jpg",
+    "look": {
+     "sepia": 0.45,
+     "blur": 3
+    }
+   },
+   "box": [
+    190,
+    560,
+    890,
+    1500
+   ],
+   "iris_at": [
+    540,
+    1000
+   ],
+   "cam": [
+    [
+     0,
+     0.5,
+     0.5,
+     1.0
+    ],
+    [
+     2.6,
+     0.5,
+     0.42,
+     1.19
+    ]
+   ],
+   "chip": "?",
+   "chip_at": 1.5,
+   "text": "Հուշում 2՝ այստեղ *գմբեթ* կար",
+   "tpos": [
+    123,
+    285,
+    957,
+    465
+   ],
+   "dur": 2.6,
+   "prop": {
+    "icon": "bulb",
+    "word": "գմբեթ"
+   }
+  },
+  {
+   "key": "loupe",
+   "word": "1931",
+   "why": "место: площадь в 1931-м — лупа ходит по пустому месту, где что-то было",
+   "src": {
+    "file": "repo:content/out/zagadka-01-archive-1931.jpg",
+    "look": {
+     "sepia": 0.55
+    }
+   },
+   "box": [
+    170,
+    600,
+    910,
+    1400
+   ],
+   "point": [
+    0.42,
+    0.42
+   ],
+   "mag": 1.7,
+   "loupe_at": 0.5,
+   "cam": [
+    [
+     0,
+     0.5,
+     0.5,
+     1
+    ],
+    [
+     2.6,
+     0.5,
+     0.45,
+     1.1,
+     "lin"
+    ]
+   ],
+   "text": "Հուշում 3՝ հրապարակը *1931*-ին",
+   "tpos": [
+    123,
+    415,
+    957,
+    580
+   ],
+   "dur": 2.6,
+   "chip": "1931",
+   "chip_at": 1.6,
+   "prop": {
+    "icon": "calendar",
+    "word": "1931-ին"
+   }
+  },
+  {
+   "key": "gather",
+   "word": "Գրիր",
+   "why": "слово: призыв ответить в комментариях — ответ ждёт на сайте chka.am",
+   "text": "Գրիր *մեկնաբանություններում* 👇 Պատասխանը՝ chka.am",
+   "tpos": [
+    123,
+    470,
+    957,
+    800
+   ],
+   "lane": false,
+   "logo": "repo:content/brand/avatar-1080.png",
+   "logo_box": [
+    390,
+    880,
+    690,
+    1180
+   ],
+   "logo_at": 1.1,
+   "dur": 2.6,
+   "chip": "👇",
+   "chip_at": 1.8
+  }
+ ],
+ "parts": [
+  {
+   "from_plan": 1,
+   "family": "fill",
+   "motif": "marks"
+  },
+  {
+   "from_plan": 2,
+   "family": "paper",
+   "motif": "signs"
+  },
+  {
+   "from_plan": 3,
+   "family": "blur",
+   "motif": "lines"
+  },
+  {
+   "from_plan": 5,
+   "family": "fill",
+   "motif": "marks"
+  }
+ ]
+}

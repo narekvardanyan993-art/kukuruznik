@@ -783,6 +783,7 @@ const wav = path.join(OUT, `${name}-sfx.wav`);
 const MUSIC_SEP = V3D && !!S.music && VOICE.has;
 const MUS = S.music ? (typeof S.music === 'string' ? { file: S.music } : S.music) : null;
 const withFile = ev.filter((e) => e.file);
+let musSoloWav = null;   // музыка отдельно для замера R25, когда голоса нет (при голосе — musWav ниже)
 if (withFile.length) {
   const args = ['-y', '-v', 'error', '-f', 'lavfi', '-t', String(dur), '-i', 'anullsrc=r=48000:cl=stereo'];
   const fl = [];
@@ -810,11 +811,15 @@ if (withFile.length) {
     const M = typeof S.music === 'string' ? { file: S.music } : S.music;
     const O = M.offset ?? 0, FI = M.fade_in ?? 1, FO = M.fade_out ?? 2;
     args.push('-i', resolveSrc(M.file));
-    fl.push(`[${withFile.length + 1}:a]aresample=48000,aformat=channel_layouts=stereo,atrim=${O}:${O + dur},asetpts=PTS-STARTPTS,afade=t=in:st=0:d=${FI},afade=t=out:st=${Math.max(0, dur - FO)}:d=${FO},volume=${M.db ?? -8}dB[mus]`);
+    // v3d без голоса (загадка, 07.12): та же музыка ещё и отдельной дорожкой — для замера R25 (раньше замера не было → «музыки нет»)
+    const MEAS = V3D && !VOICE.has;
+    fl.push(`[${withFile.length + 1}:a]aresample=48000,aformat=channel_layouts=stereo,atrim=${O}:${O + dur},asetpts=PTS-STARTPTS,${MEAS ? `apad=whole_dur=${dur},atrim=0:${dur},` : ''}afade=t=in:st=0:d=${FI},afade=t=out:st=${Math.max(0, dur - FO)}:d=${FO},volume=${M.db ?? -8}dB${MEAS ? ',asplit=2[mus][mmeas]' : '[mus]'}`);
     mixIn += '[mus]'; nIn++;
+    if (MEAS) musSoloWav = path.join(HERE, '.props', `${name}-musstem.wav`);
   }
   fl.push(`[0:a]${mixIn}amix=inputs=${nIn}:normalize=0:duration=first,alimiter=limit=0.7[out]`);
-  run('ffmpeg', [...args, '-filter_complex', fl.join(';'), '-map', '[out]', '-c:a', 'pcm_s16le', wav]);
+  run('ffmpeg', [...args, '-filter_complex', fl.join(';'), '-map', '[out]', '-c:a', 'pcm_s16le', wav,
+    ...(musSoloWav ? ['-map', '[mmeas]', '-t', String(dur), '-c:a', 'pcm_s16le', musSoloWav] : [])]);
   log(`звуки: ${withFile.length} из ${ev.length} событий${S.music ? ' + музыка' : ''} → ${path.relative(REPO, wav)}`);
 } else {
   log(`звуков нет (content/sfx/ пуст) — ролик без звука, разметка в ${path.relative(REPO, evFile)}`);
@@ -895,7 +900,9 @@ if (V3D) {
     return [...err.matchAll(/t:\s*([\d.]+)\s+TARGET.*?S:\s*(-?[\d.]+|-inf)/g)].map((m) => [+m[1], m[2] === '-inf' ? -120 : +m[2]]);
   };
   const g = loudRep?.gain ?? 0;
-  musicRep = musWav && fs.existsSync(musWav)
+  if (!musWav && musSoloWav && fs.existsSync(musSoloWav)) {   // без голоса: голоса нет — V пустой (R25 «музыка не громче голоса» не о чем)
+    musicRep = { has: true, file: MUS.file, db: MUS.db ?? -8, gain: g, dur, fi: MUS.fade_in ?? 1, fo: MUS.fade_out ?? 2, S: shortTerm(musSoloWav, g), V: [], voice: 'none' };
+  } else musicRep = musWav && fs.existsSync(musWav)
     ? { has: true, file: MUS.file, db: MUS.db ?? -14, gain: g, dur, fi: MUS.fade_in ?? 1, fo: MUS.fade_out ?? 2, S: shortTerm(musWav, g), V: shortTerm(voMeasWav, g + (S.vo?.db ?? 0)) }
     : { has: false, dur };
   if (musicRep.has) {

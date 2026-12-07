@@ -38,9 +38,9 @@ def setup(past=PAST):
     return cal, st
 
 
-def scene(name):
-    """Сцена из git (не из рабочей копии: g-r* правит «G», тест от его работы не зависит)."""
-    r = subprocess.run(['git', 'show', f'HEAD:content/scenes/{name}.json'], cwd=ROOT, capture_output=True, text=True, check=True)
+def scene(name, rev='HEAD'):
+    """Сцена из git (не из рабочей копии: g-r* правит «G», тест от его работы не зависит); rev — версия сцены."""
+    r = subprocess.run(['git', 'show', f'{rev}:content/scenes/{name}.json'], cwd=ROOT, capture_output=True, text=True, check=True)
     return json.loads(r.stdout)
 
 
@@ -675,7 +675,7 @@ def _past_scene(name, opening=None, plans=None):
 def t_r9_now_fails():
     """Нынешний r9 (плашка + рисунок в рамке, один дед в 4 планах, 63 % рисунков, архива нет) — красный по каждому из правил 7–9."""
     setup()
-    S = scene('g-r9')
+    S = scene('g-r9', '8463fd8')   # r9 до переделки 01.12 (eda709f: r9 пересобран по правилам 7–9 — в HEAD он уже зелёный)
     e = bv.law_opening(S, []) + bv.law_pictures(S)
     has(e, 'meta.opening')
     has(e, 'один файл tests/surb-nikolay/frames/nikolay_d.webp в 4 планах')
@@ -767,6 +767,88 @@ def t_cleanup_build():
     finally:
         bv.PROPS, bv.OUT, bv.VID_CACHE, bv.MIN_FREE_GB = old
         shutil.rmtree(d, ignore_errors=True)
+
+
+RIDDLE = 'Գիտե՞ս՝ ինչ էր կանգնած այստեղ'
+
+
+def _silent_setup(mark='ЗАГАДКА без голоса'):
+    cal, st = setup()
+    cal.write_text(CAL + f'| r30 | 10.12 | Никольский — {mark} | 06 загадка | знаешь, что стояло? | {RIDDLE} |\n', encoding='utf-8')
+
+
+def _silent_scene():
+    """Загадка без голоса (07.12, r18): r6 в форме загадки — "voice": "none", без блока vo, финал — знак Չկա + chka.am."""
+    S = r6_scene()
+    S.update(name='g-r30', voice='none')
+    S.pop('vo')
+    S['meta'].update(release='r30', format='06', hook_type='знаешь, что стояло?', hook_text=RIDDLE)
+    for s in S['story']['steps']:
+        s.pop('vo_say', None); s['vo'] = ''
+    S['plans'][0]['text'] = '*Գիտե՞ս*՝ ինչ էր կանգնած այստեղ'
+    S['plans'][-2] = {'key': 'slam', 'dur': 1.6, 'text': 'Հուշում՝ *1931*'}
+    S['plans'][-1] = {'key': 'gather', 'dur': 2.0, 'text': 'Պատասխանը՝ վաղը *chka.am*', 'logo': 'repo:content/brand/avatar-1080.png'}
+    return S
+
+
+def t_silent_riddle():
+    """07.12: "voice": "none" — законно только у загадки 06 со словами «без голоса» в строке календаря; финал — знак + chka.am."""
+    _silent_setup()
+    assert bv.gate(_silent_scene()) == [], bv.gate(_silent_scene())
+    S = _silent_scene(); S.pop('voice')                       # без режима — прежний закон: девиз голосом и экран chka.am
+    has(bv.gate(S), 'девиза «Չկա, բայց կա» нет'); has(bv.gate(S), 'не звучит в первые')
+    S = _silent_scene(); S['plans'][-1]['text'] = 'Պատասխանը՝ *վաղը*'
+    has(bv.gate(S), 'без chka.am')
+    S = _silent_scene(); S['plans'][-1].pop('logo')
+    has(bv.gate(S), 'нет знака «Չկա»')
+    S = _silent_scene(); S['plans'][-1]['logo'] = 'repo:work/lenin/ref/a1.jpg'
+    has(bv.gate(S), 'нет знака «Չկա»')
+    S = _silent_scene(); S['plans'][-1]['text'] = '*Չկա* · chka.am'; S['plans'][-1].pop('logo')
+    assert bv.gate(S) == [], bv.gate(S)
+    S = _silent_scene(); S['plans'][-1]['dur'] = 0.8
+    has(bv.gate(S), 'меньше 1 с')
+    S = _silent_scene(); S['plans'].append({'key': 'push', 'dur': 5.0, 'src': 'repo:work/lenin/ref/a2.jpg', 'text': 'Այսօր'})
+    S['plans'][-1], S['plans'][-2] = S['plans'][-2], S['plans'][-1]
+    S['plans'].append({'key': 'slam', 'dur': 1.2, 'text': 'Այսօր'})
+    has(bv.gate(S), 'без chka.am')
+    S = _silent_scene(); S['vo'] = {'at': 0.05}
+    has(bv.gate(S), 'блок "vo"')
+    S = _silent_scene(); S['meta']['format'] = '02'
+    has(bv.gate(S), 'только загадку')
+    _silent_setup('загадка')                                  # строка календаря не разрешила «без голоса»
+    has(bv.gate(_silent_scene()), 'нет слов «без голоса»')
+    _silent_setup()
+    S = _silent_scene(); S['plans'][0]['text'] = 'Այսօր'
+    has(bv.gate(S), 'не виден в первые')                       # «виден» — как у всех
+
+
+def t_silent_voice_and_publish():
+    """Без голоса: -voice.json "none" зелёный только без голоса в сборке; publish-check требует «Չկա» и chka.am в подписи поста."""
+    d = TMP / 'silent'; d.mkdir(exist_ok=True)
+    mp4 = d / 'g-r30.mp4'; mp4.write_bytes(b'mp4-1')
+    old_out = bv.OUT
+    bv.OUT = d
+    try:
+        S = _silent_scene()
+        has(bv.voice_check(S, 'g-r30', mp4)[0], 'не записала')
+        (d / 'g-r30-vo.json').write_text(json.dumps({'voice': ['content/vo/x.mp3']}), encoding='utf-8')
+        has(bv.voice_check(S, 'g-r30', mp4)[0], 'стоял голос')
+        (d / 'g-r30-vo.json').write_text(json.dumps({'voice': None}), encoding='utf-8')
+        err, rep = bv.voice_check(S, 'g-r30', mp4)
+        assert err == [] and rep['voice'] == 'none', err
+        assert bv.voice_publish_errors(mp4) == [] and bv.silent_mp4(mp4)
+        assert bv.pron_publish_errors(mp4) == []
+        has(bv.caption_publish_errors(mp4), 'нет подписи поста')
+        (d / 'g-r30-caption.txt').write_text('Գիտե՞ս՝ ինչ էր կանգնած այստեղ', encoding='utf-8')
+        e = bv.caption_publish_errors(mp4); has(e, 'нет «Չկա»'); has(e, 'нет «chka.am»')
+        (d / 'g-r30-caption.txt').write_text('Գիտե՞ս… Պատասխանը՝ վաղը։ Չկա, բայց կա՝ chka.am', encoding='utf-8')
+        assert bv.caption_publish_errors(mp4) == []
+        mp4.write_bytes(b'mp4-2')
+        has(bv.voice_publish_errors(mp4), 'от другой сборки')
+        (d / 'g-r98-voice.json').write_text(json.dumps({'verdict': 'green', 'sha1': 'x', 'errors': []}), encoding='utf-8')
+        assert bv.caption_publish_errors(d / 'g-r98.mp4') == []   # ролик с голосом — подпись не проверяется этим правилом
+    finally:
+        bv.OUT = old_out
 
 
 if __name__ == '__main__':
