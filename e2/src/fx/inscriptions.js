@@ -38,14 +38,15 @@ E2.Sale = (function () {
     go: { hy: 'Թողնել մակագրություն', ru: 'Оставить надпись', en: 'Leave an inscription' },
     left: { hy: 'մնացել է {n}-ը {t}-ից', ru: 'осталось {n} из {t}', en: '{n} of {t} left' }
   };
-  var PEN = '<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M5.4 25.6 Q9.6 21.2 13.8 16.9"/><path d="M12.2 15.3 L19.6 7.8 Q21.4 6.2 23.4 7.4 Q25.2 9.1 23.8 11 L16.4 18.6 Z"/><path d="M6.2 28.2 Q15.8 27.6 26.6 28.3"/></svg>';
+  // значок пера — из общего набора интерфейса (core/ui.js E2.ICON, меню «Камера» e2.0.66)
+  function PEN() { return E2.ICON ? E2.ICON('pen') : ''; }
   var S = null, sec = null, a = null;
   function fill() {   // подписи — на языке страницы (зритель мог сменить язык в меню)
     if (!a || !S) return;
     var l = E2.lang();
     // e2.0.20: компактная бирка как кнопка B на главной (без счётчика на самой бирке — он в подсказке title/aria)
     var left = (T.left[l] || T.left.en).replace('{n}', S.left).replace('{t}', S.total);
-    a.innerHTML = PEN + '<span>' + (T.go[l] || T.go.en) + '</span>';
+    a.innerHTML = PEN() + '<span>' + (T.go[l] || T.go.en) + '</span>';
     a.title = left; a.setAttribute('aria-label', (T.go[l] || T.go.en) + ' · ' + left);
   }
   return {
