@@ -1,7 +1,7 @@
-/* chka.am — движок e2 e2.0.67. СОБРАННЫЙ ФАЙЛ: не править. Исходники — e2/src/, сборка — tools/build_engine.py. */
+/* chka.am — движок e2 e2.0.68. СОБРАННЫЙ ФАЙЛ: не править. Исходники — e2/src/, сборка — tools/build_engine.py. */
 (function () {
 'use strict';
-var E2 = { version: 'e2.0.67', fx: [], effect: function (e) { E2.fx.push(e); return e; } };
+var E2 = { version: 'e2.0.68', fx: [], effect: function (e) { E2.fx.push(e); return e; } };
 window.E2 = E2;
 
 // ===== core/util.js =====
@@ -729,7 +729,9 @@ E2.UI = {
       wxN_overcast: { hy: 'Ամպամած', ru: 'Пасмурно', en: 'Overcast' }, wxN_rain: { hy: 'Անձրև', ru: 'Дождь', en: 'Rain' },
       wxN_snow: { hy: 'Ձյուն է գալիս', ru: 'Снегопад', en: 'Snowfall' }, wxN_rainbow: { hy: 'Ծիածան', ru: 'Радуга', en: 'Rainbow' },
       langHy: { hy: 'Հայերեն', ru: 'Армянский', en: 'Armenian' }, langRu: { hy: 'Ռուսերեն', ru: 'Русский', en: 'Russian' }, langEn: { hy: 'Անգլերեն', ru: 'Английский', en: 'English' },
-      historyShort: { hy: 'Պատմությունը', ru: 'История здания', en: 'History' }   // e2.0.67: подписи при касании (меню без слов); hy — вычитать
+      historyShort: { hy: 'Պատմությունը', ru: 'История здания', en: 'History' },   // e2.0.67: подписи при касании (меню без слов); hy — вычитать
+      // e2.0.68: заголовки групп меню «Стекло»; hy — вычитать
+      weather: { hy: 'Եղանակ', ru: 'Погода', en: 'Weather' }, view: { hy: 'Տեսք', ru: 'Вид', en: 'View' }, langText: { hy: 'Լեզու և տառեր', ru: 'Язык и текст', en: 'Language and text' }
     };
     function lg() { return E2.lang(); }
     function tx(k) { return TX[k][lg()] || TX[k].en; }
@@ -758,7 +760,7 @@ E2.UI = {
     // ряды меню проявляются следом за бумагой — от кнопки вверх: --r = номер ряда снизу (page.html, mfRow)
     function rowsIdx() {
       var rows = Array.prototype.filter.call(panel.querySelectorAll('.panel-scroll > .mf-row'), function (r) { return !r.hidden; });
-      rows.forEach(function (r, i) { r.style.setProperty('--r', rows.length - 1 - i); });
+      rows.forEach(function (r, i) { r.style.setProperty('--r', rows.length - 1 - i); r.style.setProperty('--rt', i); });   // --rt — номер сверху («Стекло»: свет сверху вниз)
     }
     // выбранное в дорожке «одно из» — общая плашка (.seg-ind) переезжает пружиной к нажатой кнопке (transform, page.html): --n кнопок, --k выбранная
     function segSync() {
@@ -1158,6 +1160,7 @@ E2.UI = {
       if (E2.Orig && E2.Orig.relang) E2.Orig.relang();
       if (plateFr >= 0) { tag.textContent = tagText(plateFr); $('plateT').textContent = meta(); $('plateC').textContent = cap(plateFr); plate.querySelector('span').style.display = cap(plateFr) ? '' : 'none'; }
       wordNow = ''; wxNameNow = ''; showWxName(); lastNightBtn = null; skyNight();
+      if (typeof luScroll === 'function') luScroll();   // длина списка на новом языке — край прокрутки заново
     }
     each('[data-lang]', function (b) {
       b.addEventListener('click', function () {
@@ -1220,7 +1223,7 @@ E2.UI = {
       if (st === 'all' && !thumbsSet) fillThumbs();
       var cardHidden = !cardBtn || cardBtn.hidden, acts = $('pnActs');
       if (fsHidden !== $('pnActs').querySelector('.act-fs').hidden) $('pnActs').querySelector('.act-fs').hidden = fsHidden;
-      acts.hidden = fsHidden && cardHidden;
+      acts.hidden = fsHidden && cardHidden; if ($('mfViewG').hidden !== acts.hidden) $('mfViewG').hidden = acts.hidden;   // группа «Вид» без кнопок — без заголовка
       E2.Clock.after(100, tick);
     }
     tag.addEventListener('click', function () { if (plateFr < 0) return; tag.classList.remove('on'); showPlate(E2.Stage.frame()); });
@@ -1272,8 +1275,23 @@ E2.UI = {
       }
     }
     $('aboutTgl').addEventListener('click', function () { aboutOpen(!aboutSec.classList.contains('open')); });
+    // ---------- меню «Стекло» (e2.0.68): прокрутка внутри панели ----------
+    // #panel[data-sc] = top | mid | end | none — край, за которым есть ещё, мягко гаснет (page.html, маска).
+    // Замеры только по событию прокрутки и при смене языка/раскрытии «О здании» — касание «Меню» ничего не меряет (G12).
+    var scEl = panel.querySelector('.panel-scroll');
+    function luScroll() {
+      if (!scEl) return;
+      var st = scEl.scrollTop, max = scEl.scrollHeight - scEl.clientHeight;
+      var s = max < 2 ? 'none' : st < 2 ? 'top' : st > max - 2 ? 'end' : 'mid';
+      if (panel.getAttribute('data-sc') !== s) panel.setAttribute('data-sc', s);
+    }
+    if (scEl) {
+      scEl.addEventListener('scroll', luScroll, { passive: true });
+      $('aboutTgl').addEventListener('click', function () { E2.Clock.after(420, luScroll); });
+    }
     rowsIdx(); segSync(); panel.inert = true; panel.setAttribute('aria-hidden', 'true');
     applyLang();
+    E2.Clock.after(60, luScroll);
     E2.Clock.after(100, tick);
     window.__e2 = {
       version: cfg.engine.version,

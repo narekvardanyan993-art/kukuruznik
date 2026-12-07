@@ -42,7 +42,7 @@
   python3 tools/stanok.py interior tests/<slug>:4 … [--as-interior tests/<slug>:2] [--out report/interior]   # интерьер: день | полдень | ночь | (было) снег | снег | закат | меню (Chrome)
   python3 tools/stanok.py noon    tests/<slug>[:0,1,3] … [--out report/noon]   # полдень V4 (e2.0.48): «было | полдень | + дождь | + снег | закат» (Chrome)
   python3 tools/stanok.py panel   tests/<slug> [--e1url URL] [--out report/panel-weather] [--cpu 1]   # меню e2: снимки (и e1 по ссылке), погода, шторки ?sheet=A|B|C|0 по кадрам (Chrome)
-  python3 tools/stanok.py menus   tests/<slug> [--video 0] [--gates 0]   # меню e2 «Камера»: снимки 390/375 ru/hy, проверки, ролик open.mp4 + лист, G12/G7 → report/menu-final/
+  python3 tools/stanok.py menus   tests/<slug> [--video 0] [--gates 0]   # меню e2 «Стекло»: снимки 390/375 ru/hy, проверки, ролик open.mp4 + лист, G7/G20/G12 → report/menu-luch/final/
 
   python3 tools/stanok.py migrate tests/pogos-petros            # building.json (v1) → building.e2.json (format 2): эффекты e2, точки, надписи, открытка,
         продажа, данные страницы (meta, facts, live, card…); чего в e2 ещё нет — в notYet. Повторный прогон — те же байты (кроме source)
@@ -2714,17 +2714,18 @@ def cmd_hotspots(pos, opt, chrome):
 
 
 def cmd_menus(pos, opt, chrome):
-    """stanok.py menus tests/<slug> [--video 0] [--gates 0] [--g7 0] [--fps 60] [--out report/menu-final] — меню e2 «Камера» (e2.0.66, одно
-    меню по умолчанию; tools/stanok_menu.mjs): снимки iPhone 390×844 и 375×667, ru и hy — закрыто / открыто / «О здании» раскрыт / интерьер —
-    и проверки (все пункты, в экране, ≤ 62 % высоты, без обводок, кнопки ≥ 44×44, подписи не обрезаны, панель у правого края, бумага под панелью,
-    закрытая бумага — капля у края на высоте кнопки, интерьер — погода неактивна) → OUT/board.jpg; ролик открытия/закрытия OUT/open.mp4
-    (6,8 с, 60 к/с) и покадровый лист OUT/open-sheet.jpg; G12 и G7 (кадр 0) → OUT/gates.json."""
+    """stanok.py menus tests/<slug> [--video 0] [--gates 0] [--g7 0] [--g20 0] [--g12 0] [--g7frames all|0,1] [--fps 60] [--out report/menu-luch/final] —
+    меню e2 «Стекло» (e2.0.68, одно меню по умолчанию; tools/stanok_menu.mjs): снимки iPhone 390×844 и 375×667, ru и hy — закрыто / открыто /
+    касание / прокрутка / ночь / «О здании» / интерьер — и проверки (все пункты, в экране, ≤ 48 % высоты, без border/outline, ячейка у каждого
+    значка и выбранная светлее, разделители и заголовки групп, прокрутка до последней кнопки, кнопки ≥ 44×44, подписи не обрезаны, панель у правого
+    края, бумага под панелью, капля у края в закрытом виде, интерьер — погода неактивна) → OUT/board.jpg; ролик OUT/open.mp4 (7,2 с, 60 к/с) и
+    покадровый лист OUT/open-sheet.jpg; G7 (все кадры), G20, G12 → OUT/gates.json (G12 судить только на Маке)."""
     if not chrome:
         raise SystemExit('menus: нужен Chrome')
     global RUN_TIMEOUT_S
     RUN_TIMEOUT_S = int(opt.get('run-timeout', 3000))
     bdir = pos[0].rstrip('/')
-    out = Path(opt.get('out') or (ROOT / 'report' / 'menu-final'))
+    out = Path(opt.get('out') or (ROOT / 'report' / 'menu-luch' / 'final'))
     out.mkdir(parents=True, exist_ok=True)
     site = Path(tempfile.mkdtemp(prefix='stanok-menu-'))
     page = build(bdir, site, quiet=True)
@@ -2754,13 +2755,17 @@ def cmd_menus(pos, opt, chrome):
             print((r.stdout + r.stderr).strip()[-600:])
             code |= r.returncode
     if opt.get('gates', '1') != '0':
-        p12 = g12_run(site, page, chrome, out / 'g12')
-        m12 = json.loads((out / 'g12' / 'g12.json').read_text(encoding='utf-8')).get('m', {}) if (out / 'g12' / 'g12.json').is_file() else {}
-        p7 = g7_run(site, page, chrome, out / 'g7', frames=opt.get('g7frames', '0')) if opt.get('g7', '1') != '0' else []
-        gates = {'G12': p12, 'G12_open_ms': m12.get('panelOpenMs'), 'G12_close_ms': m12.get('panelCloseMs'), 'G7': p7}
-        print('G12 %s (открытие %s мс, закрытие %s мс) · G7 %s' % ('зелёный' if not p12 else 'КРАСНЫЙ: ' + '; '.join(p12), m12.get('panelOpenMs'), m12.get('panelCloseMs'),
-                                                              'зелёный' if not p7 else 'КРАСНЫЙ: ' + '; '.join(p7[:4])))
-        code |= 1 if (p12 or p7) else 0
+        g7f = opt.get('g7frames', 'all')
+        p7 = g7_run(site, page, chrome, out / 'g7', frames=None if g7f == 'all' else g7f) if opt.get('g7', '1') != '0' else []
+        p20 = g20_run(site, page, chrome, out / 'g20') if opt.get('g20', '1') != '0' else []
+        p12, m12 = [], {}
+        if opt.get('g12', '1') != '0':
+            p12 = g12_run(site, page, chrome, out / 'g12')
+            m12 = json.loads((out / 'g12' / 'g12.json').read_text(encoding='utf-8')).get('m', {}) if (out / 'g12' / 'g12.json').is_file() else {}
+        gates = {'G7': p7, 'G20': p20, 'G12': p12, 'G12_open_ms': m12.get('panelOpenMs'), 'G12_close_ms': m12.get('panelCloseMs')}
+        print('G7 %s · G20 %s · G12 %s (открытие %s мс, закрытие %s мс)' % ('зелёный' if not p7 else 'КРАСНЫЙ: ' + '; '.join(p7[:4]), 'зелёный' if not p20 else 'КРАСНЫЙ: ' + '; '.join(p20[:4]),
+                                                                     'зелёный' if not p12 else 'КРАСНЫЙ: ' + '; '.join(p12), m12.get('panelOpenMs'), m12.get('panelCloseMs')))
+        code |= 1 if (p12 or p7 or p20) else 0
         (out / 'gates.json').write_text(json.dumps(gates, ensure_ascii=False, indent=1), encoding='utf-8')
     shutil.rmtree(site, ignore_errors=True)
     return 1 if code else 0

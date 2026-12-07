@@ -15,6 +15,10 @@
 //   (#mfTip над значком, в экране, гаснет к ~1 с) и aria-label; стрелки кадров — по бокам на середине высоты, гаснут через 3 с, свайп по рисунку листает.
 // video: ролик 6,8 с по виртуальным часам (CSS-переходы на паузе и ставятся на время от рождения — ровно, сколько бы ни шёл снимок):
 //   0,7 с открыть · 1,9 «Закат» · 3,0 «Дождь» · 4,1 «О здании» · 5,4 закрыть · до 6,8 с. Кружок — место касания.
+// Меню «Стекло» (e2.0.68, по умолчанию; Нарек 07.12 выбрал L3 «Луча»): снимки OUT/<w>-<lang>-{closed,open,tip,scroll,night,about,interior}.png, сверх
+//   общих проверок: панель ≤ 48 % высоты экрана; у каждой группы — заголовок текстом над значками (виден, не обрезан); у каждого значка — своя
+//   стеклянная ячейка (фон или кромка тенью, не border) и выбранная светлее остальных; между группами — разделитель; список прокручивается внутри
+//   и докручивается до последней кнопки, край прокрутки отмечен. Ролик: открыть → прокрутка вниз и назад → касание «Закат» с подписью → закрыть, 7,2 с.
 // Код выхода 0 — проблем нет, 1 — есть.
 import puppeteer from 'puppeteer-core';
 import { guard } from './stanok_guard.mjs';
@@ -25,7 +29,7 @@ import path from 'path';
 const argv = process.argv.slice(2), opt = {};
 for (let i = 0; i < argv.length; i++) if (argv[i].startsWith('--')) { opt[argv[i].slice(2)] = argv[i + 1]; i++; }
 const site = path.resolve(opt.site || '.'), page_ = (opt.page || '').replace(/^\/+|\/+$/g, ''), out = path.resolve(opt.out), MODE = opt.mode || 'shots';
-const FPS = +(opt.fps || 60), T_OPEN = 700, T_CLOSE = 5400, T_END = 6800;
+const FPS = +(opt.fps || 60), T_OPEN = 600, T_CLOSE = 5900, T_END = 7200;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json', '.webp': 'image/webp', '.png': 'image/png', '.jpg': 'image/jpeg', '.mp4': 'video/mp4', '.webm': 'video/webm', '.woff2': 'font/woff2' };
 const srv = http.createServer((q, r) => {
@@ -122,14 +126,29 @@ async function audit(page, tag) {
     const skinOff = shape ? Math.max(...shape.map((v, i) => Math.abs(v - pr[i]))) : 99;
     const mb = R(q('#menuBtn')), sg = q('#stage'), st = { right: sg.offsetLeft + sg.offsetWidth };   // сцена при открытом меню отступает (transform) — край берём по раскладке
     // слов нет: видимый текст в меню — только коды языка, Aa, номера кадров, текст «О здании»; на кнопке «Меню» — ничего
-    const okText = (n) => n.parentElement.closest('#langSeg, #sizeSeg, .th-num, .tip-src, .mf-vh, #aboutText, [hidden]');
+    const okText = (n) => n.parentElement.closest('#langSeg, #sizeSeg, .th-num, .tip-src, .mf-vh, #aboutText, [hidden], .mf-h');   // .mf-h — заголовки групп «Стекла» (Нарек 07.12: заголовки текстом)
     const words = []; const tw = document.createTreeWalker(q('#panel'), NodeFilter.SHOW_TEXT);
     for (let n = tw.nextNode(); n; n = tw.nextNode()) { if (!n.textContent.trim() || okText(n)) continue; const r = n.parentElement.getBoundingClientRect(), cs = getComputedStyle(n.parentElement);
       if (r.width > 1 && r.height > 1 && cs.visibility !== 'hidden' && cs.display !== 'none') words.push(n.textContent.trim().slice(0, 16)); }
     const mbt = q('#menuBtn .pb-txt'); if (mbt && getComputedStyle(mbt).display !== 'none' && mbt.getBoundingClientRect().width > 1) words.push('кнопка меню: ' + mbt.textContent);
     const noTip = [...document.querySelectorAll('#panel [data-tip]')].filter(shown).filter((b) => !(b.getAttribute('aria-label') || '').trim()).map((b) => b.id || b.getAttribute('data-tip'));
+    // «Луч»: у каждой видимой группы — заголовок текстом над значками, виден и не обрезан
+    const heads = [...document.querySelectorAll('#panel .mf-g')].filter((g) => shown(g) && [...g.querySelectorAll('button, a')].some(shown)).map((g) => {
+      const h = g.querySelector('.mf-h'), ok = !!h && shown(h) && h.textContent.trim().length > 0, hr = h ? h.getBoundingClientRect() : null, c1 = [...g.querySelectorAll('button, a')].find(shown);
+      return { id: g.id, text: h ? h.textContent.trim() : '', ok, cut: !!h && h.scrollWidth > h.clientWidth + 1, above: !!hr && !!c1 && hr.bottom <= c1.getBoundingClientRect().top + 0.5 };
+    });
+    // «Стекло»: у каждого значка своя ячейка (фон или кромка тенью), выбранная — светлее; между группами — разделитель (Нарек 07.12 19:09: «где кто кончается»)
+    const lum = (c) => { const m = /rgba?\(([^)]+)\)/.exec(c || ''); if (!m) return null; const v = m[1].split(',').map(parseFloat); return { a: v.length > 3 ? v[3] : 1, l: (v[0] + v[1] + v[2]) / 3 }; };
+    const cellOf = (b) => { const c = getComputedStyle(b), bg = lum(c.backgroundColor); return (bg && bg.a > 0.04) || (c.boxShadow && c.boxShadow !== 'none'); };
+    const pcells = [...document.querySelectorAll('#panel .mf-b')].filter(shown);
+    const noCell = pcells.filter((b) => !cellOf(b) && !(b.closest('.seg') && b.classList.contains('on'))).map((b) => b.id || b.getAttribute('data-tod') || b.getAttribute('data-wx') || b.getAttribute('data-lang') || b.getAttribute('data-size') || '?');
+    const ind = q('#pnTod .seg-ind'), cell0 = q('#pnTod .mf-b:not(.on)');
+    const selA = ind ? (lum(getComputedStyle(ind).backgroundColor) || { a: 0 }).a : 0, cellA = cell0 ? (lum(getComputedStyle(cell0).backgroundColor) || { a: 0 }).a : 0;
+    const groups = [...document.querySelectorAll('#panel .mf-g')].filter((g) => shown(g));
+    const noLine = groups.slice(1).filter((g) => { const s = getComputedStyle(g, '::before'); return !(s.content && s.content !== 'none' && parseFloat(s.height) > 0); }).map((g) => g.id);
+    const sc = q('.panel-scroll');
     return { W, H, missing, out, words, noTip, share: (pr[3] - pr[1]) / H, top: pr[1], right: st.right - pr[2], edge, small, cut, skinOff, clip: cp, menuRight: st.right - mb[2], menuBottom: H - mb[3],
-      scrollW: document.documentElement.scrollWidth, aboutOpen: q('.p-about').classList.contains('open') };
+      scrollW: document.documentElement.scrollWidth, aboutOpen: q('.p-about').classList.contains('open'), heads, scrollH: sc.scrollHeight, clientH: sc.clientHeight, noCell, selA, cellA, noLine };
   });
   res.m[tag] = r;
   if (r.missing.length) bad(tag + ': нет пунктов: ' + r.missing.join(', '));
@@ -143,6 +162,13 @@ async function audit(page, tag) {
   if (r.right > 12.5) bad(tag + ': панель не у правого края (' + Math.round(r.right) + ' px)');
   if (r.menuRight > 16) bad(tag + ': кнопка меню не справа (' + Math.round(r.menuRight) + ' px от края)');
   if (r.skinOff > 1.5) bad(tag + ': бумага меню не совпадает с панелью (' + r.skinOff.toFixed(1) + ' px; ' + r.clip + ')');
+  if (r.share > 0.48) bad(tag + ': панель занимает ' + Math.round(r.share * 100) + ' % высоты экрана (нужно ≈ 45 %, не больше 48 %)');
+  const nh = r.heads.filter((h) => !h.ok || h.cut || !h.above);
+  if (!r.heads.length) bad(tag + ': в меню нет групп с заголовком');
+  else if (nh.length) bad(tag + ': у групп нет заголовка над значками или он обрезан: ' + nh.map((h) => h.id + (h.cut ? ' (обрезан «' + h.text + '»)' : '')).join(', '));
+  if (r.noCell.length) bad(tag + ': у значков нет своей ячейки: ' + r.noCell.slice(0, 6).join(', '));
+  if (!(r.selA > r.cellA + 0.2)) bad(tag + ': выбранная ячейка не светлее остальных (' + r.selA + ' против ' + r.cellA + ')');
+  if (r.noLine.length) bad(tag + ': между группами нет разделителя: ' + r.noLine.join(', '));
   return r;
 }
 // закрыто: бумага — невидимая капля у правого края на высоте кнопки (отсюда она и рождается)
@@ -160,35 +186,61 @@ async function closedShape(page, tag) {
 
 try {
   if (MODE === 'shots') {
+    const od = out; fs.mkdirSync(od, { recursive: true });
     for (const [w, view] of [['390', { width: 390, height: 844 }], ['375', { width: 375, height: 667 }]]) {
       for (const lang of ['ru', 'hy']) {
-        const tag = w + '-' + lang, page = await load(view, lang);
-        await page.screenshot({ path: path.join(out, tag + '-closed.png') });
+        const tag = w + '-' + lang, ftag = tag, page = await load(view, lang);
+        await page.screenshot({ path: path.join(od, ftag + '-closed.png') });
         await closedShape(page, tag);
         await openMenu(page);
         const a = await audit(page, tag);
         if (a.aboutOpen) bad(tag + ': «О здании» раскрыт сразу (нужно: свёрнут, раскрывается кнопкой)');
         if (w === '390' && a.share > 0.62) bad(tag + ': открытая панель занимает ' + Math.round(a.share * 100) + ' % высоты экрана (> 62 %)');
-        await page.screenshot({ path: path.join(out, tag + '-open.png') });
+        await page.screenshot({ path: path.join(od, ftag + '-open.png') });
         // подпись при касании: над значком, в экране, слово на языке страницы; гаснет к ~1 с
         const tip = await page.evaluate(() => {
           const b = document.querySelector('[data-tod=sunset]'); b.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch', isPrimary: true }));
           const t = document.getElementById('mfTip'), r = t.getBoundingClientRect(), br = b.getBoundingClientRect();
           return { on: t.classList.contains('on'), text: t.textContent, r: [r.left, r.top, r.right, r.bottom], above: r.bottom <= br.top + 0.5, W: innerWidth };
         });
-        await page.screenshot({ path: path.join(out, tag + '-tip.png') });
+        await settle(page, 1500);
+        await page.screenshot({ path: path.join(od, ftag + '-tip.png') });
         await page.evaluate(() => window.__e2.advance(1150));
         tip.after = await page.evaluate(() => document.getElementById('mfTip').classList.contains('on'));
         res.m[tag + ':tip'] = tip;
         if (!tip.on || !tip.text.trim()) bad(tag + ': касание значка не показало подпись');
         else if (!tip.above || tip.r[0] < 0 || tip.r[2] > tip.W) bad(tag + ': подпись не над значком или за краем экрана');
         if (tip.after) bad(tag + ': подпись не погасла за ~1 с');
+        {   // прокрутка внутри панели — до последней кнопки, край отмечен
+          const s0 = await page.evaluate(() => ({ sc: document.getElementById('panel').getAttribute('data-sc') }));
+          await page.evaluate(() => { const sc = document.querySelector('.panel-scroll'); sc.scrollTop = sc.scrollHeight; });
+          await sleep(150); await settle(page, 2000);
+          const s1 = await page.evaluate(() => {
+            const sc = document.querySelector('.panel-scroll'), r = sc.getBoundingClientRect(), b = document.getElementById('aboutTgl').getBoundingClientRect();
+            const hs = [...sc.querySelectorAll('.mf-h')].filter((h) => h.offsetParent !== null);
+            return { can: sc.scrollHeight > sc.clientHeight + 8, top: sc.scrollTop, last: b.bottom <= r.bottom + 0.5 && b.top >= r.top - 0.5, sc: document.getElementById('panel').getAttribute('data-sc'),
+              lastHead: hs.length ? hs[hs.length - 1].textContent : '' };
+          });
+          res.m[tag + ':scroll'] = { s0, s1 };
+          if (!s1.can) bad(tag + ': в панели нечего прокручивать (всё влезло — панель не компактная?)');
+          if (!s1.last) bad(tag + ': прокрутка не доводит до последней кнопки («О здании»)');
+          if (s0.sc !== 'top' || s1.sc !== 'end') bad(tag + ': край прокрутки не отмечен (было ' + s0.sc + ', стало ' + s1.sc + ')');
+          await page.screenshot({ path: path.join(od, ftag + '-scroll.png') });
+          await page.evaluate(() => { document.querySelector('.panel-scroll').scrollTop = 0; }); await sleep(120); await settle(page, 2000);
+        }
+        // ночь: меню открыто на ночном рисунке — ячейки и разделители должны читаться и на тёмном
+        await page.evaluate(() => { document.querySelector('[data-tod=night]').click(); window.__e2.advance(2600); window.__e2.redraw(); });
+        await settle(page, 3000); await page.evaluate(() => window.__e2.advance(1200));
+        await audit(page, tag + '-night');
+        await page.screenshot({ path: path.join(od, ftag + '-night.png') });
+        await page.evaluate(() => { document.querySelector('[data-tod=day]').click(); window.__e2.advance(2600); window.__e2.redraw(); });
+        await settle(page, 3000); await page.evaluate(() => window.__e2.advance(1200));
         await openAbout(page);
         const ab = await page.evaluate(() => ({ open: document.querySelector('.p-about').classList.contains('open'), h: document.getElementById('aboutText').getBoundingClientRect().height }));
         res.m[tag + ':about'] = ab;
         if (!ab.open || ab.h < 20) bad(tag + ': кнопка «О здании» не раскрыла текст');
         await audit(page, tag + '-about');
-        await page.screenshot({ path: path.join(out, tag + '-about.png') });
+        await page.screenshot({ path: path.join(od, ftag + '-about.png') });
         // закрыть и открыть снова: «О здании» снова свёрнут
         await closeMenu(page); await page.evaluate(() => window.__e2.advance(800)); await sleep(200);
         await closedShape(page, tag + '-again');
@@ -229,7 +281,7 @@ try {
           res.m[tag + ':interior'] = { frame: fi, disabled: dis };
           if (dis.some((d) => !d)) bad(tag + ': на кадре-интерьере кнопки погоды активны');
           await audit(page, tag + '-interior');
-          await page.screenshot({ path: path.join(out, tag + '-interior.png') });
+          await page.screenshot({ path: path.join(od, ftag + '-interior.png') });
         }
         if (page.__errs.length) bad(tag + ': ошибки JS: ' + page.__errs.slice(0, 3).join('; '));
         await page.close();
@@ -251,22 +303,30 @@ try {
         const b = e.getBoundingClientRect(), d = document.createElement('div'); d.className = 'tapdot'; d.style.left = (b.left + b.width / 2) + 'px'; d.style.top = (b.top + b.height / 2) + 'px'; document.body.appendChild(d);
         d.animate([{ opacity: 0, transform: 'scale(.6)' }, { opacity: 1, transform: 'scale(1)', offset: 0.25 }, { opacity: 0, transform: 'scale(1.15)' }], { duration: 650, easing: 'ease-out', fill: 'forwards' });
         if (e.id === 'menuBtn' && document.body.classList.contains('panel-open')) e.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch', button: 0 }));
+        else if (e.closest('#panel')) e.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch', button: 0, isPrimary: true }));   // касание: подпись над значком
         e.click(); return true;
       };
+      // прокрутка списка пальцем — плавно (быстрый старт, долгое торможение), от времени ролика
+      window.__scroll = (t, t0, t1, from, to) => { const sc = document.querySelector('.panel-scroll'); if (!sc || t < t0 || t > t1 + 20) return;
+        const max = sc.scrollHeight - sc.clientHeight, k = Math.min(1, (t - t0) / (t1 - t0)), e = 1 - Math.pow(1 - k, 3);
+        sc.scrollTop = Math.round((from + (to - from) * e) * max); };
     });
-    const steps = [[T_OPEN, '#menuBtn'], [1900, '[data-tod=sunset]'], [3000, '[data-wx=rain]'], [4100, '#aboutTgl'], [T_CLOSE, '#menuBtn']];
+    const steps = [[T_OPEN, '#menuBtn'], [4500, '[data-tod=sunset]'], [T_CLOSE, '#menuBtn']];
+    const scrolls = [[1700, 3000, 0, 1], [3300, 4200, 1, 0]];
     let k = 0, si = 0;
     for (let T = 0; T <= T_END + 0.1; T += DT, k++) {
       const t = Math.round(T), fire = [];
       while (si < steps.length && t >= steps[si][0]) fire.push(steps[si++][1]);
       await page.evaluate((args) => {
-        const [t, dt, fire] = args;
+        const [t, dt, fire, scrolls] = args;
         if (t > 0) window.__e2.advance(dt); else window.__e2.redraw();
         fire.forEach((s) => window.__tap(s));
+        scrolls.forEach((q) => window.__scroll(t, q[0], q[1], q[2], q[3]));
         void document.body.offsetWidth;   // переходы родились в этом кадре
         window.__tick(t);
         window.__e2.redraw();
-      }, [t, DT, fire]);
+      }, [t, DT, fire, scrolls]);
+
       await page.screenshot({ path: path.join(fdir, 'f' + String(k).padStart(4, '0') + '.png') });
     }
     res.frames = k; res.fps = FPS;
@@ -280,7 +340,7 @@ try {
     const img = (k) => 'data:image/png;base64,' + fs.readFileSync(path.join(fdir, 'f' + String(k).padStart(4, '0') + '.png')).toString('base64');
     let h = '<!doctype html><meta charset="utf-8"><style>body{margin:0;background:#efe6d3;font:15px/1.3 Georgia,serif;color:#2b2620}.w{padding:16px}h1{margin:0 0 4px;font-size:22px}p{margin:0 0 12px}' +
       '.r{display:grid;grid-template-columns:repeat(10,150px);gap:8px;margin-bottom:18px}.c{font-size:12px;text-align:center}.c img{width:150px;height:auto;display:block;border-radius:10px;box-shadow:0 2px 6px rgba(0,0,0,.18);margin-bottom:3px}h2{margin:6px 0 8px;font-size:17px}</style><div class="w">' +
-      '<h1>Меню «Камера» v2 — покадровый лист (60 к/с, шаг 25 мс)</h1><p>Панель рождается из правого края на высоте кнопки и выстреливает вверх-влево короткой упругой пружиной (перелёт ~4,6 % и остановка к ~280 мс); закрытие — тот же путь обратно, быстро и мягко. Время — от касания.</p>';
+      '<h1>Меню «Стекло» — покадровый лист (60 к/с, шаг 25 мс)</h1><p>Панель рождается из правого края на высоте кнопки и выстреливает вверх-влево короткой упругой пружиной (перелёт ~4,6 % и остановка к ~280 мс); закрытие — тот же путь обратно, быстро и мягко. Время — от касания.</p>';
     for (const [title, list] of rows) { h += '<h2>' + title + '</h2><div class="r">'; for (const [ms, k] of list) h += '<div class="c"><img src="' + img(k) + '">' + ms + ' мс</div>'; h += '</div>'; }
     h += '</div>';
     const page = await browser.newPage();
@@ -289,17 +349,17 @@ try {
     await page.screenshot({ path: path.join(out, 'open-sheet.jpg'), type: 'jpeg', quality: 84, fullPage: true });
     await page.close();
   } else if (MODE === 'board') {
-    const COLS = [['closed', 'Закрыто'], ['open', 'Открыто'], ['tip', 'Касание: подпись'], ['about', '«О здании» раскрыт'], ['interior', 'Интерьер']];
+    const COLS = [['closed', 'Закрыто'], ['open', 'Открыто'], ['tip', 'Касание: подпись'], ['scroll', 'Прокрутка'], ['night', 'Ночь'], ['interior', 'Интерьер']];
     const ROWS = [['390-ru', 'iPhone 390×844 · ru'], ['390-hy', 'iPhone 390×844 · hy'], ['375-ru', 'iPhone 375×667 · ru'], ['375-hy', 'iPhone 375×667 · hy']];
     const img = (f) => fs.existsSync(path.join(out, f)) ? 'data:image/png;base64,' + fs.readFileSync(path.join(out, f)).toString('base64') : '';
-    let h = '<!doctype html><meta charset="utf-8"><style>body{margin:0;background:#efe6d3;font:15px/1.3 Georgia,serif;color:#2b2620}.g{display:grid;grid-template-columns:150px repeat(5,260px);gap:12px;padding:18px;align-items:start}' +
+    let h = '<!doctype html><meta charset="utf-8"><style>body{margin:0;background:#efe6d3;font:15px/1.3 Georgia,serif;color:#2b2620}.g{display:grid;grid-template-columns:150px repeat(6,260px);gap:12px;padding:18px;align-items:start}' +
       '.t{grid-column:1/-1;font-size:22px;font-weight:700}.h{font-weight:700;text-align:center}.r{font-weight:700;align-self:center}img{width:260px;display:block;border-radius:16px;box-shadow:0 3px 10px rgba(0,0,0,.18)}</style>' +
-      '<div class="g"><div class="t">Меню «Камера» v2 — e2.0.67: только значки, подпись при касании, стрелки по бокам</div><div></div>';
+      '<div class="g"><div class="t">Меню «Стекло» — e2.0.68: ячейка у каждого значка, разделители групп, панель ≤ 45 % с прокруткой</div><div></div>';
     for (const [, t] of COLS) h += '<div class="h">' + t + '</div>';
     for (const [k, t] of ROWS) { h += '<div class="r">' + t + '</div>'; for (const [c] of COLS) { const s = img(k + '-' + c + '.png'); h += s ? '<img src="' + s + '">' : '<div></div>'; } }
     h += '</div>';
     const page = await browser.newPage();
-    await page.setViewport({ width: 150 + 5 * 272 + 36 + 12, height: 800, deviceScaleFactor: 1.25 });
+    await page.setViewport({ width: 150 + 6 * 272 + 36 + 12, height: 800, deviceScaleFactor: 1.25 });
     await page.setContent(h, { waitUntil: 'load' });
     await page.screenshot({ path: path.join(out, 'board.jpg'), type: 'jpeg', quality: 84, fullPage: true });
     await page.close();

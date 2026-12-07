@@ -186,6 +186,82 @@
   html.tx-lang.tx-pre :is([data-i18n], #aboutText, .pb-txt) { opacity: 0; transform: translateY(6px); transition: none; }
   html.tx-size.tx-out :is(.panel-scroll, #plate) { opacity: 0; transform: scale(0.985); transition: opacity 120ms var(--in), transform 120ms var(--in); }
   html.tx-size.tx-pre :is(.panel-scroll, #plate) { opacity: 0; transform: translateY(6px) scale(0.98); transition: none; }
+  /* ================= Меню «Стекло» (e2.0.68; Нарек 07.12 выбрал L3 из «Луча» L1–L4 — «однозначно»; волна 2 — основа стиля всего сайта, docs/ANIMATION.md «Язык Луча») =================
+     Матовое стекло — рисунок виден сквозь; упругое открытие справа (бумага #menuSkin той же пружиной --mf-kick); группа = тонкий заголовок текстом + ряд значков,
+     между группами — волосяной разделитель (тёмная линия + светлый блик: читается и на дневном, и на ночном рисунке); у каждого значка своя стеклянная ячейка
+     (полупрозрачная плашка + волосяная кромка тенью, не border), выбранная — светлее и с кромкой ярче; панель по содержимому, ≤ 45 % высоты, остальное — прокрутка.
+     Подпись при касании, кнопка «Меню» и стрелки по бокам — из того же стекла. Отзыв Нарека 07.12 19:09: «слишком много свободного места», «где кто кончается». */
+  .mf-h { display: none; }
+  :root { --lu-w: 328px; --lu-pad: 14px; --lu-gap: 10px; --lu-cell: 6px; --lu-r: 12px; --lu-ink: #221d18; --lu-ink-2: rgba(34, 29, 24, 0.58); --lu-ink-3: rgba(34, 29, 24, 0.8);
+    --lu-glass: rgba(255, 255, 255, 0.2); --lu-glass-on: rgba(255, 255, 255, 0.8); --lu-press: rgba(255, 255, 255, 0.46);
+    --lu-hair: inset 0 0 0 0.75px rgba(255, 255, 255, 0.6), 0 0 0 0.5px rgba(40, 28, 14, 0.16);
+    --lu-hair-on: inset 0 0 0 1px rgba(255, 255, 255, 0.96), 0 0 0 0.5px rgba(40, 28, 14, 0.24), 0 3px 10px -3px rgba(30, 20, 10, 0.3);
+    --lu-line: rgba(40, 28, 14, 0.15); --lu-line-hi: rgba(255, 255, 255, 0.5);
+    --lu-text: cubic-bezier(0.45, 0, 0.25, 1); --lu-rise: cubic-bezier(0.2, 0, 0.2, 1); }
+  :root #menuWrap { width: min(calc(var(--e2-sw) - 8px), var(--lu-w)); }
+  :root #panel { color: var(--lu-ink); }
+  :root .panel-scroll { max-height: 45vh; row-gap: var(--lu-gap); padding: var(--lu-pad) var(--lu-pad) calc(var(--lu-pad) + 4px); }
+  @supports (height: 100dvh) { :root .panel-scroll { max-height: 45dvh; } }
+  /* стекло: панель, тень, фон */
+  :root #menuSkin { background: linear-gradient(170deg, rgba(255, 252, 246, 0.6), rgba(246, 240, 230, 0.46)); -webkit-backdrop-filter: blur(22px) saturate(1.5); backdrop-filter: blur(22px) saturate(1.5); }
+  :root #menuShade { box-shadow: 0 22px 50px -22px rgba(20, 14, 6, 0.38), 0 2px 6px -2px rgba(20, 14, 6, 0.12), inset 0 0 0 0.75px rgba(255, 255, 255, 0.5); }
+  :root #panelScrim { background: rgba(20, 14, 6, 0.08); }
+  /* группа: тонкий заголовок над значками; между группами — волосяной разделитель (полка) */
+  :root #panel .mf-h { display: block; margin: 0 0 6px; padding: 0 2px; font: 400 10.5px/1.3 var(--font); letter-spacing: 0.16em; text-transform: uppercase; color: var(--lu-ink-2);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  :root .mf-g { position: relative; }
+  :root .mf-g:not(#mfTod) { padding-top: var(--lu-gap); }
+  :root .mf-g:not(#mfTod)::before { content: ''; position: absolute; left: 2px; right: 2px; top: 0; height: 0.5px; pointer-events: none;
+    background: linear-gradient(to right, transparent, var(--lu-line) 10%, var(--lu-line) 90%, transparent); box-shadow: 0 0.5px 0 var(--lu-line-hi); }
+  :root #mfLangG { margin-top: var(--lu-gap); }
+  :root #mfViewG[hidden] + #mfLangG { margin-top: 0; }
+  :root .mf-ls { margin-top: 0; --lu-cell: 5px; grid-template-columns: minmax(142px, 3fr) minmax(93px, 2fr) 44px; }   /* язык ×3, Aa ×2, «i»: каждая ячейка ≥ 44 px и на 375 */
+  :root .mf-acts { margin-top: var(--lu-cell); }
+  :root #mfAbout { margin-top: calc(-1 * var(--lu-gap)); }
+  /* ячейки: у каждого значка своё стекло; выбранное — светлее, кромка ярче */
+  :root :is(.seg, .p-history) { background: transparent; box-shadow: none; }
+  :root .mf-wx, :root .mf-ls, :root .mf-acts, :root .mf-view, :root .mf-links, :root #thumbs { gap: var(--lu-cell); }
+  :root .seg { padding: 0; column-gap: var(--lu-cell); }
+  :root #panel .mf-b { min-height: 44px; color: var(--lu-ink-3); background: var(--lu-glass); box-shadow: var(--lu-hair); border-radius: var(--lu-r); }
+  :root #pnSky .mf-b { min-height: 44px; }
+  :root #panel .mf-b .ic { --ic-w: 1.35; }
+  :root #panel .mf-b:active { background: var(--lu-press); }
+  :root #panel .mf-b:focus-visible { box-shadow: var(--lu-hair), inset 0 0 0 2px rgba(43, 38, 32, 0.5); }
+  :root .seg-ind { top: 0; bottom: 0; left: 0; width: calc((100% - (var(--n, 3) - 1) * var(--lu-cell)) / var(--n, 3)); border-radius: var(--lu-r);
+    background: var(--lu-glass-on); box-shadow: var(--lu-hair-on); transform: translateX(calc(var(--k, 0) * (100% + var(--lu-cell)))); }
+  :root #panel .seg .mf-b.on { background: transparent; box-shadow: none; }
+  :root #panel :is(.tile.on, .tile[aria-expanded="true"]) { background: var(--lu-glass-on); box-shadow: var(--lu-hair-on); }
+  :root #panel :is(.seg .mf-b.on, .tile.on, .tile[aria-expanded="true"]) { color: var(--lu-ink); }
+  :root #panel :is(.tile.on, .tile[aria-expanded="true"], .seg .mf-b.on, .p-history) .ic { color: inherit; }
+  :root .seg-text .mf-b b { font-weight: 500; }
+  :root #aboutText { padding: 8px 2px 0; }
+  :root #aboutText p { line-height: 1.6; }
+  :root #thumbs button { height: 46px; border-radius: 10px; box-shadow: var(--lu-hair); }
+  :root #thumbs button.on { box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.95), 0 0 0 2.5px rgba(40, 28, 14, 0.2), 0 6px 14px -6px rgba(0, 0, 0, 0.42); }
+  /* появление: значки проявляются сверху вниз (шаг 70 мс), заголовок — следом, как текст точек «Луч»; всё меню ≤ ~1 с */
+  :root body.panel-open .mf-row { animation: luRow 460ms var(--lu-rise) backwards; animation-delay: calc(var(--rt, 0) * 70ms); }
+  :root body.panel-open #panel .mf-h { animation: luText 640ms var(--lu-text) backwards; animation-delay: calc(140ms + var(--rt, 0) * 70ms); }
+  @keyframes luRow { 0% { opacity: 0; transform: translateY(8px); } 100% { opacity: 1; transform: none; } }
+  @keyframes luText { 0% { opacity: 0; filter: blur(3px); transform: translateY(3px); } 100% { opacity: 1; filter: none; transform: none; } }
+  /* фон: свет гаснет медленно (как у точек «Луч»), возвращается без рывка */
+  :root #panelScrim { transition: opacity 420ms var(--lu-text); }
+  :root body.panel-open #panelScrim { transition: opacity 600ms var(--lu-text); }
+  /* прокрутка внутри: край, за которым есть ещё, мягко гаснет (core/ui.js ставит #panel[data-sc]) */
+  :root #panel[data-sc="top"] .panel-scroll { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 40px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 40px), transparent); }
+  :root #panel[data-sc="mid"] .panel-scroll { -webkit-mask-image: linear-gradient(to bottom, transparent, #000 26px, #000 calc(100% - 40px), transparent); mask-image: linear-gradient(to bottom, transparent, #000 26px, #000 calc(100% - 40px), transparent); }
+  :root #panel[data-sc="end"] .panel-scroll { -webkit-mask-image: linear-gradient(to bottom, transparent, #000 26px); mask-image: linear-gradient(to bottom, transparent, #000 26px); }
+  /* кнопка «Меню», стрелки, подпись — то же стекло */
+  :root #bar #menuBtn { --bk: 250, 246, 238; color: #221d18; background: rgba(var(--bk), 0.5); -webkit-backdrop-filter: blur(14px) saturate(1.4); backdrop-filter: blur(14px) saturate(1.4);
+    box-shadow: 0 6px 18px -8px rgba(20, 14, 6, 0.45), inset 0 0 0 0.75px rgba(255, 255, 255, 0.55), 0 0 0 0.5px rgba(40, 28, 14, 0.14); }
+  :root .side-arrow { color: #221d18; filter: none; }
+  :root .side-arrow::before { content: ''; position: absolute; left: 3px; top: 17px; width: 38px; height: 38px; border-radius: 50%; background: rgba(255, 252, 246, 0.42);
+    -webkit-backdrop-filter: blur(10px) saturate(1.4); backdrop-filter: blur(10px) saturate(1.4); box-shadow: 0 4px 12px -6px rgba(20, 14, 6, 0.4), inset 0 0 0 0.75px rgba(255, 255, 255, 0.55), 0 0 0 0.5px rgba(40, 28, 14, 0.14); }
+  :root .side-arrow .ic { position: relative; width: 22px; height: 22px; --ic-w: 1.5; }
+  :root #mfTip { font-weight: 400; letter-spacing: 0.02em; background: rgba(255, 252, 246, 0.72); color: #221d18; -webkit-backdrop-filter: blur(12px) saturate(1.4); backdrop-filter: blur(12px) saturate(1.4);
+    border-radius: 12px; box-shadow: 0 8px 20px -10px rgba(20, 14, 6, 0.45), inset 0 0 0 0.75px rgba(255, 255, 255, 0.6); }
+  html.no-anim #panel .mf-h { transition: none !important; animation: none !important; }
+  @media (prefers-reduced-motion: reduce) { :root body.panel-open :is(.mf-row, #panel .mf-h) { animation: luFade 300ms ease backwards; } }
+  @keyframes luFade { from { opacity: 0; } to { opacity: 1; } }
   /* «Во весь экран» на iPhone: Safari не даёт полный экран страницам — прячем всё, кроме картинки; крестик в углу возвращает */
   #immExit { display: none; }
   body.immersive #bar, body.immersive #plate, body.immersive #plateTag, body.immersive #hotspots { opacity: 0 !important; pointer-events: none !important; transition: opacity 500ms; }
@@ -347,14 +423,14 @@
   <div class="panel-card">
     <div class="panel-scroll">
       <span class="p-title" id="pnTitle"></span>
-      <section class="mf-row" id="mfTod">
+      <section class="mf-row mf-g" id="mfTod"><h3 class="mf-h" data-i18n="tod"></h3>
         <div class="seg" id="pnTod" role="group"><i class="seg-ind"></i>
           <button type="button" class="mf-b on" data-tod="day" data-tip="day"><i data-ic="day"></i></button>
           <button type="button" class="mf-b" data-tod="sunset" data-tip="sunset"><i data-ic="sunset"></i></button>
           <button type="button" class="mf-b" data-tod="night" data-tip="night"><i data-ic="night"></i></button>
         </div>
       </section>
-      <section class="mf-row" id="mfWx">
+      <section class="mf-row mf-g" id="mfWx"><h3 class="mf-h" data-i18n="weather"></h3>
         <span class="mf-vh" id="wxName" aria-live="polite"></span>
         <div class="mf-wx">
           <div class="seg" id="pnWx" role="group"><i class="seg-ind"></i>
@@ -368,7 +444,7 @@
           </div>
         </div>
       </section>
-      <section class="mf-row" id="mfFrames">
+      <section class="mf-row mf-g" id="mfFrames"><h3 class="mf-h" data-i18n="frames"></h3>
         <div id="thumbs"></div>
         <div class="mf-acts">
           <section id="pnShow"><button type="button" class="mf-b tile" data-show data-tip="show"><i data-ic="life"></i></button></section>
@@ -377,11 +453,11 @@
         </div>
       </section>
       <section class="mf-row" id="mfView">
-        <div class="mf-view" id="pnActs">
+        <div class="mf-g" id="mfViewG"><h3 class="mf-h" data-i18n="view"></h3><div class="mf-view" id="pnActs">
           <div class="act act-fs"><button type="button" id="fsBtn" class="mf-b tile" data-tip="fullscreen"><i data-ic="full"></i></button></div>
           <div class="act act-card" id="pnCard"></div>
-        </div>
-        <div class="mf-ls">
+        </div></div>
+        <div class="mf-g" id="mfLangG"><h3 class="mf-h" data-i18n="langText"></h3><div class="mf-ls">
           <div class="seg seg-text" id="langSeg" role="group"><i class="seg-ind"></i>
             <button type="button" class="mf-b" data-lang="hy" data-tip="langHy"><b>Հայ</b></button>
             <button type="button" class="mf-b" data-lang="ru" data-tip="langRu"><b>Рус</b></button>
@@ -392,7 +468,7 @@
             <button type="button" class="mf-b on" data-size="large" data-tip="sizeLarge"><b class="aa aa-l" aria-hidden="true">Aa</b></button>
           </div>
           <button type="button" id="aboutTgl" class="mf-b tile" data-tip="about" aria-expanded="false" aria-controls="aboutBody"><i data-ic="info"></i></button>
-        </div>
+        </div></div>
       </section>
       <section class="mf-row p-about" id="mfAbout">
         <div class="m-about-body" id="aboutBody"><div class="m-about-in">
