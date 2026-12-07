@@ -21,8 +21,6 @@
 (function () {
   var d = document.documentElement;
   try { if (localStorage.getItem('chka-fs') === 'big') d.classList.add('fs-big'); } catch (e) {}
-  /* 07.12: варианты карточек ?card=2|3 (без параметра — 1 «Разрез»); строящееся здание: без параметра — «Луч» (класс wip-v2), ?wip=2 — «Карандаш» (wip-v1) */
-  try { var q = location.search, c = /[?&]card=([23])/.exec(q), w = /[?&]wip=2/.test(q); d.classList.add('card-v' + (c ? c[1] : '1'), w ? 'wip-v1' : 'wip-v2'); } catch (e) { d.classList.add('card-v1', 'wip-v2'); }
   try {
     d.classList.add(sessionStorage.getItem('chka-intro') ? 'intro-short' : 'intro');
     sessionStorage.setItem('chka-intro', '1');
@@ -198,7 +196,6 @@
           <div class="pic wip-pic" style="--p: 0.75" aria-hidden="true">
             <img class="wip-under" src="assets/hub-wip/surb-nikolay-under.webp" width="600" height="750" alt="" loading="lazy" decoding="async">
             <span class="wip-ink"><span class="wip-ink-in"><img src="assets/hub-wip/surb-nikolay-ink.webp" width="600" height="750" alt="" loading="lazy" decoding="async"></span></span>
-            <span class="wip-light"></span>
           </div>
           <div class="txt">
             <span class="eyebrow"><span class="i18n-inline" lang="hy">Նկարվում է · մոտ 1906</span><span class="i18n-inline" lang="ru">Рисуется · около 1906</span><span class="i18n-inline" lang="en">Being drawn · around 1906</span></span>

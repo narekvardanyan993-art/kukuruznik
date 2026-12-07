@@ -171,11 +171,8 @@ a.cover { display: block; height: auto; color: inherit; text-decoration: none; t
 .meta { font-size: 0.95rem; color: var(--muted); margin-top: 6px; }
 /* ---------- 07.12 (волна 1): карточки здания — одинаковые, современные, музейные ----------
    Решение Нарека: одна раскладка и одна подпись «О здании» у всех, без «Оставить надпись», без мультяшности; ориентир — точки «Луч»
-   на бете e2 (свет и затемнение, мягкие тени, минимум). Разметка одна — tools/build_pages.card_markup(); вид — три варианта:
-   card-v1 «Разрез» (по умолчанию): архивное фото и наш рисунок одной рамкой, разрез можно тянуть пальцем (assets/hub.js);
-   card-v2 «Луч»: тёмная карточка, рисунок приглушён и освещён пятном света, текст светлый;
-   card-v3 «Архив»: архивное фото в ч/б, под ним музейная этикетка; рисунок проявляется при наведении/касании.
-   Класс варианта ставит скрипт в <head> index.html по ?card=2|3. Двигаются только transform и opacity (docs/ANIMATION.md). */
+   на бете e2 (свет и затемнение, мягкие тени, минимум). Разметка одна — tools/build_pages.card_markup(); вид — «Разрез»: архивное фото и наш рисунок одной рамкой,
+   разрез можно тянуть пальцем (assets/hub.js). Двигаются только transform и opacity (docs/ANIMATION.md). */
 .cards > .card:not(.soon):not(.wip), .cards > .card.wip { grid-column: 1 / -1; }
 @media (min-width: 560px) { .cards > .card:not(.soon):not(.wip), .cards > .card.wip { grid-column: auto; } }
 .cards .card .sticker {
@@ -248,40 +245,10 @@ a.cover:active .pic, a.cover.lift .pic { transform: scale(0.985); transition: tr
 }
 @media (prefers-reduced-motion: reduce) { .pic-photo, .pic-photo-in, .pic-cut, .card .sticker { transition: none !important; } }
 
-/* --- card-v2 «Луч»: тёмная карточка, рисунок приглушён, светлое пятно на здании, светлый текст --- */
-.card-v2 .cards .card .sticker:not(.wip-in) { background: #1d1814; box-shadow: 0 1px 2px rgba(12, 9, 6, 0.3), 0 26px 50px -26px rgba(12, 9, 6, 0.75); color: #f3ead9; }
-.card-v2 .card .sticker:not(.wip-in) .lbl-no, .card-v2 .card .sticker:not(.wip-in) .meta { color: rgba(243, 234, 217, 0.7); }
-.card-v2 .card .sticker:not(.wip-in) .inv, .card-v2 .card .sticker:not(.wip-in) .eyebrow { color: #e3b58f; }
-.card-v2 .pic-photo, .card-v2 .pic-cut, .card-v2 .pic-tag { display: none; }
-.card-v2 .pic-draw { filter: saturate(0.45) contrast(1.08) brightness(0.92); transform: scale(1.02); transition: transform 900ms var(--ease); }
-.card-v2 .card .sticker .pic-pair::after { background: radial-gradient(85% 62% at 50% 40%, rgba(12, 9, 6, 0) 30%, rgba(12, 9, 6, 0.5) 72%, rgba(12, 9, 6, 0.78) 100%); opacity: 0; transition: opacity 1400ms cubic-bezier(0.45, 0, 0.25, 1) 200ms; }
-.card-v2 .card.reveal.in .sticker .pic-pair::after { opacity: 1; }
-.card-v2 .card-actions .btn-3d { background: #f3ead9; border-color: #f3ead9; color: #1d1814; }
-.card-v2 .card-actions .btn-about { border-color: rgba(243, 234, 217, 0.32); color: #f3ead9; }
-@media (hover: hover) and (pointer: fine) { .card-v2 .card:hover .pic-draw { transform: scale(1.05); } .card-v2 .btn-about:hover { color: #fff; border-color: #f3ead9; background: rgba(243, 234, 217, 0.08); } .card-v2 .btn-3d:hover { background: #e3b58f; border-color: #e3b58f; } }
-
-/* --- card-v3 «Архив»: ч/б архивный снимок во всю обложку, музейная этикетка, кнопки в ряд; рисунок — при наведении --- */
-.card-v3 .cards .card .sticker { background: transparent; box-shadow: none; padding: 0; border-radius: 0; }
-.card-v3 .card .sticker::before { content: none; }
-.card-v3 .card .st-top { margin: 0 2px 10px; }
-.card-v3 .pic-cut, .card-v3 .pic-tag-b { display: none; }
-.card-v3 .card .sticker .pic, .card-v3 .card .wip-pic { border-radius: 4px; box-shadow: 0 1px 2px rgba(42, 36, 32, 0.18), 0 22px 40px -24px rgba(42, 36, 32, 0.6); }
-.card-v3 .card a.cover { border-radius: 4px; }
-.card-v3 .pic-pair { --cut: 100% !important; }
-.card-v3 .pic-photo { transition: opacity 700ms var(--ease); }
-.card-v3 .card .sticker .pic-pair::after { background: linear-gradient(to top, rgba(12, 9, 6, 0.35), rgba(12, 9, 6, 0) 28%); }
-@media (hover: hover) and (pointer: fine) { .card-v3 .card:hover .pic-photo { opacity: 0; } .card-v3 .card:hover .pic-tag-a { opacity: 0; } }
-.card-v3 .card .sticker .txt { margin-top: 14px; padding: 12px 2px 0; border-top: 1px solid rgba(42, 36, 32, 0.35); }
-.card-v3 .card-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); padding-top: 14px; }
-.card-v3 .card-actions .btn { min-height: 46px; border-radius: 3px; font-size: 0.9375rem; padding: 6px 10px; }
-@media (min-width: 560px) and (max-width: 999px) { .card-v3 .card-actions { grid-template-columns: minmax(0, 1fr); } }
-@media (min-width: 1000px) { .card-v3 .card-actions { grid-template-columns: minmax(0, 1fr); } }
-
 /* ---------- 07.12: строящееся здание (Никольский) — набросок «дорисовывается» до готовности, тонкая полоска ----------
    Набросок — обработка готового рисунка work/surb-nikolay (tools/images.py --hub-cards): ниже — бледный подмалёвок, сверху — штрих,
    который открывается сверху вниз до доли --p (готовность по шагам станка). Без ссылок: здания на сайте ещё нет.
-   wip-v2 «Луч» (по умолчанию): тёмный лист, светлые линии проявляются пятном света от купола, края в тени; wip-v1 «Карандаш»
-   (?wip=2): светлая бумага, штрих проступает сверху вниз до готовности, как рукой. Класс — скрипт в <head> index.html. */
+   Светлая бумага, штрих проступает сверху вниз до готовности, как рукой. */
 .card.wip .sticker { cursor: default; }
 .card .sticker .wip-pic { background: #f6f0e4; }
 .wip-pic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
@@ -291,29 +258,12 @@ a.cover:active .pic, a.cover.lift .pic { transform: scale(0.985); transition: tr
 .wip-ink-in { position: absolute; inset: 0; transform: translateY(calc((1 - var(--p)) * 100%)); transition: inherit; will-change: transform; }
 .card.wip.reveal:not(.in) .wip-ink { transform: translateY(-100%); }
 .card.wip.reveal:not(.in) .wip-ink-in { transform: translateY(100%); }
-.wip-light { display: none; }
 .wip-bar { position: relative; height: 3px; margin: 14px 0 0; border-radius: 3px; background: rgba(42, 36, 32, 0.12); overflow: hidden; }
 .wip-bar > i { position: absolute; inset: 0; border-radius: inherit; background: var(--accent); transform-origin: 0 50%; transform: scaleX(var(--p)); transition: transform 4200ms cubic-bezier(0.45, 0, 0.25, 1) 300ms; }
 .card.wip.reveal:not(.in) .wip-bar > i { transform: scaleX(0); }
 .wip-pct { margin: 8px 0 0; font: 600 0.75rem/1.2 var(--font); letter-spacing: 0.08em; color: var(--faint); font-variant-numeric: tabular-nums; }
 .card.wip h3 { font-size: 1.45rem; }
-/* wip-v2 «Луч»: тёмный лист, линии светлые (инверсия штриха), пятно света раскрывается от купола */
-.wip-v2 .card .sticker .wip-pic { background: #15110e; }
-.wip-v2 .wip-under { opacity: 0.16; filter: invert(1) sepia(0.4); }
-.wip-v2 .wip-ink img { filter: invert(1) sepia(0.35) brightness(1.05); mix-blend-mode: screen; }
-.wip-v2 .wip-ink { -webkit-mask-image: none; mask-image: none; transform: none !important; }
-.wip-v2 .wip-ink-in { transform: none !important; }
-.wip-v2 .wip-light { display: block; position: absolute; left: 50%; top: 38%; width: 300%; aspect-ratio: 1; margin: -150% 0 0 -150%; z-index: 2; pointer-events: none;
-  background: radial-gradient(circle closest-side, rgba(21, 17, 14, 0) 0, rgba(21, 17, 14, 0) 12%, rgba(21, 17, 14, 0.6) 22%, rgba(21, 17, 14, 0.96) 36%);
-  transform: scale(1); transition: transform 4200ms cubic-bezier(0.45, 0, 0.25, 1) 300ms; will-change: transform; }
-.wip-v2 .card.wip.reveal:not(.in) .wip-light { transform: scale(0.18); }
-.wip-v2 .cards .card.wip .sticker { background: #1d1814; color: #f3ead9; }
-.wip-v2 .card.wip .lbl-no, .wip-v2 .card.wip .meta, .wip-v2 .card.wip .wip-pct { color: rgba(243, 234, 217, 0.7); }
-.wip-v2 .card.wip .eyebrow, .wip-v2 .card.wip .inv { color: #e3b58f; }
-.wip-v2 .wip-bar { background: rgba(243, 234, 217, 0.14); }
-.wip-v2 .wip-bar > i { background: #e3b58f; }
-.card-v3 .card.wip .sticker .txt { border-top-color: rgba(42, 36, 32, 0.35); }
-@media (prefers-reduced-motion: reduce) { .wip-ink, .wip-ink-in, .wip-bar > i, .wip-light { transition: none !important; } }
+@media (prefers-reduced-motion: reduce) { .wip-ink, .wip-ink-in, .wip-bar > i { transition: none !important; } }
 
 /* «скоро»: пустое место под будущую наклейку — один пунктирный контур той же формы, всё внутри */
 .cards .card.soon .card-in { height: 100%; padding: 12px; border: 1.5px dashed rgba(42, 36, 32, 0.4); border-radius: 22px; }

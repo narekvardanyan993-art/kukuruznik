@@ -971,7 +971,7 @@ def card_markup(slug, image, eyebrow, title, meta, about=None, no=None, hall='I'
     """Разметка живой карточки главной (<li class="card">…</li>); одна на все здания, чтобы карточки не расходились.
     07.12 (волна 1, решение Нарека): все карточки одинаковые — одна подпись «О здании» у всех (about не используется), кнопки
     «Оставить надпись» нет (покупка — только в лавке; sale не используется). Обложка — «до и после»: архивное фото и рисунок
-    одной рамкой с разрезом (pair из hub_pair); вид карточки — три варианта в CSS (assets/hub-museum.css, ?card=2/3)."""
+    одной рамкой с разрезом (pair из hub_pair); вид карточки «Разрез» — assets/hub-museum.css."""
     e = lambda t: html.escape(t, quote=True)
     pre = base or slug   # адрес папки здания от главной: у живого — slug, у ещё не живого на бете — beta/tests/<имя>
     lines = [
@@ -1027,7 +1027,6 @@ def wip_card_markup(slug, no, title, years, meta, pct, root=None):
         '          <div class="pic wip-pic" style="--p: %.2f" aria-hidden="true">' % (pct / 100),
         '            <img class="wip-under" src="assets/hub-wip/%s-under.webp" width="600" height="750" alt="" loading="lazy" decoding="async">' % e(slug),
         '            <span class="wip-ink"><span class="wip-ink-in"><img src="assets/hub-wip/%s-ink.webp" width="600" height="750" alt="" loading="lazy" decoding="async"></span></span>' % e(slug),
-        '            <span class="wip-light"></span>',
         '          </div>',
         '          <div class="txt">',
         '            <span class="eyebrow">%s</span>' % _i18n_spans(eyebrow),
