@@ -354,7 +354,7 @@ try {
     const img = (f) => fs.existsSync(path.join(out, f)) ? 'data:image/png;base64,' + fs.readFileSync(path.join(out, f)).toString('base64') : '';
     let h = '<!doctype html><meta charset="utf-8"><style>body{margin:0;background:#efe6d3;font:15px/1.3 Georgia,serif;color:#2b2620}.g{display:grid;grid-template-columns:150px repeat(6,260px);gap:12px;padding:18px;align-items:start}' +
       '.t{grid-column:1/-1;font-size:22px;font-weight:700}.h{font-weight:700;text-align:center}.r{font-weight:700;align-self:center}img{width:260px;display:block;border-radius:16px;box-shadow:0 3px 10px rgba(0,0,0,.18)}</style>' +
-      '<div class="g"><div class="t">Меню «Стекло» — e2.0.68: ячейка у каждого значка, разделители групп, панель ≤ 45 % с прокруткой</div><div></div>';
+      '<div class="g"><div class="t">Меню «Стекло» v2 — e2.0.69: ячейки-«таблетки», лента кадров, язык / размер текста / «О здании» отдельно, поле 20 px, плотнее стекло</div><div></div>';
     for (const [, t] of COLS) h += '<div class="h">' + t + '</div>';
     for (const [k, t] of ROWS) { h += '<div class="r">' + t + '</div>'; for (const [c] of COLS) { const s = img(k + '-' + c + '.png'); h += s ? '<img src="' + s + '">' : '<div></div>'; } }
     h += '</div>';

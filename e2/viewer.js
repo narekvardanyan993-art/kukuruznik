@@ -1,7 +1,7 @@
-/* chka.am — движок e2 e2.0.68. СОБРАННЫЙ ФАЙЛ: не править. Исходники — e2/src/, сборка — tools/build_engine.py. */
+/* chka.am — движок e2 e2.0.69. СОБРАННЫЙ ФАЙЛ: не править. Исходники — e2/src/, сборка — tools/build_engine.py. */
 (function () {
 'use strict';
-var E2 = { version: 'e2.0.68', fx: [], effect: function (e) { E2.fx.push(e); return e; } };
+var E2 = { version: 'e2.0.69', fx: [], effect: function (e) { E2.fx.push(e); return e; } };
 window.E2 = E2;
 
 // ===== core/util.js =====
@@ -796,6 +796,13 @@ E2.UI = {
       if (thumbsSet) return; thumbsSet = true;
       cfg.frames.forEach(function (f, i) { var u = f.files && f.files.color; if (u) E2.Clock.after(80 * i, function () { thumbOne(i, new URL(u, location.href).href); }); });
     }
+    // лента миниатюр листается пальцем (e2.0.69): выбранный кадр подводится в середину ленты — при открытии меню сразу, при смене кадра плавно
+    function thumbVis(smooth) {
+      var t = thumbsEl.children[lastFr < 0 ? 0 : lastFr]; if (!t || !thumbsEl.clientWidth) return;
+      var x = Math.max(0, t.offsetLeft - (thumbsEl.clientWidth - t.offsetWidth) / 2);
+      if (Math.abs(thumbsEl.scrollLeft - x) < 2) return;
+      if (smooth && !reduced()) thumbsEl.scrollTo({ left: x, behavior: 'smooth' }); else thumbsEl.scrollLeft = x;
+    }
     var settleT = 0;
     // Растворение содержимого при закрытии — анимация от МОМЕНТА КАСАНИЯ (t0 — время события), а не от следующего кадра: занятый кадр (ночь, ×4 —
     // до 80 мс) не задерживает уход. Бумага (#menuSkin) в это время втекает обратно в край — CSS-переход clip-path (page.html, --mf-out).
@@ -819,7 +826,7 @@ E2.UI = {
       if (!on) tipHide();
       panel.inert = !on; panel.setAttribute('aria-hidden', on ? 'false' : 'true');   // закрытое меню нарисовано прозрачным — его не нажать и не выбрать с клавиатуры
       menu.setAttribute('aria-expanded', on ? 'true' : 'false');
-      if (on) { if (!thumbsSet) E2.Clock.after(450, fillThumbs); }
+      if (on) { if (!thumbsSet) E2.Clock.after(450, fillThumbs); thumbVis(false); }
       else E2.Clock.after(620, function () {      // закрылось и улеглось: в следующий раз «О здании» снова свёрнут
         if (k !== settleT || panelOn()) return;
         aboutOpen(false); var sc = panel.querySelector('.panel-scroll'); if (sc) sc.scrollTop = 0;
@@ -1214,7 +1221,7 @@ E2.UI = {
       if (w + lg() !== wordNow) { wordNow = w + lg(); menu.querySelector('.pb-txt').textContent = tx(w); menu.setAttribute('aria-label', tx(sh ? 'stop' : (panelOn() || og ? 'wClose' : 'menu'))); }
       var nt = !!(tod && tod.state && tod.state.p > 1.4);
       if (nt !== lastNight) { lastNight = nt; html.setAttribute('data-night', nt ? '1' : '0'); }
-      if (fr !== lastFr) { lastFr = fr; each('#thumbs button', function (b, i) { b.classList.toggle('on', i === fr); }); }
+      if (fr !== lastFr) { lastFr = fr; each('#thumbs button', function (b, i) { b.classList.toggle('on', i === fr); }); thumbVis(panelOn()); }
       if (wx && wx.state && wx.state.kind !== lastWx) { lastWx = wx.state.kind; markWx(lastWx); }
       if (tod && tod.state && tod.state.name !== lastTod) { lastTod = tod.state.name; markTod(lastTod); }
       insideNow(fr); skyNight(); showWxName(); segSync();
