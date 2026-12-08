@@ -4,6 +4,8 @@
 //   node tools/stanok_menu.mjs … --mode video [--fps 60]        → OUT/open/f0000.png… (ролик собирает stanok.py → OUT/open.mp4)
 //   node tools/stanok_menu.mjs … --mode sheet [--fps 60]        (после video: покадровый лист открытия и закрытия → OUT/open-sheet.jpg)
 //   node tools/stanok_menu.mjs … --mode board                   (после shots: лист всех снимков → OUT/board.jpg)
+//   node tools/stanok_menu.mjs … --mode cards [--langs ru,hy] [--cframes 0,2,4]   (открытка «Луч»: лицо и оборот → OUT/postcard.jpg)
+//   node tools/stanok_menu.mjs … --mode cardicon [--langs ru,hy]                  (значок открытки ≤ 100 мс после остальных → OUT/menu-cardicon.json)
 // shots: iPhone 390×844 и 375×667, ru и hy, по виртуальным часам (?vt=1): закрыто / открыто / «О здании» раскрыт / интерьер →
 //   OUT/<w>-<lang>-{closed,open,about,interior}.png. Проверки (каждая — строка в OUT/menu-shots.json problems):
 //   все пункты на месте и видны (время суток ×3, сухо, дождь, снег, «Ожить», «Оригинал», надпись если есть, кадры, язык ×3, размер ×2, «О здании»);
@@ -341,43 +343,38 @@ try {
           if (!co.go) bad(tag + ': в окне открытки кнопка «Сохранить» меньше 44 px');
           if (co.op < 0.99) bad(tag + ': окно открытки не проявилось (' + co.op + ')');
           if (co.prevs.some((v) => !v)) bad(tag + ': в окне открытки не нарисованы лицо и оборот');
-          {   // e2.0.80: живой предпросмотр — уменьшенная открытка такой, какой сохранится; оборот появляется, когда выбран «Добавить оборот»; «Этот миг» пересобирает открытку
+          {   // e2.0.80: живой предпросмотр — уменьшенная открытка такой, какой сохранится; оборот появляется, когда выбран «Добавить оборот»
             const pv = () => page.evaluate(() => { const f = document.getElementById('cardPrev'), b = document.getElementById('cardPrevB'), fr = f.getBoundingClientRect(), br = b.getBoundingClientRect(), pr = document.querySelector('#cardCfg .cc-prev');
               const ink = (c) => { const x = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < x.length; i += 40) if (x[i + 3] > 0 && (x[i] < 235 || x[i + 1] < 235 || x[i + 2] < 235)) n++; return n; };
-              return { front: [fr.width, fr.height], backShown: br.width > 4, two: pr.classList.contains('two'), busy: pr.classList.contains('busy'), inkF: ink(f), inkB: br.width > 4 ? ink(b) : -1,
-                fest: document.getElementById('cardFest').hidden ? null : { text: document.getElementById('cardFest').textContent.trim(), on: document.getElementById('cardFest').getAttribute('aria-pressed') } }; });
+              return { front: [fr.width, fr.height], backShown: br.width > 4, two: pr.classList.contains('two'), inkF: ink(f), inkB: br.width > 4 ? ink(b) : -1,
+                fest: !!document.getElementById('cardFest') }; });
             const p0 = await pv();
             if (p0.backShown || p0.front[0] < 100 || p0.front[1] < 180 || p0.inkF < 50) bad(tag + ': предпросмотр открытки: лицо не нарисовано или мелкое, оборот показан без выбора (' + JSON.stringify(p0) + ')');
+            if (p0.fest) bad(tag + ': в окне открытки осталась кнопка «Этот миг» (#cardFest; убрана в e2.0.87)');
             await page.evaluate(() => document.getElementById('cardBack').click()); await sleep(450);
             const p1 = await pv();
             if (!p1.backShown || !p1.two || p1.inkB < 50) bad(tag + ': «Добавить оборот» не показал оборот в предпросмотре (' + JSON.stringify(p1) + ')');
             res.m[tag + ':cardPrev'] = { p0, p1 };
-            const FEST = { ru: 'Этот миг', hy: 'Այս պահը' }[lang];
-            if (p1.fest && p1.fest.text !== FEST) bad(tag + ': кнопка праздника — «' + p1.fest.text + '», нужно «' + FEST + '»');
-            if (p1.fest) {   // выбор «Этот миг»: предпросмотр пересобирается (внешний вид меняется) и не остаётся приглушённым
-              await page.evaluate(() => document.getElementById('cardFest').click());
-              for (let k = 0; k < 40; k++) { await page.evaluate(() => window.__e2.advance(200)); await sleep(80); if (!(await pv()).busy) break; }
-              await settle(page, 9000); await sleep(300);
-              const p2 = await pv(); res.m[tag + ':cardPrevFest'] = p2;
-              if (p2.busy || p2.fest.on !== 'true') bad(tag + ': «Этот миг» не применился к предпросмотру (' + JSON.stringify(p2) + ')');
-              await page.evaluate(() => document.getElementById('cardFest').click()); await settle(page, 9000); await sleep(300);
-            }
           }
-          {   // e2.0.80: подпись-этикетка внутри рамки на самых длинных строках, все языки
+          {   // e2.0.87: подписи лица и оборота «Луч» — внутри своих полей и кадра (≥ 24 px от края), не налезают — на своих и на самых длинных строках, язык страницы + en
             const LONG = { ru: ['Церковь Святого Погоса и Петроса в центре старого Еревана', 'V–VI вв. – 1930–1931 · снесена по генплану'], hy: ['Սուրբ Պողոս-Պետրոս եկեղեցի՝ հին Երևանի սրտում', 'V–VI դդ. – 1930–1931 թթ․ ավերվել է'], en: ['Saints Poghos and Petros church in the heart of old Yerevan', 'Fifth–sixth century – 1930–1931 · demolished'] };
             const lab = {};
             for (const L of lang === 'en' ? ['en'] : [lang, 'en']) {
               if (L !== lang) { await page.evaluate((L) => document.querySelector('[data-lang=' + L + ']').click(), L); await page.evaluate(() => window.__e2.advance(900)); await settle(page, 6000); await sleep(300); }
-              lab[L] = await page.evaluate((arg) => { const [LONG, cur] = arg, l = window.E2.lang(), out = {};
-                const one = (n, y) => { const T = window.__card.probe(n, y), r = T.plaque; const badt = r ? T.texts.filter((q) => q.x + q.w > r.x + r.w - 6 || q.x < r.x + 4) : [{ t: 'нет рамки таблички', x: 0, w: 0 }];
-                  return { plaque: r, n: T.texts.length, bad: badt.map((q) => q.t + ' [' + Math.round(q.x + q.w) + ']'), shrunk: T.texts.filter((q) => q.years && q.px < q.was).length }; };
-                const mk = (v) => { const o = {}; o[l] = v; return o; };
-                out.own = one(cur.name, cur.years); out.long = one(mk(LONG[l][0]), mk(LONG[l][1])); out.years = one(cur.name, mk(LONG[l][1])); out.lang = l; return out; }, [LONG, await page.evaluate(() => window.E2_BUILDING.postcard || {})]);
+              lab[L] = await page.evaluate((LONG) => { const l = window.E2.lang(), out = {}, mk = (v) => { const o = {}; o[l] = v; return o; };
+                const one = (n, y) => { const r = window.__card.front(0.5, n, y); if (!r) return { bad: ['открытка не собралась'], n: 0, nb: 0 };
+                  const sides = [['лицо', r.log.texts], ['оборот', r.log.back.texts]], badt = [];
+                  for (const [sd, T] of sides) {
+                    for (const q of T) { const b = q.box; if (q.x0 < b[0] - 0.5 || q.x1 > b[2] + 0.5 || q.y0 < b[1] - 0.5 || q.y1 > b[3] + 0.5 || q.x0 < 24 || q.x1 > 1056) badt.push(sd + ': ' + q.t); }
+                    for (let a = 0; a < T.length; a++) for (let c = a + 1; c < T.length; c++) { const p = T[a], q = T[c]; if (Math.min(p.x1, q.x1) - Math.max(p.x0, q.x0) > 2 && Math.min(p.y1, q.y1) - Math.max(p.y0, q.y0) > 2) badt.push(sd + ': налезают «' + p.t + '» и «' + q.t + '»'); }
+                  }
+                  return { n: r.log.texts.length, nb: r.log.back.texts.length, bad: badt }; };
+                out.own = one(); out.long = one(mk(LONG[l][0]), mk(LONG[l][1])); out.lang = l; return out; }, LONG);
             }
             if (lang !== 'en') { await page.evaluate((L) => document.querySelector('[data-lang=' + L + ']').click(), lang); await page.evaluate(() => window.__e2.advance(900)); await settle(page, 6000); await sleep(300); }
             res.m[tag + ':label'] = lab;
-            for (const [L, o] of Object.entries(lab)) for (const k of ['own', 'long', 'years']) { const v = o[k];
-              if (v.bad.length || !v.plaque || v.n < 2) bad(tag + ': подпись открытки вылезает за рамку (' + L + ', ' + k + '): ' + JSON.stringify(v)); }
+            for (const [L, o] of Object.entries(lab)) for (const k of ['own', 'long']) { const v = o[k];
+              if (v.bad.length || v.n < 4 || v.nb < 4) bad(tag + ': подпись открытки вылезает или налезает (' + L + ', ' + k + '): ' + JSON.stringify(v)); }
           }
           await glassProbe(page, tag + '-card', ['card']);
           await page.evaluate(() => { document.getElementById('cardToast').classList.add('on'); }); await sleep(200);
@@ -659,65 +656,103 @@ try {
     await page.screenshot({ path: path.join(out, 'open-sheet.jpg'), type: 'jpeg', quality: 84, fullPage: true });
     await page.close();
   } else if (MODE === 'cards') {
-    // открытки P1–P4 (e2.0.82, ?card=P1..P4): лицо так, как сохранится (__card.front → тот же make, что у «Сохранить»), ru/hy, кадры --cframes (0,2,4);
-    // на последнем кадре — самая длинная подпись (LONG). Проверки по журналу строк (plog): каждая строка внутри своего поля и кадра 1080×1920 (поле ≥ 24 px
-    // от края), строки не налезают друг на друга, есть название, девиз «Չկա, բայց կա», chka.am, дата и место; у P4 на кадре с фото — фото на месте.
-    // → OUT/cards/<P>-<язык>-f<кадр>.jpg, OUT/compare.jpg (4 варианта в ряд), OUT/menu-cards.json
-    const VARS = (opt.vars || 'P1,P2,P3,P4').split(','), LANGS = (opt.langs || 'ru,hy').split(','), FR = (opt.cframes || '0,2,4').split(',').map(Number);
+    // открытка «Луч» (e2.0.87, единственная — выбор Нарека 08.12 20:30; ?card= убран): лицо и оборот так, как сохранятся (__card.front → тот же make, что у «Сохранить»),
+    // ru/hy, кадры --cframes (0,2,4); на последнем кадре — самая длинная подпись (LONG). Проверки по журналу строк (plog и plog.back): каждая строка внутри своего
+    // поля и кадра 1080×1920 (≥ 24 px от края), строки не налезают; на лице — название целиком, девиз «Չկա, բայց կա», chka.am, место и год; на обороте — девиз,
+    // chka.am, «Кому», год. → OUT/cards/<язык>-f<кадр>[-long]-{front,back}.jpg, OUT/postcard.jpg (лицо | оборот, строки — язык × кадр), OUT/menu-cards.json
+    const LANGS = (opt.langs || 'ru,hy').split(','), FR = (opt.cframes || '0,2,4').split(',').map(Number);
     const LONG = { ru: ['Церковь Святого Погоса и Петроса в центре старого Еревана', 'V–VI вв. – 1930–1931 · снесена по генплану'], hy: ['Սուրբ Պողոս-Պետրոս եկեղեցի՝ հին Երևանի սրտում', 'V–VI դդ. – 1930–1931 թթ․ ավերվել է'], en: ['Saints Poghos and Petros church in the heart of old Yerevan', 'Fifth–sixth century – 1930–1931 · demolished'] };
+    const TO = { ru: 'Кому', hy: 'Ում', en: 'To' };
     const cdir = path.join(out, 'cards'); fs.mkdirSync(cdir, { recursive: true });
     const W = 1080, H = 1920, M = 24, cells = {};
-    for (const V of VARS) for (const L of LANGS) {
-      const page = await load({ width: 390, height: 844 }, L, '&card=' + V);
+    const lines = (tag, side, T) => {
+      for (const q of T) {
+        const b = q.box;
+        if (q.x0 < b[0] - 0.5 || q.x1 > b[2] + 0.5 || q.y0 < b[1] - 0.5 || q.y1 > b[3] + 0.5) bad(tag + ' ' + side + ': строка вне своего поля: «' + q.t + '» ' + JSON.stringify([q.x0, q.y0, q.x1, q.y1]) + ' поле ' + JSON.stringify(b));
+        if (q.x0 < M || q.x1 > W - M || q.y0 < M || q.y1 > H - M) bad(tag + ' ' + side + ': строка у края открытки: «' + q.t + '»');
+      }
+      for (let a = 0; a < T.length; a++) for (let b = a + 1; b < T.length; b++) { const p = T[a], q = T[b];
+        if (Math.min(p.x1, q.x1) - Math.max(p.x0, q.x0) > 2 && Math.min(p.y1, q.y1) - Math.max(p.y0, q.y0) > 2) bad(tag + ' ' + side + ': строки налезают: «' + p.t + '» и «' + q.t + '»'); }
+      return T.map((q) => q.t).join(' | ');
+    };
+    for (const L of LANGS) {
+      const page = await load({ width: 390, height: 844 }, L);
       await page.evaluate(() => window.__card.bldLoad());
-      for (let n = 0; n < 200; n++) { const ok = await page.evaluate(() => window.__card.lib() === 'ok' && window.__card.fontsReady() && window.__card.photosReady()); if (ok) break; await page.evaluate(() => window.__e2.advance(100)); await sleep(150); }
-      const v = await page.evaluate(() => window.__card.variant());
-      if (v !== V) bad(V + '-' + L + ': ?card=' + V + ' не включил вариант (' + v + ')');
+      for (let n = 0; n < 200; n++) { const ok = await page.evaluate(() => window.__card.fontsReady()); if (ok) break; await page.evaluate(() => window.__e2.advance(100)); await sleep(150); }
       for (const [k, f] of FR.entries()) {
         await page.evaluate((f) => { window.__e2.go(f); window.__e2.advance(2600); window.__e2.redraw(); }, f); await settle(page, 6000);
         await page.evaluate(() => window.__card.bldLoad());
         const long = k === FR.length - 1;
         const r = await page.evaluate((arg) => { const [long, LONG] = arg, l = window.E2.lang(), mk = (v) => { const o = {}; o[l] = v; return o; };
           return long ? window.__card.front(0.9, mk(LONG[l][0]), mk(LONG[l][1])) : window.__card.front(0.9); }, [long, LONG]);
-        const tag = V + '-' + L + '-f' + f + (long ? '-long' : '');
+        const tag = L + '-f' + f + (long ? '-long' : '');
         if (!r) { bad(tag + ': открытка не собралась'); continue; }
-        const file = path.join(cdir, tag + '.jpg'); fs.writeFileSync(file, Buffer.from(r.url.split(',')[1], 'base64'));
-        const T = r.log.texts, all = T.map((q) => q.t).join(' | ');
-        for (const q of T) {
-          const b = q.box;
-          if (q.x0 < b[0] - 0.5 || q.x1 > b[2] + 0.5 || q.y0 < b[1] - 0.5 || q.y1 > b[3] + 0.5) bad(tag + ': строка вне своего поля: «' + q.t + '» ' + JSON.stringify([q.x0, q.y0, q.x1, q.y1]) + ' поле ' + JSON.stringify(b));
-          if (q.x0 < M || q.x1 > W - M || q.y0 < M || q.y1 > H - M) bad(tag + ': строка у края открытки: «' + q.t + '»');
-        }
-        for (let a = 0; a < T.length; a++) for (let b = a + 1; b < T.length; b++) { const p = T[a], q = T[b];
-          if (Math.min(p.x1, q.x1) - Math.max(p.x0, q.x0) > 2 && Math.min(p.y1, q.y1) - Math.max(p.y0, q.y0) > 2) bad(tag + ': строки налезают: «' + p.t + '» и «' + q.t + '»'); }
+        fs.writeFileSync(path.join(cdir, tag + '-front.jpg'), Buffer.from(r.url.split(',')[1], 'base64'));
+        fs.writeFileSync(path.join(cdir, tag + '-back.jpg'), Buffer.from(r.back.split(',')[1], 'base64'));
+        const all = lines(tag, 'лицо', r.log.texts), allB = lines(tag, 'оборот', r.log.back.texts);
         const P0 = await page.evaluate(() => window.E2_BUILDING.postcard), nm = long ? LONG[L][0] : (P0.name[L] || P0.name.en);
-        const words = nm.split(/\s+/);
-        if (!words.every((w) => all.includes(w))) bad(tag + ': название не целиком: ' + nm);
-        for (const need of ['Չկա, բայց կա', 'chka.am', String(new Date().getFullYear()), L === 'hy' ? 'Երևան' : 'Ереван']) if (!all.includes(need)) bad(tag + ': нет «' + need + '»');
-        if (V === 'P4' && r.log.hasPhoto && !r.log.photo) bad(tag + ': у кадра есть архивное фото, а на открытке его нет');
-        const px = T.map((q) => +(q.y1 - q.y0).toFixed(0));
-        cells[tag] = { file: path.relative(out, file), V, L, f, long, n: T.length, place: r.log.place || null, cover: r.log.cover, photo: !!r.log.photo, minTextH: Math.min(...px) };
+        if (!nm.split(/\s+/).every((w) => all.includes(w))) bad(tag + ' лицо: название не целиком: ' + nm);
+        for (const need of ['Չկա, բայց կա', 'chka.am', String(new Date().getFullYear()), L === 'hy' ? 'Երևան' : 'Ереван']) if (!all.includes(need)) bad(tag + ' лицо: нет «' + need + '»');
+        for (const need of ['Չկա, բայց կա', 'chka.am', String(new Date().getFullYear()), TO[L]]) if (!allB.includes(need)) bad(tag + ' оборот: нет «' + need + '»');
+        if (!r.log.back.stamp) bad(tag + ' оборот: нет марки');
+        cells[tag] = { L, f, long, n: r.log.texts.length, nb: r.log.back.texts.length, stamp: r.log.back.stamp };
       }
-      if (page.__errs.length) bad(V + '-' + L + ': ошибки JS: ' + page.__errs.slice(0, 3).join('; '));
+      if (page.__errs.length) bad(L + ': ошибки JS: ' + page.__errs.slice(0, 3).join('; '));
       await page.close();
     }
     res.m.cards = cells;
-    // compare.jpg: 4 варианта в ряд (столбцы), строки — язык × кадр
-    const NAMES = { P1: 'P1 «Табличка»', P2: 'P2 «Паспарту»', P3: 'P3 «Луч»', P4: 'P4 «До и после»' };
-    const rows = []; for (const L of LANGS) for (const [k, f] of FR.entries()) rows.push([L, f, k === FR.length - 1]);
-    const img = (t) => fs.existsSync(path.join(cdir, t + '.jpg')) ? 'data:image/jpeg;base64,' + fs.readFileSync(path.join(cdir, t + '.jpg')).toString('base64') : '';   // с диска: варианты можно снимать по одному (--vars P3)
-    const VARS_ALL = (opt.board || opt.vars || 'P1,P2,P3,P4').split(',');
-    let h = '<!doctype html><meta charset="utf-8"><style>body{margin:0;background:#efe6d3;font:15px/1.3 Georgia,serif;color:#2b2620}.g{display:grid;grid-template-columns:120px repeat(' + VARS_ALL.length + ',300px);gap:14px;padding:18px;align-items:start}' +
+    // postcard.jpg: лицо | оборот; строки — язык × кадр (последняя строка языка — самая длинная подпись)
+    const img = (t) => fs.existsSync(path.join(cdir, t + '.jpg')) ? 'data:image/jpeg;base64,' + fs.readFileSync(path.join(cdir, t + '.jpg')).toString('base64') : '';
+    let h = '<!doctype html><meta charset="utf-8"><style>body{margin:0;background:#efe6d3;font:15px/1.3 Georgia,serif;color:#2b2620}.g{display:grid;grid-template-columns:120px repeat(4,300px);gap:14px;padding:18px;align-items:start}' +
       '.t{grid-column:1/-1;font-size:22px;font-weight:700}.h{font-weight:700;text-align:center;font-size:17px}.r{font-weight:700;align-self:center}img{width:300px;display:block;border-radius:10px;box-shadow:0 3px 10px rgba(0,0,0,.2)}</style>' +
-      '<div class="g"><div class="t">Открытки P1–P4 (?card=P1..P4) — лицо, как сохранится, 1080×1920; последняя строка языка — самая длинная подпись</div><div></div>';
-    for (const V of VARS_ALL) h += '<div class="h">' + (NAMES[V] || V) + '</div>';
-    for (const [L, f, long] of rows) { h += '<div class="r">' + L + ' · кадр ' + f + (long ? '<br>длинная подпись' : '') + '</div>'; for (const V of VARS_ALL) { const s = img(V + '-' + L + '-f' + f + (long ? '-long' : '')); h += s ? '<img src="' + s + '">' : '<div></div>'; } }
+      '<div class="g"><div class="t">Открытка «Луч» (e2.0.87) — лицо и оборот, как сохранятся, 1080×1920; «длинная» — самая длинная подпись</div><div></div>' +
+      '<div class="h">лицо</div><div class="h">оборот</div><div class="h">лицо</div><div class="h">оборот</div>';
+    const rows = []; for (const L of LANGS) for (const [k, f] of FR.entries()) rows.push(L + '-f' + f + (k === FR.length - 1 ? '-long' : ''));
+    for (let i = 0; i < rows.length; i += 2) {
+      h += '<div class="r">' + rows.slice(i, i + 2).join('<br>') + '</div>';
+      for (const t of rows.slice(i, i + 2)) for (const sd of ['front', 'back']) { const s = img(t + '-' + sd); h += s ? '<img src="' + s + '">' : '<div></div>'; }
+    }
     h += '</div>';
     const page = await browser.newPage();
-    await page.setViewport({ width: 120 + VARS_ALL.length * 314 + 50, height: 800, deviceScaleFactor: 1 });
+    await page.setViewport({ width: 120 + 4 * 314 + 50, height: 800, deviceScaleFactor: 1 });
     await page.setContent(h, { waitUntil: 'load' });
-    await page.screenshot({ path: path.join(out, 'compare.jpg'), type: 'jpeg', quality: 86, fullPage: true });
+    await page.screenshot({ path: path.join(out, 'postcard.jpg'), type: 'jpeg', quality: 86, fullPage: true });
     await page.close();
+  } else if (MODE === 'cardicon') {
+    // e2.0.87 (Нарек 08.12 20:30: «значок открытки появляется через пару секунд после остальных»): настоящие часы, «быстрый 4G», без кэша; в самой странице
+    // каждые 4 мс — когда в меню впервые стоят значки (время суток, язык, миниатюры кадров) и когда — значок открытки (#pnCard #cardBtn, не hidden, есть рамка).
+    // Проверка: значок открытки ≤ 100 мс после остальных. → OUT/menu-cardicon.json
+    for (const L of (opt.langs || 'ru,hy').split(',')) {
+      const page = await browser.newPage();
+      const errs = []; page.on('pageerror', (e) => errs.push(String(e.message).slice(0, 200)));
+      await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+      await page.evaluateOnNewDocument(() => {
+        window.__ic = {};
+        const vis = (e) => !!e && !e.hidden && !e.closest('[hidden]') && e.getClientRects().length > 0 && getComputedStyle(e).display !== 'none';
+        const id = setInterval(() => {
+          if (!document.body) return;
+          const others = ['[data-tod]', '[data-lang]:not([hidden])', '#thumbs button'].map((q) => document.querySelector('#panel ' + q));
+          if (window.__ic.others == null && others.every(vis)) window.__ic.others = performance.now();
+          if (window.__ic.card == null && vis(document.querySelector('#pnCard #cardBtn'))) window.__ic.card = performance.now();
+          if (window.__ic.all == null && document.documentElement.getAttribute('data-e2') === 'all') window.__ic.all = performance.now();
+          if (window.__ic.others != null && window.__ic.card != null && window.__ic.all != null) clearInterval(id);
+        }, 4);
+      });
+      const cdp = await page.createCDPSession();
+      await cdp.send('Network.enable'); await cdp.send('Network.setCacheDisabled', { cacheDisabled: true });
+      await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 40, downloadThroughput: 12e6 / 8, uploadThroughput: 4e6 / 8 });
+      await page.goto(`${origin}/${page_}/?perf=0&lang=${L}`, { waitUntil: 'domcontentloaded', timeout: 90000 });
+      let m = null;
+      for (let i = 0; i < 300; i++) { m = await page.evaluate(() => Object.assign({}, window.__ic)).catch(() => null); if (m && m.others != null && m.card != null && m.all != null) break; await sleep(100); }
+      for (const k of Object.keys(m || {})) m[k] = Math.round(m[k]);
+      m.delta = m.card != null && m.others != null ? m.card - m.others : null;
+      res.m[L] = m;
+      if (m.others == null) bad(L + ': значки меню так и не появились');
+      else if (m.card == null) bad(L + ': значок открытки так и не появился (все кадры пришли на ' + m.all + ' мс)');
+      else if (m.delta > 100) bad(L + ': значок открытки появился на ' + m.delta + ' мс позже остальных (нужно ≤ 100 мс)');
+      if (errs.length) bad(L + ': ошибки JS: ' + errs.slice(0, 3).join('; '));
+      await page.close();
+    }
   } else if (MODE === 'board') {
     const COLS = [['open', 'Меню открыто'], ['size', 'Размер текста'], ['about', 'О здании'], ['card', 'Окно открытки'], ['orig', 'Оригинал'], ['plate', 'Плашка кадра'], ['fs', 'Во весь экран']];
     const ROWS = [['390-ru', 'iPhone 390×844 · ru'], ['390-hy', 'iPhone 390×844 · hy'], ['375-ru', 'iPhone 375×667 · ru'], ['375-hy', 'iPhone 375×667 · hy']];

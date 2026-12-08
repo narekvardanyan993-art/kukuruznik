@@ -416,7 +416,6 @@
   #hsSafe { position: fixed; left: 0; width: 0; top: env(safe-area-inset-top, 0px); bottom: env(safe-area-inset-bottom, 0px); visibility: hidden; pointer-events: none; }
   @media (prefers-reduced-motion: reduce) { .hs-dot.show::before { animation: none; } #hsPopup > * { transform: none !important; } }
   /* Открытка (fx/postcard.js): кнопка живёт в панели (#pnCard), окно снизу — превью лица и оборота, «Добавить оборот», «Сохранить» */
-  #cardBtn[hidden] { display: none; }
   html[data-ui="0"] #cardBtn, html[data-ui="0"] #hotspots, html[data-ui="0"] #hsPopup, html[data-ui="0"] #hsDim { display: none; }   /* ?ui=0 — только сцена (снимки гейтов) */
   /* Окно открытки — «Стекло» (e2.0.75): та же матовая панель, ячейки и шрифт, что у меню; снизу, упругое появление (--mf-kick), подпись при касании над лицом и оборотом */
   #cardCfg { position: fixed; left: var(--e2-sx); right: var(--e2-sx); width: min(calc(var(--e2-sw) - 16px), var(--lu-w)); margin: 0 auto; bottom: calc(env(safe-area-inset-bottom, 0px) + 10px + var(--mf-bar) + var(--mf-lift)); z-index: 13; box-sizing: border-box;   /* над кнопкой «Меню», как панель меню */
@@ -428,7 +427,6 @@
   body.card-open #cardCfg { opacity: 1; visibility: visible; pointer-events: auto; transform: none; transition: opacity 160ms cubic-bezier(0, 0, 0.2, 1), transform var(--mf-in) var(--mf-kick), visibility 0s; }
   #cardCfg .cc-h { grid-column: 1 / -1; margin: 0; padding: 0 2px 2px; font: 400 10.5px/1.3 var(--font); letter-spacing: 0.16em; text-transform: uppercase; color: var(--lu-ink-2); }
   #cardCfg .cc-prev { grid-column: 1 / -1; display: flex; gap: var(--lu-cell); justify-content: center; padding-bottom: 4px; }
-  #cardCfg .cc-prev.busy canvas { opacity: 0.45; }
   #cardCfg #cardPrevB { display: none; }
   #cardCfg .cc-prev.two #cardPrevB { display: block; animation: luFade 320ms ease backwards; }
   #cardCfg canvas { width: 108px; height: 192px; transition: opacity 260ms ease, transform 320ms var(--mf-kick); border: 0; border-radius: var(--lu-r); background: #fff; box-shadow: var(--lu-hair-on); }
@@ -436,9 +434,8 @@
     cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; outline: none; transition: background-color 220ms ease, box-shadow 220ms ease, transform 200ms var(--mf-kick), opacity 220ms ease; }
   #cardCfg button:active { transform: scale(0.96); background: var(--lu-press); }
   #cardCfg button:focus-visible { box-shadow: var(--lu-hair), inset 0 0 0 2px rgba(43, 38, 32, 0.5); }
-  #cardBack[aria-pressed="true"], #cardFest[aria-pressed="true"], #cardGo { background: var(--lu-glass-on); box-shadow: var(--lu-hair-on); color: var(--lu-ink); }
-  #cardFest[hidden] { display: none; }
-  #cardGo:disabled { opacity: 0.55; }
+  #cardBack[aria-pressed="true"], #cardGo { background: var(--lu-glass-on); box-shadow: var(--lu-hair-on); color: var(--lu-ink); }
+  #cardBack { grid-column: 1 / -1; }
   #cardGo { grid-column: 1 / -1; font-weight: 500; }
   #cardCfgClose { grid-column: 1 / -1; }
   #cardToast { grid-column: 1 / -1; display: none; padding: 12px; text-align: center; border-radius: var(--lu-r); background: var(--lu-glass-on); box-shadow: var(--lu-hair-on); cursor: pointer; }
@@ -660,22 +657,35 @@ window.E2_langPick = function () {
   #intro .fr .c1 { filter: saturate(0.42) brightness(1.06) contrast(0.92); }
 </style>
 <script>
-/* e2.0.83: приветствие вместо загрузки — единственное (Нарек 08.12 15:46; ?intro= убрано). Первый заход ≈ 2,5 с: старинные часы, стрелки быстро идут назад, знаки
+/* e2.0.83: приветствие вместо загрузки — единственное (Нарек 08.12 15:46; ?intro= убрано). Первый заход ≈ 4,8 с (e2.0.87, было 2,5): старинные часы, стрелки быстро идут назад, знаки
    быстро сменяются и по одному встают в «chka.am» (латиница), под названием «Добро пожаловать» на языке посетителя → экран часов гаснет, проступает КАРАНДАШНЫЙ
-   рисунок → акварель проступает по чуть-чуть (бледная, затем полная) → экран гаснет, сцена под ним та же (кадр уже поднят). Повторный заход (localStorage chka-intro) и
-   «Уменьшить движение» — только карандаш → цвет, ~0,7 с. Касание — сразу к живой сцене. Прежняя загрузка — ?wl=1 и браузеры без Web Animations.
+   рисунок → акварель проступает по чуть-чуть (бледная, затем полная) → экран гаснет, сцена под ним та же (кадр уже поднят). e2.0.87 (Нарек 09.12 00:30: «после обновления
+   приветствия нет совсем»): полное — при каждом новом открытии сайта (новая вкладка / сессия — sessionStorage chka-intro, не localStorage); обновление в той же вкладке —
+   короткое, но видимое ≈ 1,55 с (часы + «chka.am» → рисунок); «Уменьшить движение» — только карандаш → цвет, ~0,7 с. Касание — сразу к живой сцене. Прежняя загрузка — ?wl=1 и браузеры без Web Animations.
    Для проверок и прежних инструментов экран носит класс wl (и out с начала ухода), как прежняя загрузка. Проверки: ?introrec=1 — всё на паузе, __intro.seek(мс);
    ?introfirst=1 / ?introshort=1 — какой заход. */
 (function () {
   var q = location.search, c = window.E2_BUILDING, body = document.body;
   if (!c || !body.animate || /[?&]wl=1(&|$)/.test(q) || /[?&]vt=1(&|$)/.test(q)) return;
-  var REC = /[?&]introrec=1(&|$)/.test(q), lang = window.E2_langPick ? window.E2_langPick() : 'hy', seen = false;
-  try { seen = localStorage.getItem('chka-intro') === '1'; } catch (e) { /* без памяти — всегда первый заход */ }
-  if (/[?&]introfirst=1(&|$)/.test(q)) seen = false;
-  if (/[?&]introshort=1(&|$)/.test(q)) seen = true;
-  try { if (matchMedia('(prefers-reduced-motion: reduce)').matches) seen = true; } catch (e) { /* старый браузер */ }
-  var S = seen ? 0.5 : 1, B = seen ? 0 : 1050, OUT = 'cubic-bezier(0.16, 1, 0.3, 1)', SOFT = 'cubic-bezier(0.45, 0, 0.25, 1)', LEAVE = 330;
-  var root = document.createElement('div'), acts = [], leaves = [], idles = [], T = {}, state = 'wait', loaded = false, actTimer = 0, actEnd = 0;
+  var REC = /[?&]introrec=1(&|$)/.test(q), lang = window.E2_langPick ? window.E2_langPick() : 'hy', mode = 'full';
+  try { if (sessionStorage.getItem('chka-intro') === '1') mode = 'short'; } catch (e) { /* без памяти — всегда полное */ }     // та же вкладка (обновление) — короткое
+  if (/[?&]introfirst=1(&|$)/.test(q)) mode = 'full';
+  if (/[?&]introshort=1(&|$)/.test(q)) mode = 'short';
+  try { if (matchMedia('(prefers-reduced-motion: reduce)').matches) mode = 'rm'; } catch (e) { /* старый браузер */ }
+  var seen = mode === 'rm';     // без часов и букв — только «Уменьшить движение»
+  // e2.0.87 (Нарек 08.12 20:30: «отличное, но всё очень быстро — не успеваешь насладиться»): первый заход ≈ 4,8 с — часы и буквы ≈ 2 с, любование ≈ 0,55 с,
+  // карандаш ≈ 0,8 с, акварель ≈ 1,2 с, мягкое перетекание в сцену 0,52 с. Обновление в той же вкладке — ≈ 1,55 с: часы + «chka.am» ≈ 0,75 с → карандаш → акварель → сцена.
+  // «Уменьшить движение» — прежний короткий (≈ 0,67 с): те же числа, что в e2.0.83, ×0,5.
+  var S = mode === 'rm' ? 0.5 : 1, OUT = 'cubic-bezier(0.16, 1, 0.3, 1)', SOFT = 'cubic-bezier(0.45, 0, 0.25, 1)', LEAVE = { full: 520, short: 260, rm: 165 }[mode];
+  // моменты действия, мс (до ×S): fr — рисунок подъезжает, g1/g2 — карандаш, c1/c — акварель (бледная, полная), end — конец действия (начало ухода), out — часы и надпись тают
+  var TL = {
+    rm: { fr: [0, 1400], g1: [0, 300], g2: [40, 320], c1: [360, 360], c: [560, 440], end: 1000 },
+    short: { fr: [760, 900], g1: [780, 260], g2: [820, 260], c1: [960, 300], c: [1060, 300], end: 1300, out: [760, 300] },
+    full: { fr: [2500, 2300], g1: [2520, 700], g2: [2600, 700], c1: [3200, 700], c: [3450, 850], end: 4300, out: [2500, 560] } }[mode];
+  // часы и знаки: g/k — свет и циферблат, h — стрелки (turn — на сколько назад), r1 — строка, буквы встают в at0 + j·atj, шаг смены знаков step, hi — «Добро пожаловать»
+  var K = mode === 'short' ? { g: [0, 600], k: [0, 300], h: [30, 760], turn: 720, r1: [0, 200], at0: 240, atj: 50, step: 40, hi: null }
+    : { g: [0, 1600], k: [0, 640], h: [60, 1900], turn: 1440, r1: [0, 320], at0: 820, atj: 140, step: 62, hi: [1300, 640] };
+  var root = document.createElement('div'), acts = [], leaves = [], idles = [], T = {}, state = 'wait', loaded = false, actTimer = 0, actEnd = 0, planned = null;
   root.id = 'intro'; root.className = 'wl'; root.setAttribute('aria-hidden', 'true');
   function el(tag, cls, par, txt) { var e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; (par || root).appendChild(e); return e; }
   // одна анимация: t, d — мс действия (в короткой версии ×S); list — куда (действие / уход / «дыхание»)
@@ -691,9 +701,9 @@ window.E2_langPick = function () {
     var s = url(p[1]) || url('color'); if (!s) return;
     var e = el('img', p[0], fr); e.alt = ''; e.decoding = 'async'; e.crossOrigin = 'anonymous'; e.src = s; im[p[0]] = e;
   });
-  if (!seen) {     // первый заход: часы + знаки + «Добро пожаловать» (в короткой версии их нет)
+  if (!seen) {     // часы + знаки (+ «Добро пожаловать» в полном); при «Уменьшить движение» их нет
     var P = ['ABCDEFGHKLMNPRSTVWXYZ', '1679183019311936', 'ԱԲԳԴԵԶԷԹԺԻԼԽԾԿՀՁՂՃՄՅՆՇՈՊՋՌՍՎՏՐՑՓՔՕՖ'], n = 0, R = ['XII', 'I', 'II', 'III', 'IIII', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI'];
-    var g = el('div', 'glow'), mid = el('div', 'mid'), k = el('div', 'clk', mid), r1 = el('div', 'w1', mid), hi = el('div', 'hi', mid, W[lang] || W.hy), d = new Date(), i, a, x, y, tk = '', nu = '', hh, hm;
+    var g = el('div', 'glow'), mid = el('div', 'mid'), k = el('div', 'clk', mid), r1 = el('div', 'w1', mid), hi = K.hi && el('div', 'hi', mid, W[lang] || W.hy), d = new Date(), i, a, x, y, tk = '', nu = '', hh, hm;
     var m0 = d.getMinutes() * 6 + d.getSeconds() * 0.1, h0 = (d.getHours() % 12) * 30 + m0 / 12;
     if (REC) { m0 = 60; h0 = 305; }     // проверкам — одно и то же время, ролики сравнимы
     for (i = 0; i < 60; i++) { a = i * 6 * Math.PI / 180; x = Math.sin(a); y = -Math.cos(a); tk += 'M' + (100 + x * (i % 5 ? 87 : 84)).toFixed(1) + ' ' + (100 + y * (i % 5 ? 87 : 84)).toFixed(1) + 'L' + (100 + x * 91).toFixed(1) + ' ' + (100 + y * 91).toFixed(1); }
@@ -706,53 +716,71 @@ window.E2_langPick = function () {
     hh = el('div', 'hand', k); hm = el('div', 'hand', k);
     hh.innerHTML = '<svg viewBox="0 0 200 200"><path d="M100 108V66" stroke="#3b2d18" stroke-width="1.5"/><path d="M100 50C94 58 95 66 100 74C105 66 106 58 100 50Z" fill="#3b2d18"/><circle cx="100" cy="100" r="3.4" fill="#a98445"/><circle cx="100" cy="100" r="1.3" fill="#3b2d18"/></svg>';
     hm.innerHTML = '<svg viewBox="0 0 200 200"><path d="M100 110V47M100 33V16" stroke="#3b2d18" stroke-width="1"/><circle cx="100" cy="40" r="4.2" fill="none" stroke="#3b2d18" stroke-width="1"/><path d="M100 11L102.4 16L100 21L97.6 16Z" fill="#3b2d18"/></svg>';
-    var turn = 1440, SPIN = 'cubic-bezier(0.12, 0.7, 0.16, 1)', ROW = 'chka.am';
-    A(g, [{ opacity: 0, transform: 'scale(0.9)' }, { opacity: 1, transform: 'scale(1)' }], 0, 1000, SOFT);
-    A(k, [{ opacity: 0, transform: 'scale(0.94)' }, { opacity: 1, transform: 'scale(1)' }], 0, 420, OUT);
-    A(hm, [{ transform: 'rotate(' + m0 + 'deg)' }, { transform: 'rotate(' + (m0 - turn) + 'deg)' }], 30, 870, SPIN);
-    A(hh, [{ transform: 'rotate(' + h0 + 'deg)' }, { transform: 'rotate(' + (h0 - turn / 12) + 'deg)' }], 30, 870, SPIN);
-    A(r1, [{ opacity: 0 }, { opacity: 1 }], 0, 200, OUT);
+    var turn = K.turn, SPIN = 'cubic-bezier(0.12, 0.7, 0.16, 1)', ROW = 'chka.am';
+    A(g, [{ opacity: 0, transform: 'scale(0.9)' }, { opacity: 1, transform: 'scale(1)' }], K.g[0], K.g[1], SOFT);
+    A(k, [{ opacity: 0, transform: 'scale(0.94)' }, { opacity: 1, transform: 'scale(1)' }], K.k[0], K.k[1], OUT);
+    A(hm, [{ transform: 'rotate(' + m0 + 'deg)' }, { transform: 'rotate(' + (m0 - turn) + 'deg)' }], K.h[0], K.h[1], SPIN);
+    A(hh, [{ transform: 'rotate(' + h0 + 'deg)' }, { transform: 'rotate(' + (h0 - turn / 12) + 'deg)' }], K.h[0], K.h[1], SPIN);
+    A(r1, [{ opacity: 0 }, { opacity: 1 }], K.r1[0], K.r1[1], OUT);
     Array.prototype.forEach.call(ROW, function (ch, j) {     // знаки меняются на месте и по одному встают в «chka.am»
-      var s = el('span', 'sl', r1), b, list = [], steps, m, at = 480 + j * 60, p;
+      var s = el('span', 'sl', r1), b, list = [], steps, m, at = K.at0 + j * K.atj, p;     // буквы встают по одной: полное — с 0,82 до 1,66 с, короткое — с 0,24 до 0,54 с
       el('i', '', s, ch); b = el('b', '', s);
-      steps = Math.max(2, Math.round(at / 44));
+      steps = Math.max(2, Math.round(at / K.step));
       for (m = 0; m < steps; m++) { n = (n * 1103515245 + 12345 + j * 7 + m) % 2147483648; p = P[(m + j) % 4 === 3 ? 2 : m % 2]; list.push(p[n % p.length]); }
       list.push(ch); b.textContent = list.join('\n');
       A(b, [{ transform: 'translateY(0)' }, { transform: 'translateY(' + (-steps * 1.25) + 'em)' }], 0, at, 'steps(' + steps + ', end)');
-      A(b, [{ opacity: 0.4 }, { opacity: 0.4, offset: 0.9 }, { opacity: 1 }], 0, at + 100, 'linear');
+      A(b, [{ opacity: 0.4 }, { opacity: 0.4, offset: 0.88 }, { opacity: 1 }], 0, at + 180, 'linear');
     });
-    A(hi, [{ opacity: 0, transform: 'translateY(5px)' }, { opacity: 1, transform: 'translateY(0)' }], 640, 360, SOFT);
+    if (hi) A(hi, [{ opacity: 0, transform: 'translateY(5px)' }, { opacity: 1, transform: 'translateY(0)' }], K.hi[0], K.hi[1], SOFT);
     grp = [g, mid];
   }
   // рисунок: карандаш (линия + штриховка), затем акварель по чуть-чуть
-  A(fr, [{ transform: 'scale(1.02)' }, { transform: 'scale(1)' }], B, 1400, OUT);
-  if (im.g1) A(im.g1, [{ opacity: 0 }, { opacity: 0.65 }], B, 300, SOFT);
-  if (im.g2) A(im.g2, [{ opacity: 0 }, { opacity: 0.95 }], B + 40, 320, SOFT);
-  if (im.c1) A(im.c1, [{ opacity: 0 }, { opacity: 0.35, offset: 0.4 }, { opacity: 0.8 }], B + 360, 360, SOFT);
-  if (im.c) A(im.c, [{ opacity: 0 }, { opacity: 0.3, offset: 0.35 }, { opacity: 0.7, offset: 0.7 }, { opacity: 1 }], B + 560, 440, SOFT);
-  if (grp) grp.forEach(function (e) { A(e, [{ opacity: 1 }, { opacity: 0 }], 1000, 320, 'cubic-bezier(0.4, 0, 1, 1)'); });
+  A(fr, [{ transform: 'scale(1.02)' }, { transform: 'scale(1)' }], TL.fr[0], TL.fr[1], OUT);
+  if (im.g1) A(im.g1, [{ opacity: 0 }, { opacity: 0.65 }], TL.g1[0], TL.g1[1], SOFT);
+  if (im.g2) A(im.g2, [{ opacity: 0 }, { opacity: 0.95 }], TL.g2[0], TL.g2[1], SOFT);
+  if (im.c1) A(im.c1, [{ opacity: 0 }, { opacity: 0.35, offset: 0.4 }, { opacity: 0.8 }], TL.c1[0], TL.c1[1], SOFT);
+  if (im.c) A(im.c, [{ opacity: 0 }, { opacity: 0.3, offset: 0.35 }, { opacity: 0.7, offset: 0.7 }, { opacity: 1 }], TL.c[0], TL.c[1], SOFT);
+  if (grp) grp.forEach(function (e) { A(e, [{ opacity: 1 }, { opacity: 0 }], TL.out[0], TL.out[1], SOFT); });     // часы и надпись тают, пока проступает карандаш
   function idleFx() { A(fr, [{ transform: 'scale(1)' }, { transform: 'scale(1.008)' }], 0, 1800, SOFT, idles, { it: Infinity, dir: 'alternate' }); }
   function leave(delay, k) {       // уход: экран гаснет, под ним та же сцена
     T.leave = Math.round(performance.now()); state = 'leave'; idles.forEach(function (a) { a.pause(); }); root.style.pointerEvents = 'none'; root.classList.add('out');
-    try { localStorage.setItem('chka-intro', '1'); } catch (e) { /* без памяти */ }
-    var LV = (seen ? Math.min(Math.round(LEAVE * 0.5), 330) : LEAVE) * (k || 1), last = A(root, [{ opacity: 1 }, { opacity: 0 }], delay || 0, LV, SOFT, leaves);
+    var LV = k && k !== 1 ? Math.round(Math.min(LEAVE, 330) * k) : LEAVE;     // касание — быстрый уход, как в e2.0.83
+    var last = A(root, [{ opacity: 1 }, { opacity: 0 }], delay || 0, LV, SOFT, leaves);
     if (!REC) { last.ready.then(function () { T.start = Math.round(last.startTime); }); last.finished.then(gone, gone); }
     T.lv = LV;
   }
+  // кадр пришёл во время действия — уход ставится заранее на свой миг по часам анимаций: в конце действия главный поток может быть занят сценой,
+  // и уход, начатый по таймеру, опоздал бы на 0,1–0,4 с (замер e2.0.87). Касание до ухода — запланированный уход отменяется, дальше как обычно.
+  function plan() {
+    if (REC || state !== 'act' || planned) return;
+    // начало ухода закреплено на часах документа (startTime), а не «через столько-то от сейчас»: если главный поток занят в миг постановки, уход не съезжает
+    var at = Math.max(T.go + actEnd, (document.timeline && document.timeline.currentTime) || performance.now());
+    planned = A(root, [{ opacity: 1 }, { opacity: 0 }], 0, LEAVE, SOFT, leaves); T.lv = LEAVE;
+    try { planned.startTime = at; } catch (e) { /* без startTime — как получится */ }
+    planned.ready.then(function () { if (planned) T.start = Math.round(planned.startTime); }); var me = planned; planned.finished.then(gone, function () { if (planned === me) gone(); });     // отменён касанием — не снимать
+  }
   function gone() { T.gone = Math.round(performance.now()); if (root.parentNode) root.parentNode.removeChild(root); state = 'gone'; document.documentElement.setAttribute('data-intro', 'gone'); }
-  function actDone() { if (state !== 'act') return; state = 'hold'; if (loaded) leave(0, T.skip ? 0.6 : 1); else idleFx(); }
+  function actDone() {
+    if (state !== 'act') return;
+    if (planned) { T.leave = Math.round(performance.now()); state = 'leave'; root.style.pointerEvents = 'none'; root.classList.add('out'); return; }     // уход уже идёт сам
+    state = 'hold'; if (loaded) leave(0, T.skip ? 0.6 : 1); else idleFx();
+  }
   function skip() {               // касание — сразу к живой сцене: действие в конец, быстрый уход (кадра ещё нет — как только придёт)
     T.skip = Math.round(performance.now());
+    if (planned && state === 'act') { var pl = planned; planned = null; leaves.length = 0; pl.cancel(); }
+    if (planned && state === 'leave') { try { planned.updatePlaybackRate(2); } catch (e) { planned.playbackRate = 2; } return; }     // уход уже идёт — вдвое быстрее
     if (state === 'act') { clearTimeout(actTimer); acts.forEach(function (a) { try { a.finish(); } catch (e) { /* бесконечных тут нет */ } }); state = 'hold'; }
     if (state === 'hold' && loaded) leave(0, 0.6); else if (state === 'hold' && !idles.length) idleFx();
   }
   body.appendChild(root);
   document.documentElement.setAttribute('data-intro', '1');
   var go = function () {
-    actEnd = Math.round((B + 1000) * S); state = 'act';
+    actEnd = Math.round(TL.end * S); state = 'act'; T.go = Math.round(performance.now());
+    try { sessionStorage.setItem('chka-intro', '1'); } catch (e) { /* без памяти */ }     // эта вкладка уже видела полное: обновление — короткое
     if (REC) { acts.concat().forEach(function (a) { a.currentTime = 0; }); loaded = true; leave(actEnd); state = 'rec'; return; }
     acts.forEach(function (a) { a.play(); });
     actTimer = setTimeout(actDone, actEnd);
+    if (loaded) plan();     // кадр пришёл ещё до начала действия
   };
   if (!REC) acts.forEach(function (a) { a.pause(); });
   // действие начинается, когда рисунок уже в памяти (файлы первого кадра качаются с начала страницы), но не позже 0,9 с
@@ -760,11 +788,12 @@ window.E2_langPick = function () {
     new Promise(function (r) { setTimeout(r, REC ? 20000 : 900); })]).then(go);
   root.addEventListener('pointerdown', function (e) { e.preventDefault(); skip(); }, { passive: false });
   window.__wl = {     // тот же договор, что у прежнего экрана (core/boot.js): loaded() — первый кадр пришёл, hide() — сбой (под ним плашка «не загрузилась»)
-    loaded: function () { loaded = true; if (state === 'hold') leave(0, T.skip ? 0.6 : 1); },
+    loaded: function () { loaded = true; if (state === 'hold') leave(0, T.skip ? 0.6 : 1); else plan(); },
     hide: function () { acts.concat(leaves, idles).forEach(function (a) { a.cancel(); }); gone(); }
   };
-  window.__intro = { lang: lang, short: seen, state: function () { return state; }, ready: function () { return state === 'rec'; },
-    total: function () { return actEnd + (seen ? Math.min(Math.round(LEAVE * 0.5), 330) : LEAVE); }, act: function () { return actEnd; },
+  window.__intro = { lang: lang, mode: mode, short: mode !== 'full', state: function () { return state; }, ready: function () { return state === 'rec'; },
+    total: function () { return actEnd + LEAVE; }, act: function () { return actEnd; },
+    marks: function () { return mode !== 'full' ? null : [1100, 2200, Math.round(TL.g2[0] + TL.g2[1] * 0.9), Math.round(TL.c[0] + TL.c[1] * 0.4)]; },     // проверкам: часы и знаки · название и «Добро пожаловать» · карандаш · акварель
     seek: function (ms) { acts.concat(leaves).forEach(function (a) { a.pause(); a.currentTime = ms; }); },
     skip: skip, t: T };
 })();

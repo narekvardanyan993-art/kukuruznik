@@ -582,7 +582,7 @@ E2.UI = {
         var nw = !orig.has(fr) ? tx('noPhoto') : tx('beforeAfter'), w = b.querySelector('.mf-w'); if (w && w.textContent !== nw) w.textContent = nw;     // кадр без снимка: «нет снимка»
       });
       if (st === 'all' && !thumbsSet) fillThumbs();
-      var cardHidden = !cardBtn || cardBtn.hidden, acts = $('pnActs');
+      var cardHidden = !cardBtn, acts = $('pnActs');
       if (fsHidden !== $('pnActs').querySelector('.act-fs').hidden) $('pnActs').querySelector('.act-fs').hidden = fsHidden;
       acts.hidden = fsHidden && cardHidden; if ($('mfViewG').hidden !== acts.hidden) $('mfViewG').hidden = acts.hidden;   // группа «Вид» без кнопок — без заголовка
       E2.Clock.after(100, tick);
@@ -650,12 +650,15 @@ E2.UI = {
       if (!aboutSec) return;
       aboutSec.classList.toggle('open', on); $('aboutTgl').setAttribute('aria-expanded', on ? 'true' : 'false');   // значок «i» тёмный, пока блок раскрыт
       if (on) {     // раскрылся — довести его в видимую часть списка (список прокручивается, если панель упёрлась в верх экрана)
-        var sc = aboutSec.closest('.panel-scroll');
-        E2.Clock.after(460, function () {     // e2.0.80 (Нарек 08.12): открывается С НАЧАЛА — наверху виден заголовок раздела «О здании», а не конец текста
+        var sc = aboutSec.closest('.panel-scroll'), body = aboutSec.querySelector('.m-about-body');
+        var toHead = function () {     // e2.0.80 (Нарек 08.12): открывается С НАЧАЛА — наверху виден заголовок раздела «О здании», а не конец текста
           if (!sc || !aboutSec.classList.contains('open')) return;
           var g = $('mfAboutG'), top = g.getBoundingClientRect().top - sc.getBoundingClientRect().top + sc.scrollTop - 6;
           sc.scrollTo({ top: Math.max(0, top), behavior: reduced() || E2.Clock.virtual ? 'auto' : 'smooth' });
-        });
+        };
+        E2.Clock.after(460, toHead);
+        // e2.0.87: текст ещё раскрывается (grid 0fr → 1fr) — список короче цели, прокрутка упирается в его конец; по концу раскрытия — ещё раз к заголовку
+        if (body) body.addEventListener('transitionend', function once(e) { if (e.target !== body) return; body.removeEventListener('transitionend', once); toHead(); });
       }
     }
     $('aboutTgl').addEventListener('click', function () { aboutOpen(!aboutSec.classList.contains('open')); });

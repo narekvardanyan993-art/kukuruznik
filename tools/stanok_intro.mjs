@@ -6,9 +6,13 @@
 //         «Բարի գալուստ» / «Добро пожаловать»); к концу ухода экран прозрачен; анимации двигают только transform / opacity / filter (видеокарта →
 //         60 к/с, пока главный поток занят сценой); нет ошибок JS.
 // timing: настоящие часы и видеокарта Мака (Metal; в облаке — swiftshader, там главный поток после первого кадра занят ~1 с и замер хуже iPhone), сеть «быстрый 4G» (40 мс, 12 Мбит/с), без кэша: первый заход (пустой localStorage), повторный (тот же профиль),
-//         касание на 300 мс. Замер: первый кадр (data-e2=first), конец действия, экран ушёл (data-intro=gone) → OUT/timing.json. Проверки: первый
-//         заход ≥ 1 с и, если кадр пришёл раньше конца действия, ≤ 2,6 с; повторный ≤ max(кадр, 0,4 с) + 0,5 с; касание — ушёл ≤ кадр + 0,7 с;
+//         касание на 300 мс. Замер: первый кадр (data-e2=first), начало действия (__intro.t.go), конец действия, экран ушёл (data-intro=gone) → OUT/timing.json.
+//         Проверки: первый заход ≥ 1 с; e2.0.87 (Нарек 08.12 20:30 «всё очень быстро»): длительность первого захода от начала действия до ухода 4,5–5,1 с,
+//         если кадр пришёл раньше конца действия; e2.0.87 (Нарек 09.12 00:30 «после обновления приветствия нет»): обновление той же вкладки (sessionStorage) —
+//         короткое, но видимое: часы и «chka.am» есть, 1,3–1,9 с от начала действия; новая вкладка того же профиля — снова полное; касание — ушёл ≤ кадр + 0,7 с;
 //         без параметра ?intro — экрана приветствия нет (прежняя загрузка).
+// wk:     WebKit (Playwright, телефон iPhone 15 — движок Safari), e2.0.87, Нарек 09.12 00:30: новый заход — полное; обновление той же вкладки — короткое с часами и
+//         «chka.am»; вкладку закрыть и открыть новую (тот же профиль) — снова полное; касание — сразу к сцене. Длительность — по часам страницы (что видит зритель).
 // video:  ?introrec=1, кадры по 1/fps → OUT/V<n>-<first|repeat>/f0000.png… (mp4 и compare.mp4 2×2 собирает stanok.py intro).
 // Код выхода 0 — проблем нет, 1 — есть.
 import puppeteer from 'puppeteer-core';
@@ -54,6 +58,8 @@ const WATCH = () => {     // documentElement ещё может не быть —
       window.__im.first = performance.now(); requestAnimationFrame(() => { window.__im.paint = performance.now(); });
     }
     if (g === 'gone' && window.__im.gone == null) window.__im.gone = performance.now();
+    const ir = document.getElementById('intro');     // что было на экране приветствия (после ухода его уже нет): часы, строка
+    if (ir && window.__im.row == null) { const r = [...ir.querySelectorAll('.w1 .sl > i')].map((e) => e.textContent).join(''); if (r) { window.__im.row = r; window.__im.clock = !!ir.querySelector('.clk'); } }
     if (window.__im.first != null && window.__im.gone != null) clearInterval(id);
   }, 8);
 };
@@ -102,7 +108,7 @@ if (MODE === 'shots') {
     info.props = await page.evaluate(PROPS);
     if (info.props.length) bad(`V${v} ${lang}: анимация двигает не только transform/opacity/filter: ${info.props.join(', ')}`);
     if (info.lang !== lang) bad(`V${v}: язык приветствия ${info.lang}, а страницы ${lang}`);
-    const marks = [0.25, 0.5, 0.65, 0.85].map((k) => Math.round(info.act * k));     // часы и знаки · название и «Добро пожаловать» · карандаш · акварель по чуть-чуть
+    const marks = (await page.evaluate(() => window.__intro.marks && window.__intro.marks())) || [0.25, 0.5, 0.65, 0.85].map((k) => Math.round(info.act * k));     // часы и знаки · название и «Добро пожаловать» · карандаш · акварель по чуть-чуть (миги задаёт страница, e2.0.87)
     for (let k = 0; k < marks.length; k++) {
       await page.evaluate((t) => window.__intro.seek(t), marks[k]);
       await sleep(60);
@@ -137,44 +143,57 @@ if (MODE === 'shots') {
 }
 
 if (MODE === 'timing') {
-  const one = async (ctx, q, tap) => {
-    const page = await open(ctx, q, { net: true });
+  const one = async (ctx, q, tap, again) => {     // again — та же вкладка, обновление страницы
+    let page;
+    if (again) { page = again; await page.reload({ waitUntil: 'domcontentloaded', timeout: 120000 }); } else page = await open(ctx, q, { net: true });
     if (tap) { await sleep(300); await page.touchscreen.tap(VIEW.width / 2, VIEW.height / 2).catch(() => {}); }
     let m = null;
     for (let i = 0; i < 240; i++) {
       m = await page.evaluate(() => ({ first: window.__im.first, paint: window.__im.paint, gone: window.__im.gone, has: !!window.__intro, act: window.__intro ? window.__intro.act() : null,
-        short: window.__intro ? window.__intro.short : null, nav: performance.timing.navigationStart, t: window.__intro ? Object.assign({}, window.__intro.t) : null, intro: document.documentElement.getAttribute('data-intro') })).catch(() => null);
+        short: window.__intro ? window.__intro.short : null, mode: window.__intro ? window.__intro.mode : null, clock: !!window.__im.clock,
+        row: window.__im.row || '', nav: performance.timing.navigationStart, t: window.__intro ? Object.assign({}, window.__intro.t) : null, intro: document.documentElement.getAttribute('data-intro') })).catch(() => null);
       if (m && m.first != null && (m.gone != null || !m.has)) break;
       await sleep(100);
     }
-    m.errs = page.__errs.slice();
+    m.errs = page.__errs.slice(); page.__errs.length = 0;
+    if (!tap && !again) return Object.assign(m, { page });
     await page.close();
     for (const k of ['first', 'paint', 'gone']) if (m[k] != null) m[k] = Math.round(m[k]);
     return m;
   };
   for (const v of VS) {
     const ctx = await browser.createBrowserContext();
-    const a = await one(ctx, `&lang=ru`), b = await one(ctx, `&lang=ru`);
+    const a = await one(ctx, `&lang=ru`), b = await one(ctx, '', false, a.page);     // b — обновление той же вкладки
+    delete a.page;
+    const d = await one(ctx, `&lang=ru`); d.page.close(); delete d.page;           // d — новая вкладка того же профиля: снова полное
     const ctx2 = await browser.createBrowserContext();
     const c = await one(ctx2, `&lang=ru`, true);
     await ctx.close(); await ctx2.close();
-    res.m['V' + v] = { first: a, repeat: b, tap: c };
+    res.m['V' + v] = { first: a, reload: b, newtab: d, tap: c };
     const tag = `V${v} «${NAMES[v]}»`;
     if (a.gone == null) bad(`${tag}: первый заход — приветствие не ушло`);
     else {
       if (a.short) bad(`${tag}: первый заход показан короткой версией`);
       if (a.gone < 1000) bad(`${tag}: первый заход короче 1 с (${a.gone} мс)`);
-      if (a.first <= a.act + 300 && a.gone > 3000) bad(`${tag}: кадр пришёл на ${a.first} мс, а приветствие ушло только на ${a.gone} мс (> 3 с)`);
+      if (a.t && a.t.go != null) {
+        a.dur = (a.t.start != null && a.t.lv != null ? a.t.start + a.t.lv : a.gone) - a.t.go;     // что видит зритель: конец угасания по часам анимаций (gone — снятие узла, оно ждёт главный поток)
+        if (a.first <= a.t.go + a.act && (a.dur < 4500 || a.dur > 5100)) bad(`${tag}: первый заход идёт ${a.dur} мс от начала действия, нужно 4,5–5,1 с (кадр пришёл на ${a.first} мс)`);
+      } else bad(`${tag}: страница не отдала начало действия (__intro.t.go)`);
       if (a.gone < a.first) bad(`${tag}: приветствие ушло раньше первого кадра`);
     }
     if (b.gone == null) bad(`${tag}: повторный заход — приветствие не ушло`);
     else {
-      if (!b.short) bad(`${tag}: повторный заход — не короткая версия`);
-      if (b.gone > Math.max(b.first, 400) + 500) bad(`${tag}: повторный заход ушёл на ${b.gone} мс (кадр ${b.first} мс; нужно ≤ кадр + 0,5 с)`);
+      if (b.mode !== 'short') bad(`${tag}: обновление вкладки — не короткая версия (${b.mode})`);
+      if (!b.clock || b.row !== 'chka.am') bad(`${tag}: обновление вкладки — нет часов или «chka.am» (${b.row})`);
+      if (b.t && b.t.go != null) {
+        b.dur = (b.t.start != null && b.t.lv != null ? b.t.start + b.t.lv : b.gone) - b.t.go;
+        if (b.first <= b.t.go + b.act && (b.dur < 1300 || b.dur > 1900)) bad(`${tag}: обновление вкладки — приветствие идёт ${b.dur} мс от начала действия, нужно 1,3–1,9 с`);
+      } else bad(`${tag}: обновление — страница не отдала начало действия (__intro.t.go)`);
     }
+    if (d.mode !== 'full') bad(`${tag}: новая вкладка того же профиля — не полное приветствие (${d.mode})`);
     if (c.gone == null) bad(`${tag}: касание — приветствие не ушло`);
     else if (c.gone > Math.max(c.first, 300) + 700) bad(`${tag}: касание на 300 мс — ушло только на ${c.gone} мс (кадр ${c.first} мс)`);
-    for (const [n, x] of [['первый', a], ['повторный', b], ['касание', c]]) if (x.errs.length) bad(`${tag} ${n}: ошибки JS: ${x.errs.join(' | ')}`);
+    for (const [n, x] of [['первый', a], ['обновление', b], ['новая вкладка', d], ['касание', c]]) if (x.errs.length) bad(`${tag} ${n}: ошибки JS: ${x.errs.join(' | ')}`);
   }
   const ctx = await browser.createBrowserContext();
   const p = await open(ctx, '&lang=ru&wl=1');
@@ -184,6 +203,52 @@ if (MODE === 'timing') {
   if (!none.wl) bad('с ?wl=1 нет прежнего экрана загрузки');
   res.m.oldLoader = none;
   await ctx.close();
+}
+
+if (MODE === 'wk') {
+  const { webkit } = await import('playwright-core');
+  const wk = await webkit.launch({ headless: true });
+  const UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
+  const ctx = await wk.newContext({ userAgent: UA, viewport: VIEW, deviceScaleFactor: 2, isMobile: true, hasTouch: true, serviceWorkers: 'block' });
+  await ctx.addInitScript(WATCH);
+  const url = `${origin}/${page_}/?perf=0&lang=ru`;
+  const look = async (page, tap) => {
+    if (tap) { await sleep(400); await page.touchscreen.tap(VIEW.width / 2, VIEW.height / 2).catch(() => {}); }
+    let m = null;
+    for (let i = 0; i < 300; i++) {
+      m = await page.evaluate(() => ({ first: window.__im.first, gone: window.__im.gone, has: !!window.__intro, mode: window.__intro ? window.__intro.mode : null, act: window.__intro ? window.__intro.act() : null,
+        t: window.__intro ? Object.assign({}, window.__intro.t) : null, row: window.__im.row || '', clock: !!window.__im.clock })).catch(() => null);
+      if (m && m.first != null && (m.gone != null || !m.has)) break;
+      await sleep(100);
+    }
+    if (m && m.t && m.t.go != null) m.dur = (m.t.start != null && m.t.lv != null ? m.t.start + m.t.lv : m.gone) - m.t.go;
+    return m;
+  };
+  const errs = []; ctx.on('weberror', (e) => errs.push(String(e.error()).slice(0, 200)));
+  const p1 = await ctx.newPage();
+  await p1.goto(url, { waitUntil: 'domcontentloaded', timeout: 120000 });
+  const a = await look(p1);
+  await p1.reload({ waitUntil: 'domcontentloaded', timeout: 120000 });
+  const b = await look(p1);
+  await p1.close();                                                    // вкладку закрыли
+  const p2 = await ctx.newPage();                                      // и открыли сайт заново
+  await p2.goto(url, { waitUntil: 'domcontentloaded', timeout: 120000 });
+  const d = await look(p2);
+  await p2.reload({ waitUntil: 'domcontentloaded', timeout: 120000 });
+  const e = await look(p2, true);                                     // обновление + касание
+  await p2.close();
+  res.m.webkit = { version: wk.version(), first: a, reload: b, reopen: d, tap: e };
+  const tag = 'WebKit (iPhone 15)';
+  for (const [n, x, want, lo, hi] of [['новый заход', a, 'full', 4500, 5100], ['обновление вкладки', b, 'short', 1300, 1900], ['закрыть и открыть вкладку', d, 'full', 4500, 5100]]) {
+    if (!x || x.gone == null) { bad(`${tag} ${n}: приветствие не ушло`); continue; }
+    if (x.mode !== want) bad(`${tag} ${n}: показано ${x.mode}, нужно ${want}`);
+    if (!x.clock || x.row !== 'chka.am') bad(`${tag} ${n}: не видно часов и «chka.am» (${x.row})`);
+    if (x.first <= x.t.go + x.act && (x.dur < lo || x.dur > hi)) bad(`${tag} ${n}: идёт ${x.dur} мс, нужно ${lo / 1000}–${hi / 1000} с`);
+  }
+  if (!e || e.gone == null) bad(`${tag} касание: приветствие не ушло`);
+  else if (e.gone > Math.max(e.first, e.t.skip || 0) + 700) bad(`${tag} касание: ушло на ${e.gone} мс (кадр ${e.first}, касание ${e.t.skip})`);
+  if (errs.length) bad(`${tag}: ошибки JS: ${errs.join(' | ')}`);
+  await wk.close();
 }
 
 if (MODE === 'video') {
