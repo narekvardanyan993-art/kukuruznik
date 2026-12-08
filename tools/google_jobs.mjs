@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // «Поставил и пошёл дальше» для Google-сервисов в рабочем Chrome «C» (CDP 9222).
 //   node tools/google_jobs.mjs submit <gemini|task|flow|notebook> <#N|N|auto> <файл-запроса> [--expect мин]
-//        [--want text|image|video] [--out путь] [--notebook id|ссылка] [--model lite|omni]
+//        [--want text|image|video] [--out путь] [--notebook id|ссылка] [--model lite|omni] [--tag id-строки-бэклога]
 //   node tools/google_jobs.mjs collect [--all]   БЕЗ ИИ: забрать готовое у заданий, у которых подошло время
 //   node tools/google_jobs.mjs status
 // Задания — _private/google-jobs.json (вне git, там адреса чатов/проектов), результаты по умолчанию — report/google-pool/async/.
@@ -74,10 +74,13 @@ async function withBrowser(fn) {
 
 const body = (page) => page.evaluate(() => document.body.innerText);
 const loggedOut = (page) => /accounts\.google\.com|signin|ServiceLogin/i.test(page.url());
+const SORRY = /google\.com\/sorry/i; // капча «подозрительный трафик» на весь IP: не решаем, сразу стоп
+const noCaptcha = (page) => { if (SORRY.test(page.url())) throw new Error('CAPTCHA: google.com/sorry (подозрительный трафик с IP) — стоп, ждать'); };
 
 // ---------- Gemini (чат и «Задача») ----------
 async function geminiOpen(page, n) {
   await page.goto(`https://gemini.google.com/u/${n}/app`, { waitUntil: 'domcontentloaded', timeout: 45000 });
+  await page.waitForTimeout(1500); noCaptcha(page);
   await page.locator('.ql-editor, [contenteditable="true"]').first().waitFor({ timeout: 25000 });
 }
 async function geminiSubmit(page, job, text) {
@@ -136,6 +139,7 @@ const nbUrl = (job) => `https://notebook.google.com/notebook/${job.notebook}?aut
 const nbCount = (page) => page.evaluate(() => document.querySelectorAll('chat-message').length);
 async function nbOpen(page, job) {
   await page.goto(nbUrl(job), { waitUntil: 'domcontentloaded', timeout: 45000 });
+  noCaptcha(page);
   await page.locator('chat-panel').first().waitFor({ timeout: 30000 });
   await page.waitForTimeout(3500);
   if (/accessrequest/.test(page.url())) throw new Error('блокнот не открывается под этим аккаунтом (нет доступа)');
@@ -169,6 +173,7 @@ async function nbRead(page, job) {
 async function flowSubmit(page, job, text) {
   await page.goto(`https://labs.google/fx/tools/flow?authuser=${job.authuser}`, { waitUntil: 'domcontentloaded', timeout: 45000 });
   await page.waitForTimeout(4000);
+  noCaptcha(page);
   if (loggedOut(page)) throw new Error('Flow: нужен вход в аккаунт');
   // «Новый проект»: ярлык зависит от языка → ищем кнопку по тексту/иконке add
   const created = await page.evaluate(() => {
@@ -255,7 +260,7 @@ function argv() {
 }
 
 function outPath(job, ext, o) {
-  if (job.out) return path.isAbsolute(job.out) ? job.out : path.join(ROOT, job.out);
+  if (job.out) { const f = path.isAbsolute(job.out) ? job.out : path.join(ROOT, job.out); return path.extname(f) ? f : f + '.' + ext; } // без расширения — допишем по факту (флот)
   return path.join(ASYNC_DIR, `${job.id}-${job.service}.${ext}`);
 }
 
@@ -282,7 +287,7 @@ async function submit(pos, o) {
   const expect = Number(o.expect) || (want === 'image' && service === 'gemini' ? 3 : EXPECT[service]);
   jobs.seq += 1;
   const id = 'j' + String(jobs.seq).padStart(3, '0');
-  const job = { id, service, account: p.num, authuser: p.authuser, want, request: rel(path.resolve(file)), expectMin: expect, submittedAt: iso(now()), readyAt: iso(now() + expect * 60e3), status: 'submitting', attempts: 0, out: o.out ? String(o.out) : null, notebook: notebook || null, image: o.image ? String(o.image) : null, model: o.model || null, url: null, note: '' };
+  const job = { id, service, account: p.num, authuser: p.authuser, want, request: rel(path.resolve(file)), expectMin: expect, submittedAt: iso(now()), readyAt: iso(now() + expect * 60e3), status: 'submitting', attempts: 0, out: o.out ? String(o.out) : null, notebook: notebook || null, image: o.image ? String(o.image) : null, model: o.model || null, tag: o.tag ? String(o.tag) : null, url: null, note: '' };
   try {
     await withBrowser((page) => IMPL[service].submit(page, job, text));
     job.status = 'waiting';
