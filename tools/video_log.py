@@ -106,7 +106,11 @@ def read_stats(path=None):
 def write_stats(rows, path=None):
     p = Path(path or stats_path())
     rows = sorted(rows, key=lambda r: r['дата'])  # sorted() устойчив: в один день — в порядке добавления
-    p.write_text(HEAD + '\n'.join(SEP.join(str(r.get(f, '—') or '—') for f in FIELDS) for r in rows) + '\n', encoding='utf-8')
+    keep = ''  # блок цифр площадок пишет tools/stats_collect.mjs — не стирать
+    if p.exists():
+        m = re.search(r'<!-- STATS:BEGIN -->.*?<!-- STATS:END -->\n?', p.read_text(encoding='utf-8'), re.S)
+        keep = '\n' + m.group(0) if m else ''
+    p.write_text(HEAD + '\n'.join(SEP.join(str(r.get(f, '—') or '—') for f in FIELDS) for r in rows) + '\n' + keep, encoding='utf-8')
 
 
 def previous(rows, date, release):
