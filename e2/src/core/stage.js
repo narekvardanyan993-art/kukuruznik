@@ -97,7 +97,7 @@ E2.Stage = (function () {
     E2.Perf.frame(); S.tier = E2.Perf.tier();
     if (fade) {   // смена кадра: уходящий медленно приближается и растворяется, следующий проявляется из лёгкого отдаления
       if (fade.t0 === null) fade.t0 = now;
-      var p = (now - fade.t0) / P.crossfadeMs;
+      var p = (now - fade.t0) / (fade.ms || P.crossfadeMs);
       if (p >= 1) { frameIndex = fade.to; fade = null; S.mix = 0; zoomA = 1; zoomB = 1; }
       else { S.mix = E2.clamp(E2.EASE(p), 0, 1); zoomA = 1 + 0.06 * S.mix; zoomB = 1.04 - 0.04 * S.mix; }
     }
@@ -192,12 +192,12 @@ E2.Stage = (function () {
       E2.Perf.onChange(function () { resize(true); });
       E2.Clock.start(step);
     },
-    go: function (i) {
+    go: function (i, ms) {     // ms — своя длина перетекания (нажатие у светового края, e2.0.80); без неё — effects.parallax.crossfadeMs
       var n = E2.Frames.count(); i = ((i % n) + n) % n;
       if (fade || i === frameIndex || !E2.Frames.get(i)) return false;
       var from = frameIndex;
       fx.forEach(function (e) { if (e.leave) E2.safe(e.name + '.leave', function () { e.leave(from, i); }); });   // уходим с кадра: шоу гаснет сразу (fx/show.js)
-      fade = { from: from, to: i, t0: null }; return true;
+      fade = { from: from, to: i, t0: null, ms: ms > 0 ? ms : 0 }; return true;
     },
     gyro: function (on) { return on === undefined ? gyroOn : gyro(on); },
     tilt: function (x, y) { ret = null; targetX = curX = x; targetY = curY = y; },   // для проверок: наклон сразу, без сглаживания

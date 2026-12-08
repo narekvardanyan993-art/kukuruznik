@@ -46,7 +46,7 @@ E2.UI = {
     // ---------- язык подписей ----------
     var TX = {
       day: { hy: 'Ցերեկ', ru: 'День', en: 'Day' }, sunset: { hy: 'Մայրամուտ', ru: 'Закат', en: 'Sunset' }, night: { hy: 'Գիշեր', ru: 'Ночь', en: 'Night' },
-      snow: { hy: 'Ձյուն', ru: 'Снег', en: 'Snow' }, rain: { hy: 'Անձրև', ru: 'Дождь', en: 'Rain' }, show: { hy: 'Կենդանացնել', ru: 'Ожить', en: 'Bring to life' },   // e2.0.20: было «До и после»; hy — e2.0.23 (Нарек 19.11)
+      snow: { hy: 'Ձյուն', ru: 'Снег', en: 'Snow' }, rain: { hy: 'Անձրև', ru: 'Дождь', en: 'Rain' }, show: { hy: 'Չկա, բայց կա', ru: 'Չկա, բայց կա', en: 'Չկա, բայց կա' },   // e2.0.80 (Нарек 08.12 14:37): показ «до и после» называется девизом музея — по-армянски на всех языках; слово «шоу» нигде не пишется
       menu: { hy: 'Ընտրացանկ', ru: 'Меню', en: 'Menu' }, stop: { hy: 'Կանգնեցնել', ru: 'Остановить', en: 'Stop' },
       prev: { hy: 'Նախորդ կադր', ru: 'Предыдущий кадр', en: 'Previous frame' }, next: { hy: 'Հաջորդ կադր', ru: 'Следующий кадр', en: 'Next frame' },
       wMenu: { hy: 'Մենյու', ru: 'Меню', en: 'Menu' }, wStop: { hy: 'Կանգ', ru: 'Стоп', en: 'Stop' }, wClose: { hy: 'Փակել', ru: 'Закрыть', en: 'Close' },
@@ -59,7 +59,7 @@ E2.UI = {
       cardFront: { hy: 'Երես', ru: 'Лицо', en: 'Front' }, cardBackSide: { hy: 'Հետնակողմ', ru: 'Оборот', en: 'Back' },   // подписи при касании над превью открытки (e2.0.75); hy — вычитать
       history: { hy: 'Շենքի պատմությունը ›', ru: 'История здания ›', en: 'Building history ›' }, home: { hy: 'Գլխավոր էջ', ru: 'На главную', en: 'Home' },
       exit: { hy: 'Դուրս գալ', ru: 'Выйти', en: 'Exit' },
-      original: { hy: 'Բնօրինակը', ru: 'Оригинал', en: 'Original' },   // e2.0.29 (fx/original.js); hy — вычитать
+      original: { hy: 'Բնօրինակը', ru: 'Оригинал', en: 'Original' }, beforeAfter: { hy: 'Առաջ և հետո', ru: 'До и после', en: 'Before / After' }, noPhoto: { hy: 'Լուսանկար չկա', ru: 'нет снимка', en: 'no photo' },   // e2.0.80: кнопка ползунка «фото | рисунок» со словом; hy «Առաջ և հետո» — выбор Нарека, «Լուսանկար չկա» — вычитать   // e2.0.29 (fx/original.js); hy — вычитать
       tilt: { hy: 'Թեքում', ru: 'Наклон', en: 'Tilt' }, tiltOff: { hy: 'Անջատված', ru: 'Выкл', en: 'Off' }, tiltOn: { hy: 'Միացված', ru: 'Вкл', en: 'On' },   // e2.0.23; hy — вычитать
       // «Небо и воздух» (e2.0.42) — слова живого e1.62/e1.65 (engine/config.json UI_I18N) без перемен
       skyAir: { hy: 'Երկինք և օդ', ru: 'Небо и воздух', en: 'Sky and air' }, together: { hy: 'կարելի է միասին', ru: 'можно вместе', en: 'combine' },
@@ -467,13 +467,23 @@ E2.UI = {
     if (E2.brk('bar-cover')) { var bar = $('bar'); if (bar) bar.style.bottom = '17%'; }   // красный случай G7: кнопки поверх героя (как плашка поверх старика 09.11)
     var show = fx.filter(function (e) { return e.name === 'show'; })[0], showWait = false;
     if (!show) $('pnShow').hidden = true;
-    each('[data-show]', function (b) {     // «Шоу» — пункт меню: нажал → шторка закрывается → начинается показ; повторное нажатие (или «Стоп» на бирке) — остановить
+    var mottoEl = $('motto');
+    function mottoRun(done) {     // девиз на экране: проявляется мягким светом ~0,5 с, держится ~0,3 с, гаснет ~0,45 с (≈ 1,2 с всего) → done
+      if (!mottoEl) { done(); return; }
+      mottoEl.firstChild.textContent = tx('show'); mottoEl.classList.add('on');
+      var hold = 760;     // только прозрачность — «уменьшить движение» длину не меняет
+      E2.Clock.after(hold, function () { mottoEl.classList.remove('on'); E2.Clock.after(460, done); });
+    }
+    each('[data-show]', function (b) {     // показ «до и после» (e2.0.80, Нарек 08.12 14:42): касание — подпись-девиз над значком (data-tip) → меню мягко закрывается → на экране проявляется девиз → идёт показ; повторное нажатие (или «Стоп» на бирке) — остановить
       if (!show) { b.style.display = 'none'; return; }
       b.addEventListener('click', function () {
         if (show.run) { show.stop(); return; }
         if (showWait) return;
-        showWait = true; setPanel(false);
-        E2.Clock.after(260, function () { showWait = false; show.start(E2.Stage.frame()); });   // дать шторке красиво уйти (закрытие 180 мс), потом — показ
+        showWait = true;
+        E2.Clock.after(620, function () {     // подпись успевает прочитаться, потом меню уходит само
+          setPanel(false);
+          E2.Clock.after(260, function () { mottoRun(function () { showWait = false; show.start(E2.Stage.frame()); }); });
+        });
       });
     });
     // «Оригинал» (e2.0.29, fx/original.js): пункт меню — как «Ожить»: шторка меню уходит, потом по рисунку идёт линия и проявляется фото. Пункт есть, если хоть у одного
@@ -567,7 +577,10 @@ E2.UI = {
       if (tod && tod.state && tod.state.name !== lastTod) { lastTod = tod.state.name; markTod(lastTod); }
       insideNow(fr); skyNight(); showWxName(); segSync();
       if (show) each('[data-show]', function (b) { var d = !show.has(fr) && !show.run; if (b.disabled !== d) b.disabled = d; });
-      if (orig) each('[data-orig]', function (b) { var d = !orig.has(fr) || sh; if (b.disabled !== d) b.disabled = d; });
+      if (orig) each('[data-orig]', function (b) {
+        var d = !orig.has(fr) || sh; if (b.disabled !== d) b.disabled = d;
+        var nw = !orig.has(fr) ? tx('noPhoto') : tx('beforeAfter'), w = b.querySelector('.mf-w'); if (w && w.textContent !== nw) w.textContent = nw;     // кадр без снимка: «нет снимка»
+      });
       if (st === 'all' && !thumbsSet) fillThumbs();
       var cardHidden = !cardBtn || cardBtn.hidden, acts = $('pnActs');
       if (fsHidden !== $('pnActs').querySelector('.act-fs').hidden) $('pnActs').querySelector('.act-fs').hidden = fsHidden;
@@ -614,8 +627,8 @@ E2.UI = {
       });
       if (!d) return false;
       edgeBusy = true; el.classList.remove('wave'); void el.offsetWidth; el.classList.add('wave');
-      E2.Clock.after(220, function () { E2.Stage.go(E2.Stage.frame() + d); });
-      E2.Clock.after(400, function () { el.classList.remove('wave'); edgeBusy = false; });
+      E2.Stage.go(E2.Stage.frame() + d, 640);     // e2.0.80: кадр перетекает 640 мс одновременно с волной света (760 мс), без ожидания
+      E2.Clock.after(800, function () { el.classList.remove('wave'); edgeBusy = false; });
       return true;
     }
     var stageEl = $('stage'), sw = null;
@@ -638,7 +651,11 @@ E2.UI = {
       aboutSec.classList.toggle('open', on); $('aboutTgl').setAttribute('aria-expanded', on ? 'true' : 'false');   // значок «i» тёмный, пока блок раскрыт
       if (on) {     // раскрылся — довести его в видимую часть списка (список прокручивается, если панель упёрлась в верх экрана)
         var sc = aboutSec.closest('.panel-scroll');
-        E2.Clock.after(460, function () { if (sc && aboutSec.classList.contains('open')) sc.scrollTo({ top: sc.scrollHeight, behavior: reduced() ? 'auto' : 'smooth' }); });
+        E2.Clock.after(460, function () {     // e2.0.80 (Нарек 08.12): открывается С НАЧАЛА — наверху виден заголовок раздела «О здании», а не конец текста
+          if (!sc || !aboutSec.classList.contains('open')) return;
+          var g = $('mfAboutG'), top = g.getBoundingClientRect().top - sc.getBoundingClientRect().top + sc.scrollTop - 6;
+          sc.scrollTo({ top: Math.max(0, top), behavior: reduced() || E2.Clock.virtual ? 'auto' : 'smooth' });
+        });
       }
     }
     $('aboutTgl').addEventListener('click', function () { aboutOpen(!aboutSec.classList.contains('open')); });

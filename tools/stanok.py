@@ -2731,6 +2731,8 @@ def cmd_menus(pos, opt, chrome):
     site = Path(tempfile.mkdtemp(prefix='stanok-menu-'))
     page = build(bdir, site, quiet=True)
     base = ['node', str(ROOT / 'tools' / 'stanok_menu.mjs'), '--site', str(site), '--page', page, '--out', str(out), '--chrome', chrome]
+    if opt.get('only'):      # --only 390-ru,390-hy — только эти виды (ширина-язык) в режиме shots
+        base += ['--only', str(opt['only'])]
     code = 0
     if opt.get('shots', '1') != '0':
         r = run_node(base + ['--mode', 'shots'], 'MENU')

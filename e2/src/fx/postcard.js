@@ -17,7 +17,7 @@ E2.Card = (function () {
     saveBack: { hy: 'Պահպանել հետնակողմը', ru: 'Сохранить оборот', en: 'Save the back side' }, back: { hy: 'Ավելացնել հետնակողմը', ru: 'Добавить оборот', en: 'Add the back side' },
     ready: { hy: 'Բացիկը պատրաստ է․ սեղմեք՝ պահպանելու համար', ru: 'Открытка готова — нажмите, чтобы сохранить', en: 'Postcard ready — tap to save' },
     close: { hy: 'Փակել', ru: 'Закрыть', en: 'Close' }, exhibit: { hy: 'Ցուցանմուշ', ru: 'Экспонат', en: 'Exhibit' }, rare: { hy: 'Հազվագյուտ', ru: 'Редкая', en: 'Rare' },
-    fest: { hy: 'Տոնի ժամանակ', ru: 'Во время праздника', en: 'During the celebration' }
+    fest: { hy: 'Այս պահը', ru: 'Этот миг', en: 'This moment' }     // e2.0.80 (Нарек 08.12): было «Во время праздника»; hy — вычитать
   };
   var IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   var TOUCH = IOS || /Android/i.test(navigator.userAgent) || (window.matchMedia && window.matchMedia('(pointer: coarse)').matches && navigator.maxTouchPoints > 0);
@@ -111,6 +111,40 @@ E2.Card = (function () {
     var nm = String(cfg.postcardFile || cfg.id + '.png').replace(/\.png$/i, '') + (back ? '-back' : '-front') + '.jpg';   // как e1.62 cardName: у каждой стороны своё имя (e1.36)
     return new File([b], nm, { type: 'image/jpeg' });
   }
+  // Табличка e1.62 (e2/lib/postcard.js, копия живого файла, G5 сверяет байты — править её нельзя) переносит и сжимает название, но строку лет рисует одной строкой без
+  // подгона: «V–VI դդ. – 1930–1931» вылезала за рамку (Нарек 08.12). На время compose подменяем fillText: строка лет, не влезающая в поле таблички, рисуется мельче —
+  // ровно во всю ширину поля (поле — по размеру лет: full 44 → 656, compact 36 → 556, mini 32 → 282 px, как V.maxW − 2·V.pad в библиотеке). Остальные тексты не трогаем.
+  var YEARS_INNER = { 44: 656, 36: 556, 32: 282 }, fitLog = null;
+  function withFit(years, fn) {
+    var proto = window.CanvasRenderingContext2D && window.CanvasRenderingContext2D.prototype;
+    if (!proto) return fn();
+    var ft = proto.fillText, sr = proto.strokeRect;
+    fitLog = { plaque: null, texts: [] };
+    function plain(c, t) {     // ширина строки без интервала между буквами (интервал — px·0,08 на букву, как в библиотеке)
+      var l0 = c.letterSpacing; try { c.letterSpacing = '0px'; } catch (e) { /* без интервала */ }
+      var q = c.measureText(t).width; try { c.letterSpacing = l0; } catch (e) { /* — */ }
+      return q;
+    }
+    proto.fillText = function (t, x, y, mw) {
+      var m = /(\d+(?:\.\d+)?)px/.exec(this.font), px = m ? +m[1] : 0, f0 = this.font, ls0 = this.letterSpacing, sp = 'letterSpacing' in this;
+      if (years && t === years && YEARS_INNER[px]) {
+        var full = plain(this, t) + (sp ? Math.round(px * 0.08) * t.length : 0), np = px;
+        if (full > YEARS_INNER[px]) {
+          np = Math.max(10,Math.floor(px * YEARS_INNER[px] / full));
+          this.font = f0.replace(/(\d+(?:\.\d+)?)px/, np + 'px'); if (sp) this.letterSpacing = Math.round(np * 0.08) + 'px';
+          full = plain(this, t) + (sp ? Math.round(np * 0.08) * t.length : 0);
+          ft.call(this, t, x, y + (px - np) * 0.1, mw);
+          this.font = f0; if (sp) this.letterSpacing = ls0;
+          fitLog.texts.push({ t: t, x: x, w: full, px: np, was: px, years: true });
+          return;
+        }
+        fitLog.texts.push({ t: t, x: x, w: full, px: px, was: px, years: true });
+      } else if (px >= 20 && px <= 80 && this.textAlign === 'left' && /^(650|700|400)\b/.test(f0)) fitLog.texts.push({ t: t, x: x, w: this.measureText(t).width, px: px, was: px });
+      return ft.call(this, t, x, y, mw);
+    };
+    proto.strokeRect = function (x, y, w, h) { if (String(this.strokeStyle).replace(/\s/g, '') === 'rgba(43,38,34,0.28)' && this.lineWidth === 1 && !fitLog.plaque) fitLog.plaque = { x: x - 0.5, y: y - 0.5, w: w + 1, h: h + 1 }; return sr.call(this, x, y, w, h); };
+    try { return fn(); } finally { proto.fillText = ft; proto.strokeRect = sr; }
+  }
   function make(src, keep) {   // снимок → лицо и оборот (холсты + файлы) — всё сразу; src, keep — снимок праздника и его карта (иначе — снимок сцены сейчас)
     if (lib !== 'ok') return null;
     var fest = !!src;
@@ -120,15 +154,19 @@ E2.Card = (function () {
     var o = { lang: lang, name: tx(P.name), years: tx(P.years), url: P.url || 'chka.am', line: '', to: '', film: false, paper: paper.front, paperBack: paper.back, font: FONT,
       mask: mask(), keep: keep || null, no: no > 0 ? (no < 10 ? '00' : no < 100 ? '0' : '') + no : '', noLabel: tr('exhibit'), rare: mo.special || fest || C.luck(seed), rareLabel: tr('rare'),
       year: null, seed: seed, code: C.code(seed), time: mo.time, fact: P.fact || null };
-    var front = C.compose(src, o), back = C.composeBack(src, o);
+    var front, back; withFit(o.years, function () { front = C.compose(src, o); }); back = C.composeBack(src, o);
     free(src);
     return { front: front, back: back, f: fileOf(front, false), b: fileOf(back, true) };
   }
   function preview(id, c) { var p = $(id), dp = Math.min(2, window.devicePixelRatio || 1); p.width = Math.round(180 * dp); p.height = Math.round(320 * dp); p.getContext('2d').drawImage(c, 0, 0, p.width, p.height); }
+  function prevSync(busy) {   // живой предпросмотр (e2.0.80): показано то, что сохранится — лицо; оборот только если выбран «Добавить оборот»; пока открытка пересобирается — приглушено
+    var pv = document.querySelector('#cardCfg .cc-prev'); if (!pv) return;
+    pv.classList.toggle('two', withBack()); pv.classList.toggle('busy', !!busy);
+  }
   function put(c) {
     if (cur) { free(cur.front); free(cur.back); }
     cur = c;
-    preview('cardPrev', cur.front); preview('cardPrevB', cur.back);
+    preview('cardPrev', cur.front); preview('cardPrevB', cur.back); prevSync(false);
     step2 = false; toastF = null; $('cardGo').classList.remove('cc-go2'); $('cardGo').textContent = tr('save'); $('cardToast').classList.remove('on');
   }
   // праздник: шоу кадра стоп-кадром на секунде t → ждём, пока ролик встанет на кадр и картинки шоу загрузятся (pending = 0, не меньше 4 тиков,
@@ -159,7 +197,7 @@ E2.Card = (function () {
     fb.hidden = !can;
     if (can && festOn()) {
       document.body.classList.add('card-open');
-      festMake(function (c) { c = c || make(); if (c) put(c); });
+      prevSync(true); festMake(function (c) { c = c || make(); if (c) put(c); else prevSync(false); });
       return true;
     }
     var c = make();
@@ -204,9 +242,9 @@ E2.Card = (function () {
     $('cardFest').addEventListener('click', function () {   // праздник вкл/выкл — открытка пересобирается сразу
       if (festBusy) return;
       var on = !festOn(); this.setAttribute('aria-pressed', on ? 'true' : 'false');
-      if (on) festMake(function (c) { if (c) put(c); }); else { var c = make(); if (c) put(c); }
+      if (on) { prevSync(true); festMake(function (c) { if (c) put(c); else prevSync(false); }); } else { var c = make(); if (c) put(c); }
     });
-    $('cardBack').addEventListener('click', function () { this.setAttribute('aria-pressed', withBack() ? 'false' : 'true'); });
+    $('cardBack').addEventListener('click', function () { this.setAttribute('aria-pressed', withBack() ? 'false' : 'true'); prevSync(false); });
     $('cardGo').addEventListener('click', go);
     $('cardCfgClose').addEventListener('click', closeCard);
     $('cardToast').addEventListener('click', function () {
@@ -226,6 +264,12 @@ E2.Card = (function () {
           return new Promise(function (res) { (function w(n) { if (n > 100 || E2.Clock.virtual || !Object.keys(bld).some(function (k) { return bld[k] === 'loading'; })) res(); else E2.Clock.after(100, function () { w(n + 1); }); })(0); });
         },
         lib: function () { return lib; }, make: function () { return openCard(); }, mask: function () { return mask(); },
+        fitLog: function () { return fitLog; },
+        probe: function (name, years) {     // проверка: табличка с заданными строками → {plaque, texts}; открытка не сохраняется и не показывается
+          var sv = [P.name, P.years]; P.name = name; P.years = years;
+          try { var c = make(); if (c) { free(c.front); free(c.back); } } finally { P.name = sv[0]; P.years = sv[1]; }
+          return fitLog;
+        },
         festT: function () { return festT(); }, fest: function (on) { var b = $('cardFest'); if (b) b.setAttribute('aria-pressed', on ? 'true' : 'false'); return !!b && !b.hidden; },   // проверки: праздник на открытке
         state: function () { return { open: document.body.classList.contains('card-open'), fest: festOn(), festHidden: !$('cardFest') || $('cardFest').hidden, busy: festBusy, ready: !!cur }; } };
     },
@@ -236,6 +280,9 @@ E2.Card = (function () {
       $('cardTitle').textContent = tr('btn'); $('cardCfg').setAttribute('aria-label', tr('btn'));
       $('cardBack').textContent = tr('back'); $('cardFest').textContent = tr('fest'); $('cardCfgClose').textContent = tr('close'); $('cardToast').firstChild.textContent = tr('ready');
       $('cardGo').textContent = tr(step2 ? 'saveBack' : 'save');
+      if (document.body.classList.contains('card-open') && !festBusy && lib === 'ok') {     // окно открыто: предпросмотр пересобирается на новом языке (табличка и штемпель — на нём)
+        if (festOn()) { prevSync(true); festMake(function (c) { if (c) put(c); else prevSync(false); }); } else { var c = make(); if (c) put(c); }
+      }
     },
     after: function () { if (P && lib === 'idle' && document.documentElement.getAttribute('data-e2') === 'all') loadAll(); }
   };

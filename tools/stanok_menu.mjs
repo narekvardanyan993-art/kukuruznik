@@ -144,8 +144,8 @@ async function audit(page, tag) {
     const need = { 'День': '[data-tod=day]', 'Закат': '[data-tod=sunset]', 'Ночь': '[data-tod=night]', 'Дождь': '[data-wx=rain]', 'Снег': '[data-wx=snow]', 'Сухо': '[data-wxoff]',
       'Язык hy': '[data-lang=hy]', 'Язык ru': '[data-lang=ru]', 'Язык en': '[data-lang=en]', 'Размер обычный': '[data-size=normal]', 'Размер крупный': '[data-size=large]',
       'Кадры': '#thumbs button', 'О здании': '#aboutTgl', 'Во весь экран': '#fsBtn' };
-    if (E2.fxGet('show')) need['Ожить'] = '[data-show]';
-    if (E2.Orig && E2.Orig.any()) need['Оригинал'] = '[data-orig]';
+    if (E2.fxGet('show')) need['Показ «Չկա, բայց կա»'] = '[data-show]';
+    if (E2.Orig && E2.Orig.any()) need['До и после'] = '[data-orig]';
     if (!q('#pSale').hidden) need['Надпись'] = '#saleBtn';
     if (q('#cardBtn') && !q('#cardBtn').hidden) need['Открытка'] = '#cardBtn';
     const missing = Object.keys(need).filter((k) => { const e = q(need[k]); return !e || !e.closest('#panel') || !shown(e); });
@@ -228,6 +228,7 @@ try {
     const od = out; fs.mkdirSync(od, { recursive: true });
     for (const [w, view] of [['390', { width: 390, height: 844 }], ['375', { width: 375, height: 667 }]]) {
       for (const lang of ['ru', 'hy']) {
+        if (opt.only && !String(opt.only).split(',').includes(w + '-' + lang)) continue;
         const tag = w + '-' + lang, ftag = tag, page = await load(view, lang);
         await page.screenshot({ path: path.join(od, ftag + '-closed.png') });
         await closedShape(page, tag);
@@ -278,6 +279,13 @@ try {
         const ab = await page.evaluate(() => ({ open: document.querySelector('.p-about').classList.contains('open'), h: document.getElementById('aboutText').getBoundingClientRect().height }));
         res.m[tag + ':about'] = ab;
         if (!ab.open || ab.h < 20) bad(tag + ': кнопка «О здании» не раскрыла текст');
+        {   // e2.0.80: «О здании» открывается С НАЧАЛА — заголовок раздела виден наверху списка, текст не прокручен в самый низ
+          const sa = await page.evaluate(() => { const sc = document.querySelector('.panel-scroll'), g = document.getElementById('mfAboutG'), a = document.getElementById('aboutText'), r = sc.getBoundingClientRect(), h = g.getBoundingClientRect(), t = a.getBoundingClientRect();
+            return { top: sc.scrollTop, max: sc.scrollHeight - sc.clientHeight, headTop: h.top - r.top, headVisible: h.top >= r.top - 1 && h.bottom <= r.bottom + 1, textTop: t.top - r.top, textVisible: t.top < r.bottom - 8 }; });
+          res.m[tag + ':aboutScroll'] = sa;
+          if (sa.max > 4 && !(sa.headVisible && sa.headTop < 80)) bad(tag + ': «О здании» открылось не с начала: заголовок раздела не виден наверху (' + JSON.stringify(sa) + ')');
+          if (!sa.textVisible) bad(tag + ': начало текста «О здании» не видно после раскрытия (' + JSON.stringify(sa) + ')');
+        }
         await audit(page, tag + '-about');
         await page.screenshot({ path: path.join(od, ftag + '-about.png') });
         // закрыть и открыть снова: «О здании» снова свёрнут
@@ -333,6 +341,44 @@ try {
           if (!co.go) bad(tag + ': в окне открытки кнопка «Сохранить» меньше 44 px');
           if (co.op < 0.99) bad(tag + ': окно открытки не проявилось (' + co.op + ')');
           if (co.prevs.some((v) => !v)) bad(tag + ': в окне открытки не нарисованы лицо и оборот');
+          {   // e2.0.80: живой предпросмотр — уменьшенная открытка такой, какой сохранится; оборот появляется, когда выбран «Добавить оборот»; «Этот миг» пересобирает открытку
+            const pv = () => page.evaluate(() => { const f = document.getElementById('cardPrev'), b = document.getElementById('cardPrevB'), fr = f.getBoundingClientRect(), br = b.getBoundingClientRect(), pr = document.querySelector('#cardCfg .cc-prev');
+              const ink = (c) => { const x = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < x.length; i += 40) if (x[i + 3] > 0 && (x[i] < 235 || x[i + 1] < 235 || x[i + 2] < 235)) n++; return n; };
+              return { front: [fr.width, fr.height], backShown: br.width > 4, two: pr.classList.contains('two'), busy: pr.classList.contains('busy'), inkF: ink(f), inkB: br.width > 4 ? ink(b) : -1,
+                fest: document.getElementById('cardFest').hidden ? null : { text: document.getElementById('cardFest').textContent.trim(), on: document.getElementById('cardFest').getAttribute('aria-pressed') } }; });
+            const p0 = await pv();
+            if (p0.backShown || p0.front[0] < 100 || p0.front[1] < 180 || p0.inkF < 50) bad(tag + ': предпросмотр открытки: лицо не нарисовано или мелкое, оборот показан без выбора (' + JSON.stringify(p0) + ')');
+            await page.evaluate(() => document.getElementById('cardBack').click()); await sleep(450);
+            const p1 = await pv();
+            if (!p1.backShown || !p1.two || p1.inkB < 50) bad(tag + ': «Добавить оборот» не показал оборот в предпросмотре (' + JSON.stringify(p1) + ')');
+            res.m[tag + ':cardPrev'] = { p0, p1 };
+            const FEST = { ru: 'Этот миг', hy: 'Այս պահը' }[lang];
+            if (p1.fest && p1.fest.text !== FEST) bad(tag + ': кнопка праздника — «' + p1.fest.text + '», нужно «' + FEST + '»');
+            if (p1.fest) {   // выбор «Этот миг»: предпросмотр пересобирается (внешний вид меняется) и не остаётся приглушённым
+              await page.evaluate(() => document.getElementById('cardFest').click());
+              for (let k = 0; k < 40; k++) { await page.evaluate(() => window.__e2.advance(200)); await sleep(80); if (!(await pv()).busy) break; }
+              await settle(page, 9000); await sleep(300);
+              const p2 = await pv(); res.m[tag + ':cardPrevFest'] = p2;
+              if (p2.busy || p2.fest.on !== 'true') bad(tag + ': «Этот миг» не применился к предпросмотру (' + JSON.stringify(p2) + ')');
+              await page.evaluate(() => document.getElementById('cardFest').click()); await settle(page, 9000); await sleep(300);
+            }
+          }
+          {   // e2.0.80: подпись-этикетка внутри рамки на самых длинных строках, все языки
+            const LONG = { ru: ['Церковь Святого Погоса и Петроса в центре старого Еревана', 'V–VI вв. – 1930–1931 · снесена по генплану'], hy: ['Սուրբ Պողոս-Պետրոս եկեղեցի՝ հին Երևանի սրտում', 'V–VI դդ. – 1930–1931 թթ․ ավերվել է'], en: ['Saints Poghos and Petros church in the heart of old Yerevan', 'Fifth–sixth century – 1930–1931 · demolished'] };
+            const lab = {};
+            for (const L of lang === 'en' ? ['en'] : [lang, 'en']) {
+              if (L !== lang) { await page.evaluate((L) => document.querySelector('[data-lang=' + L + ']').click(), L); await page.evaluate(() => window.__e2.advance(900)); await settle(page, 6000); await sleep(300); }
+              lab[L] = await page.evaluate((arg) => { const [LONG, cur] = arg, l = window.E2.lang(), out = {};
+                const one = (n, y) => { const T = window.__card.probe(n, y), r = T.plaque; const badt = r ? T.texts.filter((q) => q.x + q.w > r.x + r.w - 6 || q.x < r.x + 4) : [{ t: 'нет рамки таблички', x: 0, w: 0 }];
+                  return { plaque: r, n: T.texts.length, bad: badt.map((q) => q.t + ' [' + Math.round(q.x + q.w) + ']'), shrunk: T.texts.filter((q) => q.years && q.px < q.was).length }; };
+                const mk = (v) => { const o = {}; o[l] = v; return o; };
+                out.own = one(cur.name, cur.years); out.long = one(mk(LONG[l][0]), mk(LONG[l][1])); out.years = one(cur.name, mk(LONG[l][1])); out.lang = l; return out; }, [LONG, await page.evaluate(() => window.E2_BUILDING.postcard || {})]);
+            }
+            if (lang !== 'en') { await page.evaluate((L) => document.querySelector('[data-lang=' + L + ']').click(), lang); await page.evaluate(() => window.__e2.advance(900)); await settle(page, 6000); await sleep(300); }
+            res.m[tag + ':label'] = lab;
+            for (const [L, o] of Object.entries(lab)) for (const k of ['own', 'long', 'years']) { const v = o[k];
+              if (v.bad.length || !v.plaque || v.n < 2) bad(tag + ': подпись открытки вылезает за рамку (' + L + ', ' + k + '): ' + JSON.stringify(v)); }
+          }
           await glassProbe(page, tag + '-card', ['card']);
           await page.evaluate(() => { document.getElementById('cardToast').classList.add('on'); }); await sleep(200);
           await glassProbe(page, tag + '-toast', ['toast']);
@@ -350,6 +396,39 @@ try {
         // «Оригинал»: плашка, бирки и ручка шторки — «Стекло»
         const hasOrig = await page.evaluate(() => !!(E2.Orig && E2.Orig.any()));
         if (hasOrig) {
+          {   // e2.0.80: «До и после» — кнопка со словом ближе к верху меню (после «Время суток»), ползунок на каждом кадре со снимком, у кадра без снимка — «нет снимка»
+            await openMenu(page);
+            const OW = { ru: ['До и после', 'нет снимка'], hy: ['Առաջ և հետո', 'Լուսանկար չկա'] }[lang];
+            const ob = await page.evaluate(() => { const b = document.querySelector('[data-orig]'), w = b.querySelector('.mf-w'), r = b.getBoundingClientRect(), t = document.getElementById('mfTod').getBoundingClientRect(), wx = document.getElementById('mfWx').getBoundingClientRect(), br = w.getBoundingClientRect();
+              return { text: w.textContent.trim(), ico: !!b.querySelector('svg.ic'), below: r.top >= t.bottom - 1, aboveWx: r.bottom <= wx.top + 1, inside: br.left >= r.left - 0.5 && br.right <= r.right + 0.5, vis: br.width > 4, off: b.disabled, N: window.E2_BUILDING.frames.length, tip: b.getAttribute('aria-label') || '' }; });
+            res.m[tag + ':origBtn'] = ob;
+            if (ob.text !== OW[0] && !ob.off) bad(tag + ': кнопка «До и после» подписана «' + ob.text + '» (нужно «' + OW[0] + '»)');
+            if (!ob.ico || !ob.below || !ob.aboveWx || !ob.inside || !ob.vis) bad(tag + ': кнопка «До и после» не со значком и словом сразу после «Время суток» (' + JSON.stringify(ob) + ')');
+            await closeMenu(page); await page.evaluate(() => window.__e2.advance(800));
+            const per = [];
+            for (let i = 0; i < ob.N; i++) {
+              await page.evaluate((i) => { window.__e2.go(i); }, i);
+              for (let k = 0; k < 40; k++) { await page.evaluate(() => window.__e2.advance(150)); if (await page.evaluate((i) => window.__e2.state().frame === i, i)) break; }
+              await settle(page, 6000);
+              const has = await page.evaluate((i) => E2.Orig.has(i), i);
+              await openMenu(page);
+              const bt = await page.evaluate(() => { const b = document.querySelector('[data-orig]'); return { off: b.disabled, text: b.querySelector('.mf-w').textContent.trim() }; });
+              await closeMenu(page); await page.evaluate(() => window.__e2.advance(600));
+              const row = { i, has, btn: bt };
+              if (has) {
+                if (bt.off || bt.text !== OW[0]) bad(tag + ': кадр ' + i + ' со снимком: кнопка «До и после» неактивна или с чужой подписью (' + JSON.stringify(bt) + ')');
+                await page.evaluate(() => window.__e2.orig('open'));
+                for (let k = 0; k < 30; k++) { await page.evaluate(() => window.__e2.advance(250)); await sleep(60); if (await page.evaluate(() => window.__e2.orig().ready)) break; }
+                const st = await page.evaluate(() => { window.__e2.orig('set', 0.25); window.__e2.advance(300); const a = window.__e2.orig(); window.__e2.orig('set', 0.75); window.__e2.advance(300); const b = window.__e2.orig(); return { ready: b.ready, a: a.cut, b: b.cut, img: !!b.img && b.img.width > 50 }; });
+                row.slider = st;
+                if (!st.ready || !st.img || Math.abs(st.a - 0.25) > 0.02 || Math.abs(st.b - 0.75) > 0.02) bad(tag + ': ползунок «До и после» на кадре ' + i + ' не работает (' + JSON.stringify(st) + ')');
+                await page.evaluate(() => { window.__e2.orig('close'); window.__e2.advance(900); }); await sleep(100);
+              } else if (!bt.off || bt.text !== OW[1]) bad(tag + ': кадр ' + i + ' без снимка: кнопка должна быть неактивна с подписью «' + OW[1] + '» (' + JSON.stringify(bt) + ')');
+              per.push(row);
+            }
+            res.m[tag + ':origFrames'] = per;
+            await page.evaluate(() => { window.__e2.go(0); }); for (let k = 0; k < 40; k++) { await page.evaluate(() => window.__e2.advance(150)); if (await page.evaluate(() => window.__e2.state().frame === 0)) break; } await settle(page, 6000);
+          }
           await openMenu(page);
           await page.evaluate(() => document.querySelector('[data-orig]').click());
           for (let k = 0; k < 12; k++) { await page.evaluate(() => window.__e2.advance(250)); await sleep(120); }
@@ -357,6 +436,32 @@ try {
           await glassProbe(page, tag + '-orig', ['ogPlate', 'ogTag', 'ogDot']);
           await page.screenshot({ path: path.join(od, ftag + '-orig.png') });
           await closeMenu(page); await page.evaluate(() => window.__e2.advance(1200)); await settle(page);
+        }
+        // ---------- e2.0.80: кнопка показа — подпись-девиз «Չկա, բայց կա», меню мягко закрывается, девиз проявляется на экране ~1,2 с, гаснет — идёт показ ----------
+        if (await page.evaluate(() => { const sh = E2.fxGet('show'); return !!sh && sh.has(E2.Stage.frame()); })) {
+          await openMenu(page);
+          const sh = await page.evaluate(() => { const b = document.querySelector('[data-show]'); b.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch', isPrimary: true }));
+            const t = document.getElementById('mfTip'), r = t.getBoundingClientRect(), br = b.getBoundingClientRect(); return { tip: t.textContent, on: t.classList.contains('on'), above: r.bottom <= br.top + 0.5 }; });
+          res.m[tag + ':showTip'] = sh;
+          if (sh.tip !== 'Չկա, բայց կա' || !sh.on || !sh.above) bad(tag + ': подпись над значком показа — «' + sh.tip + '», нужно «Չկա, բայց կա» над значком (' + JSON.stringify(sh) + ')');
+          await page.evaluate(() => document.querySelector('[data-show]').click());
+          const tl = []; let shot = false;
+          for (let t = 0; t <= 4500; t += 100) {
+            await page.evaluate(() => window.__e2.advance(100, 20));   // шаг 20 мс: ровно 100 мс на тик (по умолчанию шаг 32 → 128 мс)
+            const q = await page.evaluate(() => { const m = document.getElementById('motto'); return { t: 0, panel: document.body.classList.contains('panel-open'), on: m.classList.contains('on'), op: +getComputedStyle(m).opacity, run: !!(E2.fxGet('show') || {}).run, text: m.textContent }; });
+            q.t = t + 100; tl.push(q);
+            if (!shot && q.on && q.op > 0.9) { shot = true; await sleep(250); await page.screenshot({ path: path.join(od, ftag + '-motto.png') }); }
+            if (q.run) break;
+          }
+          const tc = (tl.find((q) => !q.panel) || {}).t, tm = (tl.find((q) => q.on) || {}).t, tr = (tl.find((q) => q.run) || {}).t, mt = (tl.find((q) => q.on) || {}).text;
+          res.m[tag + ':motto'] = { tc, tm, tr, text: mt };
+          if (!tc || !tm || !tr || !(tc <= tm && tm < tr)) bad(tag + ': порядок показа неверный: меню закрылось ' + tc + ' мс, девиз ' + tm + ', показ ' + tr + ' (нужно: меню → девиз → показ)');
+          else if (tr - tm < 1000 || tr - tm > 1800) bad(tag + ': девиз на экране ' + (tr - tm) + ' мс (нужно ≈ 1,2 с)');
+          if (mt !== 'Չկա, բայց կա') bad(tag + ': девиз на экране — «' + mt + '»');
+          await page.evaluate(() => window.__e2.show(-1)); await page.evaluate(() => window.__e2.advance(1500)); await settle(page, 6000);
+          const after = await page.evaluate(() => ({ run: !!(E2.fxGet('show') || {}).run, on: document.body.classList.contains('show-on'), panel: document.body.classList.contains('panel-open'), orig: document.body.classList.contains('orig-on'), card: document.body.classList.contains('card-open'), fading: window.__e2.state().fading }));
+          res.m[tag + ':afterShow'] = after;
+          if (after.run || after.on || after.panel || after.orig || after.card) bad(tag + ': после показа остались открытые состояния ' + JSON.stringify(after));
         }
         // плашка кадра и бирка
         await page.evaluate(() => { const g = document.getElementById('plateTag'); g.classList.add('on'); g.click(); window.__e2.advance(600); });
@@ -408,11 +513,15 @@ try {
         ar.waveOp = await page.evaluate(() => +getComputedStyle(document.querySelector('.edge.edge-r .ew')).opacity);
         await page.screenshot({ path: path.join(od, ftag + '-edges-wave.png') });
         await page.evaluate(() => { for (const a of document.querySelector('.edge.edge-r .ew').getAnimations()) a.play(); });
+        ar.wave = await page.evaluate(() => { const w = document.querySelector('.edge.edge-r .ew'), r = w.getBoundingClientRect(), g = getComputedStyle(document.querySelector('.edge.edge-r .eg')).backgroundImage, wb = getComputedStyle(w).backgroundImage, an = w.getAnimations()[0];
+          return { top: r.top, bottom: r.bottom, H: innerHeight, glow: g, waveBg: wb, dur: an ? an.effect.getTiming().duration : 0, warm: /rgba?\(255, (1\d\d|20\d), /.test(g + wb) }; });
         ar.tapFrame = await waitFrame(1);
         await page.evaluate(() => window.__e2.advance(600)); ar.waveOff = await page.evaluate(() => !document.querySelector('.edge.edge-r').classList.contains('wave'));
         // нажатие у левого края (теперь кадр 1 → свет слева есть) — назад, кадр 0
         ar.leftGeo = (await edgeInfo()).e[0];
-        await tapAt(20, ar.H * 0.45, 10); await page.evaluate(() => window.__e2.advance(300)); ar.backFrame = await waitFrame(0);
+        await tapAt(20, ar.H * 0.45, 10); await page.evaluate(() => window.__e2.advance(300)); ar.fadeMid = await page.evaluate(() => window.__e2.state().fading);
+        await page.evaluate(() => window.__e2.advance(450)); ar.fadeEnd = await page.evaluate(() => window.__e2.state().fading);   // кадр перетекает 640 мс: к 300 мс ещё идёт, к 750 мс — закончилось
+        ar.backFrame = await waitFrame(0);
         // свайп влево — следующий кадр
         await page.evaluate(() => { const sg = document.getElementById('stage'), y = innerHeight * 0.6;
           sg.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch', isPrimary: true, pointerId: 7, clientX: 300, clientY: y }));
@@ -422,7 +531,7 @@ try {
         res.m[tag + ':edges'] = ar;
         if (ar.arrows) bad(tag + ': стрелки остались (' + ar.arrows + ')');
         if (ar.e.some((x) => x.btns || x.txt || x.pe !== 'none')) bad(tag + ': в световых краях есть значок / текст / кнопка');
-        if ([ar.e[1], ar.leftGeo].some((x) => !x.shown || x.w < 0.14 || x.w > 0.2 || x.top > 4 || x.bottom < ar.H * 0.8 || x.bottom > ar.H - 60 || (x.k === 'l' ? x.left > 2 : x.right > 2))) bad(tag + ': световые края не 15–18 % ширины / не на всю высоту без зоны кнопок: ' + JSON.stringify(ar.e));
+        if ([ar.e[1], ar.leftGeo].some((x) => !x.shown || x.w < 0.14 || x.w > 0.2 || x.top > 1 || x.bottom < ar.H - 1 || (x.k === 'l' ? x.left > 2 : x.right > 2))) bad(tag + ': световые края не 15–18 % ширины / не на всю высоту экрана: ' + JSON.stringify(ar.e));
         if (ar.firstOff.l !== true || ar.firstOff.r !== true) bad(tag + ': на первом кадре свет слева не погас или справа его нет ' + JSON.stringify(ar.firstOff));
         if (ar.e[1].op < 0.5) bad(tag + ': правый край не виден при открытии (прозрачность ' + ar.e[1].op + ')');
         if (!ar.idleOp.idle || ar.idleOp.e[1].op > 0.02) bad(tag + ': световые края не погасли через 3 с без касаний');
@@ -431,6 +540,10 @@ try {
         if (!ar.waveOn || !(ar.waveOp > 0.15)) bad(tag + ': нажатие в погасшей зоне — нет волны (класс ' + ar.waveOn + ', прозрачность ' + ar.waveOp + ')');
         if (ar.tapFrame !== 1) bad(tag + ': нажатие у правого края не перелистнуло кадр (кадр ' + ar.tapFrame + ')');
         if (!ar.waveOff) bad(tag + ': волна не закончилась за 1 с');
+        if (ar.wave.warm || !/rgba\(255, 255, 255, 0\.[1-9]/.test(ar.wave.glow) || !/rgba\(255, 255, 255/.test(ar.wave.waveBg)) bad(tag + ': свет краёв и волны не белый: ' + ar.wave.glow.slice(0, 120));
+        if (ar.wave.top > 1 || ar.wave.bottom < ar.wave.H - 1) bad(tag + ': волна не на всю высоту экрана (' + Math.round(ar.wave.top) + '…' + Math.round(ar.wave.bottom) + ' из ' + ar.wave.H + ')');
+        if (ar.wave.dur < 650 || ar.wave.dur > 900) bad(tag + ': волна идёт ' + ar.wave.dur + ' мс (нужно ≈ 700–800, в такт перетеканию 500–700 мс)');
+        if (!ar.fadeMid || ar.fadeEnd) bad(tag + ': перетекание кадра при нажатии края не ≈ 500–700 мс (на 300 мс идёт: ' + ar.fadeMid + ', на 750 мс идёт: ' + ar.fadeEnd + ')');
         if (ar.backFrame !== 0) bad(tag + ': нажатие у левого края не вернуло кадр 0 (кадр ' + ar.backFrame + ')');
         if (ar.frame !== 1) bad(tag + ': свайп влево не перелистнул кадр (кадр ' + ar.frame + ')');
         if (!ar.idle2) bad(tag + ': после свайпа свет краёв не погас снова');

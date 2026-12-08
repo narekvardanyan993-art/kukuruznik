@@ -52,22 +52,35 @@
   body.orig-on #menuBtn .pb-ic.ic-menu { display: none; } body.orig-on:not(.show-on) #menuBtn .pb-ic.ic-x { display: block; }   /* открыт «Оригинал»: кнопка = «Закрыть» */
   #menuBtn .pb-txt { display: none; }   /* слово кнопки (Меню / Закрыть / Стоп) — только для aria и проверок (G20), на экране — значок */
   @keyframes mfIcIn { from { opacity: 0; transform: rotate(-90deg) scale(0.6); } to { opacity: 1; transform: none; } }
-  /* --- световые края (e2.0.70, вместо стрелок; Нарек 08.12): у левого и правого края рисунка мягкий тёплый свет без значков (~17 % ширины сцены); виден после касания,
-         гаснет через 3 с без касаний (body.edges-idle), но зона нажатия остаётся; у первого / последнего кадра с этой стороны света нет (body.edge-l-off / edge-r-off).
-         Нажатие — «луч»: от края по рисунку идёт волна света (380 мс), на ~220 мс кадр меняется. Нажатие ловит сцена (core/ui.js edgeTap), сами края pointer-events: none --- */
-  .edge { position: fixed; z-index: 5; top: 0; bottom: calc(env(safe-area-inset-bottom, 0px) + 78px); width: calc(var(--e2-sw) * 0.17); pointer-events: none; }
+  /* --- световые края (e2.0.70, вместо стрелок; Нарек 08.12): у левого и правого края рисунка мягкий БЕЛЫЙ свет (как у точек «Луч», e2.0.80) без значков (~17 % ширины сцены);
+         виден после касания, гаснет через 3 с без касаний (body.edges-idle), но зона нажатия остаётся; у первого / последнего кадра с этой стороны света нет (body.edge-l-off / edge-r-off).
+         Нажатие — «луч» (e2.0.80, Нарек 08.12 14:33): волна белого света на ВСЮ высоту экрана, с мягко размытыми краями во все стороны (многоступенчатый градиент, без срезов), идёт
+         ~760 мс и совпадает с перетеканием кадров (640 мс, Stage.go(i, ms)). Нажатие ловит сцена (core/ui.js edgeTap), сами края pointer-events: none --- */
+  .edge { position: fixed; z-index: 5; top: 0; bottom: 0; width: calc(var(--e2-sw) * 0.17); pointer-events: none; }
   .edge.edge-l { left: var(--e2-sx); } .edge.edge-r { right: var(--e2-sx); }
   .edge i { position: absolute; top: 0; bottom: 0; display: block; }
   .edge .eg { left: 0; right: 0; opacity: 1; transition: opacity 600ms cubic-bezier(0.45, 0, 0.25, 1); }
-  .edge.edge-l .eg { background: linear-gradient(to right, rgba(255, 196, 112, 0.58), rgba(255, 204, 128, 0.24) 40%, rgba(255, 210, 140, 0)); }
-  .edge.edge-r .eg { background: linear-gradient(to left, rgba(255, 196, 112, 0.58), rgba(255, 204, 128, 0.24) 40%, rgba(255, 210, 140, 0)); }
+  .edge.edge-l .eg { background: linear-gradient(to right, rgba(255, 255, 255, 0.62), rgba(255, 255, 255, 0.4) 14%, rgba(255, 255, 255, 0.2) 38%, rgba(255, 255, 255, 0.07) 68%, rgba(255, 255, 255, 0)); }
+  .edge.edge-r .eg { background: linear-gradient(to left, rgba(255, 255, 255, 0.62), rgba(255, 255, 255, 0.4) 14%, rgba(255, 255, 255, 0.2) 38%, rgba(255, 255, 255, 0.07) 68%, rgba(255, 255, 255, 0)); }
   body.edges-idle .edge .eg { opacity: 0; transition-duration: 900ms; }
-  .edge .ew { width: calc(var(--e2-sw) * 0.3); opacity: 0; }
-  .edge.edge-l .ew { left: 0; background: linear-gradient(to right, rgba(255, 214, 140, 0), rgba(255, 214, 140, 0.5) 58%, rgba(255, 214, 140, 0)); }
-  .edge.edge-r .ew { right: 0; background: linear-gradient(to left, rgba(255, 214, 140, 0), rgba(255, 214, 140, 0.5) 58%, rgba(255, 214, 140, 0)); }
-  .edge.edge-l.wave .ew { animation: edgeWaveL 380ms cubic-bezier(0.3, 0.1, 0.3, 1) both; } .edge.edge-r.wave .ew { animation: edgeWaveR 380ms cubic-bezier(0.3, 0.1, 0.3, 1) both; }
-  @keyframes edgeWaveL { from { transform: translateX(-12%); opacity: 0; } 30% { opacity: 1; } to { transform: translateX(calc(var(--e2-sw) * 0.82)); opacity: 0; } }
-  @keyframes edgeWaveR { from { transform: translateX(12%); opacity: 0; } 30% { opacity: 1; } to { transform: translateX(calc(var(--e2-sw) * -0.82)); opacity: 0; } }
+  .edge .ew { width: calc(var(--e2-sw) * 0.4); opacity: 0; will-change: transform, opacity;
+    background: linear-gradient(to right, rgba(255, 255, 255, 0), rgba(255, 255, 255, 0.05) 10%, rgba(255, 255, 255, 0.16) 24%, rgba(255, 255, 255, 0.34) 38%, rgba(255, 255, 255, 0.46) 50%, rgba(255, 255, 255, 0.34) 62%, rgba(255, 255, 255, 0.16) 76%, rgba(255, 255, 255, 0.05) 90%, rgba(255, 255, 255, 0)); }
+  .edge.edge-l .ew { left: 0; } .edge.edge-r .ew { right: 0; }
+  .edge.edge-l.wave .ew { animation: edgeWaveL 760ms cubic-bezier(0.35, 0.05, 0.25, 1) both; } .edge.edge-r.wave .ew { animation: edgeWaveR 760ms cubic-bezier(0.35, 0.05, 0.25, 1) both; }
+  @keyframes edgeWaveL { from { transform: translateX(-60%); opacity: 0; } 22% { opacity: 1; } 62% { opacity: 0.9; } to { transform: translateX(calc(var(--e2-sw) * 0.95)); opacity: 0; } }
+  @keyframes edgeWaveR { from { transform: translateX(60%); opacity: 0; } 22% { opacity: 1; } 62% { opacity: 0.9; } to { transform: translateX(calc(var(--e2-sw) * -0.95)); opacity: 0; } }
+  #pnOrig[hidden] { display: none; }
+  /* «До и после» — кнопка со словом в верху меню (после «Время суток»); на кадре без снимка — неактивна, слово «нет снимка» */
+  #pnOrig .mf-b:disabled { opacity: 0.5; }
+  /* девиз показа (e2.0.80, Нарек 08.12 14:42): после нажатия значка показа меню мягко закрывается, на экране проявляется «Չկա, բայց կա» (белый мягкий свет, тонкий шрифт ~1,2 с), гаснет — идёт показ */
+  #motto { position: fixed; left: 0; top: 0; right: 0; bottom: 0; z-index: 25; display: grid; place-items: center; pointer-events: none; opacity: 0; visibility: hidden; transition: opacity 460ms cubic-bezier(0.45, 0, 0.25, 1), visibility 0s linear 460ms; }
+  #motto::before { content: ''; position: absolute; inset: 0; background: radial-gradient(ellipse 70% 34% at 50% 50%, rgba(18, 13, 8, 0.34), rgba(18, 13, 8, 0.12) 60%, rgba(18, 13, 8, 0)); }
+  #motto span { position: relative; max-width: calc(var(--e2-sw) - 48px); text-align: center; font: 300 clamp(26px, 8.4vw, 44px)/1.25 var(--font); letter-spacing: 0.05em; color: #fff;
+    text-shadow: 0 0 14px rgba(255, 255, 255, 0.75), 0 0 40px rgba(255, 255, 255, 0.45), 0 1px 12px rgba(20, 14, 6, 0.45); transform: translateY(6px) scale(0.985); transition: transform 1100ms cubic-bezier(0.22, 0.61, 0.36, 1); }
+  #motto.on { opacity: 1; visibility: visible; transition: opacity 520ms cubic-bezier(0.22, 0.61, 0.36, 1), visibility 0s; }
+  #motto.on span { transform: none; }
+  html.no-anim #motto, html.no-anim #motto span { transition: none !important; }
+  html[data-ui="0"] #motto { display: none; }
   body.edge-l-off .edge.edge-l, body.edge-r-off .edge.edge-r { display: none; }
   body.panel-open .edge, body.orig-on .edge, body.show-on .edge, body.card-open .edge, body.hs-reading .edge, body.immersive .edge, html[data-ui="0"] .edge { display: none; }
   /* --- фон: чуть темнеет и отступает --- */
@@ -415,7 +428,10 @@
   body.card-open #cardCfg { opacity: 1; visibility: visible; pointer-events: auto; transform: none; transition: opacity 160ms cubic-bezier(0, 0, 0.2, 1), transform var(--mf-in) var(--mf-kick), visibility 0s; }
   #cardCfg .cc-h { grid-column: 1 / -1; margin: 0; padding: 0 2px 2px; font: 400 10.5px/1.3 var(--font); letter-spacing: 0.16em; text-transform: uppercase; color: var(--lu-ink-2); }
   #cardCfg .cc-prev { grid-column: 1 / -1; display: flex; gap: var(--lu-cell); justify-content: center; padding-bottom: 4px; }
-  #cardCfg canvas { width: 90px; height: 160px; border: 0; border-radius: var(--lu-r); background: #fff; box-shadow: var(--lu-hair-on); }
+  #cardCfg .cc-prev.busy canvas { opacity: 0.45; }
+  #cardCfg #cardPrevB { display: none; }
+  #cardCfg .cc-prev.two #cardPrevB { display: block; animation: luFade 320ms ease backwards; }
+  #cardCfg canvas { width: 108px; height: 192px; transition: opacity 260ms ease, transform 320ms var(--mf-kick); border: 0; border-radius: var(--lu-r); background: #fff; box-shadow: var(--lu-hair-on); }
   #cardCfg button { position: relative; box-sizing: border-box; min-height: 44px; margin: 0; padding: 0 12px; border: 0; border-radius: var(--lu-r); font: 400 14px/1.15 var(--font); letter-spacing: 0.02em; color: var(--lu-ink-3); background: var(--lu-glass); box-shadow: var(--lu-hair);
     cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; outline: none; transition: background-color 220ms ease, box-shadow 220ms ease, transform 200ms var(--mf-kick), opacity 220ms ease; }
   #cardCfg button:active { transform: scale(0.96); background: var(--lu-press); }
@@ -455,6 +471,7 @@
 </div>
 <div id="panelScrim"></div>
 <div id="mfTip" role="status" aria-hidden="true"></div>
+<div id="motto" aria-hidden="true"><span></span></div>
 <div id="menuWrap">
 <div id="menuShade" aria-hidden="true"></div>
 <div id="menuSkin" aria-hidden="true"></div>
@@ -469,6 +486,9 @@
           <button type="button" class="mf-b" data-tod="night" data-tip="night"><i data-ic="night"></i></button>
         </div>
       </section>
+      <section class="mf-row mf-g" id="pnOrig" hidden><h3 class="mf-h" data-i18n="original"></h3><div class="mf-ls">
+        <button type="button" class="mf-b tile mf-wide" data-orig data-tip="beforeAfter"><i data-ic="orig"></i><b class="mf-w" id="origWord" data-i18n="beforeAfter"></b></button>
+      </div></section>
       <section class="mf-row mf-g" id="mfWx"><h3 class="mf-h" data-i18n="weather"></h3>
         <span class="mf-vh" id="wxName" aria-live="polite"></span>
         <div class="mf-wx">
@@ -487,7 +507,6 @@
         <div id="thumbs"></div>
         <div class="mf-acts">
           <section id="pnShow"><button type="button" class="mf-b tile" data-show data-tip="show"><i data-ic="life"></i></button></section>
-          <section id="pnOrig" hidden><button type="button" class="mf-b tile" data-orig data-tip="original"><i data-ic="orig"></i></button></section>
           <section class="p-sale" id="pSale" hidden><a id="saleBtn" class="mf-b tile" data-tip="@" href="#" target="_blank" rel="noopener"></a></section>
         </div>
       </section>
