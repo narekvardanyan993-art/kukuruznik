@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// stanok_intro — приветствие вместо загрузки (e2.0.79, ?intro=1..4: 1 «Буквы», 2 «Часы», 3 «Проявка», 4 «Луч»): снимки, замеры, ролики.
+// stanok_intro — приветствие вместо загрузки (e2.0.83, единственное: часы + знаки «chka.am» → карандаш → акварель; ?intro= убрано; прежняя загрузка — ?wl=1): снимки, замеры, ролики.
 //   node tools/stanok_intro.mjs --site DIR --page PAGE --out DIR --chrome PATH --mode shots|timing|video [--fps 60] [--v 1,2,3,4]
 // shots:  ?introrec=1 (всё на паузе, __intro.seek(мс) ставит миг) — iPhone 390×844, ru и hy, первый заход: 4 мига (25 %, 60 %, 100 % действия,
 //         середина ухода) → OUT/V<n>-<lang>-<k>.png. Проверки: экран приветствия есть и в экране; язык текста = язык страницы (у «Часов» —
@@ -20,7 +20,7 @@ import path from 'path';
 const argv = process.argv.slice(2), opt = {};
 for (let i = 0; i < argv.length; i++) if (argv[i].startsWith('--')) { opt[argv[i].slice(2)] = argv[i + 1]; i++; }
 const site = path.resolve(opt.site || '.'), page_ = (opt.page || '').replace(/^\/+|\/+$/g, ''), out = path.resolve(opt.out), MODE = opt.mode || 'shots';
-const FPS = +(opt.fps || 60), VS = (opt.v || '1,2,3,4').split(',').map(Number), VIEW = { width: 390, height: 844 };
+const FPS = +(opt.fps || 60), VS = (opt.v || '1').split(',').map(Number), VIEW = { width: 390, height: 844 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json', '.webp': 'image/webp', '.png': 'image/png',
   '.jpg': 'image/jpeg', '.mp4': 'video/mp4', '.webm': 'video/webm', '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.css': 'text/css' };
@@ -42,7 +42,7 @@ guard(browser, 'INTRO');
 const res = { mode: MODE, problems: [], m: {} };
 const bad = (t) => res.problems.push(t);
 const WELCOME = { hy: 'Բարի գալուստ', ru: 'Добро пожаловать', en: 'Welcome' };
-const NAMES = { 1: 'Буквы', 2: 'Часы', 3: 'Проявка', 4: 'Луч' };
+const NAMES = { 1: 'Часы + буквы → карандаш → акварель' };
 
 // следит за моментами в самой странице (по её часам): первый кадр, приветствие ушло
 const WATCH = () => {     // documentElement ещё может не быть — опрос каждые 8 мс по часам страницы
@@ -97,21 +97,33 @@ const PROPS = () => {
 if (MODE === 'shots') {
   const ctx = await browser.createBrowserContext();
   for (const v of VS) for (const lang of ['ru', 'hy']) {
-    const page = await open(ctx, `&intro=${v}&introrec=1&introfirst=1&lang=${lang}`, { rec: true });
+    const page = await open(ctx, `&introrec=1&introfirst=1&lang=${lang}`, { rec: true });
     const info = await page.evaluate(() => ({ act: window.__intro.act(), total: window.__intro.total(), lang: window.__intro.lang, props: [] }));
     info.props = await page.evaluate(PROPS);
     if (info.props.length) bad(`V${v} ${lang}: анимация двигает не только transform/opacity/filter: ${info.props.join(', ')}`);
     if (info.lang !== lang) bad(`V${v}: язык приветствия ${info.lang}, а страницы ${lang}`);
-    const marks = [0.25, 0.6, 1].map((k) => Math.round(info.act * k)).concat([Math.round(info.act + (info.total - info.act) * 0.45)]);
+    const marks = [0.25, 0.5, 0.65, 0.85].map((k) => Math.round(info.act * k));     // часы и знаки · название и «Добро пожаловать» · карандаш · акварель по чуть-чуть
     for (let k = 0; k < marks.length; k++) {
       await page.evaluate((t) => window.__intro.seek(t), marks[k]);
       await sleep(60);
       const g = await page.evaluate(() => { const r = document.getElementById('intro'); if (!r) return null; const b = r.getBoundingClientRect();
         return { x: b.left, y: b.top, w: b.width, h: b.height, op: +getComputedStyle(r).opacity, text: r.innerText.replace(/\s+/g, ' ').trim() }; });
       if (!g) { bad(`V${v} ${lang}: нет экрана приветствия`); break; }
+      if (k === 0 && !(await page.evaluate(() => document.getElementById('intro').classList.contains('wl')))) bad(`V${v} ${lang}: у экрана приветствия нет класса wl (его ждут плашка кадра и прежние проверки)`);
       if (k === 0 && (g.x !== 0 || g.y !== 0 || g.w !== VIEW.width || g.h !== VIEW.height)) bad(`V${v} ${lang}: экран приветствия не во весь экран (${g.w}×${g.h})`);
-      if (k === 2 && v === 2 && g.text.indexOf(WELCOME[lang]) < 0) bad(`V2 ${lang}: нет «${WELCOME[lang]}» (текст: ${g.text.slice(0, 60)})`);
-      if (k === 2 && v === 2) for (const o of Object.keys(WELCOME)) if (o !== lang && g.text.indexOf(WELCOME[o]) >= 0) bad(`V2 ${lang}: приветствие на чужом языке ${o}`);
+      if (k === 1) {
+        g.text = await page.evaluate(() => document.getElementById('intro').textContent.replace(/\s+/g, ' '));     // textContent: CSS прописные не мешают
+        if (g.text.indexOf(WELCOME[lang]) < 0) bad(`V${v} ${lang}: нет «${WELCOME[lang]}» (текст: ${g.text.slice(0, 60)})`);
+        for (const o of Object.keys(WELCOME)) if (o !== lang && g.text.indexOf(WELCOME[o]) >= 0) bad(`V${v} ${lang}: приветствие на чужом языке ${o}`);
+        const row = await page.evaluate(() => [...document.querySelectorAll('#intro .w1 .sl > i')].map((e) => e.textContent).join(''));
+        if (row !== 'chka.am') bad(`V${v} ${lang}: название «${row}», а нужно «chka.am» (только латиницей)`);
+        if (/Չկա/.test(await page.evaluate(() => [...document.querySelectorAll('#intro .w1 .sl > i, #intro .hi')].map((e) => e.textContent).join('')))) bad(`V${v} ${lang}: в приветствии есть «Չկա»`);
+      }
+      if (k === 2) {     // карандаш: рисунок здания виден, цветной кадр ещё нет
+        const o = await page.evaluate(() => ({ g: +getComputedStyle(document.querySelector('#intro .g2')).opacity, c: +getComputedStyle(document.querySelector('#intro .c')).opacity }));
+        if (o.g < 0.6) bad(`V${v} ${lang}: на «карандаше» линия здания почти не видна (${o.g.toFixed(2)})`);
+        if (o.c > 0.35) bad(`V${v} ${lang}: на «карандаше» цвет уже проступил (${o.c.toFixed(2)})`);
+      }
       await page.screenshot({ path: path.join(out, `V${v}-${lang}-${k + 1}.png`) });
     }
     await page.evaluate((t) => window.__intro.seek(t + 5), info.total);
@@ -142,9 +154,9 @@ if (MODE === 'timing') {
   };
   for (const v of VS) {
     const ctx = await browser.createBrowserContext();
-    const a = await one(ctx, `&intro=${v}&lang=ru`), b = await one(ctx, `&intro=${v}&lang=ru`);
+    const a = await one(ctx, `&lang=ru`), b = await one(ctx, `&lang=ru`);
     const ctx2 = await browser.createBrowserContext();
-    const c = await one(ctx2, `&intro=${v}&lang=ru`, true);
+    const c = await one(ctx2, `&lang=ru`, true);
     await ctx.close(); await ctx2.close();
     res.m['V' + v] = { first: a, repeat: b, tap: c };
     const tag = `V${v} «${NAMES[v]}»`;
@@ -152,7 +164,7 @@ if (MODE === 'timing') {
     else {
       if (a.short) bad(`${tag}: первый заход показан короткой версией`);
       if (a.gone < 1000) bad(`${tag}: первый заход короче 1 с (${a.gone} мс)`);
-      if (a.first <= a.act + 300 && a.gone > 2600) bad(`${tag}: кадр пришёл на ${a.first} мс, а приветствие ушло только на ${a.gone} мс (> 2,6 с)`);
+      if (a.first <= a.act + 300 && a.gone > 3000) bad(`${tag}: кадр пришёл на ${a.first} мс, а приветствие ушло только на ${a.gone} мс (> 3 с)`);
       if (a.gone < a.first) bad(`${tag}: приветствие ушло раньше первого кадра`);
     }
     if (b.gone == null) bad(`${tag}: повторный заход — приветствие не ушло`);
@@ -165,19 +177,19 @@ if (MODE === 'timing') {
     for (const [n, x] of [['первый', a], ['повторный', b], ['касание', c]]) if (x.errs.length) bad(`${tag} ${n}: ошибки JS: ${x.errs.join(' | ')}`);
   }
   const ctx = await browser.createBrowserContext();
-  const p = await open(ctx, '&lang=ru');
+  const p = await open(ctx, '&lang=ru&wl=1');
   await sleep(800);
   const none = await p.evaluate(() => ({ intro: !!document.getElementById('intro'), wl: !!document.querySelector('.wl') }));
-  if (none.intro) bad('без ?intro экран приветствия есть (должна быть прежняя загрузка)');
-  if (!none.wl) bad('без ?intro нет прежнего экрана загрузки');
-  res.m.noParam = none;
+  if (none.intro) bad('с ?wl=1 экран приветствия есть (должна быть прежняя загрузка)');
+  if (!none.wl) bad('с ?wl=1 нет прежнего экрана загрузки');
+  res.m.oldLoader = none;
   await ctx.close();
 }
 
 if (MODE === 'video') {
   const ctx = await browser.createBrowserContext();
   for (const v of VS) for (const kind of ['first', 'repeat']) {
-    const page = await open(ctx, `&intro=${v}&introrec=1&lang=${opt.lang || 'ru'}&${kind === 'first' ? 'introfirst' : 'introshort'}=1`, { rec: true });
+    const page = await open(ctx, `&introrec=1&lang=${opt.lang || 'ru'}&${kind === 'first' ? 'introfirst' : 'introshort'}=1`, { rec: true });
     const total = await page.evaluate(() => window.__intro.total()), dir = path.join(out, `V${v}-${kind}`);
     fs.mkdirSync(dir, { recursive: true });
     for (const f of fs.readdirSync(dir)) if (/^f\d+\.png$/.test(f)) fs.renameSync(path.join(dir, f), path.join(dir, 'old-' + f));

@@ -43,7 +43,7 @@
   python3 tools/stanok.py noon    tests/<slug>[:0,1,3] … [--out report/noon]   # полдень V4 (e2.0.48): «было | полдень | + дождь | + снег | закат» (Chrome)
   python3 tools/stanok.py panel   tests/<slug> [--e1url URL] [--out report/panel-weather] [--cpu 1]   # меню e2: снимки (и e1 по ссылке), погода, шторки ?sheet=A|B|C|0 по кадрам (Chrome)
   python3 tools/stanok.py menus   tests/<slug> [--video 0] [--gates 0]   # меню e2 «Стекло»: снимки 390/375 ru/hy, проверки, ролик open.mp4 + лист, G7/G20/G12 → report/menu-luch/final/
-  python3 tools/stanok.py intro   tests/<slug> [--v 1,2,3,4] [--video 0] [--timing 0]   # приветствие ?intro=1..4 (e2.0.79): снимки 390×844 ru/hy, замер до первого кадра, ролики первого/повторного захода, compare.mp4 2×2 → report/intro/
+  python3 tools/stanok.py intro   tests/<slug> [--out report/intro/final] [--video 0] [--timing 0]   # приветствие (e2.0.83): снимки 390×844 ru/hy, замер до первого кадра, ролики первого/повторного захода → report/intro/
 
   python3 tools/stanok.py migrate tests/pogos-petros            # building.json (v1) → building.e2.json (format 2): эффекты e2, точки, надписи, открытка,
         продажа, данные страницы (meta, facts, live, card…); чего в e2 ещё нет — в notYet. Повторный прогон — те же байты (кроме source)
@@ -2788,7 +2788,7 @@ def cmd_intro(pos, opt, chrome):
     """stanok.py intro tests/<slug> [--out report/intro] [--fps 60] [--v 1,2,3,4] [--video 0] [--timing 0] — приветствие вместо загрузки (e2.0.79, ?intro=1..4;
     tools/stanok_intro.mjs): снимки 390×844 ru/hy (OUT/V<n>-<lang>-<1..4>.png, лист OUT/board.jpg), замер времени до первого кадра и ухода — первый заход,
     повторный, касание (OUT/intro-timing.json), ролики первого и повторного захода OUT/V<n>-first.mp4, V<n>-repeat.mp4 (60 к/с) и OUT/compare.mp4 2×2
-    (1 «Буквы» | 2 «Часы» / 3 «Проявка» | 4 «Луч»: сначала первый заход, затем повторный). Код 1 — есть красное."""
+    (только при нескольких вариантах --v 1,2,3,4; с e2.0.83 вариант один). Код 1 — есть красное."""
     if not chrome:
         raise SystemExit('intro: нужен Chrome')
     global RUN_TIMEOUT_S
@@ -2798,7 +2798,7 @@ def cmd_intro(pos, opt, chrome):
     out.mkdir(parents=True, exist_ok=True)
     site = Path(tempfile.mkdtemp(prefix='stanok-intro-'))
     page = build(bdir, site, quiet=True)
-    vs = opt.get('v', '1,2,3,4')
+    vs = opt.get('v', '1')
     base = ['node', str(ROOT / 'tools' / 'stanok_intro.mjs'), '--site', str(site), '--page', page, '--out', str(out), '--chrome', chrome, '--v', vs]
     ff = shutil.which('ffmpeg', path=str(ROOT / '_bin') + os.pathsep + os.environ.get('PATH', ''))
     enc = ['-c:v', 'libx264', '-preset', 'slow', '-crf', '18', '-pix_fmt', 'yuv420p', '-movflags', '+faststart']
