@@ -176,6 +176,9 @@ def gate(S, calendar=None, stats=None):
 # ---------- V2 (07.12, docs/VIDEO-V2.md): три формата лидеров ниши вместо шаблона из шагов ----------
 V2_FORMATS = ('A', 'B', 'C')
 V2_SRC_OK = ('work/archive-pool/', 'tests/', 'work/today-places/', 'content/remotion/assets/')
+# готовые рисунки Gemini в погоде — мастера станка (stanok intake … snow): в tests/<здание>/frames от них лежит только маска снега,
+# сам рисунок — в work/<здание>/winter/ (lessons.md: «снег» в ролик — рисунком Gemini). Только эти папки, не любой work/.
+V2_SRC_MASTERS = re.compile(r'work/[a-z0-9-]+/winter/[a-e]\.(jpe?g|png|webp)$')
 # правило 16 календаря (Нарек 05.12): темы, где виновник жив или известен сегодня, — не брать (hy / ru / en)
 RULE16_TOPICS = ('Փակ շուկա', 'Пак Шука', 'Крытый рынок', 'Հյուսիսային պողոտա', 'Северный проспект', 'կրկես', 'цирк',
                  'Ֆիրդուսի', 'Фирдуси', 'Սևան', 'Севан', 'Իսահակյան', 'Исаакян')
@@ -255,7 +258,7 @@ def gate_v2(S, calendar=None, stats=None):
             f = str(f)[5:] if str(f).startswith('repo:') else str(f)
             if not (ROOT / f).exists():
                 err.append(f'план {i}: файла {f} нет')
-            elif not f.startswith(V2_SRC_OK):
+            elif not (f.startswith(V2_SRC_OK) or V2_SRC_MASTERS.fullmatch(f)):
                 err.append(f'план {i}: {f} — не из пула архива / кадров станка ({", ".join(V2_SRC_OK)})')
             elif f.startswith('work/archive-pool/'):
                 pool = ROOT / 'work/archive-pool' / (Path(f).parent.name + '.md')
@@ -263,6 +266,8 @@ def gate_v2(S, calendar=None, stats=None):
                     err.append(f'план {i}: {Path(f).name} нет в таблице {pool.relative_to(ROOT)} (год и лицензия)')
         if not re.fullmatch(r'\d{4}', str(d.get('year') or '')) and S.get('v2') == 'A':
             err.append(f'план {i}: у формата A у каждого плана год (year)')
+        if S.get('v2') == 'C' and str(d.get('src') or '').startswith('work/archive-pool/') and not re.fullmatch(r'\d{4}', str(d.get('year') or '')):
+            err.append(f'план {i}: у архивного фото формата C год (year) — каждый кадр с источником и годом')
     return err
 
 

@@ -1,0 +1,101 @@
+{
+ "name": "g-v2-02",
+ "v2": "C",
+ "fps": 60,
+ "meta": {
+  "release": "r23",
+  "format": "03",
+  "hook_type": "нет вопроса",
+  "hook_text": "Ձմեռ. Հին Երևան",
+  "v2_format": "C «живой архив» (docs/VIDEO-V2.md §3): зима старого Еревана",
+  "rule16": "живых людей и нынешних виновников нет: только зимние улицы и здания 1882–1951 и наши рисунки, без слов кроме метки темы и финала",
+  "facts": "годы и источники — work/archive-pool/winter.md (PastVu 1371193 — Д. И. Ермаков 1882; PastVu 1584812 — «Советская Армения» 1951 № 2), work/archive-pool/surb-nikolay.md (PastVu 434413, 1928); рисунки — work/surb-nikolay/winter/ (Gemini, мастера снега станка, 18.11), tests/surb-nikolay/history.html (собор снесён на рубеже 1920–30-х)"
+ },
+ "audio": {
+  "music": "content/music/winter-archive-80.mp3",
+  "music_from": 0.0,
+  "music_db": -4,
+  "_about": "только музыка (Eleven Music, winter-archive-80, 80 BPM, без вокала); склейка на долю beats.json"
+ },
+ "snow": {
+  "seed": 8,
+  "far": 90,
+  "mid": 45,
+  "near": 12,
+  "drift": 10
+ },
+ "beat": {
+  "first": 0.715,
+  "period": 0.751,
+  "source": "content/music/winter-archive-80.mp3.beats.json"
+ },
+ "shots": [
+  {
+   "year": 1951,
+   "beats": 5,
+   "src": "work/archive-pool/winter/winter_02_government_house_snow_1951.jpg",
+   "crop": [0, 0, 1, 0.972],
+   "focus": [0.5, 0.35],
+   "zoom": [1.0, 1.05],
+   "parallax": [34, -8],
+   "cap": "Ձմեռ. Հին Երևան",
+   "cap_at": 0,
+   "year_at": 0.5
+  },
+  {
+   "beats": 5,
+   "full": true,
+   "src": "work/surb-nikolay/winter/b.jpeg",
+   "focus": [0.5, 0.5],
+   "zoom": [1.04, 1.10],
+   "parallax": [40, 0]
+  },
+  {
+   "year": 1928,
+   "beats": 5,
+   "src": "work/archive-pool/surb-nikolay/nikolay_17_winter_shahumyan_st_1928.jpg",
+   "crop": [0, 0, 1, 0.967],
+   "focus": [0.45, 0.5],
+   "zoom": [1.0, 1.05],
+   "parallax": [-32, 0]
+  },
+  {
+   "beats": 5,
+   "full": true,
+   "src": "work/surb-nikolay/winter/d.jpeg",
+   "focus": [0.5, 0.5],
+   "zoom": [1.04, 1.10],
+   "parallax": [-40, 0]
+  },
+  {
+   "year": 1882,
+   "beats": 5,
+   "src": "work/archive-pool/winter/winter_01_sardar_palace_1882.jpg",
+   "crop": [0, 0.15, 0.77, 0.93],
+   "focus": [0.3, 0.5],
+   "zoom": [1.0, 1.05],
+   "parallax": [32, 0]
+  },
+  {
+   "beats": 5,
+   "full": true,
+   "src": "work/surb-nikolay/winter/e.jpeg",
+   "focus": [0.5, 0.5],
+   "zoom": [1.04, 1.10],
+   "parallax": [36, 0]
+  },
+  {
+   "beats": 9,
+   "full": true,
+   "src": "work/surb-nikolay/winter/a.jpeg",
+   "focus": [0.5, 0.55],
+   "zoom": [1.03, 1.09],
+   "parallax": [-30, 0],
+   "cap": "Չկա, բայց կա",
+   "cap_at": 1.2,
+   "sub": "chka.am",
+   "sub_at": 1.9
+  }
+ ],
+ "caption": "Ձմեռ. Հին Երևան։ Ձյունը նույնն է, քաղաքը՝ ոչ։\nՉկա, բայց կա՝ chka.am\n\nԼուսանկարները՝ PastVu — 1951 (1584812, «Советская Армения», 1951, № 2, լուսանկարը՝ Արշավիր Պողոսյանի), 1928 (434413), 1882 (1371193, Դ. Երմակով, Վրաստանի ազգային թանգարան)։ Նկարները՝ chka.am — Սուրբ Նիկոլայ տաճարը և նրա շրջակայքը ձմռանը (տաճարը քանդվել է 1920–30-ականների սահմանին)։\n#Երևան #հինԵրևան #ձմեռ #chkaam"
+}

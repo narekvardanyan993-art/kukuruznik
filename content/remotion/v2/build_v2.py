@@ -9,6 +9,8 @@
 -sheet.jpg (середина каждого плана), -caption.txt (из сцены), -v2.json (проверки качества; verdict green/red).
 Формат A «одна точка, сто лет»: план = архивное фото на весь экран (размытая копия фоном, само фото по ширине, наезд), над ним
 год (крутится счётчиком к следующему году в конце плана) и строка; последний план — рисунок станка на весь экран.
+Формат C «живой архив» (ShotC): фото/рисунок на весь экран, наезд + параллакс по карте глубины, снег-частицы, метка темы,
+год под ней, финальная строка; склейка на долю (sync_check_c); длина 25–40 с (DUR_RANGE).
 Видимое — только архив и рисунки станка; код двигает, режет, смешивает и пишет текст (CLAUDE.md §4, «Ролики»).
 """
 import hashlib, json, math, os, re, shutil, subprocess, sys
@@ -34,6 +36,13 @@ LUFS, LUFS_TOL, PEAK = -20.0, 1.0, -1.8
 UPSCALE_MAX = 2.0                          # во сколько раз фото растянуто от исходника
 LAPLACE_MIN = 30.0                         # резкость фото в кадре (дисперсия лапласиана, 0–255)
 DUR_MIN, DUR_MAX = 12.0, 25.0
+DUR_RANGE = {'C': (25.0, 40.0)}            # V2-C «живой архив»: 6–9 планов по 3–5 с, 25–40 с (VIDEO-V2 §3)
+
+
+def dur_range(S):
+    return DUR_RANGE.get(S.get('v2'), (DUR_MIN, DUR_MAX))
+
+
 def _tool(name):
     """ffmpeg/ffprobe, который запускается на этой машине (_bin — сборка для Мака; в Linux-VM — системный)."""
     for c in (str(ROOT / '_bin' / name), shutil.which(name), f'/usr/bin/{name}', f'/opt/homebrew/bin/{name}'):
@@ -379,8 +388,230 @@ class Shot:
         self.text_boxes.append((x, y, x + im.width, y + im.height))
 
 
+# ---------- V2-C «Живой архив» (08.12, g-v2-02): параллакс по карте глубины + снег-частицы кодом ----------
+# Видимое — архивное фото или готовый рисунок Gemini; код только сдвигает пиксели по глубине (Depth Anything V2, та же модель,
+# что у станка), режет и кладёт поверх частицы снега, затемнение под текст и сам текст (CLAUDE.md §4, «Ролики»).
+MODELS = Path(os.environ.get('CHKA_MODELS') or Path.home() / 'Documents' / 'chka-kitchen' / 'models')
+_DEPTH = {}
+
+
+def depth_of(S, d, src):
+    """Глубина 0–1 (1 = ближе) по исходнику плана; кэш content/out/_v2/<имя>/depth_<ключ>.npy."""
+    import numpy as np
+    key = hashlib.sha1(json.dumps([d['src'], d.get('crop'), list(src.size), 'dav2s'], sort_keys=True).encode()).hexdigest()[:12]
+    f = seg_dir(S['name']) / f'depth_{key}.npy'
+    if f.exists():
+        return np.load(f)
+    if key not in _DEPTH:
+        import cv2
+        import onnxruntime as ort
+        sess = ort.InferenceSession(str(MODELS / 'depth_anything_v2_vits.onnx'), providers=['CPUExecutionProvider'])
+        rgb = np.asarray(src).astype(np.float32) / 255
+        mean, std = np.array([0.485, 0.456, 0.406]), np.array([0.229, 0.224, 0.225])
+        x = ((cv2.resize(rgb, (518, 518), interpolation=cv2.INTER_CUBIC) - mean) / std).transpose(2, 0, 1)[None].astype(np.float32)
+        dm = np.squeeze(sess.run(None, {sess.get_inputs()[0].name: x})[0])
+        dm = (dm - dm.min()) / (dm.max() - dm.min() + 1e-9)
+        _DEPTH[key] = cv2.resize(dm.astype(np.float32), src.size, interpolation=cv2.INTER_LINEAR)
+    np.save(f, _DEPTH[key])
+    return _DEPTH[key]
+
+
+_FLAKES = {}
+
+
+def flakes(S):
+    """Частицы снега: три слоя (дальний мелкий и медленный, ближний крупный и мягкий); положение — от времени всего ролика,
+    поэтому на склейке снег не прыгает. Детерминированно (seed из сцены)."""
+    import random
+    c = S.get('snow') or {}
+    key = json.dumps(c, sort_keys=True)
+    if key in _FLAKES:
+        return _FLAKES[key]
+    rnd = random.Random(int(c.get('seed', 8)))
+    out = []
+    for layer, n, r0, r1, v0, v1, a0, a1 in ((0, int(c.get('far', 90)), 1.6, 2.6, 55, 85, 0.45, 0.7),
+                                               (1, int(c.get('mid', 45)), 3.0, 4.6, 95, 140, 0.6, 0.85),
+                                               (2, int(c.get('near', 12)), 6.5, 10.0, 170, 230, 0.35, 0.55)):
+        for _ in range(n):
+            out.append({'x': rnd.uniform(0, W), 'y': rnd.uniform(0, H + 60), 'r': rnd.uniform(r0, r1), 'v': rnd.uniform(v0, v1),
+                        'sw': rnd.uniform(8, 26) * (1 + layer * 0.6), 'f': rnd.uniform(0.08, 0.22), 'ph': rnd.uniform(0, 6.3),
+                        'a': rnd.uniform(a0, a1), 'drift': float(c.get('drift', 10)) * (0.6 + layer * 0.4), 'layer': layer})
+    _FLAKES[key] = out
+    return out
+
+
+_SPRITE = {}
+
+
+def flake_sprite(r, a, soft):
+    k = (round(r * 2) / 2, round(a, 2), soft)
+    if k not in _SPRITE:
+        s = int(r * 4 + 6)
+        im = Image.new('L', (s, s), 0)
+        ImageDraw.Draw(im).ellipse([s / 2 - r, s / 2 - r, s / 2 + r, s / 2 + r], fill=int(255 * a))
+        im = im.filter(ImageFilter.GaussianBlur(r * (0.55 if soft else 0.3)))
+        sp = Image.new('RGBA', (s, s), (252, 250, 246, 0))
+        sp.putalpha(im)
+        _SPRITE[k] = sp
+    return _SPRITE[k]
+
+
+def draw_snow(fr, S, T, amount=1.0):
+    if amount <= 0:
+        return
+    for p in flakes(S):
+        if amount < 1 and (p['ph'] * 997) % 1 > amount:
+            continue
+        y = (p['y'] + p['v'] * T) % (H + 60) - 30
+        x = (p['x'] + p['drift'] * T + p['sw'] * math.sin(2 * math.pi * p['f'] * T + p['ph'])) % (W + 40) - 20
+        sp = flake_sprite(p['r'], p['a'], p['layer'] == 2)
+        fr.alpha_composite(sp, (int(x - sp.width / 2), int(y - sp.height / 2)))
+
+
+class ShotC:
+    """План V2-C: фото/рисунок на весь экран (≤ ×2 от исходника), медленный наезд + параллакс слоёв по глубине,
+    снег-частицы поверх; метка темы / год / финальная строка — в безопасной зоне."""
+
+    def __init__(self, S, i, t0):
+        import numpy as np
+        import cv2
+        self.S, self.i, self.d = S, i, S['shots'][i]
+        d = self.d
+        self.fps = int(S.get('fps', 60))
+        self.f0, self.f1 = frames_of(S, i)
+        self.n = self.f1 - self.f0
+        self.t0, self.dur = self.f0 / self.fps, self.n / self.fps
+        self.full = bool(d.get('full'))
+        src = load_src(d)
+        z = d.get('zoom', [1.03, 1.08] if self.full else [1.0, 1.05])
+        self.z0, self.z1 = float(z[0]), float(z[1])
+        self.fx, self.fy = (float(v) for v in d.get('focus', [0.5, 0.5]))
+        self.par = [float(v) for v in d.get('parallax', [30, 0])]      # px на экране: сдвиг ближнего слоя от начала к концу плана
+        self.dref = float(d.get('dref', 0.35))                          # глубина, которая стоит на месте
+        margin = abs(self.par[0]) / 2 + 6
+        s = max(W / src.width, H / src.height)
+        s = min(s, UPSCALE_MAX / self.z1)
+        s = max(s, (W + 2 * margin) / src.width)
+        self.scale = s
+        bw, bh = round(src.width * s * self.z1), round(src.height * s * self.z1)
+        self.big = np.asarray(src.resize((bw, bh), Image.LANCZOS))
+        dep = depth_of(S, d, src)
+        dep = cv2.resize(dep, (bw, bh), interpolation=cv2.INTER_LINEAR)
+        self.dep = cv2.GaussianBlur(dep, (0, 0), max(2.0, bw / 300))     # мягкая глубина — без рваных краёв на контурах
+        self.vis_h = min(H, round(src.height * s * self.z0))
+        self.cap = text_img(d['cap'], int(d.get('cap_size', 80))) if d.get('cap') else None
+        self.sub = text_img(d['sub'], int(d.get('sub_size', 56)), lat=True) if d.get('sub') else None
+        self.year = text_img(str(d['year']), 64, lat=True) if d.get('year') and d.get('show_year', True) else None
+        self.text_boxes = []
+
+    def upscale(self):
+        return round(self.scale * self.z1, 3)
+
+    def photo(self, t):
+        import numpy as np
+        import cv2
+        a = t / max(self.dur, 1e-6)
+        e = ease(a) * 0.5 + a * 0.5
+        z = self.z0 + (self.z1 - self.z0) * e
+        k = z / self.z1
+        bh, bw = self.big.shape[:2]
+        ow, oh = min(W, round(bw * k)), min(H, round(bh * k))
+        cw, ch = ow / k, oh / k
+        x0, y0 = (bw - cw) * self.fx, (bh - ch) * self.fy
+        bx = (x0 + (np.arange(ow, dtype=np.float32) + 0.5) / k - 0.5)[None, :].repeat(oh, 0)
+        by = (y0 + (np.arange(oh, dtype=np.float32) + 0.5) / k - 0.5)[:, None].repeat(ow, 1)
+        D = cv2.remap(self.dep, bx, by, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
+        px, py = self.par[0] * (e - 0.5), self.par[1] * (e - 0.5)
+        mx = bx + (px / k) * (D - self.dref)
+        my = by + (py / k) * (D - self.dref)
+        img = cv2.remap(self.big, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
+        return Image.fromarray(img)
+
+    def frame(self, k, cache):
+        t = k / self.fps
+        T = (self.f0 + k) / self.fps
+        fr = Image.new('RGBA', (W, H), BG + (255,))
+        ph = self.photo(t).convert('RGBA')
+        x, y = (W - ph.width) // 2, (H - ph.height) // 2
+        if ph.height < H:                              # мягкий край сверху и снизу — фото растворяется в тёмном фоне со снегом
+            m = Image.new('L', ph.size, 255)
+            g = Image.linear_gradient('L').resize((ph.width, FEATHER_C))
+            m.paste(g, (0, 0))
+            m.paste(g.rotate(180), (0, ph.height - FEATHER_C))
+            ph.putalpha(m)
+        fr.alpha_composite(ph, (x, y))
+        draw_snow(fr, self.S, T, float(self.d.get('snow', 1.0)))
+        # текст наверху безопасной зоны: метка темы / финальная строка, под ней год; затемнение под ним (моушн-графика)
+        top_a, cap_a, yfade = 0.0, 0.0, 0.0
+        if self.cap is not None:
+            ca = float(self.d.get('cap_at', 0.1))
+            cap_a = 1.0 if ca <= 0 else ease((t - ca) / 0.3)
+        if self.year is not None:
+            ya = float(self.d.get('year_at', 0.25))
+            yfade = 1.0 if ya <= 0 else ease((t - ya) / 0.3)
+        top_a = max(cap_a, yfade)
+        if top_a > 0:
+            key = ('gtop',)
+            if key not in cache:
+                g = Image.linear_gradient('L').rotate(180).resize((W, 820)).point(lambda v: int(v * 0.5))
+                lay = Image.new('RGBA', (W, 820), (12, 9, 6, 0))
+                lay.putalpha(g)
+                cache[key] = lay
+            lay = cache[key]
+            if top_a < 1:
+                lay = lay.copy()
+                lay.putalpha(lay.getchannel('A').point(lambda v: int(v * top_a)))
+            fr.alpha_composite(lay, (0, 0))
+        yy = CAP_C_Y
+        if self.cap is not None and cap_a > 0:
+            self.put(fr, self.cap, yy, cap_a)
+        if self.cap is not None:
+            yy += self.cap.height + 22
+        if self.sub is not None:
+            fade = ease((t - float(self.d.get('sub_at', 0.6))) / 0.3)
+            if fade > 0:
+                self.put(fr, self.sub, yy, fade)
+            yy += self.sub.height + 22
+        if self.year is not None and yfade > 0:
+            self.put(fr, self.year, yy, yfade)
+        return fr.convert('RGB')
+
+    def put(self, fr, im, y, alpha=1.0, x=None):
+        x = (W - im.width) // 2 if x is None else x
+        if alpha < 1:
+            im = im.copy()
+            im.putalpha(im.getchannel('A').point(lambda v: int(v * alpha)))
+        fr.alpha_composite(im, (x, y))
+        self.text_boxes.append((x, y, x + im.width, y + im.height))
+
+
+CAP_C_Y = 330                   # метка темы / финальная строка (верх безопасной зоны); год архивного кадра — под ней
+FEATHER_C = 90                  # мягкий край фото ниже экрана (у C — уже, чтобы снег на земле не уходил в тень)
+
+
+def sync_check_c(S, mp4):
+    """V2-C: склейка на доле музыки — кадр, где меняется вся картинка, ±1 кадр от доли."""
+    import numpy as np
+    fps = int(S.get('fps', 60))
+    rows, errs = [], []
+    for i, (a, _) in enumerate(timeline(S)[1:], 1):
+        f = round(a * fps)
+        ks = list(range(f - 3, f + 3))
+        sel = '+'.join(f'eq(n\\,{k})' for k in ks)
+        rr = subprocess.run([FFMPEG, '-v', 'error', '-i', str(mp4), '-vf', f"select='{sel}',scale=108:192", '-vsync', '0',
+                             '-f', 'rawvideo', '-pix_fmt', 'gray', '-'], capture_output=True)
+        fr = np.frombuffer(rr.stdout, dtype=np.uint8).reshape(-1, 192, 108).astype(np.float32)
+        dd = [float(np.abs(fr[j + 1] - fr[j]).mean()) for j in range(len(fr) - 1)]
+        vf = ks[int(np.argmax(dd)) + 1] if dd else None
+        rows.append({'cut': i, 'beat_s': round(a, 4), 'beat_frame': f, 'video_frame': vf, 'diff': round(max(dd), 1) if dd else None})
+        if vf is None or abs(vf - f) > 1:
+            errs.append(f'склейка {i}: картинка сменилась на кадре {vf}, а доля — кадр {f}')
+    return rows, errs
+
+
 def shot_key(S, i):
     d = json.dumps({'shot': S['shots'][i], 'fps': S.get('fps', 60), 'frames': frames_of(S, i), 'clock': S.get('clock'), 'beat': S.get('beat'),
+                    'v2': S.get('v2'), 'snow': S.get('snow'),
                     'beats': [x.get('beats') for x in S['shots']], 'v': 4, 'code': hashlib.sha1(Path(__file__).read_bytes()).hexdigest()}, sort_keys=True)
     return hashlib.sha1(d.encode()).hexdigest()[:16]
 
@@ -393,7 +624,7 @@ def seg_dir(name):
 
 def render_shot(S, i, t0):
     name = S['name']
-    sh = Shot(S, i, t0)
+    sh = (ShotC if S.get('v2') == 'C' else Shot)(S, i, t0)
     seg = seg_dir(name) / f'seg_{i:02d}.mp4'
     cmd = [FFMPEG, '-y', '-loglevel', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{W}x{H}', '-r', str(sh.fps), '-i', '-',
            '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '17', '-pix_fmt', 'yuv420p', '-r', str(sh.fps), str(seg)]
@@ -409,9 +640,11 @@ def render_shot(S, i, t0):
         raise SystemExit(f'ffmpeg упал на плане {i + 1}')
     info = {'key': shot_key(S, i), 'frames': sh.n, 'f0': sh.f0, 'upscale': sh.upscale(), 'full': sh.full, 'src': sh.d['src'], 'year': sh.d.get('year'),
             'photo_box': None,
+            # каждая строка своим прямоугольником: общий охват строки сверху и года слева внизу задевал бы зону кнопок впустую
+            'text_boxes': [list(b) for b in sorted(set(sh.text_boxes))],
             'text_box': [min(b[0] for b in sh.text_boxes), min(b[1] for b in sh.text_boxes), max(b[2] for b in sh.text_boxes), max(b[3] for b in sh.text_boxes)] if sh.text_boxes else None}
     if not sh.full:
-        vh = min(H, sh.big.height)
+        vh = sh.vis_h if isinstance(sh, ShotC) else min(H, sh.big.height)
         info['photo_box'] = [0, (H - vh) // 2, W, (H + vh) // 2]
     (seg_dir(name) / f'seg_{i:02d}.json').write_text(json.dumps(info, ensure_ascii=False), encoding='utf-8')
     return info
@@ -598,8 +831,9 @@ def check(S, infos):
         errs.append(f'размер {v["width"]}×{v["height"]} — нужен {W}×{H}')
     if abs(fps - 60) > 0.01:
         errs.append(f'{fps:.2f} к/с — нужно 60')
-    if not DUR_MIN <= dur <= DUR_MAX:
-        errs.append(f'длина {dur:.1f} с — нужно {DUR_MIN:g}–{DUR_MAX:g} с')
+    d0, d1 = dur_range(S)
+    if not d0 <= dur <= d1:
+        errs.append(f'длина {dur:.1f} с — нужно {d0:g}–{d1:g} с (V2-{S.get("v2")})')
     if not any(s['codec_type'] == 'audio' for s in pr['streams']):
         errs.append('нет звука')
     lu, pk = loudness(mp4)
@@ -625,11 +859,11 @@ def check(S, infos):
             errs.append(f'план {i + 1}: фото растянуто ×{inf["upscale"]} > ×{UPSCALE_MAX:g} от исходника ({inf["src"]}) — мыло')
         if lv < LAPLACE_MIN:
             errs.append(f'план {i + 1}: резкость {lv:.1f} < {LAPLACE_MIN:g} — мыло')
-        if inf['text_box']:
-            errs += [f'план {i + 1}: {e}' for e in in_zone(inf['text_box'])]
+        for tb in (inf.get('text_boxes') or ([inf['text_box']] if inf['text_box'] else [])):
+            errs += [f'план {i + 1}: {e}' for e in in_zone(tb)]
     R['shots'] = shots
     if 'beat' in S:
-        R['sync'], e = sync_check(S, mp4)
+        R['sync'], e = (sync_check_c if S.get('v2') == 'C' else sync_check)(S, mp4)
         errs += e
     # первый кадр = обложка (проверка build_video.publish_check), лист кадров
     sw = 216

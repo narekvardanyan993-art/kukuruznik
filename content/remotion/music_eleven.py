@@ -25,6 +25,14 @@ TRACKS = {
                   "Even energy throughout, no long intro, no silence, no big drops, ends with a soft final chord.",
         "music_length_ms": 30000,
     },
+    # V2-C «Живой архив», зима (g-v2-02, 08.12): ностальгия, медленно, без барабанов — план 3–5 с, склейка на долю
+    "winter-archive-80": {
+        "prompt": "Instrumental only, no vocals, no choir, no humming. Nostalgic, tender winter underscore for a short silent film of old snowy city photographs, 80 BPM, "
+                  "soft felt piano melody over warm sustained strings, a quiet celesta or music-box sparkle on the off-beats, very soft low pad; "
+                  "gentle steady pulse from the first second (piano on every beat), no drums, no long intro, no silence, no drops, "
+                  "the melody rises slightly in the second half and ends with a soft resolved final chord.",
+        "music_length_ms": 38000,
+    },
 }
 
 

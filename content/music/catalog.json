@@ -11,7 +11,24 @@
    "vocals": false, "energy": "high", "moods": ["drive", "pulse", "tense"], "verified": true,
    "source": "Eleven Music", "license": "Eleven Music, платный тариф: свои ролики и посты"
   },
-  "stone-and-light": {
+  "winter-archive-80": {
+"file": "content/music/winter-archive-80.mp3",
+"beats": "content/music/winter-archive-80.mp3.beats.json",
+"bpm": 80,
+"dur": 38,
+"vocals": false,
+"energy": "low",
+"moods": [
+"nostalgic",
+"calm",
+"warm"
+],
+"verified": false,
+"source": "Eleven Music (music_eleven.py, промпт там же; force_instrumental), 08.12 для g-v2-02",
+"license": "Eleven Music, платный тариф: свои ролики и посты",
+"_note": "замерен (80 BPM, 38 с, доли beats.py), ушами не прослушан — verified ставит тот, кто послушал"
+},
+"stone-and-light": {
    "file": "content/music/stone-and-light.mp3", "bpm": null, "dur": null, "vocals": false, "energy": "unknown", "moods": [], "verified": false,
    "source": "Eleven Music, 13.11 (первая проба)", "license": "Eleven Music, платный тариф"
   },
