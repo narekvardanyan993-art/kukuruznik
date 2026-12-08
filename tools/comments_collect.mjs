@@ -1,0 +1,432 @@
+#!/usr/bin/env node
+// Сборщик комментариев под нашими роликами/постами без ИИ: TikTok Studio, YouTube Studio, Meta Business Suite (Instagram + Facebook «Չկա Museum»).
+// Рабочий Chrome «C» (CDP 127.0.0.1:9222, уже залогинен). Пароли не вводим, вход потерян — ошибка площадки.
+//
+//   node tools/comments_collect.mjs [collect] [--days 14] [--platforms tiktok,youtube,instagram,facebook] [--probe]
+//       Режим по умолчанию. ТОЛЬКО ЧТЕНИЕ: переходы по адресам, прокрутка, раскрытие «Просмотреть N ответов», чтение текста.
+//       Ни ответов, ни лайков, ни удаления/скрытия, ни блокировок. Пишет только НОВЫЕ (ещё не виденные) комментарии
+//       в _private/comments/ГГГГ-ММ-ДД.md (второй запуск за день — дополнение в тот же файл) и учёт в _private/comments/seen.json.
+//   node tools/comments_collect.mjs reply <файл-ответов> [--dry-run]
+//       Публикует ответы ТОЛЬКО из файла (кладёт советник после «да» Нарека). Строка файла: <ссылка на комментарий> → <текст ответа>
+//       («->» или табуляция вместо стрелки тоже можно; # — комментарий). Ссылка — из поля «Ссылка» файла комментариев.
+//       Нет файла / нет строк — ничего не отвечает. Дубль не отправляется: проверка по seen.json (replies и отметка «отвечено», снятая со страницы при сборе). --dry-run — только найти комментарий и поле ответа, ничего не писать.
+// Код выхода: 0 — всё прочитано/сделано; 1 — площадка не прочиталась или ответ не ушёл; 2 — ошибка запуска/подключения.
+// Запуск раз в день 09:40 — report/comments/launchd.txt.
+
+import { createRequire } from 'module';
+import fs from 'fs';
+import path from 'path';
+import crypto from 'crypto';
+import { spawnSync } from 'child_process';
+
+const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+const DIR = path.join(ROOT, '_private/comments');
+const SEEN = path.join(DIR, 'seen.json');
+const RAW = path.join(ROOT, 'report/comments');
+const die = (m, c = 2) => { console.error('ОШИБКА: ' + m); process.exit(c); };
+const log = (...a) => console.log(new Date().toTimeString().slice(0, 8), ...a);
+function loadPlaywright() {
+  for (const base of ['content/remotion', '_private/mcp-browser']) {
+    try { return createRequire(path.join(ROOT, base, 'package.json'))('playwright-core'); } catch {}
+  }
+  die('нет playwright-core ни в content/remotion/node_modules, ни в _private/mcp-browser/node_modules');
+}
+
+// ---------- аргументы ----------
+const argv = process.argv.slice(2);
+const mode = ['collect', 'reply'].includes(argv[0]) ? argv.shift() : 'collect';
+const opt = { days: '14', platforms: 'tiktok,youtube,instagram,facebook' };
+let replyFile = null;
+for (let i = 0; i < argv.length; i++) {
+  const a = argv[i];
+  if (a === '--probe') opt.probe = true;
+  else if (a === '--dry-run') opt.dry = true;
+  else if (a.startsWith('--')) opt[a.slice(2)] = argv[++i];
+  else if (mode === 'reply' && !replyFile) replyFile = a;
+  else die('непонятный аргумент ' + a);
+}
+const DAYS = +opt.days;
+if (!(DAYS > 0)) die('--days — число дней');
+const PLATFORMS = opt.platforms.split(',').map(s => s.trim()).filter(Boolean);
+for (const p of PLATFORMS) if (!['tiktok', 'youtube', 'instagram', 'facebook'].includes(p)) die('неизвестная площадка ' + p);
+fs.mkdirSync(DIR, { recursive: true });
+fs.mkdirSync(RAW, { recursive: true });
+
+// ---------- общее ----------
+const norm = s => (s || '').replace(/[\u00a0\u202f\u200b\u200e\u200f\ufeff]/g, ' ').replace(/\s+/g, ' ').trim();
+const lines = t => t.split('\n').map(norm).filter(Boolean);
+const OWN = /^(chka[._]?am|չկա museum|chka\.am museum)$/i;
+const now = new Date();
+const MONTHS = ['янв', 'фев', 'мар', 'апр', 'мая', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
+const UNIT = [[/^сек/, 1e3], [/^мин/, 6e4], [/^ч/, 36e5], [/^(дн|дня|дней|день)/, 864e5], [/^нед/, 7 * 864e5], [/^мес/, 30 * 864e5], [/^(г\.|год|лет|года)/, 365 * 864e5]];
+/** «9 ч назад», «3 дн. назад», «1 нед.», «6 дней назад», «23 ч.», «8 декабрь 2026 г. в 02:24» → Date | null */
+function when(s) {
+  s = norm(s);
+  const a = /(\d{1,2})\s+([а-я]{3,})\.?\s+(20\d\d)(?:\s*г\.)?(?:\s+в\s+(\d{1,2}):(\d\d))?/i.exec(s);
+  if (a) { const mo = MONTHS.findIndex(x => a[2].toLowerCase().startsWith(x)); if (mo >= 0) return new Date(+a[3], mo, +a[1], +(a[4] || 12), +(a[5] || 0)); }
+  const b = /(\d+)\s*([а-я.]+)/i.exec(s);
+  if (b) { const u = UNIT.find(([re]) => re.test(b[2])); if (u) return new Date(now.getTime() - +b[1] * u[1]); }
+  if (/только что|сейчас|now/i.test(s)) return new Date(now);
+  if (/вчера/i.test(s)) return new Date(now.getTime() - 864e5);
+  return null;
+}
+const ymd = d => d.toLocaleDateString('sv-SE');
+const inWindow = d => !d || d.getTime() >= now.getTime() - DAYS * 864e5;
+const mkid = (c) => crypto.createHash('sha1').update([c.platform, norm(c.video).slice(0, 40), c.author, norm(c.text)].join('|')).digest('hex').slice(0, 10);
+const readSeen = () => fs.existsSync(SEEN) ? JSON.parse(fs.readFileSync(SEEN, 'utf8')) : { items: {}, replies: {} };
+const writeSeen = s => fs.writeFileSync(SEEN, JSON.stringify(s, null, 1) + '\n');
+const EMPTY = '(без текста: стикер/гиф/эмодзи)';
+
+async function connect() {
+  spawnSync('bash', [path.join(ROOT, 'tools/chrome_guard.sh')], { stdio: 'inherit' }); // сторож 9222
+  const { chromium } = loadPlaywright();
+  try { return await chromium.connectOverCDP('http://127.0.0.1:9222', { timeout: 15000 }); }
+  catch { die('нет рабочего Chrome на 9222 (touch ~/chka-helper/inbox/agent-chrome и повторить)'); }
+}
+const body = page => page.evaluate(() => document.body.innerText);
+async function newPage(ctx) { const p = await ctx.newPage(); await p.setViewportSize({ width: 1400, height: 1000 }).catch(() => {}); return p; }
+async function scrollMore(page, x, y, n = 1, dy = 1000) { await page.mouse.move(x, y); for (let i = 0; i < n; i++) { await page.mouse.wheel(0, dy); await page.waitForTimeout(1200); } }
+// Раскрыть ответы (только чтение): кликаем «Просмотреть N ответ…» / «Показать ещё …» пока они есть
+async function expand(page, re, max = 25) {
+  for (let i = 0; i < max; i++) {
+    let hit = null;
+    for (const b of await page.getByText(re).all()) if (await b.isVisible().catch(() => false)) { hit = b; break; }
+    if (!hit) break;
+    await hit.click({ timeout: 3000 }).catch(() => {});
+    await page.waitForTimeout(900);
+  }
+}
+const mkc = (platform, video, author, text, w, whenText, link, replied, extra = {}) =>
+  ({ platform, video: norm(video).slice(0, 90), author, text: norm(text) || EMPTY, when: w ? w.toISOString() : null, whenText, link, replied, ...extra });
+
+// ---------- TikTok ----------
+// Комментарий: автор · «·» · время · [текст] · лайки · [Просмотреть N ответ] · Ответить · Удалить · подпись ролика. Ответ: то же, но после «Удалить» — «Скрыть»; у нашего после автора — «Автор».
+const TT = 'https://www.tiktok.com/tiktokstudio/comment';
+function parseTikTok(text) {
+  const L = lines(text);
+  const starts = [];
+  for (let i = 1; i < L.length - 1; i++) if (L[i] === '·' && /назад|ч$|мин|нед|дн|мес|^\d+ [а-я]{3,}/i.test(L[i + 1])) starts.push(i - 1);
+  const out = [];
+  starts.forEach((s, k) => {
+    const blk = L.slice(s, k + 1 < starts.length ? starts[k + 1] : L.length);
+    const own = blk[1] === 'Автор';
+    const ti = blk.indexOf('·') + 1; if (ti <= 0) return;
+    const author = blk[0] === 'Автор' ? '' : blk[0];
+    const ot = blk.findIndex(l => l === 'Ответить'); if (ot < 0) return;
+    let ni = ot - 1; if (/^Просмотреть/.test(blk[ni] || '')) ni--;
+    const likes = /^\d+$/.test(blk[ni] || '') ? ni : ot;
+    const txt = blk.slice(ti + 1, likes).filter(l => l !== 'Автор').join(' ');
+    const ud = blk.indexOf('Удалить');
+    const tail = ud >= 0 ? blk[ud + 1] : undefined;
+    out.push({ author, own, text: txt, whenText: blk[ti], isReply: tail === 'Скрыть', video: tail && tail !== 'Скрыть' ? tail : '', hasReplies: blk.some(l => /^Просмотреть/.test(l)) });
+  });
+  const res = []; let top = null;
+  for (const b of out) {
+    if (!b.isReply) { top = b; res.push(b); b.replied = false; }
+    else if (b.own && top) top.replied = true;
+  }
+  return res.filter(b => !b.own);
+}
+async function readTikTok(page) {
+  await page.goto(TT, { waitUntil: 'domcontentloaded' });
+  if (/\/login/.test(page.url())) throw new Error('вход в TikTok потерян — пароли не вводим');
+  await page.waitForFunction(() => /Все комментарии/.test(document.body.innerText), null, { timeout: 45000 }).catch(() => { throw new Error('страница комментариев TikTok не открылась'); });
+  await page.waitForTimeout(3000);
+  // Список виртуальный (верхние уходят из DOM при прокрутке): читаем после каждого шага и копим;
+  // одинаковые строки одного снимка — разные комментарии (берём максимум по снимкам)
+  const acc = new Map(); let still = 0, lastTxt = '';
+  for (let i = 0; i < 50 && still < 6; i++) {
+    await expand(page, /^Просмотреть\s+\d+\s+ответ/, 3);
+    const t = await body(page);
+    if (opt.probe) fs.writeFileSync(path.join(RAW, 'raw-tiktok.txt'), t);
+    const bl = parseTikTok(t);
+    const cnt = new Map(); let grew = false;
+    for (const b of bl) {
+      const k = [b.author, b.text, b.whenText, b.video.slice(0, 40)].join('|');
+      const n = (cnt.get(k) || 0) + 1; cnt.set(k, n);
+      const e = acc.get(k);
+      if (!e) { acc.set(k, { ...b, n }); grew = true; }
+      else { if (n > e.n) { e.n = n; grew = true; } if (b.replied) e.replied = true; }
+    }
+    lastTxt = t;
+    if (opt.probe) log(`tiktok шаг ${i}: в снимке ${bl.length}, всего ${acc.size}, рост ${grew}`);
+    const oldest = bl.length ? when(bl[bl.length - 1].whenText) : null;
+    if (oldest && !inWindow(oldest)) break;
+    still = grew ? 0 : still + 1;
+    await scrollMore(page, 800, 600, 1, 1500);
+  }
+  const empty = /Комментариев пока нет|No comments/i.test(lastTxt);
+  if (!acc.size && !empty) throw new Error('комментарии TikTok не прочитались');
+  const res = [];
+  for (const b of acc.values()) for (let n = 0; n < b.n; n++) res.push(b);
+  return res.map(b => mkc('tiktok', b.video, b.author, b.text, when(b.whenText), b.whenText, TT, b.replied));
+}
+
+// ---------- YouTube ----------
+const YT_FILTER = (engaged) => '?filter=' + encodeURIComponent(JSON.stringify([{ name: 'SORT_BY', value: 'SORT_BY_NEWEST' }].concat(engaged ? [{ name: 'ENGAGED_STATUS', value: ['COMMENT_CATEGORY_ENGAGED'] }] : [{ name: 'ENGAGED_STATUS', value: ['COMMENT_CATEGORY_NOT_ENGAGED'] }])));
+async function readYouTube(page) {
+  await page.goto('https://studio.youtube.com/', { waitUntil: 'domcontentloaded' });
+  await page.waitForURL(/studio\.youtube\.com\/channel\/UC/, { timeout: 60000 }).catch(() => {});
+  if (/accounts\.google\.com/.test(page.url())) throw new Error('вход в YouTube потерян — пароли не вводим');
+  const ch = (page.url().match(/channel\/(UC[\w-]+)/) || [])[1];
+  if (!ch) throw new Error('не открылся канал в YouTube Studio');
+  const res = [];
+  for (const engaged of [false, true]) {                   // без ответа → потом с ответом: вместе все комментарии
+    const url = `https://studio.youtube.com/channel/${ch}/comments/inbox${YT_FILTER(engaged)}`;
+    await page.goto(url, { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => document.querySelector('ytcp-comment-thread') || /Ничего не найдено|Нет комментариев/.test(document.body.innerText), null, { timeout: 45000 }).catch(() => { throw new Error('список комментариев YouTube не открылся'); });
+    await page.waitForTimeout(2500);
+    let last = -1;
+    for (let i = 0; i < 25; i++) {
+      const n = await page.locator('ytcp-comment-thread').count();
+      const th = await page.evaluate(() => [...document.querySelectorAll('ytcp-comment-thread')].slice(-1).map(e => e.innerText.split('\n')[0]));
+      const w = th.length ? when((/•\s*(.+)$/.exec(th[0]) || [])[1]) : null;
+      if (n === last || (w && !inWindow(w))) break;
+      last = n; await scrollMore(page, 800, 600, 1);
+    }
+    const th = await page.evaluate(() => [...document.querySelectorAll('ytcp-comment-thread')].map(e => ({
+      text: e.innerText, lc: ([...e.querySelectorAll('a')].map(a => a.href).find(h => /[?&]lc=/.test(h))) || '' })));
+    if (opt.probe) fs.writeFileSync(path.join(RAW, `raw-youtube-${engaged ? 'replied' : 'open'}.txt`), th.map(x => x.lc + '\n' + x.text).join('\n----\n'));
+    for (const x of th) {
+      const L = x.text.split('\n').map(s => s.trim()).filter(Boolean);
+      const m = /^(.+?)\s+•\s+(.+)$/.exec(L[0] || ''); if (!m) continue;
+      const oi = L.indexOf('Ответить'); if (oi < 0) continue;
+      const cnt = L[oi + 1] || '';
+      const video = L.slice(oi + 2).filter(l => !/^\d+$/.test(l)).pop() || '';
+      const replied = engaged ? true : !/^Нет ответов/.test(cnt) && /ответ/i.test(cnt);
+      res.push(mkc('youtube', video, m[1].trim(), L.slice(1, oi).join(' '), when(m[2]), m[2], x.lc || url, replied));
+    }
+  }
+  return res.filter(c => !OWN.test(c.author.replace(/^@/, '')));
+}
+
+// ---------- Meta Business Suite (Instagram / Facebook комментарии во «Входящих») ----------
+const META_INBOX = 'https://business.facebook.com/latest/inbox/all?asset_id=1522328487622761';
+const ROWS = 'div[role="presentation"][class*="_at41"]';
+const FB_DATE = /^(?:[а-яё]+, )?\d{1,2} [а-я]+ 20\d\d г\. в \d\d:\d\d$/i;
+const REL = /^\d+ (мин|ч|дн|нед|мес)\.?$/;
+function parseFacebookPanel(text, post) {
+  const L = text.split('\n').map(norm).filter(l => l !== '');
+  const res = []; let top = null;
+  for (let i = 3; i < L.length; i++) {
+    // в первой порции у комментария есть полная дата + «1 нед.», в подгруженных — только «1 нед.» сразу после «·»
+    if (L[i - 1] !== '·' || !(FB_DATE.test(L[i]) || REL.test(L[i]))) continue;
+    const author = L[i - 2];
+    const rel = FB_DATE.test(L[i]) && REL.test(L[i + 1] || '') ? i + 1 : i;
+    let j = rel + 1; const txt = [];
+    while (j < L.length && !/^(Ответить|Нравится)$/.test(L[j])) txt.push(L[j++]);
+    if (OWN.test(author)) { if (top) top.replied = true; continue; }
+    top = mkc('facebook', post, author, txt.join(' '), when(L[i]), L[i], '', false);
+    res.push(top);
+  }
+  return res;
+}
+function parseInstagramPanel(text, post) {
+  const L = text.split('\n').map(norm).filter(l => l !== '');
+  const res = []; let top = null;
+  for (let i = 0; i < L.length - 2; i++) {
+    if (!REL.test(L[i + 1]) || L[i + 2] !== 'Ответить') continue;
+    const m = /^(\S+)\s?(.*)$/.exec(L[i]); if (!m) continue;
+    if (OWN.test(m[1])) { if (top) top.replied = true; continue; }
+    top = mkc('instagram', post, m[1], m[2], when(L[i + 1]), L[i + 1], '', false);
+    res.push(top);
+  }
+  return res;
+}
+async function readMeta(page, kind) {
+  await page.goto(META_INBOX, { waitUntil: 'domcontentloaded' });
+  if (/\/login|loginpage/.test(page.url())) throw new Error('вход в Meta потерян — пароли не вводим');
+  const tab = kind === 'facebook' ? 'Комментарии на Facebook' : 'Комментарии в Instagram';
+  const tabBtn = page.getByText(tab, { exact: true }).first();
+  await tabBtn.waitFor({ state: 'visible', timeout: 45000 }).catch(() => { throw new Error('нет вкладки «' + tab + '» во «Входящих»'); });
+  await tabBtn.click();
+  await page.waitForTimeout(6000);
+  const n = await page.locator(ROWS).count();
+  log(`${kind}: постов в списке — ${n}`);
+  const res = [];
+  for (let i = 0; i < n; i++) {
+    const row = page.locator(ROWS).nth(i);
+    const rowText = await row.innerText().catch(() => '');
+    const post = lines(rowText)[0] || '';
+    if (/еще нет комментариев|ещё нет комментариев/.test(rowText)) continue;
+    await row.click().catch(() => {});
+    await page.waitForTimeout(3500);
+    // Панель комментариев виртуальная и подгружается порциями: крутим мелкими шагами, после каждого читаем и копим
+    // (одинаковые строки одного снимка — разные комментарии, берём максимум по снимкам)
+    const link = page.url();
+    const parse = kind === 'facebook' ? parseFacebookPanel : parseInstagramPanel;
+    const acc = new Map(); let stale = 0;
+    for (let k = 0; k < 60 && stale < 4; k++) {
+      await expand(page, /^(Посмотреть|Показать|Ещё|Еще|Смотреть)(\s+(ещё|еще|больше|другие))?(\s+\d+)?\s*(ответ|комментар)/i, 6);
+      const t = await body(page);
+      if (opt.probe) fs.writeFileSync(path.join(RAW, `raw-${kind}-${i}.txt`), t);
+      const cnt = new Map(); let grew = false;
+      for (const c of parse(t, post)) {
+        const key = [c.author, c.text, c.whenText].join('|');
+        const nn = (cnt.get(key) || 0) + 1; cnt.set(key, nn);
+        const e = acc.get(key);
+        if (!e) { acc.set(key, { ...c, link, n: nn }); grew = true; }
+        else { if (nn > e.n) { e.n = nn; grew = true; } if (c.replied) e.replied = true; }
+      }
+      stale = grew ? 0 : stale + 1;
+      await scrollMore(page, 950, 600, 1, 500);
+    }
+    if (opt.probe) await page.screenshot({ path: path.join(RAW, `${kind}-${i}.png`) }).catch(() => {});
+    for (const c of acc.values()) for (let q = 0; q < c.n; q++) res.push(c);
+  }
+  return res;
+}
+
+// ---------- сбор ----------
+const READ = { tiktok: readTikTok, youtube: readYouTube, instagram: p => readMeta(p, 'instagram'), facebook: p => readMeta(p, 'facebook') };
+const PNAME = { tiktok: 'TikTok', youtube: 'YouTube', instagram: 'Instagram', facebook: 'Facebook «Չկա Museum»' };
+
+async function collect() {
+  const browser = await connect();
+  const ctx = browser.contexts()[0];
+  const seen = readSeen();
+  const found = [], errors = [];
+  for (const p of PLATFORMS) {
+    const page = await newPage(ctx);
+    try {
+      const got = (await READ[p](page)).filter(c => inWindow(c.when ? new Date(c.when) : null));
+      const ord = {};  // одинаковые автор+текст под одним роликом (два «🤝» подряд) — разные комментарии: номер по порядку
+      for (const c of got) { const b = mkid(c); ord[b] = (ord[b] || 0) + 1; c.id = ord[b] > 1 ? mkid({ ...c, text: c.text + '#' + ord[b] }) : b; }
+      found.push(...got);
+      log(`${p}: прочитано ${got.length}`);
+    } catch (e) {
+      errors.push(`${p}: ${e.message.split('\n')[0]}`);
+      await page.screenshot({ path: path.join(RAW, `${p}-error.png`) }).catch(() => {});
+      log(`${p}: ОШИБКА — ${e.message.split('\n')[0]}`);
+    }
+    await page.close({ runBeforeUnload: false }).catch(() => {});
+  }
+  await browser.close().catch(() => {});
+  // новые = ещё не виденные; id внутри прогона уникален (одинаковый текст одного автора под одним видео — один комментарий)
+  const fresh = [], dup = new Set();
+  const stamp = new Date().toISOString();
+  for (const c of found) {
+    if (dup.has(c.id)) continue; dup.add(c.id);
+    const old = seen.items[c.id];
+    if (old) { old.lastSeen = stamp; if (c.replied) old.replied = true; continue; }
+    c.link = c.link.split('#')[0] + '#c=' + c.id;
+    seen.items[c.id] = { ...c, firstSeen: stamp, lastSeen: stamp };
+    fresh.push(c);
+  }
+  // ответили мы сами через reply — помечено в seen.replies
+  for (const c of fresh) if (seen.replies[c.id]) { c.replied = true; seen.items[c.id].replied = true; }
+  writeSeen(seen);
+  const today = ymd(now), file = path.join(DIR, today + '.md');
+  const hm = new Date().toTimeString().slice(0, 5);
+  let md = '';
+  const head = fs.existsSync(file) ? `\n\n## Дополнение ${hm}\n\n` : `# Комментарии под роликами музея — ${today}\n\nСнято ${today} ${hm} (tools/comments_collect.mjs, только чтение). Здесь только НОВЫЕ комментарии за последние ${DAYS} дн.; учёт виденных — seen.json.\nОтвечать скрипт сам не отвечает: ответы — файлом «ссылка → текст» в \`node tools/comments_collect.mjs reply <файл>\` после «да» Нарека.\n\n`;
+  md += head;
+  if (!fresh.length) md += 'Новых комментариев нет.\n';
+  for (const p of PLATFORMS) {
+    const xs = fresh.filter(c => c.platform === p);
+    if (!xs.length) continue;
+    md +=`## ${PNAME[p]} — новых: ${xs.length}\n\n`;
+    for (const c of xs) {
+      md += `### ${c.video || '(ролик не определён)'}\n- Автор: ${c.author}\n- Время: ${c.whenText}${c.when ? ' (≈' + ymd(new Date(c.when)) + ')' : ''}\n- Текст: ${c.text}\n- Ссылка: ${c.link}\n- Отвечено: ${c.replied ? 'да' : 'нет'}\n\n`;
+    }
+  }
+  if (errors.length) md += `Не прочитано: ${errors.join('; ')}\n`;
+  if (fresh.length || errors.length || !fs.existsSync(file)) fs.appendFileSync(file, md);  // пустое дополнение в тот же день не пишем
+  const fn = path.relative(ROOT, file);
+  console.log(`\nновых комментариев: ${fresh.length} → ${fn}` + (errors.length ? `\nне прочитано: ${errors.join('; ')}` : ''));
+  console.log('по площадкам: ' + PLATFORMS.map(p => `${p} ${fresh.filter(c => c.platform === p).length}`).join(', '));
+  process.exit(errors.length ? 1 : 0);
+}
+
+// ---------- ответы (только из файла) ----------
+function parseReplyFile(f) {
+  const out = [];
+  for (const raw of fs.readFileSync(f, 'utf8').split('\n')) {
+    const l = raw.trim();
+    if (!l || l.startsWith('#')) continue;
+    const m = /^(\S+)\s*(?:→|->|\t)\s*([\s\S]+)$/.exec(l);
+    if (!m) { console.error('пропуск строки (нет «ссылка → текст»): ' + l.slice(0, 60)); continue; }
+    out.push({ link: m[1], text: m[2].trim() });
+  }
+  return out;
+}
+// Карточка комментария на странице: ближайший предок текста, внутри которого есть кнопка «Ответить»
+function card(page, c) {
+  const key = c.text === EMPTY ? c.author : c.text.slice(0, 40);
+  return page.getByText(key, { exact: false }).locator('xpath=ancestor::*[.//*[normalize-space(text())="Ответить"]][1]').filter({ hasText: c.author.replace(/^@/, '') }).first();
+}
+async function sendReply(page, c, text, dry) {
+  const k = card(page, c);
+  if (!(await k.isVisible({ timeout: 15000 }).catch(() => false))) return 'NOTFOUND';
+  if (dry) return 'DRY';
+  await k.getByText('Ответить', { exact: true }).first().click();
+  await page.waitForTimeout(1200);
+  const box = page.locator('[contenteditable="true"]:visible, textarea:visible, input[type="text"]:visible').last();
+  await box.click();
+  await page.keyboard.insertText(text);
+  await page.waitForTimeout(500);
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(3500);
+  return (await body(page)).includes(text.slice(0, 30)) ? 'SENT' : 'SENT?';
+}
+async function openFor(page, c) {
+  if (c.platform === 'tiktok') {
+    await page.goto(TT, { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => /Все комментарии/.test(document.body.innerText), null, { timeout: 45000 });
+    await page.waitForTimeout(3000);
+    for (let i = 0; i < 12 && !(await card(page, c).isVisible().catch(() => false)); i++) await scrollMore(page, 800, 600, 1);
+  } else if (c.platform === 'youtube') {
+    const ch = (c.link.match(/channel\/(UC[\w-]+)/) || [])[1] || 'UCJi73JQZuDJ4Rc_QRQoxXHw';
+    await page.goto(`https://studio.youtube.com/channel/${ch}/comments/inbox${YT_FILTER(false)}`, { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('ytcp-comment-thread', { timeout: 45000 });
+    await page.waitForTimeout(2500);
+    for (let i = 0; i < 12 && !(await card(page, c).isVisible().catch(() => false)); i++) await scrollMore(page, 800, 600, 1);
+  } else {
+    const u = c.link.split('#')[0];
+    await page.goto(u, { waitUntil: 'domcontentloaded' });
+    await page.waitForTimeout(9000);
+    for (let i = 0; i < 4 && !(await card(page, c).isVisible().catch(() => false)); i++) await scrollMore(page, 810, 600, 1);
+  }
+}
+async function reply() {
+  if (!replyFile || !fs.existsSync(replyFile)) { console.log('файла ответов нет — не отвечаю ничего'); process.exit(0); }
+  const jobs = parseReplyFile(replyFile);
+  if (!jobs.length) { console.log('в файле нет ответов — не отвечаю ничего'); process.exit(0); }
+  const seen = readSeen();
+  const rows = [], todo = [];
+  for (const j of jobs) {
+    const id = (/#c=(\w+)/.exec(j.link) || [])[1];
+    const c = id ? seen.items[id] : Object.values(seen.items).find(x => x.link === j.link);
+    if (!c) { rows.push({ link: j.link, r: 'ERR', msg: 'комментарий не найден в seen.json (ссылка не из файла комментариев)' }); continue; }
+    if (seen.replies[c.id] || c.replied) { rows.push({ link: j.link, r: 'DUP', msg: 'уже отвечено' }); continue; }
+    if (todo.some(t => t.c.id === c.id)) { rows.push({ link: j.link, r: 'DUP', msg: 'повтор в файле' }); continue; }
+    todo.push({ c, text: j.text, link: j.link });
+  }
+  if (todo.length) {
+    const browser = await connect();
+    const ctx = browser.contexts()[0];
+    for (const t of todo) {
+      const page = await newPage(ctx);
+      try {
+        await openFor(page, t.c);
+        const r = await sendReply(page, t.c, t.text, opt.dry);
+        rows.push({ link: t.link, r });
+        if (r.startsWith('SENT')) {
+          seen.replies[t.c.id] = { at: new Date().toISOString(), text: t.text, status: r };
+          seen.items[t.c.id].replied = true; writeSeen(seen);
+          fs.appendFileSync(path.join(DIR, 'replies-log.md'), `- ${new Date().toISOString()} ${t.c.platform} ${t.c.author} ${t.link} | ${r} | ${t.text.replace(/\n/g, ' ')}\n`);
+        }
+      } catch (e) {
+        rows.push({ link: t.link, r: 'ERR', msg: e.message.split('\n')[0] });
+        await page.screenshot({ path: path.join(RAW, `reply-${t.c.platform}-error.png`) }).catch(() => {});
+      }
+      await page.close({ runBeforeUnload: false }).catch(() => {});
+    }
+    await browser.close().catch(() => {});
+  }
+  console.log('\nИТОГ ' + (opt.dry ? 'DRY-RUN' : 'ОТВЕТЫ'));
+  for (const x of rows) console.log(`- ${x.link} → ${x.r}${x.msg ? ' · ' + x.msg : ''}`);
+  process.exit(rows.some(x => x.r === 'ERR' || x.r === 'NOTFOUND') ? 1 : 0);
+}
+
+if (mode === 'reply') await reply(); else await collect();
