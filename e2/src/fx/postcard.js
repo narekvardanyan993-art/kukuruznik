@@ -193,10 +193,13 @@ E2.Card = (function () {
     b.addEventListener('click', function (e) { e.stopPropagation(); openCard(); });
     document.body.appendChild(b);
     var s = document.createElement('div'); s.id = 'cardCfg';
-    s.innerHTML = '<div class="cc-prev"><canvas id="cardPrev" width="1" height="1"></canvas><canvas id="cardPrevB" width="1" height="1"></canvas></div>' +
+    s.setAttribute('role', 'dialog');   // окно «Стекло» (page.html): заголовок группы, превью лица и оборота (подпись при касании), ячейки-«таблетки»
+    s.innerHTML = '<h3 class="cc-h" id="cardTitle"></h3><div class="cc-prev"><canvas id="cardPrev" width="1" height="1" data-tip="cardFront"></canvas><canvas id="cardPrevB" width="1" height="1" data-tip="cardBackSide"></canvas></div>' +
       '<button type="button" id="cardBack" aria-pressed="false"></button><button type="button" id="cardFest" aria-pressed="false" hidden></button><button type="button" id="cardGo"></button>' +
       '<button type="button" id="cardCfgClose"></button><div id="cardToast"><span></span></div>';
+    Array.prototype.forEach.call(s.children, function (c, i) { c.style.setProperty('--ci', i); });
     document.body.appendChild(s);
+    $('cardTitle').textContent = tr('btn'); s.setAttribute('aria-label', tr('btn'));
     $('cardBack').textContent = tr('back'); $('cardFest').textContent = tr('fest'); $('cardGo').textContent = tr('save'); $('cardCfgClose').textContent = tr('close'); $('cardToast').firstChild.textContent = tr('ready');
     $('cardFest').addEventListener('click', function () {   // праздник вкл/выкл — открытка пересобирается сразу
       if (festBusy) return;
@@ -230,6 +233,7 @@ E2.Card = (function () {
     relang: function () {   // зритель сменил язык в меню: подписи кнопки и окна открытки — на новом
       if (!P) return;
       var b = $('cardBtn'), sp = b && b.querySelector('span'); if (sp) sp.textContent = tr('btn'); else if (b) b.textContent = tr('btn');
+      $('cardTitle').textContent = tr('btn'); $('cardCfg').setAttribute('aria-label', tr('btn'));
       $('cardBack').textContent = tr('back'); $('cardFest').textContent = tr('fest'); $('cardCfgClose').textContent = tr('close'); $('cardToast').firstChild.textContent = tr('ready');
       $('cardGo').textContent = tr(step2 ? 'saveBack' : 'save');
     },

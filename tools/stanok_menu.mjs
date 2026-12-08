@@ -96,6 +96,45 @@ async function openAbout(page) {
   await settle(page); await sleep(700); await settle(page);
 }
 
+
+// ---------- «Стекло» у всех окон (e2.0.75, Нарек 08.12: «ни одного окна в старом стиле») ----------
+// окно — матовое (backdrop-filter, полупрозрачный фон), без border/outline у него и у всего внутри, скругление ≥ 10 px, тень, шрифт музея Chka Serif, вес ≤ 500;
+// ячейки внутри (кнопки) — свой фон или кромка тенью, скругление ≥ 14 px
+const GLASS_WINDOWS = {
+  card: '#cardCfg', toast: '#cardToast', tip: '#mfTip', plate: '#plate', tag: '#plateTag', ogPlate: '#orig .og-plate', ogTag: '#orig .og-tag', ogDot: '#orig .og-dot', exit: '#immExit' };
+async function glassProbe(page, tag, names) {
+  const r = await page.evaluate((G, names) => {
+    const lum = (c) => { const m = /rgba?\(([^)]+)\)/.exec(c || ''); if (!m) return 0; const v = m[1].split(',').map(parseFloat); return v.length > 3 ? v[3] : 1; };
+    const out = [];
+    for (const n of names) {
+      const el = document.querySelector(G[n]);
+      if (!el || !el.getClientRects().length || getComputedStyle(el).visibility === 'hidden') { out.push(n + ': окна нет на экране'); continue; }
+      const c = getComputedStyle(el), bf = c.backdropFilter || c.webkitBackdropFilter || 'none';
+      if ((bf === 'none' || !/blur/.test(bf)) && n !== 'toast') out.push(n + ': нет матового стекла (backdrop-filter «' + bf + '»)');
+      if (!(lum(c.backgroundColor) < 0.96) && !/gradient/.test(c.backgroundImage)) out.push(n + ': фон непрозрачный (' + c.backgroundColor + ')');
+      if (c.boxShadow === 'none') out.push(n + ': нет тени / кромки');
+      if (parseFloat(c.borderTopLeftRadius) < 10) out.push(n + ': скругление < 10 px');
+      if (!/Chka Serif/.test(c.fontFamily)) out.push(n + ': шрифт не музейный (' + c.fontFamily.slice(0, 30) + ')');
+      if (+c.fontWeight > 500) out.push(n + ': жирный шрифт (' + c.fontWeight + ')');
+      for (const e of [el, ...el.querySelectorAll('*')]) {
+        const k = getComputedStyle(e), bw = Math.max(...['Top', 'Right', 'Bottom', 'Left'].map((q) => (k['border' + q + 'Style'] === 'none' ? 0 : parseFloat(k['border' + q + 'Width']) || 0)));
+        if (bw > 0) { out.push(n + ': обводка border ' + bw + ' px у ' + (e.id || e.className || e.tagName)); break; }
+        if (k.outlineStyle !== 'none' && parseFloat(k.outlineWidth) > 0 && e !== document.activeElement) { out.push(n + ': outline у ' + (e.id || e.className || e.tagName)); break; }
+      }
+      for (const b of el.querySelectorAll('button')) {
+        if (!b.getClientRects().length) continue;
+        const k = getComputedStyle(b);
+        if (!(lum(k.backgroundColor) > 0.04 || k.boxShadow !== 'none')) { out.push(n + ': у кнопки «' + (b.id || b.textContent.trim().slice(0, 12)) + '» нет ячейки'); break; }
+        if (parseFloat(k.borderTopLeftRadius) < 14) { out.push(n + ': у кнопки «' + (b.id || '?') + '» скругление < 14 px'); break; }
+        if (!/Chka Serif/.test(k.fontFamily)) { out.push(n + ': у кнопки «' + (b.id || '?') + '» не музейный шрифт'); break; }
+      }
+    }
+    return out;
+  }, GLASS_WINDOWS, names);
+  for (const t of r) bad(tag + ': окно не «Стекло»: ' + t);
+  return r;
+}
+
 // ---------- проверки открытой панели ----------
 async function audit(page, tag) {
   const r = await page.evaluate(() => {
@@ -126,7 +165,7 @@ async function audit(page, tag) {
     const skinOff = shape ? Math.max(...shape.map((v, i) => Math.abs(v - pr[i]))) : 99;
     const mb = R(q('#menuBtn')), sg = q('#stage'), st = { right: sg.offsetLeft + sg.offsetWidth };   // сцена при открытом меню отступает (transform) — край берём по раскладке
     // слов нет: видимый текст в меню — только коды языка, Aa, номера кадров, текст «О здании»; на кнопке «Меню» — ничего
-    const okText = (n) => n.parentElement.closest('#langSeg, #sizeSeg, .th-num, .tip-src, .mf-vh, #aboutText, [hidden], .mf-h');   // .mf-h — заголовки групп «Стекла» (Нарек 07.12: заголовки текстом)
+    const okText = (n) => n.parentElement.closest('#langSeg, #sizeSeg, .th-num, .tip-src, .mf-vh, #aboutText, [hidden], .mf-h, .mf-w');   // .mf-h — заголовки групп «Стекла» (Нарек 07.12: заголовки текстом)
     const words = []; const tw = document.createTreeWalker(q('#panel'), NodeFilter.SHOW_TEXT);
     for (let n = tw.nextNode(); n; n = tw.nextNode()) { if (!n.textContent.trim() || okText(n)) continue; const r = n.parentElement.getBoundingClientRect(), cs = getComputedStyle(n.parentElement);
       if (r.width > 1 && r.height > 1 && cs.visibility !== 'hidden' && cs.display !== 'none') words.push(n.textContent.trim().slice(0, 16)); }
@@ -248,6 +287,95 @@ try {
         const again = await page.evaluate(() => document.querySelector('.p-about').classList.contains('open'));
         if (again) bad(tag + ': после закрытия меню открылось с раскрытым «О здании»');
         await closeMenu(page);
+        // ---------- e2.0.75: «О здании» со словом, размер текста словами, окно открытки и все прочие окна — «Стекло» ----------
+        const WORD = { ru: { about: 'О здании', normal: 'Классический', large: 'Большой' }, hy: { about: 'Շենքի մասին', normal: 'Դասական', large: 'Մեծ' } }[lang];
+        await openMenu(page);
+        const wd = await page.evaluate(() => {
+          const t = (s) => { const e = document.querySelector(s); if (!e) return null; const r = e.getBoundingClientRect(), b = e.closest('button').getBoundingClientRect();
+            return { text: e.textContent.trim(), vis: r.width > 4 && getComputedStyle(e).visibility !== 'hidden', inside: r.left >= b.left - 0.5 && r.right <= b.right + 0.5, fs: parseFloat(getComputedStyle(e).fontSize) }; };
+          return { about: t('#aboutTgl .mf-w'), normal: t('[data-size=normal] .sz'), large: t('[data-size=large] .sz'), ico: !!document.querySelector('#aboutTgl svg.ic') };
+        });
+        res.m[tag + ':words'] = wd;
+        for (const k of ['about', 'normal', 'large']) {
+          const w = wd[k];
+          if (!w) bad(tag + ': у кнопки «' + k + '» нет подписи словом');
+          else if (w.text !== WORD[k] || !w.vis || !w.inside) bad(tag + ': подпись «' + k + '» — «' + w.text + '» (нужно «' + WORD[k] + '», видна ' + w.vis + ', внутри кнопки ' + w.inside + ')');
+        }
+        if (!wd.ico) bad(tag + ': у «О здании» пропал значок «i»');
+        // «Классический» и «Большой»: выбор запоминается (localStorage), Классический крупнее прежнего «обычного» (15/13/17), Большой заметно крупнее Классического
+        const fsOf = () => page.evaluate(() => { const c = getComputedStyle(document.documentElement); return { size: document.documentElement.getAttribute('data-textsize'), body: parseFloat(c.getPropertyValue('--fs-body')), small: parseFloat(c.getPropertyValue('--fs-small')), card: parseFloat(c.getPropertyValue('--fs-card')), ls: (() => { try { return localStorage.getItem('chka-textsize'); } catch (e) { return 'ERR'; } })() }; });
+        const pickSize = async (v) => { await page.evaluate((v) => document.querySelector('[data-size=' + v + ']').click(), v); await page.evaluate(() => window.__e2.advance(1200)); await settle(page); await sleep(200); await settle(page); };
+        await pickSize('normal'); const fN = await fsOf();
+        await page.evaluate(() => { const sc = document.querySelector('.panel-scroll'), g = document.getElementById('mfSizeG'); sc.scrollTop = Math.max(0, g.offsetTop - 40); window.__e2.advance(300); }); await sleep(250); await settle(page);
+        await page.screenshot({ path: path.join(od, ftag + '-size.png') });
+        await audit(page, tag + '-size');
+        await pickSize('large'); const fL = await fsOf(); await pickSize('normal');
+        res.m[tag + ':textsize'] = { normal: fN, large: fL };
+        if (fN.size !== 'normal' || fN.ls !== 'normal') bad(tag + ': «Классический» не выбран или не запомнен (' + JSON.stringify(fN) + ')');
+        if (fL.size !== 'large' || fL.ls !== 'large') bad(tag + ': «Большой» не выбран или не запомнен (' + JSON.stringify(fL) + ')');
+        if (!(fN.body > 15 && fN.small > 13 && fN.card > 17)) bad(tag + ': «Классический» не крупнее прежнего обычного (15/13/17): ' + fN.body + '/' + fN.small + '/' + fN.card);
+        if (!(fL.body >= fN.body + 3 && fL.small >= fN.small + 2 && fL.card >= fN.card + 4)) bad(tag + ': «Большой» не заметно крупнее «Классического»: ' + fL.body + '/' + fL.small + '/' + fL.card + ' против ' + fN.body + '/' + fN.small + '/' + fN.card);
+        // подпись при касании — в стекле
+        await page.evaluate(() => { const b = document.querySelector('[data-tod=sunset]'); b.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch', button: 0 })); window.__e2.advance(150); });
+        await sleep(350);
+        await glassProbe(page, tag + '-tip', ['tip']);
+        // окно «Открытка»: из меню, в стиле «Стекло»
+        const hasCard = await page.evaluate(() => !!document.getElementById('cardBtn') && !document.getElementById('cardBtn').hidden);
+        if (hasCard) {
+          await page.evaluate(() => document.getElementById('cardBtn').click());
+          await page.evaluate(() => window.__e2.advance(600)); await settle(page, 9000); await sleep(300); await settle(page, 9000);
+          const co = await page.evaluate(() => { const c = document.getElementById('cardCfg'), r = c.getBoundingClientRect(), g = document.getElementById('cardGo').getBoundingClientRect(), H = innerHeight, W = innerWidth;
+            return { open: document.body.classList.contains('card-open'), inside: r.left >= -0.5 && r.right <= W + 0.5 && r.top >= -0.5 && r.bottom <= H + 0.5, share: (r.bottom - r.top) / H, go: g.width > 40 && g.height >= 43.5, op: +getComputedStyle(c).opacity, prevs: [...c.querySelectorAll('canvas')].map((q) => q.width > 10), title: (document.getElementById('cardTitle') || {}).textContent }; });
+          res.m[tag + ':card'] = co;
+          if (!co.open) bad(tag + ': кнопка «Открытка» не открыла окно');
+          if (!co.inside) bad(tag + ': окно открытки выходит за экран');
+          if (co.share > 0.8) bad(tag + ': окно открытки занимает ' + Math.round(co.share * 100) + ' % высоты');
+          if (!co.go) bad(tag + ': в окне открытки кнопка «Сохранить» меньше 44 px');
+          if (co.op < 0.99) bad(tag + ': окно открытки не проявилось (' + co.op + ')');
+          if (co.prevs.some((v) => !v)) bad(tag + ': в окне открытки не нарисованы лицо и оборот');
+          await glassProbe(page, tag + '-card', ['card']);
+          await page.evaluate(() => { document.getElementById('cardToast').classList.add('on'); }); await sleep(200);
+          await glassProbe(page, tag + '-toast', ['toast']);
+          await page.screenshot({ path: path.join(od, ftag + '-card.png') });
+          // подпись при касании над превью
+          await page.evaluate(() => { document.getElementById('cardToast').classList.remove('on'); const c = document.getElementById('cardPrev'); c.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch', button: 0 })); });
+          await sleep(300);
+          const tp = await page.evaluate(() => { const t = document.getElementById('mfTip'); return { on: t.classList.contains('on'), text: t.textContent }; });
+          if (!tp.on || !tp.text) bad(tag + ': подпись при касании над превью открытки не появилась');
+          await glassProbe(page, tag + '-cardtip', ['tip']);
+          await page.evaluate(() => document.getElementById('cardCfgClose').click()); await settle(page); await sleep(300);
+          const gone = await page.evaluate(() => ({ open: document.body.classList.contains('card-open'), vis: getComputedStyle(document.getElementById('cardCfg')).visibility }));
+          if (gone.open || gone.vis !== 'hidden') bad(tag + ': окно открытки не закрылось (' + JSON.stringify(gone) + ')');
+        } else bad(tag + ': кнопки «Открытка» нет — окно не проверить');
+        // «Оригинал»: плашка, бирки и ручка шторки — «Стекло»
+        const hasOrig = await page.evaluate(() => !!(E2.Orig && E2.Orig.any()));
+        if (hasOrig) {
+          await openMenu(page);
+          await page.evaluate(() => document.querySelector('[data-orig]').click());
+          for (let k = 0; k < 12; k++) { await page.evaluate(() => window.__e2.advance(250)); await sleep(120); }
+          await settle(page, 9000); await sleep(600); await settle(page, 9000);
+          await glassProbe(page, tag + '-orig', ['ogPlate', 'ogTag', 'ogDot']);
+          await page.screenshot({ path: path.join(od, ftag + '-orig.png') });
+          await closeMenu(page); await page.evaluate(() => window.__e2.advance(1200)); await settle(page);
+        }
+        // плашка кадра и бирка
+        await page.evaluate(() => { const g = document.getElementById('plateTag'); g.classList.add('on'); g.click(); window.__e2.advance(600); });
+        await sleep(500); await settle(page);
+        await glassProbe(page, tag + '-plate', ['plate']);
+        await page.screenshot({ path: path.join(od, ftag + '-plate.png') });
+        await page.evaluate(() => window.__e2.advance(4500)); await sleep(500);
+        await page.evaluate(() => document.getElementById('plateTag').classList.add('on')); await sleep(400);
+        await glassProbe(page, tag + '-tag', ['tag']);
+        // «Во весь экран»: кнопка выхода
+        await openMenu(page);
+        await page.evaluate(() => document.getElementById('fsBtn').click());
+        await page.evaluate(() => { window.__e2.advance(800); if (!document.body.classList.contains('immersive')) document.body.classList.add('immersive'); }); await sleep(900); await settle(page);
+        await glassProbe(page, tag + '-exit', ['exit']);
+        await page.screenshot({ path: path.join(od, ftag + '-fs.png') });
+        await page.evaluate(() => { document.getElementById('immExit').click(); document.body.classList.remove('immersive'); window.__e2.advance(600); });
+        await sleep(300); await settle(page);
+        if (await page.evaluate(() => document.body.classList.contains('panel-open'))) await closeMenu(page);
+        await page.evaluate(() => window.__e2.advance(800)); await settle(page);
         // световые края (e2.0.70, вместо стрелок): две зоны ~17 % у краёв сцены, без значков и кнопок; видны после касания, через 3 с гаснут (зона нажатия остаётся);
         // у первого кадра слева света нет; нажатие у правого края — волна и следующий кадр; свайп влево — тоже; нажатие у левого края на кадре 1 — назад
         const tapAt = (x, y, id) => page.evaluate((x, y, id) => { const sg = document.getElementById('stage');
@@ -256,7 +384,7 @@ try {
         const waitFrame = async (n) => { for (let k = 0; k < 40; k++) { await page.evaluate(() => window.__e2.advance(100)); if (await page.evaluate((n) => window.__e2.state().frame === n, n)) break; } return page.evaluate(() => window.__e2.state().frame); };
         const edgeInfo = () => page.evaluate(() => {
           const H = innerHeight, sg = document.getElementById('stage'), L = sg.offsetLeft, W = sg.offsetWidth;
-          const e = ['l', 'r'].map((k) => { const el = document.querySelector('.edge-' + k), r = el.getBoundingClientRect(), g = el.querySelector('.eg'), cs = getComputedStyle(el);
+          const e = ['l', 'r'].map((k) => { const el = document.querySelector('.edge.edge-' + k), r = el.getBoundingClientRect(), g = el.querySelector('.eg'), cs = getComputedStyle(el);
             return { k, w: r.width / W, top: r.top, bottom: r.bottom, left: r.left - L, right: L + W - r.right, shown: cs.display !== 'none', op: +getComputedStyle(g).opacity, pe: cs.pointerEvents, txt: el.textContent.trim(), btns: el.querySelectorAll('button, svg, img').length }; });
           return { e, H, idle: document.body.classList.contains('edges-idle'), arrows: document.querySelectorAll('.side-arrow, .arrow-btn, .nav-btn').length };
         });
@@ -269,19 +397,19 @@ try {
         ar.wake = await page.evaluate(() => !document.body.classList.contains('edges-idle'));
         await page.evaluate(() => window.__e2.advance(900)); await settle(page);
         await page.screenshot({ path: path.join(od, ftag + '-edges-on.png') });
-        ar.firstOff = await page.evaluate(() => ({ l: getComputedStyle(document.querySelector('.edge-l')).display === 'none', r: getComputedStyle(document.querySelector('.edge-r')).display !== 'none' }));
+        ar.firstOff = await page.evaluate(() => ({ l: getComputedStyle(document.querySelector('.edge.edge-l')).display === 'none', r: getComputedStyle(document.querySelector('.edge.edge-r')).display !== 'none' }));
         // нажатие в зоне погасшего правого края → волна → кадр 1
         await page.evaluate(() => window.__e2.advance(3200)); ar.idle1 = await page.evaluate(() => document.body.classList.contains('edges-idle'));
         const sw0 = await page.evaluate(() => document.getElementById('stage').offsetWidth + document.getElementById('stage').offsetLeft);
         await tapAt(sw0 - 22, ar.H * 0.45, 9);
-        ar.waveOn = await page.evaluate(() => document.querySelector('.edge-r').classList.contains('wave'));
-        await page.evaluate(() => window.__e2.advance(120)); await page.evaluate(() => { for (const a of document.querySelector('.edge-r .ew').getAnimations()) a.pause(); });
-        await page.evaluate(() => { for (const a of document.querySelector('.edge-r .ew').getAnimations()) a.currentTime = 150; });
-        ar.waveOp = await page.evaluate(() => +getComputedStyle(document.querySelector('.edge-r .ew')).opacity);
+        ar.waveOn = await page.evaluate(() => document.querySelector('.edge.edge-r').classList.contains('wave'));
+        await page.evaluate(() => window.__e2.advance(120)); await page.evaluate(() => { for (const a of document.querySelector('.edge.edge-r .ew').getAnimations()) a.pause(); });
+        await page.evaluate(() => { for (const a of document.querySelector('.edge.edge-r .ew').getAnimations()) a.currentTime = 150; });
+        ar.waveOp = await page.evaluate(() => +getComputedStyle(document.querySelector('.edge.edge-r .ew')).opacity);
         await page.screenshot({ path: path.join(od, ftag + '-edges-wave.png') });
-        await page.evaluate(() => { for (const a of document.querySelector('.edge-r .ew').getAnimations()) a.play(); });
+        await page.evaluate(() => { for (const a of document.querySelector('.edge.edge-r .ew').getAnimations()) a.play(); });
         ar.tapFrame = await waitFrame(1);
-        await page.evaluate(() => window.__e2.advance(600)); ar.waveOff = await page.evaluate(() => !document.querySelector('.edge-r').classList.contains('wave'));
+        await page.evaluate(() => window.__e2.advance(600)); ar.waveOff = await page.evaluate(() => !document.querySelector('.edge.edge-r').classList.contains('wave'));
         // нажатие у левого края (теперь кадр 1 → свет слева есть) — назад, кадр 0
         ar.leftGeo = (await edgeInfo()).e[0];
         await tapAt(20, ar.H * 0.45, 10); await page.evaluate(() => window.__e2.advance(300)); ar.backFrame = await waitFrame(0);
@@ -418,17 +546,17 @@ try {
     await page.screenshot({ path: path.join(out, 'open-sheet.jpg'), type: 'jpeg', quality: 84, fullPage: true });
     await page.close();
   } else if (MODE === 'board') {
-    const COLS = [['closed', 'Закрыто'], ['open', 'Открыто'], ['tip', 'Касание: подпись'], ['scroll', 'Прокрутка'], ['night', 'Ночь'], ['interior', 'Интерьер']];
+    const COLS = [['open', 'Меню открыто'], ['size', 'Размер текста'], ['about', 'О здании'], ['card', 'Окно открытки'], ['orig', 'Оригинал'], ['plate', 'Плашка кадра'], ['fs', 'Во весь экран']];
     const ROWS = [['390-ru', 'iPhone 390×844 · ru'], ['390-hy', 'iPhone 390×844 · hy'], ['375-ru', 'iPhone 375×667 · ru'], ['375-hy', 'iPhone 375×667 · hy']];
     const img = (f) => fs.existsSync(path.join(out, f)) ? 'data:image/png;base64,' + fs.readFileSync(path.join(out, f)).toString('base64') : '';
-    let h = '<!doctype html><meta charset="utf-8"><style>body{margin:0;background:#efe6d3;font:15px/1.3 Georgia,serif;color:#2b2620}.g{display:grid;grid-template-columns:150px repeat(6,260px);gap:12px;padding:18px;align-items:start}' +
+    let h = '<!doctype html><meta charset="utf-8"><style>body{margin:0;background:#efe6d3;font:15px/1.3 Georgia,serif;color:#2b2620}.g{display:grid;grid-template-columns:150px repeat(7,260px);gap:12px;padding:18px;align-items:start}' +
       '.t{grid-column:1/-1;font-size:22px;font-weight:700}.h{font-weight:700;text-align:center}.r{font-weight:700;align-self:center}img{width:260px;display:block;border-radius:16px;box-shadow:0 3px 10px rgba(0,0,0,.18)}</style>' +
-      '<div class="g"><div class="t">Меню «Стекло» v2 — e2.0.69: ячейки-«таблетки», лента кадров, язык / размер текста / «О здании» отдельно, поле 20 px, плотнее стекло</div><div></div>';
+      '<div class="g"><div class="t">Меню «Стекло» v4 — e2.0.75: «О здании» со словом, размер текста «Классический / Большой», окно открытки и все окна меню — «Стекло»</div><div></div>';
     for (const [, t] of COLS) h += '<div class="h">' + t + '</div>';
     for (const [k, t] of ROWS) { h += '<div class="r">' + t + '</div>'; for (const [c] of COLS) { const s = img(k + '-' + c + '.png'); h += s ? '<img src="' + s + '">' : '<div></div>'; } }
     h += '</div>';
     const page = await browser.newPage();
-    await page.setViewport({ width: 150 + 6 * 272 + 36 + 12, height: 800, deviceScaleFactor: 1.25 });
+    await page.setViewport({ width: 150 + 7 * 272 + 36 + 12, height: 800, deviceScaleFactor: 1.25 });
     await page.setContent(h, { waitUntil: 'load' });
     await page.screenshot({ path: path.join(out, 'board.jpg'), type: 'jpeg', quality: 84, fullPage: true });
     await page.close();

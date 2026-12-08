@@ -56,19 +56,19 @@
          гаснет через 3 с без касаний (body.edges-idle), но зона нажатия остаётся; у первого / последнего кадра с этой стороны света нет (body.edge-l-off / edge-r-off).
          Нажатие — «луч»: от края по рисунку идёт волна света (380 мс), на ~220 мс кадр меняется. Нажатие ловит сцена (core/ui.js edgeTap), сами края pointer-events: none --- */
   .edge { position: fixed; z-index: 5; top: 0; bottom: calc(env(safe-area-inset-bottom, 0px) + 78px); width: calc(var(--e2-sw) * 0.17); pointer-events: none; }
-  .edge-l { left: var(--e2-sx); } .edge-r { right: var(--e2-sx); }
+  .edge.edge-l { left: var(--e2-sx); } .edge.edge-r { right: var(--e2-sx); }
   .edge i { position: absolute; top: 0; bottom: 0; display: block; }
   .edge .eg { left: 0; right: 0; opacity: 1; transition: opacity 600ms cubic-bezier(0.45, 0, 0.25, 1); }
-  .edge-l .eg { background: linear-gradient(to right, rgba(255, 196, 112, 0.58), rgba(255, 204, 128, 0.24) 40%, rgba(255, 210, 140, 0)); }
-  .edge-r .eg { background: linear-gradient(to left, rgba(255, 196, 112, 0.58), rgba(255, 204, 128, 0.24) 40%, rgba(255, 210, 140, 0)); }
+  .edge.edge-l .eg { background: linear-gradient(to right, rgba(255, 196, 112, 0.58), rgba(255, 204, 128, 0.24) 40%, rgba(255, 210, 140, 0)); }
+  .edge.edge-r .eg { background: linear-gradient(to left, rgba(255, 196, 112, 0.58), rgba(255, 204, 128, 0.24) 40%, rgba(255, 210, 140, 0)); }
   body.edges-idle .edge .eg { opacity: 0; transition-duration: 900ms; }
   .edge .ew { width: calc(var(--e2-sw) * 0.3); opacity: 0; }
-  .edge-l .ew { left: 0; background: linear-gradient(to right, rgba(255, 214, 140, 0), rgba(255, 214, 140, 0.5) 58%, rgba(255, 214, 140, 0)); }
-  .edge-r .ew { right: 0; background: linear-gradient(to left, rgba(255, 214, 140, 0), rgba(255, 214, 140, 0.5) 58%, rgba(255, 214, 140, 0)); }
-  .edge-l.wave .ew { animation: edgeWaveL 380ms cubic-bezier(0.3, 0.1, 0.3, 1) both; } .edge-r.wave .ew { animation: edgeWaveR 380ms cubic-bezier(0.3, 0.1, 0.3, 1) both; }
+  .edge.edge-l .ew { left: 0; background: linear-gradient(to right, rgba(255, 214, 140, 0), rgba(255, 214, 140, 0.5) 58%, rgba(255, 214, 140, 0)); }
+  .edge.edge-r .ew { right: 0; background: linear-gradient(to left, rgba(255, 214, 140, 0), rgba(255, 214, 140, 0.5) 58%, rgba(255, 214, 140, 0)); }
+  .edge.edge-l.wave .ew { animation: edgeWaveL 380ms cubic-bezier(0.3, 0.1, 0.3, 1) both; } .edge.edge-r.wave .ew { animation: edgeWaveR 380ms cubic-bezier(0.3, 0.1, 0.3, 1) both; }
   @keyframes edgeWaveL { from { transform: translateX(-12%); opacity: 0; } 30% { opacity: 1; } to { transform: translateX(calc(var(--e2-sw) * 0.82)); opacity: 0; } }
   @keyframes edgeWaveR { from { transform: translateX(12%); opacity: 0; } 30% { opacity: 1; } to { transform: translateX(calc(var(--e2-sw) * -0.82)); opacity: 0; } }
-  body.edge-l-off .edge-l, body.edge-r-off .edge-r { display: none; }
+  body.edge-l-off .edge.edge-l, body.edge-r-off .edge.edge-r { display: none; }
   body.panel-open .edge, body.orig-on .edge, body.show-on .edge, body.card-open .edge, body.hs-reading .edge, body.immersive .edge, html[data-ui="0"] .edge { display: none; }
   /* --- фон: чуть темнеет и отступает --- */
   #panelScrim { position: fixed; inset: 0; z-index: 10; background: rgba(20, 14, 6, 0.22); opacity: 0; pointer-events: none; transition: opacity var(--mf-out) var(--mf-back); }
@@ -131,7 +131,8 @@
   .seg .mf-b { min-height: 44px; }
   .seg .mf-b.on { color: var(--mf-sel-ink); }
   .seg-text .mf-b b { font-weight: 600; }
-  .aa { font-family: var(--font); font-weight: 600; line-height: 1; } .aa-s { font-size: 13px; } .aa-l { font-size: 19px; }
+  .sz, .mf-w { font-family: var(--font); font-weight: 500; line-height: 1.1; white-space: nowrap; } .sz-s { font-size: 14px; } .sz-l { font-size: 17px; }   /* подпись словом, каждая — своим размером: разницу видно сразу */
+  .mf-wide { grid-auto-flow: column; justify-content: center; align-items: center; column-gap: 10px; } .mf-w { font-size: 14px; letter-spacing: 0.02em; }
   /* --- погода: «одно из» (сухо / дождь / снег) + «можно вместе» (тучи, ветер); ветер по кругу — уровень точками --- */
   .mf-wx { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 6px; }
   .mf-wx:has(#pnSky[hidden]) { grid-template-columns: minmax(0, 1fr); }
@@ -174,7 +175,7 @@
   body.panel-warm:not(.panel-open) #panel { opacity: 0.01; pointer-events: none; transition: none; }
   html.no-anim :is(#panel, #panelScrim, #menuSkin, #menuShade, #menuWrap, #stage, #gl, #plate, #plateTag, .mf-row, .seg-ind, .m-about-body, .m-about-in, .edge i, #menuBtn, #menuBtn .ic, #mfTip) { transition: none !important; animation: none !important; }
   html[data-ui="0"] #menuWrap { display: none; }
-  html[data-textsize="normal"] { --fs-body: 15px; --fs-small: 13px; --fs-card: 17px; }
+  html[data-textsize="normal"] { --fs-body: 16px; --fs-small: 14px; --fs-card: 18px; }   /* «Классический» (e2.0.75: на 1 px крупнее прежнего «обычного») */
   @keyframes chipIn { 0% { opacity: 0; transform: translateY(8px) scale(0.86); } 70% { opacity: 1; transform: scale(1.04); } 100% { transform: none; } }
   /* «Уменьшить движение»: бумага не течёт — меню просто проявляется; отклик на нажатие остаётся */
   @media (prefers-reduced-motion: reduce) {
@@ -355,7 +356,8 @@
   :root { --font: "Chka Serif", "Noto Serif", serif; --paper: #f5ecda; --paper-2: #ede0c2; --ink: #2f2a25; --ease: cubic-bezier(.22, 1, .36, 1);
     /* кривые и меры меню — те же, что у e1.62 (docs/ANIMATION.md): пружина iOS, кривая шторок, появление, уход */
     --spring: cubic-bezier(0.22, 1, 0.36, 1); --ios: cubic-bezier(0.32, 0.72, 0, 1); --out: cubic-bezier(0.16, 1, 0.3, 1); --in: cubic-bezier(0.4, 0, 0.9, 0.3);
-    --s1: 8px; --s2: 16px; --s3: 24px; --s4: 32px; --fs-body: 18px; --fs-small: 15px; --fs-card: 22px; --bk: 245, 236, 218; --fg: #2f2a25; }
+    --s1: 8px; --s2: 16px; --s3: 24px; --s4: 32px; --fs-body: 20px; --fs-small: 17px; --fs-card: 24px;   /* «Большой» (e2.0.75: заметно крупнее классического) */
+     --bk: 245, 236, 218; --fg: #2f2a25; }
   @supports (transition-timing-function: linear(0, 1)) {
     :root { --spring: linear(0, 0.0193, 0.0683, 0.1365, 0.2155, 0.2993, 0.3832, 0.4643, 0.5405, 0.6104, 0.6734, 0.7293, 0.7782, 0.8205, 0.8565, 0.8869, 0.9123, 0.9332, 0.9502, 0.9639, 0.9748, 0.9834, 0.9899, 0.9949, 0.9985, 1.0011, 1.0029, 1.0041, 1.0047, 1.005, 1.005, 1.0048, 1.0045, 1.0042, 1.0038, 1.0033, 1.0029, 1.0025, 1.0021, 1.0018, 1); }
   }
@@ -403,19 +405,46 @@
   /* Открытка (fx/postcard.js): кнопка живёт в панели (#pnCard), окно снизу — превью лица и оборота, «Добавить оборот», «Сохранить» */
   #cardBtn[hidden] { display: none; }
   html[data-ui="0"] #cardBtn, html[data-ui="0"] #hotspots, html[data-ui="0"] #hsPopup, html[data-ui="0"] #hsDim { display: none; }   /* ?ui=0 — только сцена (снимки гейтов) */
-  #cardCfg { position: fixed; left: 0; right: 0; bottom: 0; z-index: 9; display: none; gap: 8px; padding: 12px 12px calc(env(safe-area-inset-bottom, 0px) + 12px);
-    background: var(--paper); border-top: 2px solid var(--ink); font: 16px/1.2 var(--font); color: var(--ink); grid-template-columns: 1fr 1fr; }
-  body.card-open #cardCfg { display: grid; }
-  #cardCfg .cc-prev { grid-column: 1 / -1; display: flex; gap: 10px; justify-content: center; }
-  #cardCfg canvas { width: 90px; height: 160px; border: 1px solid var(--ink); background: #fff; }
-  #cardCfg button { min-height: 48px; font: inherit; color: var(--ink); background: transparent; border: 1px solid var(--ink); border-radius: 3px; }
-  #cardBack[aria-pressed="true"], #cardFest[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+  /* Окно открытки — «Стекло» (e2.0.75): та же матовая панель, ячейки и шрифт, что у меню; снизу, упругое появление (--mf-kick), подпись при касании над лицом и оборотом */
+  #cardCfg { position: fixed; left: var(--e2-sx); right: var(--e2-sx); width: min(calc(var(--e2-sw) - 16px), var(--lu-w)); margin: 0 auto; bottom: calc(env(safe-area-inset-bottom, 0px) + 10px + var(--mf-bar) + var(--mf-lift)); z-index: 13; box-sizing: border-box;   /* над кнопкой «Меню», как панель меню */
+    display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--lu-cell); padding: var(--lu-pad); border-radius: 28px; color: var(--lu-ink); font: 400 15px/1.25 var(--font);
+    background: linear-gradient(170deg, rgba(255, 252, 246, 0.76), rgba(246, 240, 230, 0.64)); -webkit-backdrop-filter: blur(26px) saturate(1.5) brightness(1.08); backdrop-filter: blur(26px) saturate(1.5) brightness(1.08);
+    box-shadow: 0 22px 50px -22px rgba(20, 14, 6, 0.38), 0 2px 6px -2px rgba(20, 14, 6, 0.12), inset 0 0 0 0.75px rgba(255, 255, 255, 0.5);
+    opacity: 0; visibility: hidden; pointer-events: none; transform: translateY(18px) scale(0.96); transform-origin: 50% 100%;
+    transition: opacity 90ms ease, transform 200ms var(--mf-back), visibility 0s linear 200ms; }
+  body.card-open #cardCfg { opacity: 1; visibility: visible; pointer-events: auto; transform: none; transition: opacity 160ms cubic-bezier(0, 0, 0.2, 1), transform var(--mf-in) var(--mf-kick), visibility 0s; }
+  #cardCfg .cc-h { grid-column: 1 / -1; margin: 0; padding: 0 2px 2px; font: 400 10.5px/1.3 var(--font); letter-spacing: 0.16em; text-transform: uppercase; color: var(--lu-ink-2); }
+  #cardCfg .cc-prev { grid-column: 1 / -1; display: flex; gap: var(--lu-cell); justify-content: center; padding-bottom: 4px; }
+  #cardCfg canvas { width: 90px; height: 160px; border: 0; border-radius: var(--lu-r); background: #fff; box-shadow: var(--lu-hair-on); }
+  #cardCfg button { position: relative; box-sizing: border-box; min-height: 44px; margin: 0; padding: 0 12px; border: 0; border-radius: var(--lu-r); font: 400 14px/1.15 var(--font); letter-spacing: 0.02em; color: var(--lu-ink-3); background: var(--lu-glass); box-shadow: var(--lu-hair);
+    cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; outline: none; transition: background-color 220ms ease, box-shadow 220ms ease, transform 200ms var(--mf-kick), opacity 220ms ease; }
+  #cardCfg button:active { transform: scale(0.96); background: var(--lu-press); }
+  #cardCfg button:focus-visible { box-shadow: var(--lu-hair), inset 0 0 0 2px rgba(43, 38, 32, 0.5); }
+  #cardBack[aria-pressed="true"], #cardFest[aria-pressed="true"], #cardGo { background: var(--lu-glass-on); box-shadow: var(--lu-hair-on); color: var(--lu-ink); }
   #cardFest[hidden] { display: none; }
   #cardGo:disabled { opacity: 0.55; }
-  #cardGo { grid-column: 1 / -1; background: var(--ink) !important; color: var(--paper) !important; }
+  #cardGo { grid-column: 1 / -1; font-weight: 500; }
   #cardCfgClose { grid-column: 1 / -1; }
-  #cardToast { grid-column: 1 / -1; display: none; padding: 12px; text-align: center; border: 2px dashed var(--ink); }
-  #cardToast.on { display: block; }
+  #cardToast { grid-column: 1 / -1; display: none; padding: 12px; text-align: center; border-radius: var(--lu-r); background: var(--lu-glass-on); box-shadow: var(--lu-hair-on); cursor: pointer; }
+  #cardToast.on { display: block; animation: luRow 460ms var(--lu-rise) backwards; }
+  body.card-open #cardCfg > * { animation: luRow 460ms var(--lu-rise) backwards; animation-delay: calc(var(--ci, 0) * 60ms); }
+  html.no-anim #cardCfg, html.no-anim #cardCfg > * { transition: none !important; animation: none !important; }
+  @media (prefers-reduced-motion: reduce) { #cardCfg { transform: none; transition-duration: 1ms; } body.card-open #cardCfg > * { animation: luFade 300ms ease backwards; } }
+  /* «Оригинал», плашка кадра и бирка — тоже «Стекло» (e2.0.75): матовая плашка, волосяная кромка тенью, тонкий шрифт; линия-карандаш шторки остаётся рисунком */
+  :root #plate, :root #plateTag, :root #orig .og-plate, :root #orig .og-tag, :root #orig .og-credit { color: var(--lu-ink); border: 0; border-radius: var(--lu-r);
+    background: linear-gradient(170deg, rgba(255, 252, 246, 0.76), rgba(246, 240, 230, 0.64)); -webkit-backdrop-filter: blur(14px) saturate(1.4); backdrop-filter: blur(14px) saturate(1.4);
+    box-shadow: 0 8px 20px -10px rgba(20, 14, 6, 0.4), inset 0 0 0 0.75px rgba(255, 255, 255, 0.6), 0 0 0 0.5px rgba(40, 28, 14, 0.14); }
+  :root :is(#plate, #plateTag, #orig .og-plate, #orig .og-tag, #orig .og-credit, #orig .og-dot) { font-family: var(--font); }
+  :root #plate { padding: 10px 16px; } :root #plate b { font-weight: 500; letter-spacing: 0.01em; } :root #plate span { font-weight: 400; color: var(--lu-ink-2); }
+  :root #plateTag { font-weight: 400; letter-spacing: 0.02em; padding: 6px 14px; min-height: 36px; }
+  :root #orig .og-plate { padding: 10px 16px 9px; border-radius: 24px; } :root #orig .og-plate b { font-weight: 500; } :root #orig .og-plate span { color: var(--lu-ink-2); opacity: 1; } :root #orig .og-plate a { color: var(--lu-ink-3); font-weight: 400; }
+  :root #orig .og-tag { font-weight: 400; letter-spacing: 0.02em; padding: 4px 11px; border-radius: 14px; } :root #orig .og-credit { font-weight: 400; padding: 3px 9px; border-radius: 10px; color: var(--lu-ink-2); }
+  :root #orig .og-dot { border: 0; background: linear-gradient(170deg, rgba(255, 252, 246, 0.82), rgba(246, 240, 230, 0.7)); -webkit-backdrop-filter: blur(14px) saturate(1.4); backdrop-filter: blur(14px) saturate(1.4); color: var(--lu-ink);
+    box-shadow: 0 8px 20px -10px rgba(20, 14, 6, 0.45), inset 0 0 0 0.75px rgba(255, 255, 255, 0.7), 0 0 0 0.5px rgba(40, 28, 14, 0.16); }
+  :root #orig .og-dot svg { stroke-width: 1.5; }
+  :root body.immersive #immExit { border: 0; color: var(--lu-ink); background: linear-gradient(170deg, rgba(255, 252, 246, 0.78), rgba(246, 240, 230, 0.66)); -webkit-backdrop-filter: blur(14px) saturate(1.4); backdrop-filter: blur(14px) saturate(1.4);
+    box-shadow: 0 8px 20px -10px rgba(20, 14, 6, 0.45), inset 0 0 0 0.75px rgba(255, 255, 255, 0.7), 0 0 0 0.5px rgba(40, 28, 14, 0.16); font-family: var(--font); font-weight: 400; }
+  :root body.immersive #immExit svg { stroke-width: 1.6; }
 </style>
 </head>
 <body>
@@ -476,12 +505,12 @@
         </div></div>
         <div class="mf-g" id="mfSizeG"><h3 class="mf-h" data-i18n="textSize"></h3><div class="mf-ls">
           <div class="seg seg-text" id="sizeSeg" role="group"><i class="seg-ind"></i>
-            <button type="button" class="mf-b" data-size="normal" data-tip="sizeNormal"><b class="aa aa-s" aria-hidden="true">Aa</b></button>
-            <button type="button" class="mf-b on" data-size="large" data-tip="sizeLarge"><b class="aa aa-l" aria-hidden="true">Aa</b></button>
+            <button type="button" class="mf-b" data-size="normal"><b class="sz sz-s" data-i18n="sizeNormal"></b></button>
+            <button type="button" class="mf-b on" data-size="large"><b class="sz sz-l" data-i18n="sizeLarge"></b></button>
           </div>
         </div></div>
         <div class="mf-g" id="mfAboutG"><h3 class="mf-h" data-i18n="about"></h3><div class="mf-ls">
-          <button type="button" id="aboutTgl" class="mf-b tile" data-tip="about" aria-expanded="false" aria-controls="aboutBody"><i data-ic="info"></i></button>
+          <button type="button" id="aboutTgl" class="mf-b tile mf-wide" aria-expanded="false" aria-controls="aboutBody"><i data-ic="info"></i><b class="mf-w" data-i18n="about"></b></button>
         </div></div>
       </section>
       <section class="mf-row p-about" id="mfAbout">
