@@ -43,6 +43,7 @@
   python3 tools/stanok.py noon    tests/<slug>[:0,1,3] … [--out report/noon]   # полдень V4 (e2.0.48): «было | полдень | + дождь | + снег | закат» (Chrome)
   python3 tools/stanok.py panel   tests/<slug> [--e1url URL] [--out report/panel-weather] [--cpu 1]   # меню e2: снимки (и e1 по ссылке), погода, шторки ?sheet=A|B|C|0 по кадрам (Chrome)
   python3 tools/stanok.py menus   tests/<slug> [--video 0] [--gates 0]   # меню e2 «Стекло»: снимки 390/375 ru/hy, проверки, ролик open.mp4 + лист, G7/G20/G12 → report/menu-luch/final/
+  python3 tools/stanok.py intro   tests/<slug> [--v 1,2,3,4] [--video 0] [--timing 0]   # приветствие ?intro=1..4 (e2.0.79): снимки 390×844 ru/hy, замер до первого кадра, ролики первого/повторного захода, compare.mp4 2×2 → report/intro/
 
   python3 tools/stanok.py migrate tests/pogos-petros            # building.json (v1) → building.e2.json (format 2): эффекты e2, точки, надписи, открытка,
         продажа, данные страницы (meta, facts, live, card…); чего в e2 ещё нет — в notYet. Повторный прогон — те же байты (кроме source)
@@ -2781,6 +2782,78 @@ def cmd_menus(pos, opt, chrome):
     return 1 if code else 0
 
 
+def cmd_intro(pos, opt, chrome):
+    """stanok.py intro tests/<slug> [--out report/intro] [--fps 60] [--v 1,2,3,4] [--video 0] [--timing 0] — приветствие вместо загрузки (e2.0.79, ?intro=1..4;
+    tools/stanok_intro.mjs): снимки 390×844 ru/hy (OUT/V<n>-<lang>-<1..4>.png, лист OUT/board.jpg), замер времени до первого кадра и ухода — первый заход,
+    повторный, касание (OUT/intro-timing.json), ролики первого и повторного захода OUT/V<n>-first.mp4, V<n>-repeat.mp4 (60 к/с) и OUT/compare.mp4 2×2
+    (1 «Буквы» | 2 «Часы» / 3 «Проявка» | 4 «Луч»: сначала первый заход, затем повторный). Код 1 — есть красное."""
+    if not chrome:
+        raise SystemExit('intro: нужен Chrome')
+    global RUN_TIMEOUT_S
+    RUN_TIMEOUT_S = int(opt.get('run-timeout', 3000))
+    bdir = pos[0].rstrip('/')
+    out = Path(opt.get('out') or (ROOT / 'report' / 'intro'))
+    out.mkdir(parents=True, exist_ok=True)
+    site = Path(tempfile.mkdtemp(prefix='stanok-intro-'))
+    page = build(bdir, site, quiet=True)
+    vs = opt.get('v', '1,2,3,4')
+    base = ['node', str(ROOT / 'tools' / 'stanok_intro.mjs'), '--site', str(site), '--page', page, '--out', str(out), '--chrome', chrome, '--v', vs]
+    ff = shutil.which('ffmpeg', path=str(ROOT / '_bin') + os.pathsep + os.environ.get('PATH', ''))
+    enc = ['-c:v', 'libx264', '-preset', 'slow', '-crf', '18', '-pix_fmt', 'yuv420p', '-movflags', '+faststart']
+    code = 0
+    for mode in ('shots', 'timing', 'video'):
+        if opt.get(mode, '1') == '0':
+            continue
+        r = run_node(base + ['--mode', mode, '--fps', str(opt.get('fps', 60))], 'INTRO-' + mode)
+        print((r.stdout + r.stderr).strip()[-2500:])
+        code |= r.returncode
+        if mode == 'shots' and r.returncode in (0, 1):     # лист снимков: строки — вариант × язык, столбцы — 4 мига
+            rows = [(v, l) for v in vs.split(',') for l in ('ru', 'hy')]
+            ins, flt = [], []
+            for i, (v, l) in enumerate(rows):
+                for k in range(1, 5):
+                    ins += ['-i', str(out / ('V%s-%s-%d.png' % (v, l, k)))]
+            n = len(rows) * 4
+            for i in range(n):
+                flt.append('[%d:v]scale=260:-2[s%d]' % (i, i))
+            lay = '|'.join('%d_%d' % (260 * (i % 4), 563 * (i // 4)) for i in range(n))
+            flt.append(''.join('[s%d]' % i for i in range(n)) + 'xstack=inputs=%d:layout=%s:fill=white' % (n, lay))
+            subprocess.run([ff, '-v', 'error', '-y'] + ins + ['-filter_complex', ';'.join(flt), '-frames:v', '1', '-q:v', '3', str(out / 'board.jpg')], check=True)
+            print('   ' + str(out / 'board.jpg'))
+        if mode == 'video' and r.returncode == 0:
+            fps = str(opt.get('fps', 60))
+            for v in vs.split(','):
+                for kind in ('first', 'repeat'):
+                    mp4 = out / ('V%s-%s.mp4' % (v, kind))
+                    if mp4.exists():
+                        mp4.rename(out / ('V%s-%s.prev.mp4' % (v, kind)))
+                    subprocess.run([ff, '-v', 'error', '-y', '-framerate', fps, '-i', str(out / ('V%s-%s' % (v, kind)) / 'f%04d.png'), '-vf', 'scale=780:-2:flags=lanczos']
+                                   + enc + ['-r', fps, str(mp4)], check=True)
+                    print('   ' + str(mp4))
+            if vs == '1,2,3,4':
+                parts = []
+                for kind in ('first', 'repeat'):
+                    lens = [float(subprocess.run([shutil.which('ffprobe', path=str(ROOT / '_bin') + os.pathsep + os.environ.get('PATH', '')), '-v', 'error', '-show_entries',
+                                                  'format=duration', '-of', 'csv=p=0', str(out / ('V%d-%s.mp4' % (v, kind)))], capture_output=True, text=True).stdout.strip() or 0)
+                            for v in (1, 2, 3, 4)]
+                    dur = max(lens) + 0.4
+                    tmp = out / ('compare-%s.mp4' % kind)
+                    flt = ';'.join('[%d:v]scale=390:-2,tpad=stop_mode=clone:stop_duration=%.2f[v%d]' % (i, dur - lens[i], i) for i in range(4))
+                    flt += ';[v0][v1][v2][v3]xstack=inputs=4:layout=0_0|390_0|0_844|390_844:fill=white,trim=duration=%.2f' % dur
+                    subprocess.run([ff, '-v', 'error', '-y'] + sum([['-i', str(out / ('V%d-%s.mp4' % (v, kind)))] for v in (1, 2, 3, 4)], [])
+                                   + ['-filter_complex', flt] + enc + ['-r', fps, str(tmp)], check=True)
+                    parts.append(tmp)
+                lst = out / 'compare.txt'
+                lst.write_text(''.join("file '%s'\n" % p.name for p in parts), encoding='utf-8')
+                cmp_ = out / 'compare.mp4'
+                if cmp_.exists():
+                    cmp_.rename(out / 'compare.prev.mp4')
+                subprocess.run([ff, '-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', str(lst), '-c', 'copy', str(cmp_)], check=True)
+                print('   ' + str(cmp_))
+    shutil.rmtree(site, ignore_errors=True)
+    return 1 if code else 0
+
+
 LIGHT_CMDS = ('reap', 'status', 'init', 'vcmp', 'channel')     # лёгкие команды — без проверки места
 
 
@@ -2875,6 +2948,8 @@ def main(argv):
         return cmd_hotspots(pos, opt, chrome_path(opt.get('chrome')))
     if cmd == 'menus':                                           # меню «Камера» → report/menu-final/board.jpg, open.mp4, open-sheet.jpg, gates.json
         return cmd_menus(pos, opt, chrome_path(opt.get('chrome')))
+    if cmd == 'intro':                                           # приветствие ?intro=1..4 → report/intro/board.jpg, V*-first/repeat.mp4, compare.mp4, intro-timing.json
+        return cmd_intro(pos, opt, chrome_path(opt.get('chrome')))
     if cmd == 'noon':                                            # полдень V4 на всех кадрах (+ дождь, снег, закат): здания[:кадры] → report/noon/v4-default.jpg
         return cmd_noon(pos, opt, chrome_path(opt.get('chrome')))
     if cmd == 'interior':                                        # лист интерьера: здания:кадры [--as-interior здание:кадр] → report/interior/sheet.jpg
