@@ -2754,6 +2754,16 @@ def cmd_menus(pos, opt, chrome):
             r = run_node(base + ['--mode', 'sheet', '--fps', fps], 'MENU-sheet')
             print((r.stdout + r.stderr).strip()[-600:])
             code |= r.returncode
+    if opt.get('edges', '1') != '0':     # ролик нажатия у светового края (e2.0.70) → OUT/edges-tap.mp4
+        fps = str(opt.get('fps', 60))
+        ff = shutil.which('ffmpeg', path=str(ROOT / '_bin') + os.pathsep + os.environ.get('PATH', ''))
+        r = run_node(base + ['--mode', 'edges', '--fps', fps], 'MENU-edges')
+        print((r.stdout + r.stderr).strip()[-600:])
+        code |= r.returncode
+        if r.returncode == 0:
+            subprocess.run([ff, '-v', 'error', '-y', '-framerate', fps, '-i', str(out / 'edges' / 'f%04d.png'), '-vf', 'scale=780:-2:flags=lanczos',
+                            '-c:v', 'libx264', '-preset', 'slow', '-crf', '18', '-pix_fmt', 'yuv420p', '-r', fps, '-movflags', '+faststart', str(out / 'edges-tap.mp4')], check=True)
+            print('   ' + str(out / 'edges-tap.mp4'))
     if opt.get('gates', '1') != '0':
         g7f = opt.get('g7frames', 'all')
         p7 = g7_run(site, page, chrome, out / 'g7', frames=None if g7f == 'all' else g7f) if opt.get('g7', '1') != '0' else []

@@ -163,12 +163,12 @@ for (const [W, H] of [[390, 844], [1440, 900]]) {
     else if (!cb || cb.width < 4 || cb.left < 0 || cb.right > W || cb.top < 0 || cb.bottom > H) bad(`${tag} ${f.name}: подпись автора вне экрана`);
     else if (cb.left < cx) bad(`${tag} ${f.name}: подпись автора не на стороне фото (левее шторки)`);
     else if (cb.top < st.plate.bottom) bad(`${tag} ${f.name}: подпись автора залезла под табличку`);
-    const ui = await page.evaluate(() => ({ href: (document.querySelector('#orig .og-plate a:not([hidden])') || {}).href || '', target: (document.querySelector('#orig .og-plate a:not([hidden])') || {}).target || '', rel: (document.querySelector('#orig .og-plate a:not([hidden])') || {}).rel || '', arrows: getComputedStyle(document.querySelector('#bar .arrow-btn')).opacity,
+    const ui = await page.evaluate(() => ({ href: (document.querySelector('#orig .og-plate a:not([hidden])') || {}).href || '', target: (document.querySelector('#orig .og-plate a:not([hidden])') || {}).target || '', rel: (document.querySelector('#orig .og-plate a:not([hidden])') || {}).rel || '', arrows: [...document.querySelectorAll('.edge')].some((e) => getComputedStyle(e).display !== 'none') ? 1 : 0,
       word: document.querySelector('#menuBtn .pb-txt').textContent, sw: document.scrollingElement.scrollWidth, iw: window.innerWidth }));
     if (f.photo.url && ui.href !== f.photo.url) bad(`${tag} ${f.name}: ссылка «источник» ведёт не туда (${ui.href})`);
     if (f.photo.url && ui.target !== '_blank') bad(`${tag} ${f.name}: ссылка «источник» не открывается в новой вкладке (target=«${ui.target}»)`);
     if (f.photo.url && !/noopener/.test(ui.rel)) bad(`${tag} ${f.name}: у ссылки «источник» нет rel=noopener (rel=«${ui.rel}»)`);
-    if (+ui.arrows > 0.05) bad(`${tag} ${f.name}: стрелки кадров видны поверх оригинала`);
+    if (+ui.arrows > 0.05) bad(`${tag} ${f.name}: световые края кадров видны поверх оригинала`);
     if (ui.word !== 'Закрыть') bad(`${tag} ${f.name}: бирка меню «${ui.word}», а должна быть «Закрыть»`);
     if (ui.sw > ui.iw) bad(`${tag} ${f.name}: страница шире экрана (${ui.sw} > ${ui.iw})`);
     // протяжка влево — линия за пальцем

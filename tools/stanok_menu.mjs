@@ -248,26 +248,64 @@ try {
         const again = await page.evaluate(() => document.querySelector('.p-about').classList.contains('open'));
         if (again) bad(tag + ': после закрытия меню открылось с раскрытым «О здании»');
         await closeMenu(page);
-        // стрелки кадров: по бокам на середине высоты; после 3 с без касаний гаснут; касание рисунка — снова видны; свайп влево — следующий кадр
-        const ar = await page.evaluate(() => {
-          const H = innerHeight, sg = document.getElementById('stage'), L = sg.offsetLeft, R = L + sg.offsetWidth;
-          const a = [...document.querySelectorAll('.side-arrow')].map((b) => { const r = b.getBoundingClientRect(); return { l: r.left - L, r: R - r.right, cy: (r.top + r.bottom) / 2 / H, w: r.width, h: r.height, op: +getComputedStyle(b).opacity }; });
-          return { a, idle: document.body.classList.contains('arrows-idle'), inBar: [...document.querySelectorAll('.side-arrow')].some((b) => b.getBoundingClientRect().bottom > innerHeight * 0.8) };
+        // световые края (e2.0.70, вместо стрелок): две зоны ~17 % у краёв сцены, без значков и кнопок; видны после касания, через 3 с гаснут (зона нажатия остаётся);
+        // у первого кадра слева света нет; нажатие у правого края — волна и следующий кадр; свайп влево — тоже; нажатие у левого края на кадре 1 — назад
+        const tapAt = (x, y, id) => page.evaluate((x, y, id) => { const sg = document.getElementById('stage');
+          sg.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch', isPrimary: true, pointerId: id, clientX: x, clientY: y }));
+          sg.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerType: 'touch', isPrimary: true, pointerId: id, clientX: x, clientY: y })); }, x, y, id);
+        const waitFrame = async (n) => { for (let k = 0; k < 40; k++) { await page.evaluate(() => window.__e2.advance(100)); if (await page.evaluate((n) => window.__e2.state().frame === n, n)) break; } return page.evaluate(() => window.__e2.state().frame); };
+        const edgeInfo = () => page.evaluate(() => {
+          const H = innerHeight, sg = document.getElementById('stage'), L = sg.offsetLeft, W = sg.offsetWidth;
+          const e = ['l', 'r'].map((k) => { const el = document.querySelector('.edge-' + k), r = el.getBoundingClientRect(), g = el.querySelector('.eg'), cs = getComputedStyle(el);
+            return { k, w: r.width / W, top: r.top, bottom: r.bottom, left: r.left - L, right: L + W - r.right, shown: cs.display !== 'none', op: +getComputedStyle(g).opacity, pe: cs.pointerEvents, txt: el.textContent.trim(), btns: el.querySelectorAll('button, svg, img').length }; });
+          return { e, H, idle: document.body.classList.contains('edges-idle'), arrows: document.querySelectorAll('.side-arrow, .arrow-btn, .nav-btn').length };
         });
+        await tapAt(300, 500, 6); await page.evaluate(() => window.__e2.advance(900)); await settle(page);   // касание рисунка — свет виден
+        const ar = await edgeInfo();
+        await page.evaluate(() => window.__e2.advance(3200)); await settle(page);
+        ar.idleOp = await edgeInfo();
+        await page.screenshot({ path: path.join(od, ftag + '-edges-idle.png') });
+        await tapAt(300, ar.H * 0.6, 8);   // касание рисунка (в середине, вне зон) — свет возвращается
+        ar.wake = await page.evaluate(() => !document.body.classList.contains('edges-idle'));
+        await page.evaluate(() => window.__e2.advance(900)); await settle(page);
+        await page.screenshot({ path: path.join(od, ftag + '-edges-on.png') });
+        ar.firstOff = await page.evaluate(() => ({ l: getComputedStyle(document.querySelector('.edge-l')).display === 'none', r: getComputedStyle(document.querySelector('.edge-r')).display !== 'none' }));
+        // нажатие в зоне погасшего правого края → волна → кадр 1
+        await page.evaluate(() => window.__e2.advance(3200)); ar.idle1 = await page.evaluate(() => document.body.classList.contains('edges-idle'));
+        const sw0 = await page.evaluate(() => document.getElementById('stage').offsetWidth + document.getElementById('stage').offsetLeft);
+        await tapAt(sw0 - 22, ar.H * 0.45, 9);
+        ar.waveOn = await page.evaluate(() => document.querySelector('.edge-r').classList.contains('wave'));
+        await page.evaluate(() => window.__e2.advance(120)); await page.evaluate(() => { for (const a of document.querySelector('.edge-r .ew').getAnimations()) a.pause(); });
+        await page.evaluate(() => { for (const a of document.querySelector('.edge-r .ew').getAnimations()) a.currentTime = 150; });
+        ar.waveOp = await page.evaluate(() => +getComputedStyle(document.querySelector('.edge-r .ew')).opacity);
+        await page.screenshot({ path: path.join(od, ftag + '-edges-wave.png') });
+        await page.evaluate(() => { for (const a of document.querySelector('.edge-r .ew').getAnimations()) a.play(); });
+        ar.tapFrame = await waitFrame(1);
+        await page.evaluate(() => window.__e2.advance(600)); ar.waveOff = await page.evaluate(() => !document.querySelector('.edge-r').classList.contains('wave'));
+        // нажатие у левого края (теперь кадр 1 → свет слева есть) — назад, кадр 0
+        ar.leftGeo = (await edgeInfo()).e[0];
+        await tapAt(20, ar.H * 0.45, 10); await page.evaluate(() => window.__e2.advance(300)); ar.backFrame = await waitFrame(0);
+        // свайп влево — следующий кадр
         await page.evaluate(() => { const sg = document.getElementById('stage'), y = innerHeight * 0.6;
           sg.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch', isPrimary: true, pointerId: 7, clientX: 300, clientY: y }));
           sg.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerType: 'touch', isPrimary: true, pointerId: 7, clientX: 160, clientY: y + 10 })); });
-        ar.wake = await page.evaluate(() => !document.body.classList.contains('arrows-idle'));
-        for (let k = 0; k < 30; k++) { await page.evaluate(() => window.__e2.advance(100)); if (await page.evaluate(() => window.__e2.state().frame === 1)) break; }
-        ar.frame = await page.evaluate(() => window.__e2.state().frame);
-        await page.evaluate(() => window.__e2.advance(3200)); ar.idle2 = await page.evaluate(() => document.body.classList.contains('arrows-idle'));
-        res.m[tag + ':arrows'] = ar;
-        if (ar.inBar || ar.a.length !== 2) bad(tag + ': стрелки не по бокам (внизу экрана или не две)');
-        else if (ar.a.some((x) => Math.abs(x.cy - 0.5) > 0.05) || ar.a[0].l > 8 || ar.a[1].r > 8 || ar.a.some((x) => x.w < 44 || x.h < 44)) bad(tag + ': стрелки не у краёв на середине высоты или меньше 44 px: ' + JSON.stringify(ar.a));
-        if (!ar.idle) bad(tag + ': стрелки не погасли через 3 с без касаний');
-        if (!ar.wake) bad(tag + ': касание рисунка не вернуло стрелки');
+        ar.frame = await waitFrame(1);
+        await page.evaluate(() => window.__e2.advance(3200)); ar.idle2 = await page.evaluate(() => document.body.classList.contains('edges-idle'));
+        res.m[tag + ':edges'] = ar;
+        if (ar.arrows) bad(tag + ': стрелки остались (' + ar.arrows + ')');
+        if (ar.e.some((x) => x.btns || x.txt || x.pe !== 'none')) bad(tag + ': в световых краях есть значок / текст / кнопка');
+        if ([ar.e[1], ar.leftGeo].some((x) => !x.shown || x.w < 0.14 || x.w > 0.2 || x.top > 4 || x.bottom < ar.H * 0.8 || x.bottom > ar.H - 60 || (x.k === 'l' ? x.left > 2 : x.right > 2))) bad(tag + ': световые края не 15–18 % ширины / не на всю высоту без зоны кнопок: ' + JSON.stringify(ar.e));
+        if (ar.firstOff.l !== true || ar.firstOff.r !== true) bad(tag + ': на первом кадре свет слева не погас или справа его нет ' + JSON.stringify(ar.firstOff));
+        if (ar.e[1].op < 0.5) bad(tag + ': правый край не виден при открытии (прозрачность ' + ar.e[1].op + ')');
+        if (!ar.idleOp.idle || ar.idleOp.e[1].op > 0.02) bad(tag + ': световые края не погасли через 3 с без касаний');
+        if (!ar.wake) bad(tag + ': касание рисунка не вернуло свет краёв');
+        if (!ar.idle1) bad(tag + ': перед нажатием края не погасли');
+        if (!ar.waveOn || !(ar.waveOp > 0.15)) bad(tag + ': нажатие в погасшей зоне — нет волны (класс ' + ar.waveOn + ', прозрачность ' + ar.waveOp + ')');
+        if (ar.tapFrame !== 1) bad(tag + ': нажатие у правого края не перелистнуло кадр (кадр ' + ar.tapFrame + ')');
+        if (!ar.waveOff) bad(tag + ': волна не закончилась за 1 с');
+        if (ar.backFrame !== 0) bad(tag + ': нажатие у левого края не вернуло кадр 0 (кадр ' + ar.backFrame + ')');
         if (ar.frame !== 1) bad(tag + ': свайп влево не перелистнул кадр (кадр ' + ar.frame + ')');
-        if (!ar.idle2) bad(tag + ': после свайпа стрелки не погасли снова');
+        if (!ar.idle2) bad(tag + ': после свайпа свет краёв не погас снова');
         await page.evaluate(() => window.__e2.go(0)); for (let k = 0; k < 30; k++) { await page.evaluate(() => window.__e2.advance(100)); if (await page.evaluate(() => window.__e2.state().frame === 0)) break; }
         await page.evaluate(() => window.__e2.advance(1500));
         // кадр-интерьер: кнопки погоды неактивны
@@ -331,6 +369,37 @@ try {
     }
     res.frames = k; res.fps = FPS;
     if (page.__errs.length) bad('ошибки JS (ролик): ' + page.__errs.slice(0, 3).join('; '));
+    await page.close();
+  } else if (MODE === 'edges') {
+    // ролик нажатия у края (e2.0.70): касание рисунка — свет краёв, пауза, нажатие у правого края — волна и следующий кадр → OUT/edges/f0000.png… (mp4 собирает stanok.py)
+    const DT = 1000 / FPS, fdir = path.join(out, 'edges'); fs.mkdirSync(fdir, { recursive: true });
+    for (const f of fs.readdirSync(fdir)) if (/^f\d+\.png$/.test(f)) fs.renameSync(path.join(fdir, f), path.join(fdir, 'old-' + f));
+    const page = await load({ width: 390, height: 844 }, opt.lang || 'ru');
+    await page.evaluate(() => {
+      const st = document.createElement('style');
+      st.textContent = '.tapdot{position:fixed;z-index:99;width:46px;height:46px;margin:-23px;border-radius:50%;pointer-events:none;background:radial-gradient(circle,rgba(255,255,255,.75) 0,rgba(255,255,255,.45) 45%,rgba(255,255,255,0) 70%)}';
+      document.head.appendChild(st);
+      window.__an = new Map();
+      window.__tick = (T) => { for (const a of document.getAnimations()) { if (!window.__an.has(a)) { window.__an.set(a, T); a.pause(); } try { a.currentTime = Math.max(0, T - window.__an.get(a)); } catch (e) { /* снята */ } } };
+      window.__tapXY = (x, y) => { const sg = document.getElementById('stage'), d = document.createElement('div'); d.className = 'tapdot'; d.style.left = x + 'px'; d.style.top = y + 'px'; document.body.appendChild(d);
+        d.animate([{ opacity: 0, transform: 'scale(.6)' }, { opacity: 1, transform: 'scale(1)', offset: 0.25 }, { opacity: 0, transform: 'scale(1.15)' }], { duration: 650, easing: 'ease-out', fill: 'forwards' });
+        for (const t of ['pointerdown', 'pointerup']) sg.dispatchEvent(new PointerEvent(t, { bubbles: true, pointerType: 'touch', isPrimary: true, pointerId: 5, clientX: x, clientY: y })); };
+    });
+    const steps = [[300, 250, 520], [4300, 366, 400]];   // [мс, x, y]: касание рисунка (в середине) → через 4 с (края погасли) нажатие у правого края
+    let k = 0, si = 0;
+    for (let T = 0; T <= 5400.1; T += DT, k++) {
+      const t = Math.round(T), fire = [];
+      while (si < steps.length && t >= steps[si][0]) fire.push(steps[si++]);
+      await page.evaluate((args) => { const [t, dt, fire] = args;
+        if (t > 0) window.__e2.advance(dt); else window.__e2.redraw();
+        fire.forEach((q) => window.__tapXY(q[1], q[2]));
+        void document.body.offsetWidth; window.__tick(t); window.__e2.redraw(); }, [t, DT, fire]);
+      await page.screenshot({ path: path.join(fdir, 'f' + String(k).padStart(4, '0') + '.png') });
+    }
+    res.frames = k; res.fps = FPS;
+    res.frame = await page.evaluate(() => window.__e2.state().frame);
+    if (res.frame !== 1) bad('ролик: нажатие у края не перелистнуло кадр (кадр ' + res.frame + ')');
+    if (page.__errs.length) bad('ошибки JS (ролик краёв): ' + page.__errs.slice(0, 3).join('; '));
     await page.close();
   } else if (MODE === 'sheet') {
     // покадровый лист: открытие (0–600 мс от касания) и закрытие (0–480 мс), каждые 2 кадра при 60 к/с (33 мс)

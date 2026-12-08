@@ -1,7 +1,7 @@
-/* chka.am — движок e2 e2.0.69. СОБРАННЫЙ ФАЙЛ: не править. Исходники — e2/src/, сборка — tools/build_engine.py. */
+/* chka.am — движок e2 e2.0.74. СОБРАННЫЙ ФАЙЛ: не править. Исходники — e2/src/, сборка — tools/build_engine.py. */
 (function () {
 'use strict';
-var E2 = { version: 'e2.0.69', fx: [], effect: function (e) { E2.fx.push(e); return e; } };
+var E2 = { version: 'e2.0.74', fx: [], effect: function (e) { E2.fx.push(e); return e; } };
 window.E2 = E2;
 
 // ===== core/util.js =====
@@ -658,7 +658,7 @@ E2.Stage = (function () {
 })();
 
 // ===== core/ui.js =====
-// core/ui.js — интерфейс страницы: кнопка-значок «Меню» справа внизу, тонкие стрелки кадров по бокам, МЕНЮ «Камера» (e2.0.66; v2 — e2.0.67),
+// core/ui.js — интерфейс страницы: кнопка-значок «Меню» справа внизу, световые края по бокам вместо стрелок, МЕНЮ «Камера» (e2.0.66; v2 — e2.0.67),
 // ПЛАШКА с названием и подписью кадра и доступ для проверок window.__e2. Точки, надписи и открытка — эффекты fx/hotspots.js, fx/inscriptions.js, fx/postcard.js.
 // В меню: время суток, погода, кадры («Ожить», «Оригинал», «Оставить надпись»), вид (наклон, во весь экран, открытка, язык, размер текста),
 // «О здании» (значок «i»: текст, история, на главную). Шоу — пункт меню: нажал → меню уходит → показ.
@@ -1135,7 +1135,6 @@ E2.UI = {
         E2.Clock.after(260, function () { showWait = false; show.start(E2.Stage.frame()); });   // дать шторке красиво уйти (закрытие 180 мс), потом — показ
       });
     });
-    each('[data-go]', function (b) { b.addEventListener('click', function () { E2.Stage.go(E2.Stage.frame() + (+b.getAttribute('data-go'))); }); });
     // «Оригинал» (e2.0.29, fx/original.js): пункт меню — как «Ожить»: шторка меню уходит, потом по рисунку идёт линия и проявляется фото. Пункт есть, если хоть у одного
     // кадра есть фото; на кадре без фото — неактивен
     var orig = E2.Orig && E2.Orig.any() ? E2.Orig : null, origWait = false;
@@ -1190,7 +1189,8 @@ E2.UI = {
       var st = html.getAttribute('data-e2'), ready = st === 'first' || st === 'all', fr = E2.Stage.frame(), fading = E2.Stage.fading();
       var wl = window.__wl && document.querySelector('.wl');   // e2.0.30: пока виден экран загрузки — плашка кадра ждёт (её 2,4 с начинаются после него)
       if (wl && !wl.hidden && !wl.classList.contains('out')) ready = false;
-      if (ready && !arrWoke) { arrWoke = true; arrowsWake(); }   // стрелки видны 3 с после того, как зритель впервые увидел сцену
+      if (ready && !arrWoke) { arrWoke = true; edgesWake(); }   // световые края видны 3 с после того, как зритель впервые увидел сцену
+      if (ready) edgesSync(fr);
       if (ready && !fading) {
         if (fr !== plateFr) {
           plateFr = fr; tag.textContent = tagText(fr);
@@ -1252,23 +1252,40 @@ E2.UI = {
       E2.Clock.after(1000, function () { if (k === tipT) tipEl.classList.remove('on'); });
     }
     panel.addEventListener('pointerdown', function (e) { var b = e.target.closest && e.target.closest('[data-tip]'); if (b && panel.contains(b)) tipShow(b); });
-    // ---------- стрелки кадров по бокам: видны после касания, гаснут через 3 с без касаний (остаются нажимаемыми); свайп по рисунку листает кадры ----------
-    var arrT = 0;
-    function arrowsWake() {
-      var k = ++arrT; body.classList.remove('arrows-idle');
-      E2.Clock.after(3000, function () { if (k === arrT) body.classList.add('arrows-idle'); });
+    // ---------- световые края вместо стрелок (e2.0.70): виден после касания, гаснет через 3 с без касаний (зона нажатия остаётся); нажатие у края — волна света и соседний кадр; свайп по рисунку листает кадры ----------
+    var arrT = 0, edgeL = document.querySelector('.edge-l'), edgeR = document.querySelector('.edge-r'), edgeBusy = false;
+    function edgesWake() {
+      var k = ++arrT; body.classList.remove('edges-idle');
+      E2.Clock.after(3000, function () { if (k === arrT) body.classList.add('edges-idle'); });
     }
-    each('.side-arrow', function (b) { b.addEventListener('pointerdown', arrowsWake); });
+    function edgesSync(fr) {   // у первого / последнего кадра с этой стороны света нет (и нажатия нет)
+      var n = E2.Frames.count();
+      body.classList.toggle('edge-l-off', fr <= 0); body.classList.toggle('edge-r-off', fr >= n - 1);
+    }
+    function edgeTap(x, y) {   // касание у края: точка внутри светящейся зоны (она не покрывает кнопки меню) → волна от края и через ~220 мс соседний кадр
+      if (edgeBusy) return false;
+      var d = 0, el = null;
+      [[edgeL, -1], [edgeR, 1]].forEach(function (q) {
+        var e = q[0]; if (!e || d || body.classList.contains(q[1] < 0 ? 'edge-l-off' : 'edge-r-off') || getComputedStyle(e).display === 'none') return;
+        var r = e.getBoundingClientRect(); if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) { d = q[1]; el = e; }
+      });
+      if (!d) return false;
+      edgeBusy = true; el.classList.remove('wave'); void el.offsetWidth; el.classList.add('wave');
+      E2.Clock.after(220, function () { E2.Stage.go(E2.Stage.frame() + d); });
+      E2.Clock.after(400, function () { el.classList.remove('wave'); edgeBusy = false; });
+      return true;
+    }
     var stageEl = $('stage'), sw = null;
     function swipeOff() { return panelOn() || body.classList.contains('orig-on') || body.classList.contains('card-open') || body.classList.contains('hs-reading') || !!(show0 && show0.run); }
     stageEl.addEventListener('pointerdown', function (e) {
-      arrowsWake();
+      edgesWake();
       sw = e.isPrimary && !swipeOff() ? { x: e.clientX, y: e.clientY, t: e.timeStamp, id: e.pointerId } : null;
     }, { passive: true });
-    stageEl.addEventListener('pointerup', function (e) {   // быстрый взмах вбок (≥ 50 px, ≤ 600 мс, ≥ 0,25 px/мс, вбок больше, чем вверх-вниз) — кадр; медленная протяжка — наклон, как было
+    stageEl.addEventListener('pointerup', function (e) {   // быстрый взмах вбок (≥ 50 px, ≤ 600 мс, ≥ 0,25 px/мс, вбок больше, чем вверх-вниз) — кадр; медленная протяжка — наклон, как было; короткое касание у края — «луч»
       var s = sw; sw = null; if (!s || e.pointerId !== s.id || swipeOff()) return;
       var dx = e.clientX - s.x, dy = e.clientY - s.y, dt = Math.max(1, e.timeStamp - s.t);
       if (Math.abs(dx) >= 50 && Math.abs(dy) < Math.abs(dx) * 0.6 && dt <= 600 && Math.abs(dx) / dt >= 0.25) E2.Stage.go(E2.Stage.frame() + (dx < 0 ? 1 : -1));
+      else if (Math.abs(dx) < 14 && Math.abs(dy) < 14 && dt < 600 && !(e.target.closest && e.target.closest('button, a, [role=button], .hs-dot'))) edgeTap(e.clientX, e.clientY);
     }, { passive: true });
     stageEl.addEventListener('pointercancel', function () { sw = null; }, { passive: true });
     // ---------- «О здании»: свёрнут при каждом открытии меню, раскрывается кнопкой (высота — grid-строкой 0fr → 1fr, page.html) ----------

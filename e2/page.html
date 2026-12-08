@@ -52,17 +52,24 @@
   body.orig-on #menuBtn .pb-ic.ic-menu { display: none; } body.orig-on:not(.show-on) #menuBtn .pb-ic.ic-x { display: block; }   /* открыт «Оригинал»: кнопка = «Закрыть» */
   #menuBtn .pb-txt { display: none; }   /* слово кнопки (Меню / Закрыть / Стоп) — только для aria и проверок (G20), на экране — значок */
   @keyframes mfIcIn { from { opacity: 0; transform: rotate(-90deg) scale(0.6); } to { opacity: 1; transform: none; } }
-  /* --- стрелки кадров: тонкие, по бокам на середине высоты; гаснут через 3 с без касаний (body.arrows-idle), но остаются нажимаемыми --- */
-  #bar .side-arrow { pointer-events: auto; }   /* стрелки живут в #bar (их видят G7 и G20), но стоят по бокам экрана: position: fixed от окна */
-  .side-arrow { position: fixed; z-index: 5; top: 50%; display: grid; place-items: center; width: 44px; height: 72px; margin: -36px 0 0; padding: 0; border: 0; background: none; color: rgb(var(--bk));
-    cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; filter: drop-shadow(0 1px 1.5px rgba(20, 14, 6, 0.55)) drop-shadow(0 0 6px rgba(20, 14, 6, 0.25));
-    opacity: 0.92; transition: opacity 600ms cubic-bezier(0.45, 0, 0.25, 1), transform 260ms var(--mf-kick); }
-  .side-arrow .ic { width: 30px; height: 30px; --ic-w: 1.4; }
-  .side-arrow:not(.nav-next) { left: calc(var(--e2-sx) + 2px); } .side-arrow.nav-next { right: calc(var(--e2-sx) + 2px); }
-  .side-arrow:active { transform: scale(0.88); }
-  body.arrows-idle .side-arrow { opacity: 0; transition-duration: 900ms; }
-  body.panel-open .side-arrow, body.orig-on .side-arrow, body.show-on .side-arrow, body.card-open .side-arrow, body.hs-reading .side-arrow { opacity: 0; pointer-events: none; transition-duration: 200ms; }
-  html[data-ui="0"] .side-arrow, body.immersive .side-arrow { display: none; }
+  /* --- световые края (e2.0.70, вместо стрелок; Нарек 08.12): у левого и правого края рисунка мягкий тёплый свет без значков (~17 % ширины сцены); виден после касания,
+         гаснет через 3 с без касаний (body.edges-idle), но зона нажатия остаётся; у первого / последнего кадра с этой стороны света нет (body.edge-l-off / edge-r-off).
+         Нажатие — «луч»: от края по рисунку идёт волна света (380 мс), на ~220 мс кадр меняется. Нажатие ловит сцена (core/ui.js edgeTap), сами края pointer-events: none --- */
+  .edge { position: fixed; z-index: 5; top: 0; bottom: calc(env(safe-area-inset-bottom, 0px) + 78px); width: calc(var(--e2-sw) * 0.17); pointer-events: none; }
+  .edge-l { left: var(--e2-sx); } .edge-r { right: var(--e2-sx); }
+  .edge i { position: absolute; top: 0; bottom: 0; display: block; }
+  .edge .eg { left: 0; right: 0; opacity: 1; transition: opacity 600ms cubic-bezier(0.45, 0, 0.25, 1); }
+  .edge-l .eg { background: linear-gradient(to right, rgba(255, 196, 112, 0.58), rgba(255, 204, 128, 0.24) 40%, rgba(255, 210, 140, 0)); }
+  .edge-r .eg { background: linear-gradient(to left, rgba(255, 196, 112, 0.58), rgba(255, 204, 128, 0.24) 40%, rgba(255, 210, 140, 0)); }
+  body.edges-idle .edge .eg { opacity: 0; transition-duration: 900ms; }
+  .edge .ew { width: calc(var(--e2-sw) * 0.3); opacity: 0; }
+  .edge-l .ew { left: 0; background: linear-gradient(to right, rgba(255, 214, 140, 0), rgba(255, 214, 140, 0.5) 58%, rgba(255, 214, 140, 0)); }
+  .edge-r .ew { right: 0; background: linear-gradient(to left, rgba(255, 214, 140, 0), rgba(255, 214, 140, 0.5) 58%, rgba(255, 214, 140, 0)); }
+  .edge-l.wave .ew { animation: edgeWaveL 380ms cubic-bezier(0.3, 0.1, 0.3, 1) both; } .edge-r.wave .ew { animation: edgeWaveR 380ms cubic-bezier(0.3, 0.1, 0.3, 1) both; }
+  @keyframes edgeWaveL { from { transform: translateX(-12%); opacity: 0; } 30% { opacity: 1; } to { transform: translateX(calc(var(--e2-sw) * 0.82)); opacity: 0; } }
+  @keyframes edgeWaveR { from { transform: translateX(12%); opacity: 0; } 30% { opacity: 1; } to { transform: translateX(calc(var(--e2-sw) * -0.82)); opacity: 0; } }
+  body.edge-l-off .edge-l, body.edge-r-off .edge-r { display: none; }
+  body.panel-open .edge, body.orig-on .edge, body.show-on .edge, body.card-open .edge, body.hs-reading .edge, body.immersive .edge, html[data-ui="0"] .edge { display: none; }
   /* --- фон: чуть темнеет и отступает --- */
   #panelScrim { position: fixed; inset: 0; z-index: 10; background: rgba(20, 14, 6, 0.22); opacity: 0; pointer-events: none; transition: opacity var(--mf-out) var(--mf-back); }
   body.panel-open #panelScrim { opacity: 1; pointer-events: auto; transition: opacity 300ms cubic-bezier(0, 0, 0.2, 1); }
@@ -165,7 +172,7 @@
   body.panel-warm:not(.panel-open) #menuSkin { visibility: visible; opacity: 0.01; clip-path: inset(var(--mf-over) 8px calc(var(--mf-bar) + var(--mf-lift)) var(--mf-over) round var(--mf-r)); transition: none; }
   body.panel-warm:not(.panel-open) #menuShade { opacity: 0.01; transform: none; transition: none; }
   body.panel-warm:not(.panel-open) #panel { opacity: 0.01; pointer-events: none; transition: none; }
-  html.no-anim :is(#panel, #panelScrim, #menuSkin, #menuShade, #menuWrap, #stage, #gl, #plate, #plateTag, .mf-row, .seg-ind, .m-about-body, .m-about-in, .side-arrow, #menuBtn, #menuBtn .ic, #mfTip) { transition: none !important; animation: none !important; }
+  html.no-anim :is(#panel, #panelScrim, #menuSkin, #menuShade, #menuWrap, #stage, #gl, #plate, #plateTag, .mf-row, .seg-ind, .m-about-body, .m-about-in, .edge i, #menuBtn, #menuBtn .ic, #mfTip) { transition: none !important; animation: none !important; }
   html[data-ui="0"] #menuWrap { display: none; }
   html[data-textsize="normal"] { --fs-body: 15px; --fs-small: 13px; --fs-card: 17px; }
   @keyframes chipIn { 0% { opacity: 0; transform: translateY(8px) scale(0.86); } 70% { opacity: 1; transform: scale(1.04); } 100% { transform: none; } }
@@ -258,13 +265,9 @@
   :root #panel[data-sc="top"] .panel-scroll { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 40px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 40px), transparent); }
   :root #panel[data-sc="mid"] .panel-scroll { -webkit-mask-image: linear-gradient(to bottom, transparent, #000 26px, #000 calc(100% - 40px), transparent); mask-image: linear-gradient(to bottom, transparent, #000 26px, #000 calc(100% - 40px), transparent); }
   :root #panel[data-sc="end"] .panel-scroll { -webkit-mask-image: linear-gradient(to bottom, transparent, #000 26px); mask-image: linear-gradient(to bottom, transparent, #000 26px); }
-  /* кнопка «Меню», стрелки, подпись — то же стекло */
+  /* кнопка «Меню», подпись — то же стекло */
   :root #bar #menuBtn { --bk: 250, 246, 238; color: #221d18; background: rgba(var(--bk), 0.5); -webkit-backdrop-filter: blur(14px) saturate(1.4); backdrop-filter: blur(14px) saturate(1.4);
     box-shadow: 0 6px 18px -8px rgba(20, 14, 6, 0.45), inset 0 0 0 0.75px rgba(255, 255, 255, 0.55), 0 0 0 0.5px rgba(40, 28, 14, 0.14); }
-  :root .side-arrow { color: #221d18; filter: none; }
-  :root .side-arrow::before { content: ''; position: absolute; left: 3px; top: 17px; width: 38px; height: 38px; border-radius: 50%; background: rgba(255, 252, 246, 0.42);
-    -webkit-backdrop-filter: blur(10px) saturate(1.4); backdrop-filter: blur(10px) saturate(1.4); box-shadow: 0 4px 12px -6px rgba(20, 14, 6, 0.4), inset 0 0 0 0.75px rgba(255, 255, 255, 0.55), 0 0 0 0.5px rgba(40, 28, 14, 0.14); }
-  :root .side-arrow .ic { position: relative; width: 22px; height: 22px; --ic-w: 1.5; }
   :root #mfTip { font-weight: 400; letter-spacing: 0.02em; background: rgba(255, 252, 246, 0.72); color: #221d18; -webkit-backdrop-filter: blur(12px) saturate(1.4); backdrop-filter: blur(12px) saturate(1.4);
     border-radius: 12px; box-shadow: 0 8px 20px -10px rgba(20, 14, 6, 0.45), inset 0 0 0 0.75px rgba(255, 255, 255, 0.6); }
   html.no-anim #panel .mf-h { transition: none !important; animation: none !important; }
@@ -339,7 +342,7 @@
   #orig .og-plate a { justify-self: center; min-height: 30px; display: inline-flex; align-items: center; padding: 0 6px; font: 600 13px/1 var(--font); color: #8a2c33; text-underline-offset: 3px; }
   #orig .og-plate a[hidden] { display: none; }
   body.orig-on #bar { z-index: 12; }
-  body.orig-on #bar .arrow-btn, body.orig-on #hotspots { opacity: 0; pointer-events: none; transition: opacity 200ms; }
+  body.orig-on #hotspots { opacity: 0; pointer-events: none; transition: opacity 200ms; }
   body.orig-on .pb-ic.ic-menu { display: none; } body.orig-on:not(.show-on) .pb-ic.ic-x { display: block; }
   @media (prefers-reduced-motion: reduce) { #orig .og-img { transition-duration: 1ms; } #orig .og-plate { transition-duration: 1ms; } }
   /* Шрифт открытки и карточек — Noto Serif (OFL, fonts/LICENSE.txt), как у e1.62; файлы рядом с движком e/<версия>/fonts/ */
@@ -417,9 +420,8 @@
 </head>
 <body>
 <div id="stage"></div>
+<div class="edge edge-l" aria-hidden="true"><i class="eg"></i><i class="ew"></i></div><div class="edge edge-r" aria-hidden="true"><i class="eg"></i><i class="ew"></i></div>
 <div id="bar">
-  <button type="button" class="arrow-btn side-arrow nav-btn" data-go="-1" aria-label="prev"><i data-ic="chev-l"></i></button>
-  <button type="button" class="arrow-btn side-arrow nav-btn nav-next" data-go="1" aria-label="next"><i data-ic="chev-r"></i></button>
   <button type="button" id="menuBtn" aria-label="menu" aria-expanded="false" aria-controls="panel"><i data-ic="menu" class="pb-ic ic-menu"></i><i data-ic="x" class="pb-ic ic-x"></i><i data-ic="stop" class="pb-ic ic-stop"></i><span class="pb-txt"></span></button>
 </div>
 <div id="panelScrim"></div>
