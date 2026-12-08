@@ -658,6 +658,66 @@ try {
     await page.setContent(h, { waitUntil: 'load' });
     await page.screenshot({ path: path.join(out, 'open-sheet.jpg'), type: 'jpeg', quality: 84, fullPage: true });
     await page.close();
+  } else if (MODE === 'cards') {
+    // открытки P1–P4 (e2.0.82, ?card=P1..P4): лицо так, как сохранится (__card.front → тот же make, что у «Сохранить»), ru/hy, кадры --cframes (0,2,4);
+    // на последнем кадре — самая длинная подпись (LONG). Проверки по журналу строк (plog): каждая строка внутри своего поля и кадра 1080×1920 (поле ≥ 24 px
+    // от края), строки не налезают друг на друга, есть название, девиз «Չկա, բայց կա», chka.am, дата и место; у P4 на кадре с фото — фото на месте.
+    // → OUT/cards/<P>-<язык>-f<кадр>.jpg, OUT/compare.jpg (4 варианта в ряд), OUT/menu-cards.json
+    const VARS = (opt.vars || 'P1,P2,P3,P4').split(','), LANGS = (opt.langs || 'ru,hy').split(','), FR = (opt.cframes || '0,2,4').split(',').map(Number);
+    const LONG = { ru: ['Церковь Святого Погоса и Петроса в центре старого Еревана', 'V–VI вв. – 1930–1931 · снесена по генплану'], hy: ['Սուրբ Պողոս-Պետրոս եկեղեցի՝ հին Երևանի սրտում', 'V–VI դդ. – 1930–1931 թթ․ ավերվել է'], en: ['Saints Poghos and Petros church in the heart of old Yerevan', 'Fifth–sixth century – 1930–1931 · demolished'] };
+    const cdir = path.join(out, 'cards'); fs.mkdirSync(cdir, { recursive: true });
+    const W = 1080, H = 1920, M = 24, cells = {};
+    for (const V of VARS) for (const L of LANGS) {
+      const page = await load({ width: 390, height: 844 }, L, '&card=' + V);
+      await page.evaluate(() => window.__card.bldLoad());
+      for (let n = 0; n < 200; n++) { const ok = await page.evaluate(() => window.__card.lib() === 'ok' && window.__card.fontsReady() && window.__card.photosReady()); if (ok) break; await page.evaluate(() => window.__e2.advance(100)); await sleep(150); }
+      const v = await page.evaluate(() => window.__card.variant());
+      if (v !== V) bad(V + '-' + L + ': ?card=' + V + ' не включил вариант (' + v + ')');
+      for (const [k, f] of FR.entries()) {
+        await page.evaluate((f) => { window.__e2.go(f); window.__e2.advance(2600); window.__e2.redraw(); }, f); await settle(page, 6000);
+        await page.evaluate(() => window.__card.bldLoad());
+        const long = k === FR.length - 1;
+        const r = await page.evaluate((arg) => { const [long, LONG] = arg, l = window.E2.lang(), mk = (v) => { const o = {}; o[l] = v; return o; };
+          return long ? window.__card.front(0.9, mk(LONG[l][0]), mk(LONG[l][1])) : window.__card.front(0.9); }, [long, LONG]);
+        const tag = V + '-' + L + '-f' + f + (long ? '-long' : '');
+        if (!r) { bad(tag + ': открытка не собралась'); continue; }
+        const file = path.join(cdir, tag + '.jpg'); fs.writeFileSync(file, Buffer.from(r.url.split(',')[1], 'base64'));
+        const T = r.log.texts, all = T.map((q) => q.t).join(' | ');
+        for (const q of T) {
+          const b = q.box;
+          if (q.x0 < b[0] - 0.5 || q.x1 > b[2] + 0.5 || q.y0 < b[1] - 0.5 || q.y1 > b[3] + 0.5) bad(tag + ': строка вне своего поля: «' + q.t + '» ' + JSON.stringify([q.x0, q.y0, q.x1, q.y1]) + ' поле ' + JSON.stringify(b));
+          if (q.x0 < M || q.x1 > W - M || q.y0 < M || q.y1 > H - M) bad(tag + ': строка у края открытки: «' + q.t + '»');
+        }
+        for (let a = 0; a < T.length; a++) for (let b = a + 1; b < T.length; b++) { const p = T[a], q = T[b];
+          if (Math.min(p.x1, q.x1) - Math.max(p.x0, q.x0) > 2 && Math.min(p.y1, q.y1) - Math.max(p.y0, q.y0) > 2) bad(tag + ': строки налезают: «' + p.t + '» и «' + q.t + '»'); }
+        const P0 = await page.evaluate(() => window.E2_BUILDING.postcard), nm = long ? LONG[L][0] : (P0.name[L] || P0.name.en);
+        const words = nm.split(/\s+/);
+        if (!words.every((w) => all.includes(w))) bad(tag + ': название не целиком: ' + nm);
+        for (const need of ['Չկա, բայց կա', 'chka.am', String(new Date().getFullYear()), L === 'hy' ? 'Երևան' : 'Ереван']) if (!all.includes(need)) bad(tag + ': нет «' + need + '»');
+        if (V === 'P4' && r.log.hasPhoto && !r.log.photo) bad(tag + ': у кадра есть архивное фото, а на открытке его нет');
+        const px = T.map((q) => +(q.y1 - q.y0).toFixed(0));
+        cells[tag] = { file: path.relative(out, file), V, L, f, long, n: T.length, place: r.log.place || null, cover: r.log.cover, photo: !!r.log.photo, minTextH: Math.min(...px) };
+      }
+      if (page.__errs.length) bad(V + '-' + L + ': ошибки JS: ' + page.__errs.slice(0, 3).join('; '));
+      await page.close();
+    }
+    res.m.cards = cells;
+    // compare.jpg: 4 варианта в ряд (столбцы), строки — язык × кадр
+    const NAMES = { P1: 'P1 «Табличка»', P2: 'P2 «Паспарту»', P3: 'P3 «Луч»', P4: 'P4 «До и после»' };
+    const rows = []; for (const L of LANGS) for (const [k, f] of FR.entries()) rows.push([L, f, k === FR.length - 1]);
+    const img = (t) => fs.existsSync(path.join(cdir, t + '.jpg')) ? 'data:image/jpeg;base64,' + fs.readFileSync(path.join(cdir, t + '.jpg')).toString('base64') : '';   // с диска: варианты можно снимать по одному (--vars P3)
+    const VARS_ALL = (opt.board || opt.vars || 'P1,P2,P3,P4').split(',');
+    let h = '<!doctype html><meta charset="utf-8"><style>body{margin:0;background:#efe6d3;font:15px/1.3 Georgia,serif;color:#2b2620}.g{display:grid;grid-template-columns:120px repeat(' + VARS_ALL.length + ',300px);gap:14px;padding:18px;align-items:start}' +
+      '.t{grid-column:1/-1;font-size:22px;font-weight:700}.h{font-weight:700;text-align:center;font-size:17px}.r{font-weight:700;align-self:center}img{width:300px;display:block;border-radius:10px;box-shadow:0 3px 10px rgba(0,0,0,.2)}</style>' +
+      '<div class="g"><div class="t">Открытки P1–P4 (?card=P1..P4) — лицо, как сохранится, 1080×1920; последняя строка языка — самая длинная подпись</div><div></div>';
+    for (const V of VARS_ALL) h += '<div class="h">' + (NAMES[V] || V) + '</div>';
+    for (const [L, f, long] of rows) { h += '<div class="r">' + L + ' · кадр ' + f + (long ? '<br>длинная подпись' : '') + '</div>'; for (const V of VARS_ALL) { const s = img(V + '-' + L + '-f' + f + (long ? '-long' : '')); h += s ? '<img src="' + s + '">' : '<div></div>'; } }
+    h += '</div>';
+    const page = await browser.newPage();
+    await page.setViewport({ width: 120 + VARS_ALL.length * 314 + 50, height: 800, deviceScaleFactor: 1 });
+    await page.setContent(h, { waitUntil: 'load' });
+    await page.screenshot({ path: path.join(out, 'compare.jpg'), type: 'jpeg', quality: 86, fullPage: true });
+    await page.close();
   } else if (MODE === 'board') {
     const COLS = [['open', 'Меню открыто'], ['size', 'Размер текста'], ['about', 'О здании'], ['card', 'Окно открытки'], ['orig', 'Оригинал'], ['plate', 'Плашка кадра'], ['fs', 'Во весь экран']];
     const ROWS = [['390-ru', 'iPhone 390×844 · ru'], ['390-hy', 'iPhone 390×844 · hy'], ['375-ru', 'iPhone 375×667 · ru'], ['375-hy', 'iPhone 375×667 · hy']];
