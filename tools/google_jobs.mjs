@@ -10,6 +10,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { spawnSync } from 'node:child_process';
 import { chromium } from 'playwright-core';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -18,6 +19,7 @@ const LEDGER = path.join(ROOT, '_private/google-pool-ledger.json');
 const JOBS = path.join(ROOT, '_private/google-jobs.json');
 const ASYNC_DIR = path.join(ROOT, 'report/google-pool/async');
 const CDP = process.env.CDP || 'http://127.0.0.1:9222';
+if (!process.env.CDP) spawnSync('bash', [path.join(ROOT, 'tools/chrome_guard.sh')], { stdio: 'inherit' }); // сторож 9222 (08.12)
 
 const SERVICES = ['gemini', 'task', 'flow', 'notebook'];
 const EXPECT = { gemini: 2, task: 30, flow: 6, notebook: 2 }; // минут; картинка Gemini — 3
@@ -176,33 +178,65 @@ async function flowSubmit(page, job, text) {
   if (!created) throw new Error('Flow: нет кнопки «Новый проект» (окно согласия / первый вход?)');
   await page.waitForURL(/\/project\//, { timeout: 30000 });
   await page.waitForTimeout(2500);
-  const box = page.locator('textarea, [contenteditable="true"]').last();
-  await box.click(); await box.fill(text); await page.waitForTimeout(500);
-  const sent = await page.evaluate(() => {
-    const b = [...document.querySelectorAll('button')].find((e) => /arrow_forward|создать|generate|create/i.test((e.innerText || '') + (e.getAttribute('aria-label') || '')) && !e.disabled);
-    if (b) b.click(); return !!b;
-  });
-  if (!sent) await page.keyboard.press('Enter');
-  await page.waitForTimeout(3000);
+  for (let k = 0; k < 6; k++) { // панель агента: подождать, закрыть, выключить «Агент Flow» → обычный композер с «Триггер настроек»
+    await page.waitForTimeout(2000);
+    if (await page.getByRole('button', { name: 'Триггер настроек' }).count()) break;
+    const ag = page.getByRole('button', { name: 'Агент Flow' });
+    if (await ag.count() && (await ag.first().getAttribute('aria-pressed')) === 'true') { await ag.first().click(); continue; }
+    const cl = page.getByRole('button', { name: 'Закрыть', exact: true }); if (await cl.count()) await cl.first().click();
+  }
+  const chips = () => page.evaluate(() => document.querySelectorAll('button.empty-chip').length);
+  if (job.image) { // кадр-вход: первый = последний = вырезка (загрузка → «Добавить в запрос»)
+    const base = path.basename(job.image);
+    for (const slot of ['Первый', 'Последний']) {
+      await page.evaluate((n) => { const b = [...document.querySelectorAll('button.empty-chip')].find((e) => (e.innerText || '').trim() === n); if (!b) throw new Error('нет слота ' + n); b.click(); }, slot);
+      await page.getByText('Выберите кадр').first().waitFor({ timeout: 15000 });
+      if (slot === 'Первый') {
+        const [fc] = await Promise.all([page.waitForEvent('filechooser', { timeout: 15000 }), page.getByRole('button', { name: 'Загрузить' }).click({ force: true })]);
+        await fc.setFiles(path.resolve(job.image));
+      }
+      if (slot === 'Первый') await page.getByText(base).first().waitFor({ timeout: 40000 }); await page.waitForTimeout(1500); // файл загружен и виден в списке
+      await page.waitForTimeout(3000);
+      { const ab = page.getByRole('button', { name: 'Добавить в запрос' }); await ab.hover({ force: true }); await ab.click({ timeout: 15000 }); }
+      await page.getByText('Выберите кадр').first().waitFor({ state: 'hidden', timeout: 15000 }).catch(async (e) => { await page.screenshot({ path: 'report/veo-L/err-pick-' + job.id + '-' + slot + '.png' }); throw e; }); await page.waitForTimeout(1200);
+    }
+    if (await chips()) { await page.screenshot({ path: 'report/veo-L/err-slots-' + job.id + '.png' }); throw new Error('Flow: кадры не встали в слоты'); }
+  }
+  // модель: Veo 3.1 - Lite (Fast/Quality устарели 08.12); режим «Кадры», 16:9, 8 с, x1 — по умолчанию
+  await page.evaluate(async (model) => {
+    const w = (ms) => new Promise((r) => setTimeout(r, ms));
+    [...document.querySelectorAll('button')].find((b) => /Триггер настроек/.test(b.getAttribute('aria-label') || '') || /\d+p\s*·/.test(b.innerText)).click(); await w(900);
+    [...document.querySelectorAll('button')].find((b) => /семейство моделей/.test(b.getAttribute('aria-label') || '')).click(); await w(900);
+    const mi = [...document.querySelectorAll('[role=menuitem]')].find((m) => new RegExp(model).test(m.innerText)); if (!mi) throw new Error('нет модели ' + model); mi.click(); await w(900);
+  }, job.model || 'Veo 3.1 - Lite');
+  await page.keyboard.press('Escape'); await page.waitForTimeout(800);
+  const box = page.getByRole('textbox', { name: /что вы хотите создать|what do you want to create/i }).first();
+  await box.click({ force: true }); await box.fill(text); await page.waitForTimeout(1500);
+  const sent = await page.evaluate(() => { const b = [...document.querySelectorAll('button')].find((e) => /arrow_forward/.test(e.innerText) && !e.disabled); if (b) b.click(); return !!b; });
+  if (!sent) throw new Error('Flow: кнопка отправки неактивна');
+  await page.waitForTimeout(5000);
+  if (!(await chips())) throw new Error('Flow: композер не очистился — генерация не стартовала');
+  if (!/\d{1,3}\s?%/.test(await page.evaluate(() => document.body.innerText))) throw new Error('Flow: нет плитки с процентами — генерация не стартовала');
   job.url = page.url(); job.note = 'отправлено';
 }
 async function flowRead(page, job) {
   await page.goto(job.url, { waitUntil: 'domcontentloaded', timeout: 45000 });
   await page.waitForTimeout(5000);
-  const st = await page.evaluate(() => {
-    const vids = [...document.querySelectorAll('video')].map((v) => v.currentSrc || v.src || v.querySelector('source')?.src).filter(Boolean);
-    const busy = /\b\d{1,3}\s?%/.test(document.body.innerText) || !!document.querySelector('[role="progressbar"]');
-    return { vids, busy, text: document.body.innerText.slice(0, 2000) };
-  });
-  if (st.vids.length && !st.busy) {
-    const data = await page.evaluate(async (src) => {
-      const r = await fetch(src); const b = await r.blob();
-      return await new Promise((res) => { const f = new FileReader(); f.onload = () => res(f.result); f.readAsDataURL(b); });
-    }, st.vids[0]);
-    return { state: 'done', buffer: Buffer.from(data.split(',')[1], 'base64'), ext: 'mp4' };
-  }
-  if (!st.busy && LIMIT_RE.test(st.text)) return { state: 'limit', text: st.text.slice(0, 200) };
-  return { state: 'pending', why: st.busy ? 'ролик рендерится' : 'видео пока нет' };
+  const st = await page.evaluate(() => ({
+    busy: /(^|\s)\d{1,3}\s?%/m.test(document.body.innerText) || !!document.querySelector('[role="progressbar"]'),
+    tile: [...document.querySelectorAll('*')].some((e) => e.children.length === 0 && /^play_circle|^play_arrow|^play\b/.test((e.innerText || '').trim())),
+    text: document.body.innerText.slice(0, 2000) }));
+  if (st.busy) return { state: 'pending', why: 'ролик рендерится' };
+  if (!st.tile) return !st.busy && LIMIT_RE.test(st.text) ? { state: 'limit', text: st.text.slice(0, 200) } : { state: 'pending', why: 'видео пока нет' };
+  await page.evaluate(() => { const icon = [...document.querySelectorAll('*')].find((e) => e.children.length === 0 && /^play_circle|^play_arrow|^play\b/.test((e.innerText || '').trim())); (icon.closest('[class*=card],[role=button],a,div') || icon).click(); });
+  await page.waitForTimeout(7000); // страница редактирования плитки: там <video> с подписанной ссылкой
+  const src = await page.evaluate(() => { const v = [...document.querySelectorAll('video')].find((x) => (x.currentSrc || x.src) && x.duration > 1); return v ? (v.currentSrc || v.src) : null; });
+  if (!src) return { state: 'pending', why: 'плитка есть, <video> не открылся' };
+  const data = await page.evaluate(async (u) => {
+    const r = await fetch(u); const bl = await r.blob();
+    return await new Promise((res) => { const f = new FileReader(); f.onload = () => res(f.result); f.readAsDataURL(bl); });
+  }, src);
+  return { state: 'done', buffer: Buffer.from(data.split(',')[1], 'base64'), ext: 'mp4' };
 }
 
 const IMPL = {
@@ -248,12 +282,12 @@ async function submit(pos, o) {
   const expect = Number(o.expect) || (want === 'image' && service === 'gemini' ? 3 : EXPECT[service]);
   jobs.seq += 1;
   const id = 'j' + String(jobs.seq).padStart(3, '0');
-  const job = { id, service, account: p.num, authuser: p.authuser, want, request: rel(path.resolve(file)), expectMin: expect, submittedAt: iso(now()), readyAt: iso(now() + expect * 60e3), status: 'submitting', attempts: 0, out: o.out ? String(o.out) : null, notebook: notebook || null, url: null, note: '' };
+  const job = { id, service, account: p.num, authuser: p.authuser, want, request: rel(path.resolve(file)), expectMin: expect, submittedAt: iso(now()), readyAt: iso(now() + expect * 60e3), status: 'submitting', attempts: 0, out: o.out ? String(o.out) : null, notebook: notebook || null, image: o.image ? String(o.image) : null, model: o.model || null, url: null, note: '' };
   try {
     await withBrowser((page) => IMPL[service].submit(page, job, text));
     job.status = 'waiting';
   } catch (e) {
-    job.status = 'failed'; job.note = 'submit: ' + String(e.message).split('\n')[0].slice(0, 160); job.finishedAt = iso(now());
+    job.status = 'failed'; job.note = 'submit: ' + String(e.message).split('\n').slice(0, 4).join(' | ').slice(0, 400); job.finishedAt = iso(now());
     if (LIMIT_RE.test(e.message)) { job.status = 'limit'; markLimit(p.num, id); }
   }
   jobs.jobs.push(job); saveJobs(jobs);
