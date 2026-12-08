@@ -13,6 +13,9 @@
 // Скрин только в конце площадки: report/publish/<сегодня>/<площадка>-final.png (ошибка — <площадка>-error.png).
 // --dry-run на YouTube останавливается ДО выбора файла: Studio сохраняет черновик сразу после загрузки (не плодим дубли).
 // Пароли, входы, настройки аккаунтов — не трогаем; разлогинило — стоп с ошибкой.
+// Закреплённый комментарий со ссылкой на сайт (разрешение Нарека 08.12, шаблон один — tools/pin_comment.mjs): шаг --pin-comment включён по умолчанию
+//   (--no-pin-comment выключает; --slug <здание> — страница chka.am/<slug>, иначе chka.am). После --go ролик записывается в report/pin-comment/pending.md;
+//   когда ролик вышел: node tools/publish_social.mjs pin-pending [--dry-run]; по всем вышедшим: pin-backfill (подробности в шапке pin_comment.mjs).
 // Код выхода: 0 — всё сделано; 1 — хоть одна площадка упала; 2 — ошибка аргументов/подключения; 3 — дубль (площадка пропущена).
 
 import { createRequire } from 'module';
@@ -27,6 +30,7 @@ function loadPlaywright() {
   die('нет playwright-core ни в content/remotion/node_modules, ни в _private/mcp-browser/node_modules');
 }
 
+if (['pin-pending', 'pin-backfill'].includes(process.argv[2])) { await (await import('./pin_comment.mjs')).main(process.argv.slice(2)); process.exit(0); }
 function die(msg, code = 2) { console.error('ОШИБКА: ' + msg); process.exit(code); }
 function log(...a) { console.log(new Date().toTimeString().slice(0, 8), ...a); }
 
@@ -35,7 +39,7 @@ const argv = process.argv.slice(2);
 const opt = { platforms: 'tiktok,youtube,meta' };
 for (let i = 0; i < argv.length; i++) {
   const a = argv[i];
-  if (['--dry-run', '--go', '--now', '--keep-open'].includes(a)) opt[a.slice(2)] = true;
+  if (['--dry-run', '--go', '--now', '--keep-open', '--no-pin-comment'].includes(a)) opt[a.slice(2)] = true;
   else if (a.startsWith('--')) opt[a.slice(2)] = argv[++i];
   else die('непонятный аргумент ' + a);
 }
@@ -356,6 +360,7 @@ async function meta(page) {
 const RUN = { tiktok, youtube, meta };
 const { chromium } = loadPlaywright();
 let browser;
+(await import('child_process')).spawnSync('bash', [path.join(path.dirname(new URL(import.meta.url).pathname), 'chrome_guard.sh')], { stdio: 'inherit' }); // сторож 9222 (08.12)
 try { browser = await chromium.connectOverCDP('http://127.0.0.1:9222', { timeout: 15000 }); }
 catch { die('нет рабочего Chrome на 9222 (touch ~/chka-helper/inbox/agent-chrome и повторить)'); }
 const ctx = browser.contexts()[0];
@@ -377,6 +382,11 @@ for (const p of PLATFORMS) {
     keep = opt.go; // при --go вкладку оставить — довести руками и не потерять загрузку
   }
   if (!keep && !opt['keep-open']) await page.close({ runBeforeUnload: false }).catch(() => {});
+}
+if (opt.go && !opt['no-pin-comment']) { // шаг --pin-comment: комментарий ставит pin-pending, когда ролик вышел
+  const { queuePending } = await import('./pin_comment.mjs');
+  const when = opt.now ? new Date().toLocaleString('sv-SE').slice(0, 16) : opt.at;
+  for (const p of PLATFORMS) if (!results.find(r => r.startsWith(p + ': ОШИБКА') || r.startsWith(p + ': ПРОПУСК'))) queuePending(p, KEY, opt.slug || '-', when);
 }
 console.log('\nИТОГ ' + MODE);
 for (const r of results) console.log('- ' + r);

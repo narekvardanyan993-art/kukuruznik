@@ -1,0 +1,287 @@
+#!/usr/bin/env node
+// Закреплённый комментарий со ссылкой под роликами музея. Подключается из tools/publish_social.mjs:
+//   node tools/publish_social.mjs pin-pending  [--dry-run]            # ролики из report/pin-comment/pending.md, время выхода прошло
+//   node tools/publish_social.mjs pin-backfill [--dry-run] [--only tiktok,youtube,instagram,facebook] [--limit N]
+//                                                                    # все вышедшие ролики из report/pin-comment/videos.tsv, по убыванию просмотров
+// Разрешение Нарека 08.12 («конечно да», 20:04 и 20:14): ТОЛЬКО этот текст, без вариаций кроме страницы здания.
+// Ничего другого: ни ответов людям, ни лайков, ни удаления чужих комментариев, ни настроек, ни входов.
+// Дубль не пишем: проверка по done.md и по тексту комментариев на самой странице ролика.
+//
+// videos.tsv (табуляция, # — комментарий):  просмотры  площадка  ссылка-на-ролик  slug-здания|-  метка
+// pending.md (дописывает publish_social при --go и включённом --pin-comment):  площадка | ключ-подписи | slug|- | ГГГГ-ММ-ДД ЧЧ:ММ (Yerevan)
+// done.md — что уже закреплено; повторный прогон пропускает сделанное.
+// Код выхода: 0 — всё сделано/пропущено как дубль; 1 — часть упала; 2 — ошибка запуска/подключения.
+
+import { createRequire } from 'module';
+import fs from 'fs';
+import path from 'path';
+
+const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+const DIR = path.join(ROOT, 'report/pin-comment');
+const SHOTS = path.join(ROOT, 'report/pin');
+const DONE = path.join(DIR, 'done.md');
+const PENDING = path.join(DIR, 'pending.md');
+const VIDEOS = path.join(DIR, 'videos.tsv');
+const MARK = 'Ամբողջ պատմությունը և կենդանի նկարը';
+
+export const commentText = slug => `${MARK}՝ ${slug && slug !== '-' ? `chka.am/${slug}` : 'chka.am'} 🏛\nՉկա, բայց կա`;
+
+const die = (m, c = 2) => { console.error('ОШИБКА: ' + m); process.exit(c); };
+const log = (...a) => console.log(new Date().toTimeString().slice(0, 8), ...a);
+const norm = s => (s || '').replace(/\s+/g, ' ').trim();
+const now = () => new Date().toLocaleString('sv-SE').slice(0, 16);
+
+// ---------- учёт ----------
+function readLines(f) { return fs.existsSync(f) ? fs.readFileSync(f, 'utf8').split('\n') : []; }
+function doneSet() {
+  const s = new Set();
+  for (const l of readLines(DONE)) { const m = /^- (\S+) (\S+) \|.*\| (DONE|COMMENTED|DUP) \|/.exec(l); if (m) s.add(`${m[1]} ${m[2]}`); }
+  return s;
+}
+function markDone(platform, url, slug, status) {
+  fs.mkdirSync(DIR, { recursive: true });
+  if (!fs.existsSync(DONE)) fs.writeFileSync(DONE, '# Закреплённые комментарии (пишет tools/pin_comment.mjs)\n# DONE — написан и закреплён · COMMENTED — написан, закрепления на площадке нет · DUP — уже был\n');
+  fs.appendFileSync(DONE, `- ${platform} ${url} | ${slug} | ${status} | ${now()}\n`);
+}
+/** Вызывает publish_social после --go: запомнить ролик, чтобы pin-pending поставил комментарий после выхода. */
+export function queuePending(platform, key, slug, whenYerevan) {
+  fs.mkdirSync(DIR, { recursive: true });
+  for (const p of platform === 'meta' ? ['instagram', 'facebook'] : [platform]) fs.appendFileSync(PENDING, `${p} | ${key} | ${slug || '-'} | ${whenYerevan}\n`);
+}
+
+// ---------- браузер ----------
+function loadPlaywright() {
+  for (const base of ['content/remotion', '_private/mcp-browser']) {
+    try { return createRequire(path.join(ROOT, base, 'package.json'))('playwright-core'); } catch {}
+  }
+  die('нет playwright-core');
+}
+const body = page => page.evaluate(() => document.body.innerText);
+async function shot(page, platform, slug, tag) {
+  fs.mkdirSync(SHOTS, { recursive: true });
+  const f = path.join(SHOTS, `${platform}-${slug === '-' ? 'home' : slug}-${tag}.png`);
+  await page.screenshot({ path: f }).catch(() => {});
+  return path.relative(ROOT, f);
+}
+async function first(loc, what, timeout = 20000) {
+  try { await loc.first().waitFor({ state: 'visible', timeout }); return loc.first(); }
+  catch { throw new Error(`не нашёл «${what}»`); }
+}
+function loggedOut(page, re) { if (re.test(page.url())) throw new Error(`вход потерян (${page.url()}) — пароли не вводим`); }
+async function typeInto(page, box, text) {
+  await box.click();
+  const lines = text.split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    await page.keyboard.insertText(lines[i]);
+    if (i < lines.length - 1) await page.keyboard.press('Shift+Enter');
+  }
+  await page.waitForTimeout(500);
+}
+async function scrollLoad(page, times = 4) { for (let i = 0; i < times; i++) { await page.mouse.wheel(0, 900); await page.waitForTimeout(900); } }
+
+// Каждая площадка: (page, url, text, dry) → 'DONE' | 'COMMENTED' | 'DUP' | 'DRY'. Закрепление — где оно есть.
+const PLATFORM = {
+  async youtube(page, url, text, dry) {
+    const id = (url.match(/(?:shorts\/|v=|youtu\.be\/)([\w-]{11})/) || [])[1];
+    if (!id) throw new Error('не вижу id ролика в ссылке');
+    await page.goto(`https://www.youtube.com/watch?v=${id}`, { waitUntil: 'domcontentloaded' });
+    loggedOut(page, /accounts\.google\.com/);
+    await page.waitForSelector('ytd-comments', { state: 'attached', timeout: 30000 });
+    await scrollLoad(page, 3);
+    if ((await body(page)).includes(MARK)) return 'DUP';
+    if (dry) return 'DRY';
+    await (await first(page.locator('#simplebox-placeholder'), 'поле комментария', 30000)).click();
+    await typeInto(page, await first(page.locator('#contenteditable-root'), 'ввод комментария'), text);
+    await (await first(page.locator('#submit-button'), 'Комментировать')).click();
+    await page.waitForTimeout(3000);
+    const th = page.locator('ytd-comment-thread-renderer').filter({ hasText: MARK });
+    await first(th, 'наш комментарий в ленте', 20000);
+    await th.first().hover();
+    await (await first(th.first().locator('#action-menu button, ytd-menu-renderer button'), 'меню комментария')).click();
+    await (await first(page.getByRole('menuitem', { name: /Закрепить|Pin/ }), 'Закрепить')).click();
+    const dlg = page.locator('tp-yt-paper-dialog, yt-confirm-dialog-renderer').getByRole('button', { name: /^(Закрепить|Pin)$/ });
+    if (await dlg.first().isVisible({ timeout: 5000 }).catch(() => false)) await dlg.first().click();
+    await page.waitForTimeout(2000);
+    await first(page.locator('ytd-pinned-comment-badge-renderer'), 'отметка «Закреплено»', 15000);
+    return 'DONE';
+  },
+
+  async tiktok(page, url, text, dry) {
+    await page.goto(url, { waitUntil: 'domcontentloaded' });
+    loggedOut(page, /\/login/);
+    await page.waitForSelector('[data-e2e="comment-input"], [data-e2e="comment-level-1"]', { timeout: 40000 }).catch(() => { throw new Error('нет блока комментариев (вход/капча?)'); });
+    await scrollLoad(page, 2);
+    if ((await body(page)).includes(MARK)) return 'DUP';
+    if (dry) return 'DRY';
+    await typeInto(page, await first(page.locator('[data-e2e="comment-input"] [contenteditable="true"]'), 'поле комментария'), text);
+    await (await first(page.locator('[data-e2e="comment-post"]'), 'Опубликовать комментарий')).click();
+    await page.waitForTimeout(3000);
+    const c = page.locator('[data-e2e="comment-level-1"]').filter({ hasText: MARK });
+    await first(c, 'наш комментарий в ленте', 20000);
+    await c.first().hover();
+    await (await first(c.first().locator('[data-e2e="comment-more"], [data-e2e="more-menu-icon"]'), 'меню комментария')).click();
+    await (await first(page.getByText(/^(Закрепить|Pin( comment)?)$/), 'Закрепить')).click();
+    const ok = page.getByRole('button', { name: /^(Закрепить|Pin|Подтвердить|Confirm)$/ });
+    if (await ok.first().isVisible({ timeout: 3000 }).catch(() => false)) await ok.first().click();
+    await page.waitForTimeout(2000);
+    if (!/Закреплен|Pinned/i.test(await body(page))) throw new Error('отметки «Закреплён» нет — проверить по скрину');
+    return 'DONE';
+  },
+
+  async instagram(page, url, text, dry) {
+    await page.goto(url, { waitUntil: 'domcontentloaded' });
+    loggedOut(page, /accounts\/login/);
+    const field = page.locator('textarea[aria-label*="омментар" i], textarea[aria-label*="comment" i]');
+    await first(field, 'поле комментария', 30000);
+    await scrollLoad(page, 1);
+    if ((await body(page)).includes(MARK)) return 'DUP';
+    if (dry) return 'DRY';
+    await field.first().click();
+    await field.first().fill(text.replace(/\n/g, ' ')); // в Instagram перенос строки отправляет комментарий — одна строка
+    await (await first(page.getByRole('button', { name: /^(Опубликовать|Post)$/ }), 'Опубликовать')).click();
+    await page.waitForTimeout(3500);
+    const row = page.locator('ul li, div[role=button]').filter({ hasText: MARK });
+    await first(row, 'наш комментарий в ленте', 20000);
+    await row.first().hover();
+    const more = row.first().getByRole('button', { name: /Параметры комментария|Comment options|Ещё|More options/ });
+    if (!(await more.first().isVisible({ timeout: 4000 }).catch(() => false))) return 'COMMENTED';
+    await more.first().click();
+    const pin = page.getByRole('button', { name: /^(Закрепить( комментарий)?|Pin( comment)?)$/ });
+    if (!(await pin.first().isVisible({ timeout: 4000 }).catch(() => false))) return 'COMMENTED';
+    await pin.first().click();
+    const ok = page.getByRole('dialog').getByRole('button', { name: /^(Закрепить|Pin)$/ });
+    if (await ok.first().isVisible({ timeout: 3000 }).catch(() => false)) await ok.first().click();
+    await page.waitForTimeout(2000);
+    return /Закреплен|Pinned/i.test(await body(page)) ? 'DONE' : 'COMMENTED';
+  },
+
+  async facebook(page, url, text, dry) {
+    await page.goto(url, { waitUntil: 'domcontentloaded' });
+    loggedOut(page, /\/login/);
+    await page.waitForTimeout(4000);
+    const field = page.getByRole('textbox', { name: /Написать комментарий|Оставьте комментарий|Write a comment|Comment as|Комментарий от имени/ });
+    await first(field, 'поле комментария', 30000);
+    if ((await body(page)).includes(MARK)) return 'DUP';
+    if (dry) return 'DRY';
+    // автор комментария должен быть страница «Չկա Museum», не личный профиль
+    const who = (await field.first().getAttribute('aria-label')) || '';
+    if (/Narek|Нарек/i.test(who)) throw new Error('комментировал бы личный профиль — стоп: ' + who);
+    await typeInto(page, field.first(), text);
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(3500);
+    if (!(await body(page)).includes(MARK)) throw new Error('комментарий не появился');
+    return 'COMMENTED'; // закрепления у комментариев к Reels на Facebook нет
+  },
+};
+
+// ---------- поиск ссылки ролика по ключу подписи (для pin-pending) ----------
+async function resolveUrl(page, platform, key) {
+  const find = async (listUrl, linkSel, ready) => {
+    await page.goto(listUrl, { waitUntil: 'domcontentloaded' });
+    for (let i = 0; i < 12; i++) {
+      const href = await page.evaluate(([sel, k]) => {
+        for (const a of document.querySelectorAll(sel)) {
+          const row = a.closest('tr, ytcp-video-row, [data-e2e], li, div[role=row]') || a.parentElement;
+          if (row && row.innerText.includes(k)) return a.href;
+        }
+        return null;
+      }, [linkSel, key]);
+      if (href) return href;
+      await page.waitForTimeout(1500);
+    }
+    return null;
+  };
+  if (platform === 'tiktok') return find('https://www.tiktok.com/tiktokstudio/content', 'a[href*="/video/"]');
+  if (platform === 'youtube') {
+    await page.goto('https://studio.youtube.com/', { waitUntil: 'domcontentloaded' });
+    await page.waitForURL(/channel\/UC/, { timeout: 60000 }).catch(() => {});
+    const ch = (page.url().match(/channel\/(UC[\w-]+)/) || [])[1];
+    if (!ch) throw new Error('не открылся канал YouTube Studio');
+    const h = await find(`https://studio.youtube.com/channel/${ch}/videos/short`, 'a[href*="/video/"]');
+    const id = h && (h.match(/video\/([\w-]{11})/) || [])[1];
+    return id ? `https://www.youtube.com/shorts/${id}` : null;
+  }
+  return null; // Instagram/Facebook: ссылку на вышедший ролик берём из videos.tsv
+}
+
+// ---------- запуск ----------
+async function connect() {
+  (await import('child_process')).spawnSync('bash', [path.join(ROOT, 'tools/chrome_guard.sh')], { stdio: 'inherit' });
+  const { chromium } = loadPlaywright();
+  try { return await chromium.connectOverCDP('http://127.0.0.1:9222', { timeout: 15000 }); }
+  catch { die('нет рабочего Chrome на 9222 (touch ~/chka-helper/inbox/agent-chrome и повторить)'); }
+}
+async function runOne(ctx, platform, url, slug, dry) {
+  const page = await ctx.newPage();
+  await page.setViewportSize({ width: 1280, height: 900 }).catch(() => {});
+  try {
+    const r = await PLATFORM[platform](page, url, commentText(slug), dry);
+    const f = await shot(page, platform, slug, r.toLowerCase());
+    return { r, f };
+  } catch (e) {
+    const f = await shot(page, platform, slug, 'error');
+    return { r: 'ERR', msg: e.message.split('\n')[0], f };
+  } finally { await page.close({ runBeforeUnload: false }).catch(() => {}); }
+}
+function report(rows, dry) {
+  console.log('\nИТОГ ' + (dry ? 'DRY-RUN' : 'GO'));
+  for (const x of rows) console.log(`- ${x.platform} ${x.url} → ${x.r}${x.msg ? ' · ' + x.msg : ''}${x.f ? ' · ' + x.f : ''}`);
+  process.exit(rows.some(x => x.r === 'ERR') ? 1 : 0);
+}
+
+export async function main(argv) {
+  const cmd = argv[0];
+  const o = { dry: false, only: null, limit: Infinity };
+  for (let i = 1; i < argv.length; i++) {
+    if (argv[i] === '--dry-run') o.dry = true;
+    else if (argv[i] === '--go') o.dry = false;
+    else if (argv[i] === '--only') o.only = argv[++i].split(',');
+    else if (argv[i] === '--limit') o.limit = +argv[++i];
+    else die('непонятный аргумент ' + argv[i]);
+  }
+  if (-new Date().getTimezoneOffset() !== 240) die('часы Мака не в Asia/Yerevan (UTC+4)');
+  const done = doneSet();
+  const jobs = [];
+  if (cmd === 'pin-backfill') {
+    if (!fs.existsSync(VIDEOS)) die(`нет списка роликов ${path.relative(ROOT, VIDEOS)} (просмотры, площадка, ссылка, slug, метка — через табуляцию)`);
+    for (const l of readLines(VIDEOS)) {
+      if (!l.trim() || l.startsWith('#')) continue;
+      const [views, platform, url, slug = '-'] = l.split('\t');
+      if (!PLATFORM[platform]) { console.error('пропуск строки, площадка?', platform); continue; }
+      jobs.push({ views: +String(views).replace(/[^\d.]/g, '') || 0, platform, url, slug: slug || '-' });
+    }
+    jobs.sort((a, b) => b.views - a.views);
+  } else if (cmd === 'pin-pending') {
+    const rest = [];
+    for (const l of readLines(PENDING)) {
+      if (!l.trim() || l.startsWith('#')) { rest.push(l); continue; }
+      const [platform, key, slug, when] = l.split('|').map(s => s.trim());
+      const m = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})/.exec(when || '');
+      const t = m ? Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4] - 4, +m[5]) : 0;
+      if (t > Date.now()) { rest.push(l); console.log('ещё не вышел:', l); continue; }
+      jobs.push({ platform, key, slug, line: l, views: 0 });
+    }
+    o.rest = rest;
+  } else die('команда: pin-pending | pin-backfill');
+  const todo = jobs.filter(j => (!o.only || o.only.includes(j.platform)) && !(j.url && done.has(`${j.platform} ${j.url}`)));
+  log(`${cmd}: ${todo.length} из ${jobs.length} (остальные уже сделаны/отфильтрованы)${o.dry ? ' · DRY-RUN' : ''}`);
+  if (!todo.length) report([], o.dry);
+  const browser = await connect();
+  const ctx = browser.contexts()[0];
+  const rows = [];
+  const kept = [];
+  for (const j of todo.slice(0, o.limit)) {
+    if (!j.url) {
+      const p = await ctx.newPage();
+      try { j.url = await resolveUrl(p, j.platform, j.key); } catch (e) { j.err = e.message; } finally { await p.close().catch(() => {}); }
+      if (!j.url) { rows.push({ platform: j.platform, url: j.key, r: 'ERR', msg: j.err || 'ссылку на ролик не нашёл (для Instagram/Facebook — дописать в videos.tsv и pin-backfill)' }); kept.push(j.line); continue; }
+    }
+    log(`${j.platform} ${j.url} (${j.slug})`);
+    const x = await runOne(ctx, j.platform, j.url, j.slug, o.dry);
+    rows.push({ platform: j.platform, url: j.url, ...x });
+    if (!o.dry && ['DONE', 'COMMENTED', 'DUP'].includes(x.r)) markDone(j.platform, j.url, j.slug, x.r);
+    else if (j.line) kept.push(j.line);
+  }
+  if (cmd === 'pin-pending' && !o.dry) fs.writeFileSync(PENDING, [...o.rest, ...kept, ...todo.slice(o.limit).map(j => j.line)].filter(l => l !== undefined).join('\n') + '\n');
+  report(rows, o.dry);
+}
