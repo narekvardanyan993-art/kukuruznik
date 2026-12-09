@@ -1205,6 +1205,49 @@ def first_frame_diff(mp4, cover):
     return sum(abs(x - y) for x, y in zip(a, b)) / len(a)
 
 
+# ---------- закон 09.12: обложка не дублирует обложки прошлых роликов того же здания ----------
+COVER_DUP_MAX = 40        # dHash 16×16 (256 бит): расстояние ≤ порога = «дубль» (r24 старая против r12 = 29; разные ролики ≥ 60)
+
+
+def cover_dhash(path, n=16):
+    from PIL import Image
+    px = list(Image.open(path).convert('L').resize((n + 1, n), Image.LANCZOS).getdata())
+    return [1 if px[y * (n + 1) + x] > px[y * (n + 1) + x + 1] else 0 for y in range(n) for x in range(n)]
+
+
+def _bld_key(s):
+    return re.split(r'[\s(—,:]', str(s or '').strip().lower() or '?')[0]
+
+
+def cover_dup_errors(name, cover=None):
+    """Красное, если обложка похожа на обложку более раннего ролика того же здания (по календарю роликов)."""
+    try:
+        cal = vl.read_calendar()
+    except Exception:
+        return []
+    m = re.fullmatch(r'g-(r\d+)', name)
+    if not m or m.group(1) not in cal:
+        return []
+    me = int(m.group(1)[1:])
+    key = _bld_key(cal[m.group(1)]['building'])
+    cov = Path(cover) if cover else cover_path(name)
+    if not cov.exists():
+        return []
+    mine, err = cover_dhash(cov), []
+    for r, row in cal.items():
+        n = int(r[1:])
+        if n >= me or _bld_key(row['building']) != key:
+            continue
+        other = cover_path(f'g-{r}')
+        if not other.exists():
+            continue
+        dist = sum(a != b for a, b in zip(mine, cover_dhash(other)))
+        if dist <= COVER_DUP_MAX:
+            err.append(f'обложка {cov.name} похожа на {other.name} (то же здание, расстояние {dist} ≤ {COVER_DUP_MAX}) — в сетке профиля выглядит дублем; нужна другая (фото, цвет, композиция)')
+    return err
+
+
+
 def publish_check(mp4, cover=None):
     """Причины, по которым ролик нельзя публиковать без настоящей обложки; пусто — можно."""
     mp4 = Path(mp4)
@@ -1232,6 +1275,7 @@ def publish_check(mp4, cover=None):
             err.append(f'не прочитан первый кадр {mp4.name}')
         elif dlt > FIRST_FRAME_MAX:
             err.append(f'первый кадр {mp4.name} ≠ обложке (разница {dlt:.1f} > {FIRST_FRAME_MAX}) — ролик собран без обложки, пересобрать')
+    err += cover_dup_errors(name, cov)
     return err
 
 
