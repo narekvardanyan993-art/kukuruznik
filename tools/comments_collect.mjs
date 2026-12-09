@@ -18,6 +18,7 @@ import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 import { spawnSync } from 'child_process';
+import { bgCtx, bgFinish } from './bg_chrome.mjs'; // фоновые вкладки, фокус не отнимаем
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const DIR = path.join(ROOT, '_private/comments');
@@ -283,7 +284,7 @@ const PNAME = { tiktok: 'TikTok', youtube: 'YouTube', instagram: 'Instagram', fa
 
 async function collect() {
   const browser = await connect();
-  const ctx = browser.contexts()[0];
+  const ctx = bgCtx(browser);
   const seen = readSeen();
   const found = [], errors = [];
   for (const p of PLATFORMS) {
@@ -301,7 +302,7 @@ async function collect() {
     }
     await page.close({ runBeforeUnload: false }).catch(() => {});
   }
-  await browser.close().catch(() => {});
+  await bgFinish(browser);
   // новые = ещё не виденные; id внутри прогона уникален (одинаковый текст одного автора под одним видео — один комментарий)
   const fresh = [], dup = new Set();
   const stamp = new Date().toISOString();
@@ -404,7 +405,7 @@ async function reply() {
   }
   if (todo.length) {
     const browser = await connect();
-    const ctx = browser.contexts()[0];
+    const ctx = bgCtx(browser);
     for (const t of todo) {
       const page = await newPage(ctx);
       try {
@@ -422,7 +423,7 @@ async function reply() {
       }
       await page.close({ runBeforeUnload: false }).catch(() => {});
     }
-    await browser.close().catch(() => {});
+    await bgFinish(browser);
   }
   console.log('\nИТОГ ' + (opt.dry ? 'DRY-RUN' : 'ОТВЕТЫ'));
   for (const x of rows) console.log(`- ${x.link} → ${x.r}${x.msg ? ' · ' + x.msg : ''}`);

@@ -21,6 +21,7 @@
 import { createRequire } from 'module';
 import fs from 'fs';
 import path from 'path';
+import { bgCtx, bgFinish } from './bg_chrome.mjs'; // фоновые вкладки, фокус не отнимаем
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 function loadPlaywright() {
@@ -363,7 +364,7 @@ let browser;
 (await import('child_process')).spawnSync('bash', [path.join(path.dirname(new URL(import.meta.url).pathname), 'chrome_guard.sh')], { stdio: 'inherit' }); // сторож 9222 (08.12)
 try { browser = await chromium.connectOverCDP('http://127.0.0.1:9222', { timeout: 15000 }); }
 catch { die('нет рабочего Chrome на 9222 (touch ~/chka-helper/inbox/agent-chrome и повторить)'); }
-const ctx = browser.contexts()[0];
+const ctx = bgCtx(browser);
 log(`${MODE} · ${PLATFORMS.join(', ')} · ${opt.now ? 'сейчас' : opt.at + ' Asia/Yerevan'} · ключ дубля «${KEY}»`);
 let code = 0;
 const results = [];
@@ -391,4 +392,5 @@ if (opt.go && !opt['no-pin-comment']) { // шаг --pin-comment: коммент�
 console.log('\nИТОГ ' + MODE);
 for (const r of results) console.log('- ' + r);
 console.log('скрины: ' + path.relative(ROOT, OUT));
+if (!opt.go || !results.some(r => r.includes('ОШИБКА'))) await bgFinish(browser); // при --go с ошибкой вкладку оставляем — довести руками
 process.exit(code);

@@ -2,6 +2,8 @@
 // «Поставил и пошёл дальше» для Google-сервисов в рабочем Chrome «C» (CDP 9222).
 //   node tools/google_jobs.mjs submit <gemini|task|flow|notebook> <#N|N|auto> <файл-запроса> [--expect мин]
 //        [--want text|image|video] [--out путь] [--notebook id|ссылка] [--model lite|omni] [--tag id-строки-бэклога]
+//        [--image файл[,файл]] — flow: кадр в «Первый»/«Последний»; gemini/task: картинка-вложение в чат (09.12)
+//        [--model «пункт меню»] [--tool «пункт меню»] — gemini: модель (напр. «Nano Banana») и инструмент («Создать изображение»)
 //   node tools/google_jobs.mjs collect [--all]   БЕЗ ИИ: забрать готовое у заданий, у которых подошло время
 //   node tools/google_jobs.mjs status
 // Задания — _private/google-jobs.json (вне git, там адреса чатов/проектов), результаты по умолчанию — report/google-pool/async/.
@@ -12,6 +14,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { chromium } from 'playwright-core';
+import { bgCtx, bgFinish } from './bg_chrome.mjs'; // фоновые вкладки, фокус не отнимаем
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const POOL = path.join(ROOT, '_private/google-pool.json');
@@ -67,9 +70,9 @@ function pickAuto(service, jobs) {
 
 async function withBrowser(fn) {
   const browser = await chromium.connectOverCDP(CDP);
-  const ctx = browser.contexts()[0];
-  const page = await ctx.newPage(); // своя вкладка, чужие не трогаем
-  try { return await fn(page); } finally { await page.close().catch(() => {}); await browser.close().catch(() => {}); }
+  const ctx = bgCtx(browser);
+  const page = await ctx.newPage(); // своя вкладка (фоновая), чужие не трогаем
+  try { return await fn(page); } finally { await page.close().catch(() => {}); await bgFinish(browser); }
 }
 
 const body = (page) => page.evaluate(() => document.body.innerText);
@@ -83,8 +86,65 @@ async function geminiOpen(page, n) {
   await page.waitForTimeout(1500); noCaptcha(page);
   await page.locator('.ql-editor, [contenteditable="true"]').first().waitFor({ timeout: 25000 });
 }
+// Модель/инструмент Gemini по видимому тексту пункта меню (язык интерфейса у аккаунтов разный — регулярка без учёта регистра).
+async function geminiPick(page, opener, want, what) {
+  const ok = await page.evaluate(async ({ opener, want }) => {
+    const w = (ms) => new Promise((r) => setTimeout(r, ms));
+    const op = new RegExp(opener, 'i'); const re = new RegExp(want, 'i');
+    const vis = (e) => !!e.offsetParent;
+    const b = [...document.querySelectorAll('button,[role="button"]')].filter(vis).find((e) => op.test(e.getAttribute('aria-label') || '') || op.test((e.innerText || '').trim()));
+    if (!b) return 'нет кнопки';
+    b.click(); await w(1200);
+    const items = [...document.querySelectorAll('[role="menuitem"],[role="menuitemradio"],[role="option"],mat-option,button')].filter(vis);
+    const it = items.find((e) => re.test((e.innerText || '').replace(/\s+/g, ' ').trim()));
+    if (!it) { const seen = items.map((e) => (e.innerText || '').replace(/\s+/g, ' ').trim()).filter(Boolean).slice(0, 25).join(' | '); document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); return 'нет пункта; видно: ' + seen; }
+    it.click(); await w(1000); return 'ok';
+  }, { opener, want });
+  if (ok !== 'ok') throw new Error(`Gemini: ${what} «${want}» — ${ok}`);
+}
+const GEMINI_MODEL_BTN = 'режим|mode|model|модел|выбор модели|switcher|^(Быстрая|Fast|Thinking|Думающая|Pro|Flash)';
+const GEMINI_TOOLS_BTN = '^(Инструменты|Tools|Outils)$|инструмент|tools';
+
+// Вложение-картинка в чат Gemini (09.12): «+» → «Загрузить файлы» с перехватом окна выбора файла (окно ОС не открывается);
+// если в DOM уже есть input[type=file] — файл ставится прямо в него. Ждём превью вложения и конец загрузки — иначе Enter уходит без картинки.
+async function geminiAttach(page, files) {
+  const before = await page.evaluate(() => document.querySelectorAll('uploader-file-preview, .file-preview-container img, [data-test-id*="file-preview"], .attachment-preview img').length);
+  let done = false;
+  const opener = page.locator('button[aria-label*="загрузки файлов" i], button[aria-label*="upload file" i], button[aria-label*="Добавить файлы" i], button[aria-label*="Add files" i], button[aria-label*="téléverser" i], button[aria-label*="importer" i]').first();
+  if (await opener.count()) {
+    await opener.click();
+    await page.waitForTimeout(900);
+    const item = page.locator('[role="menuitem"], button').filter({ hasText: /^\s*(Загрузить файлы|Upload files|Importer des fichiers|Файлы|Files)\s*$/i }).first();
+    if (await item.count()) {
+      const [fc] = await Promise.all([page.waitForEvent('filechooser', { timeout: 15000 }), item.click()]);
+      await fc.setFiles(files); done = true;
+    }
+  }
+  if (!done) {
+    const inp = page.locator('input[type="file"]');
+    if (!(await inp.count())) throw new Error('Gemini: нет кнопки загрузки файлов и input[type=file] — вложение не прикрепить');
+    await inp.first().setInputFiles(files); done = true;
+  }
+  const t0 = now(); let st = null;
+  while (now() - t0 < 60000) { // превью появилось и не крутится
+    st = await page.evaluate((n0) => {
+      const prev = document.querySelectorAll('uploader-file-preview, .file-preview-container img, [data-test-id*="file-preview"], .attachment-preview img');
+      const busy = !!document.querySelector('uploader-file-preview [role="progressbar"], uploader-file-preview mat-spinner, .file-preview-container [role="progressbar"]');
+      return { n: prev.length, grew: prev.length > n0, busy };
+    }, before);
+    if (st.grew && !st.busy) break;
+    await page.waitForTimeout(800);
+  }
+  if (!st?.grew) throw new Error('Gemini: превью вложения не появилось за 60 с');
+  if (st.busy) throw new Error('Gemini: вложение грузится дольше 60 с');
+  await page.waitForTimeout(1500);
+}
+
 async function geminiSubmit(page, job, text) {
   await geminiOpen(page, job.authuser);
+  if (job.model) await geminiPick(page, GEMINI_MODEL_BTN, job.model, 'модель'); // --model «текст пункта» (напр. «Nano Banana 3»)
+  if (job.tool) await geminiPick(page, GEMINI_TOOLS_BTN, job.tool, 'инструмент'); // --tool «Создать изображение»
+  if (job.image) await geminiAttach(page, String(job.image).split(',').map((f) => path.resolve(ROOT, f.trim()))); // --image файл[,файл]
   if (job.service === 'task') { // переключатель «Чат | Задача» под полем ввода
     const on = await page.evaluate(() => {
       const b = [...document.querySelectorAll('button,[role="tab"],[role="radio"]')].find((e) => /^(Задача|Task)$/i.test(e.innerText.trim()));
@@ -99,6 +159,11 @@ async function geminiSubmit(page, job, text) {
   const t0 = now(); // pushState без навигации: waitForURL тут виснет → опрос адреса
   while (now() - t0 < 30000 && !/\/app\/[0-9a-f]{8,}/i.test(page.url())) await page.waitForTimeout(500);
   if (!/\/app\/[0-9a-f]{8,}/i.test(page.url())) throw new Error('запрос не ушёл (адрес чата не появился)');
+  if (job.image) { // картинка ушла вместе с запросом: в последнем сообщении пользователя есть изображение
+    let sentImg = false;
+    for (let k = 0; k < 20 && !sentImg; k++) { sentImg = await page.evaluate(() => { const q = [...document.querySelectorAll('user-query')].pop(); return !!q && !!q.querySelector('img'); }); if (!sentImg) await page.waitForTimeout(500); }
+    if (!sentImg) throw new Error('Gemini: запрос ушёл без вложения (в сообщении нет картинки)');
+  }
   await page.waitForTimeout(1500); // дать запросу уйти до закрытия вкладки
   job.url = page.url();
   job.note = 'отправлено';
@@ -114,7 +179,7 @@ async function geminiRead(page, job) {
     const last = rs[rs.length - 1];
     if (!last) return { stop, text: '', imgs: [] };
     const mc = last.querySelector('message-content') || last;
-    const imgs = [...last.querySelectorAll('img')].filter((i) => i.naturalWidth >= 256).map((i) => i.currentSrc || i.src);
+    const imgs = [...last.querySelectorAll('img')].filter((i) => i.naturalWidth >= 256).map((i, k) => { i.setAttribute('data-gj', String(k)); return i.currentSrc || i.src; });
     return { stop, text: mc.innerText.trim(), imgs, actions: !!last.querySelector('[aria-label*="Копировать"], [aria-label*="Copy"], [aria-label*="Хороший"], [aria-label*="Good"]') };
   }, STOP_RE.source.replace('^', '^'));
   if (st.stop) return { state: 'pending', why: 'ещё пишет' };
@@ -124,11 +189,35 @@ async function geminiRead(page, job) {
   }
   if (job.want === 'image') {
     if (!st.imgs.length) return LIMIT_RE.test(st.text) ? { state: 'limit' } : { state: 'pending', why: 'картинки пока нет' };
-    const data = await page.evaluate(async (src) => {
-      const r = await fetch(src); const b = await r.blob();
-      return await new Promise((res) => { const f = new FileReader(); f.onload = () => res(f.result); f.readAsDataURL(b); });
-    }, st.imgs[0]);
-    return { state: 'done', buffer: Buffer.from(data.split(',')[1], 'base64'), ext: /png/.test(data.slice(0, 30)) ? 'png' : 'jpg', text: st.text };
+    // полный размер — только кнопкой «Скачать изображение в полном размере» (lessons §3); превью <img> — запасной путь.
+    // Несколько картинок в ответе (слои) — все: первая в основной файл, остальные — _2, _3 … (09.12)
+    const resp = page.locator('model-response').last();
+    const bufs = []; const how = [];
+    for (let i = 0; i < st.imgs.length; i++) {
+      let buf = null;
+      try {
+        const im = resp.locator(`img[data-gj="${i}"]`);
+        await im.hover({ timeout: 5000 }).catch(() => {});
+        const box = im.locator('xpath=ancestor::*[.//button[contains(@aria-label,"азмер") or contains(@aria-label,"ize") or contains(@aria-label,"качать") or contains(@aria-label,"ownload")]][1]');
+        const dl = box.locator('button[aria-label*="полном размере" i], button[aria-label*="full size" i], button[aria-label*="Скачать" i], button[aria-label*="Download" i]').first();
+        if (await dl.count()) {
+          const [d] = await Promise.all([page.waitForEvent('download', { timeout: 60000 }), dl.click({ force: true })]);
+          const tmp = await d.path();
+          if (tmp && fs.existsSync(tmp)) { const b = fs.readFileSync(tmp); if (b.length > 20000) { buf = b; how.push('кнопка'); } }
+        }
+      } catch (e) { job.dlNote = 'кнопка скачивания: ' + String(e.message).split('\n')[0].slice(0, 120); }
+      if (!buf) {
+        const data = await page.evaluate(async (src) => {
+          const r = await fetch(src); const b = await r.blob();
+          return await new Promise((res) => { const f = new FileReader(); f.onload = () => res(f.result); f.readAsDataURL(b); });
+        }, st.imgs[i]);
+        buf = Buffer.from(data.split(',')[1], 'base64'); how.push('превью');
+      }
+      bufs.push(buf);
+    }
+    const ext = (b) => (b[0] === 0x89 ? 'png' : b[0] === 0x52 ? 'webp' : 'jpg');
+    return { state: 'done', buffer: bufs[0], ext: ext(bufs[0]), extra: bufs.slice(1).map((b) => ({ buffer: b, ext: ext(b) })),
+      text: st.text + '\n[картинок: ' + bufs.length + '; ' + how.join(', ') + (how.includes('превью') ? ' (превью — не полный размер' + (job.dlNote ? '; ' + job.dlNote : '') + ')' : '') + ']' };
   }
   if (LIMIT_RE.test(st.text) && st.text.length < 400) return { state: 'limit', text: st.text };
   return { state: 'done', text: st.text };
@@ -266,7 +355,8 @@ function outPath(job, ext, o) {
 
 async function submit(pos, o) {
   const [service, acc, file] = pos;
-  if (!SERVICES.includes(service) || !acc || !file) { console.error('submit <gemini|task|flow|notebook> <#N|N|auto> <файл-запроса> [--expect мин] [--want text|image|video] [--out путь] [--notebook id]'); process.exit(2); }
+  if (!SERVICES.includes(service) || !acc || !file) { console.error('submit <gemini|task|flow|notebook> <#N|N|auto> <файл-запроса> [--expect мин] [--want text|image|video] [--out путь] [--notebook id] [--image файл] [--model …] [--tool …]'); process.exit(2); }
+  if (o.image) for (const f of String(o.image).split(',')) if (!fs.existsSync(path.resolve(ROOT, f.trim()))) { console.error('нет файла вложения: ' + f); process.exit(2); }
   if (!fs.existsSync(file)) { console.error('нет файла запроса: ' + file); process.exit(2); }
   let text = fs.readFileSync(file, 'utf8').trim();
   const jobs = loadJobs();
@@ -287,7 +377,7 @@ async function submit(pos, o) {
   const expect = Number(o.expect) || (want === 'image' && service === 'gemini' ? 3 : EXPECT[service]);
   jobs.seq += 1;
   const id = 'j' + String(jobs.seq).padStart(3, '0');
-  const job = { id, service, account: p.num, authuser: p.authuser, want, request: rel(path.resolve(file)), expectMin: expect, submittedAt: iso(now()), readyAt: iso(now() + expect * 60e3), status: 'submitting', attempts: 0, out: o.out ? String(o.out) : null, notebook: notebook || null, image: o.image ? String(o.image) : null, model: o.model || null, tag: o.tag ? String(o.tag) : null, url: null, note: '' };
+  const job = { id, service, account: p.num, authuser: p.authuser, want, request: rel(path.resolve(file)), expectMin: expect, submittedAt: iso(now()), readyAt: iso(now() + expect * 60e3), status: 'submitting', attempts: 0, out: o.out ? String(o.out) : null, notebook: notebook || null, image: o.image ? String(o.image) : null, model: o.model || null, tool: o.tool ? String(o.tool) : null, tag: o.tag ? String(o.tag) : null, url: null, note: '' };
   try {
     await withBrowser((page) => IMPL[service].submit(page, job, text));
     job.status = 'waiting';
@@ -306,7 +396,7 @@ async function collect(o) {
   if (!due.length) { console.log('collect: нечего собирать (' + jobs.jobs.filter((j) => j.status === 'waiting').length + ' ждут своего времени)'); return; }
   fs.mkdirSync(ASYNC_DIR, { recursive: true });
   const browser = await chromium.connectOverCDP(CDP);
-  const ctx = browser.contexts()[0];
+  const ctx = bgCtx(browser);
   try {
     for (const job of due) {
       const page = await ctx.newPage();
@@ -318,6 +408,7 @@ async function collect(o) {
           const f = outPath(job, ext, o);
           fs.mkdirSync(path.dirname(f), { recursive: true });
           fs.writeFileSync(f, r.buffer || r.text + '\n');
+          (r.extra || []).forEach((x, i) => { const fx = f.replace(/\.[^.]+$/, '') + '_' + (i + 2) + '.' + x.ext; fs.writeFileSync(fx, x.buffer); });
           if (r.buffer && r.text) fs.writeFileSync(f.replace(/\.[^.]+$/, '.txt'), r.text + '\n');
           job.status = 'done'; job.result = rel(f); job.finishedAt = iso(now()); job.note = '';
         } else if (r.state === 'limit') {
@@ -336,7 +427,7 @@ async function collect(o) {
       saveJobs(jobs); // после каждого — не терять собранное при обрыве
       console.log(`${job.id} ${job.service} ${job.account}: ${job.status}${job.result ? ' → ' + job.result : ''}${job.status === 'waiting' ? ' (перенесено на ' + job.readyAt.slice(11, 16) + 'Z: ' + job.note + ')' : job.note ? ' (' + job.note + ')' : ''}`);
     }
-  } finally { await browser.close().catch(() => {}); }
+  } finally { await bgFinish(browser); }
 }
 
 function status() {

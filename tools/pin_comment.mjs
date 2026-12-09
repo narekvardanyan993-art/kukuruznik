@@ -15,6 +15,7 @@
 import { createRequire } from 'module';
 import fs from 'fs';
 import path from 'path';
+import { bgCtx, bgFinish } from './bg_chrome.mjs'; // фоновые вкладки, фокус не отнимаем
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const DIR = path.join(ROOT, 'report/pin-comment');
@@ -267,7 +268,7 @@ export async function main(argv) {
   log(`${cmd}: ${todo.length} из ${jobs.length} (остальные уже сделаны/отфильтрованы)${o.dry ? ' · DRY-RUN' : ''}`);
   if (!todo.length) report([], o.dry);
   const browser = await connect();
-  const ctx = browser.contexts()[0];
+  const ctx = bgCtx(browser);
   const rows = [];
   const kept = [];
   for (const j of todo.slice(0, o.limit)) {
@@ -283,5 +284,6 @@ export async function main(argv) {
     else if (j.line) kept.push(j.line);
   }
   if (cmd === 'pin-pending' && !o.dry) fs.writeFileSync(PENDING, [...o.rest, ...kept, ...todo.slice(o.limit).map(j => j.line)].filter(l => l !== undefined).join('\n') + '\n');
+  await bgFinish(browser);
   report(rows, o.dry);
 }

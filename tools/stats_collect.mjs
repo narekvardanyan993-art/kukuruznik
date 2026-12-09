@@ -18,6 +18,7 @@ import { createRequire } from 'module';
 import fs from 'fs';
 import path from 'path';
 import { spawnSync } from 'child_process';
+import { bgCtx, bgFinish } from './bg_chrome.mjs'; // фоновые вкладки, фокус не отнимаем
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const die = (m, c = 2) => { console.error('ОШИБКА: ' + m); process.exit(c); };
@@ -219,7 +220,7 @@ const { chromium } = loadPlaywright();
 let browser;
 try { browser = await chromium.connectOverCDP('http://127.0.0.1:9222', { timeout: 15000 }); }
 catch { die('нет рабочего Chrome на 9222 (touch ~/chka-helper/inbox/agent-chrome и повторить)'); }
-const ctx = browser.contexts()[0];
+const ctx = bgCtx(browser);
 const RUN = { tiktok, youtube, meta };
 const data = {}, errors = [];
 for (const p of PLATFORMS) {
@@ -235,7 +236,7 @@ for (const p of PLATFORMS) {
   }
   await page.close({ runBeforeUnload: false }).catch(() => {});
 }
-await browser.close().catch(() => {});
+await bgFinish(browser);
 
 // ---------- запись ----------
 const rowsOut = [];

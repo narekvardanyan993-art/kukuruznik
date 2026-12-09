@@ -11,6 +11,7 @@
 import { createRequire } from 'module';
 import fs from 'fs';
 import path from 'path';
+import { bgCtx, bgFinish } from './bg_chrome.mjs'; // фоновые вкладки, фокус не отнимаем
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 function die(msg, code = 2) { console.error('ОШИБКА: ' + msg); process.exit(code); }
@@ -50,7 +51,7 @@ const { chromium } = loadPlaywright();
 let browser;
 try { browser = await chromium.connectOverCDP('http://127.0.0.1:9222', { timeout: 15000 }); }
 catch { die('нет рабочего Chrome на 9222 (touch ~/chka-helper/inbox/agent-chrome и повторить)'); }
-const ctx = browser.contexts()[0];
+const ctx = bgCtx(browser);
 const page = await ctx.newPage();
 let rows = [];
 try {
@@ -83,7 +84,7 @@ try {
     if (!opt.shot) { const d = path.join(ROOT, 'report/trends'); fs.mkdirSync(d, { recursive: true }); await page.screenshot({ path: path.join(d, `${today}-empty.png`) }); }
     die('страница не отдала список звуков: ' + body);
   }
-} finally { await page.close().catch(() => {}); await browser.close().catch(() => {}); }
+} finally { await page.close().catch(() => {}); await bgFinish(browser); }
 
 // text обычно: [№, название, исполнитель, ..., рост/«New», ...]; поля разбираем по виду
 const lines = [`# Тренды звуков TikTok — Армения (AM), окно ${opt.period} дн., ${today}`, '',

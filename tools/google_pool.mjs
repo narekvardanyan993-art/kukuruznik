@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { bgCtx, bgFinish } from './bg_chrome.mjs'; // фоновые вкладки, фокус не отнимаем
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const POOL = path.join(ROOT, '_private/google-pool.json');
@@ -28,10 +29,11 @@ function saveLedger(l) { fs.writeFileSync(LEDGER, JSON.stringify(l, null, 1)); }
 function day(l) { return (l.days[today()] ||= { flow: {}, gemini: {} }); }
 
 async function withPage(fn) {
+  if (!process.env.CDP) (await import('node:child_process')).spawnSync('bash', [path.join(ROOT, 'tools/chrome_guard.sh')], { stdio: 'inherit' }); // сторож 9222 (08.12)
   const browser = await chromium.connectOverCDP(CDP);
-  const ctx = browser.contexts()[0];
-  const page = await ctx.newPage(); // своя вкладка, чужие не трогаем
-  try { return await fn(page); } finally { await page.close().catch(() => {}); await browser.close().catch(() => {}); }
+  const ctx = bgCtx(browser);
+  const page = await ctx.newPage(); // своя вкладка (фоновая), чужие не трогаем
+  try { return await fn(page); } finally { await page.close().catch(() => {}); await bgFinish(browser); }
 }
 
 async function flowCredits(page, n) {
