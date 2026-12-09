@@ -644,17 +644,20 @@ window.E2_langPick = function () {
   #intro .clk svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
   #intro .hand { position: absolute; inset: 0; will-change: transform; }
   /* название: ячейка = столбик знаков, который едет ступеньками (steps) и встаёт на свою букву; ширина ячейки — по своей букве */
-  #intro .w1 { font-size: min(17vw, 76px); line-height: 1.25; letter-spacing: 0.03em; }
+  #intro .w1 { font-size: min(15vw, 66px); line-height: 1.25; letter-spacing: 0.03em; }     /* e2.0.88 (Нарек 09.12 03:11): «chka.am» чуть меньше — было min(17vw, 76px) */
   #intro .hi { margin-top: -8px; font-size: 12px; line-height: 1.3; letter-spacing: 0.2em; text-transform: uppercase; color: rgba(43, 38, 32, 0.58); }
   #intro .sl { position: relative; display: inline-block; height: 1.25em; clip-path: inset(0 -45%); vertical-align: top; }
   #intro .sl > i { font-style: normal; visibility: hidden; }
   #intro .sl > b { position: absolute; left: 50%; top: 0; width: 2em; margin-left: -1em; font-weight: 400; white-space: pre; text-align: center; will-change: transform, opacity; }
-  /* рисунок: сперва карандаш (наш слой здания в графит), затем акварель — бледная, потом полная (наш первый кадр) */
-  #intro .fr { top: 0; bottom: 0; left: var(--e2-sx); width: var(--e2-sw); }
-  #intro .fr img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; will-change: opacity; }
-  #intro .fr .g1 { filter: grayscale(1) contrast(1.05) brightness(1.14); mix-blend-mode: multiply; }
-  #intro .fr .g2 { filter: grayscale(1) sepia(0.18) contrast(2.1) brightness(1.04); mix-blend-mode: multiply; }
-  #intro .fr .c1 { filter: saturate(0.42) brightness(1.06) contrast(0.92); }
+  /* e2.0.88 (Нарек 09.12 03:11: «карандаш на миг, потом резко сайт, размеры и положение не совпадают»): карандаш — отдельный слой #introP над экраном приветствия,
+     в ТОЙ ЖЕ геометрии, что сцена (cover × baseScale × crop кадра, как шейдер core/gl.js + fx/parallax.js; без своего масштаба), и умножением ложится на то, что под ним:
+     сперва на бумагу приветствия, потом — на саму живую сцену. Цвет = сама сцена: бумага тает, под линиями проступает акварель сайта (тот же кадр, то же время суток),
+     затем тают линии. Ни второй копии цветного кадра, ни смены масштаба, ни вспышки. */
+  #introP { position: fixed; z-index: 96; top: 0; bottom: 0; left: var(--e2-sx); width: var(--e2-sw); overflow: hidden; pointer-events: none; mix-blend-mode: multiply; will-change: opacity; contain: strict; }
+  #introP[hidden] { display: none; }
+  #introP img { position: absolute; left: 0; top: 0; max-width: none; opacity: 0; will-change: opacity; }
+  #introP .g1 { filter: grayscale(1) contrast(1.05) brightness(1.14); }
+  #introP .g2 { filter: grayscale(1) sepia(0.18) contrast(2.1) brightness(1.04); mix-blend-mode: multiply; }
 </style>
 <script>
 /* e2.0.83: приветствие вместо загрузки — единственное (Нарек 08.12 15:46; ?intro= убрано). Первый заход ≈ 4,8 с (e2.0.87, было 2,5): старинные часы, стрелки быстро идут назад, знаки
@@ -676,12 +679,14 @@ window.E2_langPick = function () {
   // e2.0.87 (Нарек 08.12 20:30: «отличное, но всё очень быстро — не успеваешь насладиться»): первый заход ≈ 4,8 с — часы и буквы ≈ 2 с, любование ≈ 0,55 с,
   // карандаш ≈ 0,8 с, акварель ≈ 1,2 с, мягкое перетекание в сцену 0,52 с. Обновление в той же вкладке — ≈ 1,55 с: часы + «chka.am» ≈ 0,75 с → карандаш → акварель → сцена.
   // «Уменьшить движение» — прежний короткий (≈ 0,67 с): те же числа, что в e2.0.83, ×0,5.
-  var S = mode === 'rm' ? 0.5 : 1, OUT = 'cubic-bezier(0.16, 1, 0.3, 1)', SOFT = 'cubic-bezier(0.45, 0, 0.25, 1)', LEAVE = { full: 520, short: 260, rm: 165 }[mode];
-  // моменты действия, мс (до ×S): fr — рисунок подъезжает, g1/g2 — карандаш, c1/c — акварель (бледная, полная), end — конец действия (начало ухода), out — часы и надпись тают
+  // e2.0.88: уход = проявка цвета самой сценой (бумага тает под карандашом, потом тают линии) — поэтому он длиннее, а действие кончается на карандаше; итог тот же:
+  // первый заход 3,3 + 1,5 = 4,8 с, обновление 1,08 + 0,48 = 1,56 с, «Уменьшить движение» 0,4 × 0,5 + 0,47 = 0,67 с.
+  var S = mode === 'rm' ? 0.5 : 1, OUT = 'cubic-bezier(0.16, 1, 0.3, 1)', SOFT = 'cubic-bezier(0.45, 0, 0.25, 1)', LEAVE = { full: 1500, short: 480, rm: 470 }[mode];
+  // моменты действия, мс (до ×S): g1/g2 — карандаш (весь кадр светло, здание линией), end — конец действия (начало проявки), out — часы и надпись тают
   var TL = {
-    rm: { fr: [0, 1400], g1: [0, 300], g2: [40, 320], c1: [360, 360], c: [560, 440], end: 1000 },
-    short: { fr: [760, 900], g1: [780, 260], g2: [820, 260], c1: [960, 300], c: [1060, 300], end: 1300, out: [760, 300] },
-    full: { fr: [2500, 2300], g1: [2520, 700], g2: [2600, 700], c1: [3200, 700], c: [3450, 850], end: 4300, out: [2500, 560] } }[mode];
+    rm: { g1: [0, 300], g2: [40, 320], end: 400 },
+    short: { g1: [780, 240], g2: [800, 240], end: 1080, out: [760, 300] },
+    full: { g1: [2520, 700], g2: [2600, 700], end: 3300, out: [2500, 560] } }[mode];
   // часы и знаки: g/k — свет и циферблат, h — стрелки (turn — на сколько назад), r1 — строка, буквы встают в at0 + j·atj, шаг смены знаков step, hi — «Добро пожаловать»
   var K = mode === 'short' ? { g: [0, 600], k: [0, 300], h: [30, 760], turn: 720, r1: [0, 200], at0: 240, atj: 50, step: 40, hi: null }
     : { g: [0, 1600], k: [0, 640], h: [60, 1900], turn: 1440, r1: [0, 320], at0: 820, atj: 140, step: 62, hi: [1300, 640] };
@@ -696,11 +701,23 @@ window.E2_langPick = function () {
   }
   var W = { hy: 'Բարի գալուստ', ru: 'Добро пожаловать', en: 'Welcome' }, F = c.frames || [], fi = Math.min(Math.max(0, +((/[?&]f=(\d+)/.exec(q) || [])[1] || 0)), F.length - 1);
   var ff = (!/[?&]n=/.test(q) && F[fi] && F[fi].files) || {}, url = function (k) { return typeof ff[k] === 'string' ? new URL(ff[k], location.href).href : null; };
-  var bgEl = el('div', 'bg'), fr = el('div', 'fr'), im = {}, grp = null;
-  [['g1', 'building'], ['g2', 'building'], ['c1', 'color'], ['c', 'color']].forEach(function (p) {
+  var bgEl = el('div', 'bg'), pz = document.createElement('div'), im = {}, grp = null;
+  pz.id = 'introP'; pz.setAttribute('aria-hidden', 'true');
+  [['g1', 'color'], ['g2', 'building']].forEach(function (p) {     // g1 — весь кадр светлым графитом, g2 — здание линией (наши слои; Gemini-карандаш — когда станок примет его в кадр)
     var s = url(p[1]) || url('color'); if (!s) return;
-    var e = el('img', p[0], fr); e.alt = ''; e.decoding = 'async'; e.crossOrigin = 'anonymous'; e.src = s; im[p[0]] = e;
+    var e = el('img', p[0], pz); e.alt = ''; e.decoding = 'async'; e.crossOrigin = 'anonymous'; e.src = s; im[p[0]] = e;
   });
+  // где на экране лежит кадр — тот же ход, что у сцены (core/stage.js resize + project при наклоне 0): cover по #stage, затем baseScale от центра, затем crop кадра
+  var FP = c.effects && c.effects.parallax, FX = F[fi] && F[fi].effects && F[fi].effects.parallax, CR = (FX && FX.crop) || (FP && FP.crop) || [0, 0, 1, 1];
+  var BS = /[?&]break=intro-geo(&|$)/.test(q) ? 1 : (FP && FP.baseScale) || 1.05, FS = (c.look && c.look.frameSize) || [768, 1365], geo = null;
+  function place() {     // ?break=intro-geo — красный случай проверки совмещения (stanok_intro): карандаш без запаса сцены baseScale, как до e2.0.88
+    var W = pz.clientWidth, H = pz.clientHeight; if (!W || !H) return;
+    var k = Math.max(W / FS[0], H / FS[1]), cw = W / (FS[0] * k), ch = H / (FS[1] * k), cx = (1 - cw) / 2, cy = (1 - ch) / 2;
+    var X = function (u) { return ((((u - CR[0]) / (CR[2] - CR[0])) - 0.5) * BS + 0.5 - cx) / cw * W; }, Y = function (v) { return ((((v - CR[1]) / (CR[3] - CR[1])) - 0.5) * BS + 0.5 - cy) / ch * H; };
+    geo = { x: X(0), y: Y(0), w: X(1) - X(0), h: Y(1) - Y(0), W: W, H: H };
+    Object.keys(im).forEach(function (key) { var s = im[key].style; s.left = geo.x + 'px'; s.top = geo.y + 'px'; s.width = geo.w + 'px'; s.height = geo.h + 'px'; });
+  }
+  addEventListener('resize', place);
   if (!seen) {     // часы + знаки (+ «Добро пожаловать» в полном); при «Уменьшить движение» их нет
     var P = ['ABCDEFGHKLMNPRSTVWXYZ', '1679183019311936', 'ԱԲԳԴԵԶԷԹԺԻԼԽԾԿՀՁՂՃՄՅՆՇՈՊՋՌՍՎՏՐՑՓՔՕՖ'], n = 0, R = ['XII', 'I', 'II', 'III', 'IIII', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI'];
     var g = el('div', 'glow'), mid = el('div', 'mid'), k = el('div', 'clk', mid), r1 = el('div', 'w1', mid), hi = K.hi && el('div', 'hi', mid, W[lang] || W.hy), d = new Date(), i, a, x, y, tk = '', nu = '', hh, hm;
@@ -734,18 +751,24 @@ window.E2_langPick = function () {
     if (hi) A(hi, [{ opacity: 0, transform: 'translateY(5px)' }, { opacity: 1, transform: 'translateY(0)' }], K.hi[0], K.hi[1], SOFT);
     grp = [g, mid];
   }
-  // рисунок: карандаш (линия + штриховка), затем акварель по чуть-чуть
-  A(fr, [{ transform: 'scale(1.02)' }, { transform: 'scale(1)' }], TL.fr[0], TL.fr[1], OUT);
+  // рисунок: карандаш (весь кадр светлым графитом + здание линией) проступает на бумаге; масштаб не меняется (e2.0.88 — без подъезда 1,02 → 1)
   if (im.g1) A(im.g1, [{ opacity: 0 }, { opacity: 0.65 }], TL.g1[0], TL.g1[1], SOFT);
   if (im.g2) A(im.g2, [{ opacity: 0 }, { opacity: 0.95 }], TL.g2[0], TL.g2[1], SOFT);
-  if (im.c1) A(im.c1, [{ opacity: 0 }, { opacity: 0.35, offset: 0.4 }, { opacity: 0.8 }], TL.c1[0], TL.c1[1], SOFT);
-  if (im.c) A(im.c, [{ opacity: 0 }, { opacity: 0.3, offset: 0.35 }, { opacity: 0.7, offset: 0.7 }, { opacity: 1 }], TL.c[0], TL.c[1], SOFT);
   if (grp) grp.forEach(function (e) { A(e, [{ opacity: 1 }, { opacity: 0 }], TL.out[0], TL.out[1], SOFT); });     // часы и надпись тают, пока проступает карандаш
-  function idleFx() { A(fr, [{ transform: 'scale(1)' }, { transform: 'scale(1.008)' }], 0, 1800, SOFT, idles, { it: Infinity, dir: 'alternate' }); }
-  function leave(delay, k) {       // уход: экран гаснет, под ним та же сцена
+  // кадр опаздывает — карандаш тихо «дышит» прозрачностью линии (не масштабом: положение карандаша = положение сцены)
+  function idleFx() { if (im.g2) A(im.g2, [{ opacity: 0.95 }, { opacity: 0.78 }], 0, 1400, SOFT, idles, { it: Infinity, dir: 'alternate' }); }
+  // проявка цвета (уход): все три части стартуют вместе (один startTime), доли — внутри ключевых кадров.
+  // Бумага тает в два шага (бледная акварель → полная): под линиями карандаша проступает сама сцена; светлый графит всего кадра тает раньше; линии здания — последними.
+  function reveal(delay, LV) {
+    var a = [A(root, [{ opacity: 1 }, { opacity: 0.55, offset: 0.36 }, { opacity: 0, offset: 0.76 }, { opacity: 0 }], delay, LV, SOFT, leaves)];
+    if (im.g1) a.push(A(im.g1, [{ opacity: 0.65 }, { opacity: 0, offset: 0.62 }, { opacity: 0 }], delay, LV, SOFT, leaves));
+    a.push(A(pz, [{ opacity: 1 }, { opacity: 1, offset: 0.4 }, { opacity: 0 }], delay, LV, SOFT, leaves));
+    return a;
+  }
+  function leave(delay, k) {       // уход: проявка цвета сценой, без смены масштаба и без вспышки
     T.leave = Math.round(performance.now()); state = 'leave'; idles.forEach(function (a) { a.pause(); }); root.style.pointerEvents = 'none'; root.classList.add('out');
     var LV = k && k !== 1 ? Math.round(Math.min(LEAVE, 330) * k) : LEAVE;     // касание — быстрый уход, как в e2.0.83
-    var last = A(root, [{ opacity: 1 }, { opacity: 0 }], delay || 0, LV, SOFT, leaves);
+    var all = reveal(delay || 0, LV), last = all[all.length - 1];
     if (!REC) { last.ready.then(function () { T.start = Math.round(last.startTime); }); last.finished.then(gone, gone); }
     T.lv = LV;
   }
@@ -755,11 +778,21 @@ window.E2_langPick = function () {
     if (REC || state !== 'act' || planned) return;
     // начало ухода закреплено на часах документа (startTime), а не «через столько-то от сейчас»: если главный поток занят в миг постановки, уход не съезжает
     var at = Math.max(T.go + actEnd, (document.timeline && document.timeline.currentTime) || performance.now());
-    planned = A(root, [{ opacity: 1 }, { opacity: 0 }], 0, LEAVE, SOFT, leaves); T.lv = LEAVE;
-    try { planned.startTime = at; } catch (e) { /* без startTime — как получится */ }
-    planned.ready.then(function () { if (planned) T.start = Math.round(planned.startTime); }); var me = planned; planned.finished.then(gone, function () { if (planned === me) gone(); });     // отменён касанием — не снимать
+    planned = reveal(0, LEAVE); T.lv = LEAVE;
+    planned.forEach(function (a) { try { a.startTime = at; } catch (e) { /* без startTime — как получится */ } });
+    var me = planned, last = me[me.length - 1];
+    last.ready.then(function () { if (planned === me) T.start = Math.round(last.startTime); }); last.finished.then(gone, function () { if (planned === me) gone(); });     // отменён касанием — не снимать
   }
-  function gone() { T.gone = Math.round(performance.now()); if (root.parentNode) root.parentNode.removeChild(root); state = 'gone'; document.documentElement.setAttribute('data-intro', 'gone'); }
+  function gone() {
+    T.gone = Math.round(performance.now()); [root, pz].forEach(function (e) { if (e.parentNode) e.parentNode.removeChild(e); });
+    state = 'gone'; document.documentElement.setAttribute('data-intro', 'gone');
+  }
+  // e2.0.88: пока приветствие на экране, сцена стоит (без «дыхания» камеры fx/parallax.js), чтобы карандаш и цвет совпадали попиксельно; после ухода «дыхание»
+  // набирается плавно за 1,6 с (шаг за кадр — доли пикселя), а не включается рывком
+  function calm() {
+    if (state !== 'gone') return 0;
+    var t = Math.min(1, Math.max(0, (performance.now() - T.gone) / 1600)); return t * t * (3 - 2 * t);
+  }
   function actDone() {
     if (state !== 'act') return;
     if (planned) { T.leave = Math.round(performance.now()); state = 'leave'; root.style.pointerEvents = 'none'; root.classList.add('out'); return; }     // уход уже идёт сам
@@ -767,12 +800,12 @@ window.E2_langPick = function () {
   }
   function skip() {               // касание — сразу к живой сцене: действие в конец, быстрый уход (кадра ещё нет — как только придёт)
     T.skip = Math.round(performance.now());
-    if (planned && state === 'act') { var pl = planned; planned = null; leaves.length = 0; pl.cancel(); }
-    if (planned && state === 'leave') { try { planned.updatePlaybackRate(2); } catch (e) { planned.playbackRate = 2; } return; }     // уход уже идёт — вдвое быстрее
+    if (planned && state === 'act') { var pl = planned; planned = null; leaves.length = 0; pl.forEach(function (a) { a.cancel(); }); }
+    if (planned && state === 'leave') { planned.forEach(function (a) { try { a.updatePlaybackRate(2); } catch (e) { a.playbackRate = 2; } }); return; }     // уход уже идёт — вдвое быстрее
     if (state === 'act') { clearTimeout(actTimer); acts.forEach(function (a) { try { a.finish(); } catch (e) { /* бесконечных тут нет */ } }); state = 'hold'; }
     if (state === 'hold' && loaded) leave(0, 0.6); else if (state === 'hold' && !idles.length) idleFx();
   }
-  body.appendChild(root);
+  body.appendChild(root); body.appendChild(pz); place();
   document.documentElement.setAttribute('data-intro', '1');
   var go = function () {
     actEnd = Math.round(TL.end * S); state = 'act'; T.go = Math.round(performance.now());
@@ -792,8 +825,8 @@ window.E2_langPick = function () {
     hide: function () { acts.concat(leaves, idles).forEach(function (a) { a.cancel(); }); gone(); }
   };
   window.__intro = { lang: lang, mode: mode, short: mode !== 'full', state: function () { return state; }, ready: function () { return state === 'rec'; },
-    total: function () { return actEnd + LEAVE; }, act: function () { return actEnd; },
-    marks: function () { return mode !== 'full' ? null : [1100, 2200, Math.round(TL.g2[0] + TL.g2[1] * 0.9), Math.round(TL.c[0] + TL.c[1] * 0.4)]; },     // проверкам: часы и знаки · название и «Добро пожаловать» · карандаш · акварель
+    total: function () { return actEnd + LEAVE; }, act: function () { return actEnd; }, calm: calm, geo: function () { return geo; }, leaveMs: function () { return LEAVE; },
+    marks: function () { return mode !== 'full' ? null : [1100, 2200, Math.round(TL.g2[0] + TL.g2[1] * 0.9), Math.round(TL.end + LEAVE * 0.42)]; },     // проверкам: часы и знаки · название и «Добро пожаловать» · карандаш · акварель (сцена под линиями)
     seek: function (ms) { acts.concat(leaves).forEach(function (a) { a.pause(); a.currentTime = ms; }); },
     skip: skip, t: T };
 })();

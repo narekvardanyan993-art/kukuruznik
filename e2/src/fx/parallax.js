@@ -64,6 +64,8 @@ E2.effect({
   step: function (S) {
     var P = S.cfg.effects.parallax, t = S.t / 1000;
     var ba = (S.still || S.tier !== 'full' || E2.off('breath')) ? 0 : P.breath.amp;
+    var ic = window.__intro && window.__intro.calm;     // e2.0.88: под приветствием сцена стоит (карандаш = сцена попиксельно), после — «дыхание» набирается за 1,6 с
+    if (ic) ba *= ic();
     var bx = ba * Math.sin(t * 2 * Math.PI / P.breath.periodS), by = ba * Math.cos(t * 2 * Math.PI / (P.breath.periodS * 0.7));
     var tkA = S.fa ? S.fa.tiltK : 1, tkB = S.fb ? S.fb.tiltK : tkA, tk = tkA + (tkB - tkA) * (S.fb ? S.mix : 0);
     S.shiftX = S.tiltX * P.shiftX * tk + bx;

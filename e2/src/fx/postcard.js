@@ -124,8 +124,8 @@ E2.Card = (function () {
     }
     return c;
   }
-  function footM(x, iw, lang) {   // подвал: «chka.am · Չկա, բայց կա» и под ним «Ереван · дата»
-    var A = fit(x, 'chka.am  ·  ' + MOTTO, iw, 1, 26, 0.02, 1.3), B = fit(x, PLACE[lang] + ' · ' + dateStr(lang), iw, 1, 23, 0.02, 1.3);
+  function footM(x, iw, lang, pa) {   // подвал: «chka.am · Չկա, բայց կա» и под ним «Ереван · дата» (pa — размер первой строки; оборот e2.0.88 — 30)
+    var A = fit(x, 'chka.am  ·  ' + MOTTO, iw, 1, pa || 26, 0.02, 1.3), B = fit(x, PLACE[lang] + ' · ' + dateStr(lang), iw, 1, 23, 0.02, 1.3);
     return { A: A, B: B, h: A.lh + B.lh + 4 };
   }
   function footD(x, Fo, l, top, iw, al, box) {   // al: c | l; chka.am светлым, девиз тёплым, место и дата приглушённо
@@ -148,15 +148,21 @@ E2.Card = (function () {
     x.save(); x.globalCompositeOperation = 'soft-light';
     g = x.createRadialGradient(cx, cy, 0, cx, cy, 520); g.addColorStop(0, 'rgba(255, 240, 214, 0.55)'); g.addColorStop(1, 'rgba(255, 240, 214, 0)'); x.fillStyle = g; x.fillRect(0, 0, W, H); x.restore();
   }
+  // e2.0.88 (Нарек 09.12 03:11: открытка — для сторис): безопасная зона Instagram/TikTok Stories — сверху 14 %, снизу 20 %, по бокам 6 % заняты панелями;
+  // весь текст лица и оборота и марка — внутри (проверка stanok_menu --mode cards, рамка на листе postcard.jpg)
+  var SL = Math.round(W * 0.06), ST = Math.round(H * 0.14), SR = Math.round(W * 0.94), SB = Math.round(H * 0.8);
+  function shadeUnder(x, l, t, r, b, a) {   // затемнение под текстом в стиле «Луча»: мягкое тёмное пятно без краёв (тень прямоугольника, сам он за кадром — Safari умеет)
+    x.save(); x.shadowColor = SHADE + a + ')'; x.shadowBlur = 90; x.shadowOffsetX = 4 * W; x.fillStyle = '#000'; x.fillRect(l - 4 * W, t, r - l, b - t); x.restore();
+  }
   function face(x, src, o) {   // лицо «Луч»
     x.drawImage(src, 0, 0, W, H);
     vignette(x, 1);
-    var g = x.createLinearGradient(0, H * 0.56, 0, H); g.addColorStop(0, SHADE + '0)'); g.addColorStop(0.45, SHADE + '0.5)'); g.addColorStop(1, SHADE + '0.8)'); x.fillStyle = g; x.fillRect(0, 0, W, H);
     var iw = W - 2 * 110, Fn = fit(x, o.name, iw, 2, 68, 0.01, 1.12), Fy = o.years ? fit(x, o.years, iw, 2, 31, 0.03, 1.3) : null, Fo = footM(x, iw, o.lang);
-    var capH = hOf(Fn) + (Fy ? 14 + hOf(Fy) : 0), fTop = H - 104 - Fo.h, capTop = fTop - 70 - capH, cy = capTop + capH / 2;
+    var capH = hOf(Fn) + (Fy ? 14 + hOf(Fy) : 0), fTop = SB - 44 - Fo.h, capTop = fTop - 70 - capH, cy = capTop + capH / 2;     // низ подписи — над нижней панелью сторис
+    var g = x.createLinearGradient(0, capTop - 330, 0, SB + 40); g.addColorStop(0, SHADE + '0)'); g.addColorStop(0.5, SHADE + '0.5)'); g.addColorStop(1, SHADE + '0.8)'); x.fillStyle = g; x.fillRect(0, 0, W, H);
     ray(x, W / 2, cy);
     LOG.panel = [110, capTop, W - 110, fTop + Fo.h];
-    var box = [100, capTop - 10, W - 100, H - 80];
+    var box = [100, capTop - 10, W - 100, SB - 8];
     x.save(); x.shadowColor = 'rgba(10, 7, 4, 0.6)'; x.shadowBlur = 22;
     var y = block(x, Fn, W / 2, capTop, 'c', box, LIGHT);
     if (Fy) block(x, Fy, W / 2, y + 14, 'c', box, LIGHT2);
@@ -195,10 +201,18 @@ E2.Card = (function () {
     var fr = frosted(src); x.drawImage(fr, 0, 0, W, H); free(fr);       // тот же рисунок матовым стеклом
     x.fillStyle = SHADE + '0.62)'; x.fillRect(0, 0, W, H);               // в глубокой тени — тексты читаются, рисунок угадывается
     vignette(x, 1.1);
-    var L0 = 110, T0 = 290, R0 = W - 196, B0 = H - 540, iw = R0 - L0, box = [L0 - 10, T0 - 10, R0 + 10, B0 + 30];   // всё — внутри безопасной зоны Stories/TikTok (как e1.62)
+    // e2.0.88 (Нарек 09.12 03:11: «весь текст читабельнее — крупнее, контрастнее, всё в безопасной зоне»): поля — от безопасной зоны сторис, шрифты крупнее
+    // (привет 62 → 70, факт 30 → 36, «Кому» 30 → 34, подвал 26 → 30, выходные данные 21 → 24), приглушённые тона светлее (0,74 → 0,92; 0,56 → 0,8),
+    // под всем текстом — мягкое затемнение «Луча» (shadeUnder)
+    var L0 = SL + 50, T0 = ST + 30, R0 = SR - 50, B0 = SB - 40, iw = R0 - L0, box = [L0 - 10, T0 - 10, R0 + 10, B0 + 30];
+    var BL2 = 'rgba(255, 248, 236, 0.92)', BL3 = 'rgba(255, 248, 236, 0.8)';
     var sw = 250, sh = 306, sx = R0 - sw, sy = T0 + 6;
-    // привет — первым по высоте: под ним факт, «Кому», подвал
-    var Fm = fit(x, o.hi, iw, 3, 62, 0.01, 1.3), my = sy + sh + 112;
+    // привет — первым по высоте: под ним факт, «Кому», подвал. Сначала раскладка (высоты), потом затемнение, потом текст
+    var Fm = fit(x, o.hi, iw, 2, 70, 0.01, 1.28), my = sy + sh + 100, fact0 = tx(o.fact);
+    var Fl0 = fact0 ? fit(x, trL('fact', o.lang).toUpperCase(), iw, 1, 24, 0.16, 1.3) : null, Ff0 = fact0 ? fit(x, fact0, iw, 5, 36, 0.01, 1.38) : null;
+    var yE = my + hOf(Fm) + (fact0 ? 44 + 30 + hOf(Fl0) + 10 + hOf(Ff0) : 0), ty0 = Math.max(B0 - 190, yE + 60);
+    var Fo0 = footM(x, iw, o.lang, 30), fT0 = Math.max(ty0 + 64, B0 - 70 - Fo0.A.lh), Fx0 = fit(x, 'x', iw, 1, 24, 0.06, 1.3);
+    shadeUnder(x, L0 - 50, my - 70, R0 + 50, fT0 + Fo0.A.lh + 18 + hOf(Fx0) + 50, 0.5);
     ray(x, W / 2, my + hOf(Fm) / 2);
     x.save(); rr(x, 40, 40, W - 80, H - 80, 36); x.lineWidth = 1.5; x.strokeStyle = 'rgba(255, 248, 236, 0.2)'; x.stroke(); x.restore();   // волосяная рамка листа
     // марка: кусок того же снимка в светлой волосяной рамке, мягкая тень
@@ -224,29 +238,29 @@ E2.Card = (function () {
     var y = block(x, Fm, L0, my, 'l', box, LIGHT);
     x.restore();
     // факт о здании (building.json postcard.fact): полка, заголовок прописными с разрядкой, текст приглушённо
-    var fact = tx(o.fact), ty = B0 - 196;
+    var fact = fact0, ty = B0 - 190;
     if (fact) {
-      y += 50; shelf(x, L0, y, iw, 'rgba(255, 248, 236, 0.34)'); y += 34;
-      var Fl = fit(x, trL('fact', o.lang).toUpperCase(), iw, 1, 21, 0.16, 1.3), Ff = fit(x, fact, iw, 5, 30, 0.01, 1.4);
-      y = block(x, Fl, L0, y, 'l', box, LIGHT3) + 10;
-      x.save(); x.shadowColor = 'rgba(10, 7, 4, 0.5)'; x.shadowBlur = 12;
-      y = block(x, Ff, L0, y, 'l', box, LIGHT2);
+      y += 44; shelf(x, L0, y, iw, 'rgba(255, 248, 236, 0.42)'); y += 30;
+      var Fl = Fl0, Ff = Ff0;
+      y = block(x, Fl, L0, y, 'l', box, BL3) + 10;
+      x.save(); x.shadowColor = 'rgba(10, 7, 4, 0.6)'; x.shadowBlur = 12;
+      y = block(x, Ff, L0, y, 'l', box, BL2);
       x.restore();
-      ty = Math.max(ty, y + 64);
+      ty = Math.max(ty, y + 60);
     }
     // «Кому»: подпись и светлая волосяная линия (имя пишут сами)
-    x.save(); x.shadowColor = 'rgba(10, 7, 4, 0.5)'; x.shadowBlur = 12;
-    var Fk = fit(x, trL('to', o.lang), 200, 1, 30, 0.02, 1.2);
-    block(x, Fk, L0, ty - Math.round(Fk.px * 0.92), 'l', box, LIGHT2);
+    x.save(); x.shadowColor = 'rgba(10, 7, 4, 0.6)'; x.shadowBlur = 12;
+    var Fk = fit(x, trL('to', o.lang), 220, 1, 34, 0.02, 1.2);
+    block(x, Fk, L0, ty - Math.round(Fk.px * 0.92), 'l', box, BL2);
     setF(x, Fk.px, Fk.ls); var kw = tw(x, Fk.L[0]) + 20;
-    x.fillStyle = 'rgba(255, 248, 236, 0.42)'; x.fillRect(L0 + kw, ty + 8, iw - kw, 1.5);
+    x.fillStyle = 'rgba(255, 248, 236, 0.55)'; x.fillRect(L0 + kw, ty + 8, iw - kw, 1.5);
     // подвал: «chka.am · Չկա, բայց կա», под ним строка выходных данных — экспонат № / открытка № / дата
-    var Fo = footM(x, iw, o.lang); Fo.B = null; Fo.h = Fo.A.lh;
-    var fTop = Math.max(ty + 70, B0 - 74 - Fo.h);
+    var Fo = footM(x, iw, o.lang, 30); Fo.B = null; Fo.h = Fo.A.lh;
+    var fTop = Math.max(ty + 64, B0 - 70 - Fo.h);
     footD(x, Fo, L0, fTop, iw, 'l', box);
     var data = [o.no ? tr('exhibit') + ' № ' + o.no : '', o.code ? trL('card', o.lang) + ' № ' + o.code : '', pad2(d.getDate()) + '.' + pad2(d.getMonth() + 1) + '.' + d.getFullYear()].filter(Boolean).join('  ·  ');
-    var Fx = fit(x, data, iw, 1, 21, 0.06, 1.3);
-    block(x, Fx, L0, fTop + Fo.h + 22, 'l', box, LIGHT3);
+    var Fx = fit(x, data, iw, 1, 24, 0.06, 1.3);
+    block(x, Fx, L0, fTop + Fo.h + 18, 'l', box, BL3);
     x.restore();
   }
   function compose(fn, src, o) {

@@ -665,11 +665,16 @@ try {
     const TO = { ru: 'Кому', hy: 'Ում', en: 'To' };
     const cdir = path.join(out, 'cards'); fs.mkdirSync(cdir, { recursive: true });
     const W = 1080, H = 1920, M = 24, cells = {};
+    // e2.0.88 (Нарек 09.12 03:11, открытка — для сторис): безопасная зона Instagram/TikTok Stories — сверху 14 %, снизу 20 %, по бокам 6 % заняты панелями.
+    // Каждая строка лица и оборота и марка оборота — целиком внутри; на листе postcard.jpg зона обведена.
+    const SAFE = [Math.round(W * 0.06), Math.round(H * 0.14), Math.round(W * 0.94), Math.round(H * 0.8)];
+    const inSafe = (r) => r[0] >= SAFE[0] - 0.5 && r[1] >= SAFE[1] - 0.5 && r[2] <= SAFE[2] + 0.5 && r[3] <= SAFE[3] + 0.5;
     const lines = (tag, side, T) => {
       for (const q of T) {
         const b = q.box;
         if (q.x0 < b[0] - 0.5 || q.x1 > b[2] + 0.5 || q.y0 < b[1] - 0.5 || q.y1 > b[3] + 0.5) bad(tag + ' ' + side + ': строка вне своего поля: «' + q.t + '» ' + JSON.stringify([q.x0, q.y0, q.x1, q.y1]) + ' поле ' + JSON.stringify(b));
         if (q.x0 < M || q.x1 > W - M || q.y0 < M || q.y1 > H - M) bad(tag + ' ' + side + ': строка у края открытки: «' + q.t + '»');
+        if (!inSafe([q.x0, q.y0, q.x1, q.y1])) bad(tag + ' ' + side + ': строка вне безопасной зоны сторис ' + JSON.stringify(SAFE) + ': «' + q.t + '» ' + JSON.stringify([q.x0, q.y0, q.x1, q.y1]));
       }
       for (let a = 0; a < T.length; a++) for (let b = a + 1; b < T.length; b++) { const p = T[a], q = T[b];
         if (Math.min(p.x1, q.x1) - Math.max(p.x0, q.x0) > 2 && Math.min(p.y1, q.y1) - Math.max(p.y0, q.y0) > 2) bad(tag + ' ' + side + ': строки налезают: «' + p.t + '» и «' + q.t + '»'); }
@@ -695,6 +700,7 @@ try {
         for (const need of ['Չկա, բայց կա', 'chka.am', String(new Date().getFullYear()), L === 'hy' ? 'Երևան' : 'Ереван']) if (!all.includes(need)) bad(tag + ' лицо: нет «' + need + '»');
         for (const need of ['Չկա, բայց կա', 'chka.am', String(new Date().getFullYear()), TO[L]]) if (!allB.includes(need)) bad(tag + ' оборот: нет «' + need + '»');
         if (!r.log.back.stamp) bad(tag + ' оборот: нет марки');
+        else if (!inSafe(r.log.back.stamp)) bad(tag + ' оборот: марка вне безопасной зоны сторис ' + JSON.stringify(r.log.back.stamp));
         cells[tag] = { L, f, long, n: r.log.texts.length, nb: r.log.back.texts.length, stamp: r.log.back.stamp };
       }
       if (page.__errs.length) bad(L + ': ошибки JS: ' + page.__errs.slice(0, 3).join('; '));
@@ -704,13 +710,14 @@ try {
     // postcard.jpg: лицо | оборот; строки — язык × кадр (последняя строка языка — самая длинная подпись)
     const img = (t) => fs.existsSync(path.join(cdir, t + '.jpg')) ? 'data:image/jpeg;base64,' + fs.readFileSync(path.join(cdir, t + '.jpg')).toString('base64') : '';
     let h = '<!doctype html><meta charset="utf-8"><style>body{margin:0;background:#efe6d3;font:15px/1.3 Georgia,serif;color:#2b2620}.g{display:grid;grid-template-columns:120px repeat(4,300px);gap:14px;padding:18px;align-items:start}' +
-      '.t{grid-column:1/-1;font-size:22px;font-weight:700}.h{font-weight:700;text-align:center;font-size:17px}.r{font-weight:700;align-self:center}img{width:300px;display:block;border-radius:10px;box-shadow:0 3px 10px rgba(0,0,0,.2)}</style>' +
-      '<div class="g"><div class="t">Открытка «Луч» (e2.0.87) — лицо и оборот, как сохранятся, 1080×1920; «длинная» — самая длинная подпись</div><div></div>' +
+      '.t{grid-column:1/-1;font-size:22px;font-weight:700}.h{font-weight:700;text-align:center;font-size:17px}.r{font-weight:700;align-self:center}img{width:300px;display:block;border-radius:10px;box-shadow:0 3px 10px rgba(0,0,0,.2)}' +
+      '.c{position:relative}.z{position:absolute;left:6%;right:6%;top:14%;bottom:20%;outline:2px dashed rgba(255,70,50,.95);pointer-events:none}</style>' +
+      '<div class="g"><div class="t">Открытка «Луч» (' + (opt.label || 'e2') + ') — лицо и оборот, как сохранятся, 1080×1920; «длинная» — самая длинная подпись; красный пунктир — безопасная зона сторис (сверху 14 %, снизу 20 %, по бокам 6 %)</div><div></div>' +
       '<div class="h">лицо</div><div class="h">оборот</div><div class="h">лицо</div><div class="h">оборот</div>';
     const rows = []; for (const L of LANGS) for (const [k, f] of FR.entries()) rows.push(L + '-f' + f + (k === FR.length - 1 ? '-long' : ''));
     for (let i = 0; i < rows.length; i += 2) {
       h += '<div class="r">' + rows.slice(i, i + 2).join('<br>') + '</div>';
-      for (const t of rows.slice(i, i + 2)) for (const sd of ['front', 'back']) { const s = img(t + '-' + sd); h += s ? '<img src="' + s + '">' : '<div></div>'; }
+      for (const t of rows.slice(i, i + 2)) for (const sd of ['front', 'back']) { const s = img(t + '-' + sd); h += s ? '<div class="c"><img src="' + s + '"><div class="z"></div></div>' : '<div></div>'; }
     }
     h += '</div>';
     const page = await browser.newPage();
