@@ -185,6 +185,51 @@ DAY_KEYS = {'skyTop': 'SKY_TOP', 'skyHor': 'SKY_HOR', 'mix': 'MIX', 'greenHue': 
 COUNT_V = '1'   # ?v= общего скрипта счётчика assets/chka-count.js
 
 
+INTRO_DIR = ROOT / 'assets' / 'intro-overlay'
+INTRO_FILES = ('intro-overlay.js', 'intro-overlay.css', 'clock-dial.webp', 'clock-hour.webp', 'clock-minute.webp')   # clock*.json — только для резки, слою не нужны
+# Приветствие «время назад к году здания» для замороженных на engine-k (Нарек 10.12: «да»). Слой ложится поверх страницы, engine-k/ не правится.
+# Год и названия — единственное место (см. test_build_pages: те же значения лежат в building.json зданий).
+INTRO = {
+    'kukuruznik': {'year': 1979, 'label': {'hy': 'կառուցվել է', 'ru': 'построен', 'en': 'built'},
+                   'name': {'hy': 'Կուկուռուզնիկ', 'ru': 'Кукурузник', 'en': 'Kukuruznik'}},
+    'lenin': {'year': 1940, 'label': {'hy': 'բացվել է', 'ru': 'открыт', 'en': 'unveiled'},
+              'name': {'hy': 'Լենինի արձանը', 'ru': 'Памятник Ленину', 'en': 'Lenin Monument'}},
+}
+INTRO_ALIAS = {'tests/lenin': 'lenin'}   # бета Ленина собирается из tests/lenin
+
+
+def intro_slug(bd):
+    s = INTRO_ALIAS.get(bd, bd)
+    return s if s in INTRO and bd in FROZEN else None
+
+
+def intro_snippet(bd):
+    """Теги слоя приветствия для <head> страницы здания bd (пусто — у зданий без слоя). Адрес — рядом со страницей: intro-overlay/…"""
+    slug = intro_slug(bd)
+    if not slug:
+        return ''
+    js = INTRO_DIR / 'intro-overlay.js'
+    cfg = json.dumps(INTRO[slug], ensure_ascii=False, separators=(',', ':')).replace('</', '<\\/')
+    return ('<script>window.CHKA_INTRO=%s;</script>\n<script src="intro-overlay/intro-overlay.js?v=%s" data-building="%s" defer></script>\n'
+            % (cfg, file_hash(js) or '0', slug))
+
+
+def place_intro(bd, page_out):
+    """Кладёт файлы слоя в <папка страницы>/intro-overlay/. Возвращает пути файлов (абсолютные). У зданий без слоя — пусто."""
+    if not intro_slug(bd):
+        return []
+    out = []
+    for n in INTRO_FILES:
+        src = INTRO_DIR / n
+        if not src.is_file():
+            raise SystemExit('СТОП: нет файла слоя приветствия assets/intro-overlay/%s' % n)
+        dst = Path(page_out) / 'intro-overlay' / n
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(src, dst)
+        out.append(dst)
+    return out
+
+
 def analytics_snippet():
     """Статистика посещений Cloudflare Web Analytics (без cookie): tools/analytics.json {"cloudflare_token": "…"}. Нет файла/токена — пустая строка,
     страницы побайтно те же. Тот же сниппет на статических страницах (главная, about/history, 404) ставит tools/site_analytics.py."""
@@ -427,7 +472,7 @@ def render(b, bdir, page_dir, engine_dir, beta, version=None, own_frames=False, 
     esc = lambda s: html.escape(s, quote=True)
     rep = {
         '{{HEAD}}': make_head(b, bdir, page_dir, beta, version),
-        '{{ANALYTICS}}': analytics_snippet(),   # статистика посещений (tools/analytics.json; пусто — ничего)
+        '{{ANALYTICS}}': (analytics_snippet() + '\n' if analytics_snippet() else '') + intro_snippet(bdir),   # статистика посещений (tools/analytics.json; пусто — ничего)
         '{{TITLE}}': esc(b['meta']['title']['hy']),
         '{{CONFIG}}': js,
         '{{E}}': rel(page_dir, engine_dir),
@@ -536,6 +581,7 @@ def build_beta(site, bdirs=None, root=None, with_local=False):
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(render(b, bd, page_dir, 'beta/%s/' % engine_name(bd), beta=True, own_frames=bd in own, site=site, root=root), encoding='utf-8')
         written.append(str(out.relative_to(site)))
+        written += [str(f.relative_to(site)) for f in place_intro(bd, out.parent)]   # слой приветствия (Кукурузник, Ленин)
         if bd in own:   # кадры здания — рядом со страницей: beta/tests/<имя>/frames/*.webp
             fdir = Path(root or ROOT) / bd / 'frames'   # + синемаграф (e1.13): <кадр>_motion.mp4 и маска
             for src in own_frame_files(fdir):   # один список шаблонов с живым зданием (place_live_files) — pp-22
@@ -877,6 +923,7 @@ def build_live(site, bdirs=None, engine_from=None, root=None):
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(render(b, bd, page_dir, edir + '/', beta=False, version=version, site=site, root=root), encoding='utf-8')
         written.append(str(out.relative_to(site)))
+        written += [str(f.relative_to(site)) for f in place_intro(bd, out.parent)]   # слой приветствия (Кукурузник, Ленин)
         (out.parent / 'manifest.json').write_text(make_manifest(b, bd, page_dir), encoding='utf-8')
         written.append(str((out.parent / 'manifest.json').relative_to(site)))
     return written

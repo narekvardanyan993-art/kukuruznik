@@ -880,6 +880,41 @@ def check_hub_cards():
 
 
 
+def check_intro_overlay():
+    """Приветствие «время назад к году здания» на Кукурузнике и Ленине (engine-k заморожен: слой ложится поверх страницы). Возвращает (ок, строки)."""
+    import subprocess as sp_
+    res = []
+    pages = {}
+    for bd in ('kukuruznik', 'tests/lenin', 'tests/test-1'):
+        b = bp.load_building(bd)
+        pages[bd] = bp.render(b, bd, 'beta/%s/' % bd, 'beta/%s/' % bp.engine_name(bd), beta=True)
+    jsx = (bp.INTRO_DIR / 'intro-overlay.js').read_text(encoding='utf-8')
+    for bd, slug, year in (('kukuruznik', 'kukuruznik', 1979), ('tests/lenin', 'lenin', 1940)):
+        h = pages[bd]
+        ok = (h.count('intro-overlay/intro-overlay.js?v=') == 1 and 'data-building="%s"' % slug in h and '"year":%d' % year in h
+              and h.index('window.CHKA_INTRO') < h.index('intro-overlay.js') < h.index('</head>'))
+        res.append(('%s: слой подключён один раз, год %d из данных сборки, данные раньше скрипта' % (bd, year), ok))
+        txt = json.dumps(bp.load_building(bd)['text'], ensure_ascii=False)
+        res.append(('%s: год %d есть в текстах самого здания (building.json)' % (bd, year), str(year) in txt))
+        res.append(('%s: тот же год в запасных данных самого слоя' % bd, ('%s: { year: %d' % (slug, year)) in jsx))
+        for lg in ('hy', 'ru', 'en'):
+            res.append(('%s: есть название и подпись на %s' % (bd, lg), bool(bp.INTRO[slug]['name'].get(lg)) and bool(bp.INTRO[slug]['label'].get(lg))))
+    res.append(('здание без слоя (tests/test-1) — страница без слоя', 'intro-overlay' not in pages['tests/test-1'] and bp.place_intro('tests/test-1', '/nonexistent') == []))
+    tmp = Path(tempfile.mkdtemp(prefix='chka-test-intro-'))
+    try:
+        got = bp.place_intro('kukuruznik', tmp)
+        res.append(('файлы слоя ложатся рядом со страницей (js, css, три рисунка часов)', sorted(f.name for f in got) == sorted(bp.INTRO_FILES) and all(f.stat().st_size > 0 for f in got)))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    css = (bp.INTRO_DIR / 'intro-overlay.css').read_text(encoding='utf-8')
+    res.append(('касание = пропуск, один раз за визит (chka-visit, 30 мин), на главной слоя нет',
+                'pointerdown' in jsx and "'chka-visit'" in jsx and '30 * 60 * 1000' in jsx and 'intro-overlay' not in (ROOT / 'index.html').read_text(encoding='utf-8')))
+    res.append(('слой поверх страницы (#chkaIntro, position: fixed)', '#chkaIntro' in css and 'fixed' in css))
+    r = sp_.run(['git', 'diff', '--quiet', 'HEAD', '--', 'engine-k', 'engine'], cwd=str(ROOT))
+    res.append(('engine-k/ и engine/ слоем не тронуты (git diff пуст)', r.returncode == 0))
+    return all(ok for _, ok in res), ['%s  intro: %s' % ('OK   ' if ok else 'ОШИБКА', what) for what, ok in res]
+
+
 def guarded(fn):
     """pp-23: группа проверок, упавшая с исключением (в том числе SystemExit сборщика), — красная строка с причиной, а не обрыв всего теста
     (обрыв выглядел в publish_* как «последняя строка OK», причина уходила в stderr)."""
@@ -1099,6 +1134,10 @@ def main():
     for l in lines_ll:
         print(l)
     ok_all &= ok_ll
+    ok_io, lines_io = guarded(check_intro_overlay)   # 10.12: приветствие на Кукурузнике и Ленине
+    for l in lines_io:
+        print(l)
+    ok_all &= ok_io
     ok_ph, lines_ph = guarded(check_publish_hub)
     for l in lines_ph:
         print(l)

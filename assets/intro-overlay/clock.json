@@ -1,0 +1,18 @@
+{
+ "src": "Gemini (report/beta-fb-0311/clock/A: dial.jpg, hands.jpg) — work/intro-clock/gemini/",
+ "size": 440,
+ "hands": {
+  "hour": {
+   "w": 0.07045,
+   "h": 0.35227,
+   "ox": 0.03478,
+   "oy": 0.31925
+  },
+  "minute": {
+   "w": 0.06136,
+   "h": 0.45455,
+   "ox": 0.03082,
+   "oy": 0.42332
+  }
+ }
+}

@@ -1,0 +1,38 @@
+/* chka.am — приветствие «время идёт назад к году здания» отдельным слоем поверх страницы (прототип для Кукурузника и Ленина на замороженном engine-k;
+   движок engine-k не трогается). То же, что в e2/page.html #intro (e2.0.89): часы Gemini идут назад, годы катятся от 2026 к году здания и встают,
+   подпись года, название здания, «Добро пожаловать» на языке посетителя; потом бумага тает и под ней — сама страница. На живое НЕ подключено — ждёт «да» Нарека.
+   Двигаются только transform и opacity (у названия ещё filter). */
+#chkaIntro { position: fixed; inset: 0; z-index: 2147483000; overflow: hidden; contain: strict; cursor: default; -webkit-tap-highlight-color: transparent;
+  user-select: none; -webkit-user-select: none; font-family: "Chka Serif", "Noto Serif", "Noto Serif Armenian", Georgia, serif; font-weight: 400; color: #2b2620; }
+#chkaIntro > * { position: absolute; will-change: transform, opacity; }
+#chkaIntro .bg { inset: 0; background: radial-gradient(120% 90% at 50% 40%, #fbf6ec, #f1e7d4 70%, #e9dcc3); }
+#chkaIntro .glow { left: 50%; top: 40%; width: 130vmin; height: 130vmin; margin: -65vmin 0 0 -65vmin; background: radial-gradient(closest-side, rgba(242, 211, 154, 0.42), rgba(242, 211, 154, 0.1) 55%, rgba(242, 211, 154, 0)); }
+#chkaIntro .mid { left: 0; right: 0; top: 45%; transform: translateY(-50%); display: flex; flex-direction: column; align-items: center; text-align: center; }
+/* часы не плоские: тень корпуса, свет латуни, блик по ободу, тени стрелок на циферблате, стекло с бликом */
+#chkaIntro .clk { position: relative; flex: none; width: min(40vmin, 156px); height: min(40vmin, 156px); margin-bottom: 30px; }
+#chkaIntro .clk > * { position: absolute; display: block; }
+#chkaIntro .csh { inset: 1.5%; border-radius: 50%; box-shadow: 0 18px 30px -8px rgba(74, 48, 16, 0.42), 0 6px 12px -3px rgba(74, 48, 16, 0.24), 0 1px 2px rgba(74, 48, 16, 0.28); }
+#chkaIntro .brs { inset: -10%; border-radius: 50%; opacity: 0; background: radial-gradient(closest-side, rgba(240, 198, 116, 0) 78%, rgba(240, 198, 116, 0.46) 88%, rgba(240, 198, 116, 0) 100%); }
+#chkaIntro .dial { left: 0; top: 0; width: 100%; height: 100%; }
+#chkaIntro .shn { inset: 0; border-radius: 50%; opacity: 0; mix-blend-mode: soft-light;
+  background: conic-gradient(from 0deg, rgba(255, 240, 200, 0) 0deg, rgba(255, 240, 200, 0.85) 30deg, rgba(255, 240, 200, 0) 66deg, rgba(255, 240, 200, 0) 182deg, rgba(255, 240, 200, 0.5) 210deg, rgba(255, 240, 200, 0) 240deg, rgba(255, 240, 200, 0) 360deg);
+  -webkit-mask: radial-gradient(closest-side, transparent 83%, #000 86%, #000 97.5%, transparent 99.5%); mask: radial-gradient(closest-side, transparent 83%, #000 86%, #000 97.5%, transparent 99.5%); }
+#chkaIntro .hw { inset: 0; }
+#chkaIntro .hw.sh { transform: translate(1.4px, 3.2px); opacity: 0.36; }
+#chkaIntro .hw.sh img { filter: brightness(0) blur(1.4px); }
+#chkaIntro .hw img { position: absolute; display: block; max-width: none; will-change: transform; }
+#chkaIntro .gls { inset: 8%; border-radius: 50%;
+  background: radial-gradient(88% 60% at 32% 15%, rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0.12) 46%, rgba(255, 255, 255, 0) 64%), radial-gradient(56% 30% at 70% 92%, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0) 70%);
+  box-shadow: inset 0 8px 12px -7px rgba(60, 38, 10, 0.42), inset 0 -3px 6px -3px rgba(255, 250, 235, 0.55); }
+/* годы: подпись над годом, 4 столбика цифр, волосяная линия этикетки; весь текст — с мягкими тенями */
+#chkaIntro .cap { position: relative; flex: none; width: min(330px, 92vw); height: 15px; margin-bottom: 6px; font-size: 11px; line-height: 15px; letter-spacing: 0.24em; text-transform: uppercase; white-space: nowrap; color: rgba(43, 38, 32, 0.6); }
+#chkaIntro .cap b { position: absolute; left: 0; right: 0; top: 0; font-weight: 400; opacity: 0; text-shadow: 0 1px 0 rgba(255, 252, 244, 0.75), 0 2px 8px rgba(74, 48, 16, 0.14); }
+#chkaIntro .yr { display: flex; flex: none; align-items: flex-start; font-size: min(17vw, 70px); line-height: 1; letter-spacing: 0.02em; height: 1.36em; overflow: hidden;
+  -webkit-mask-image: linear-gradient(transparent, #000 20%, #000 80%, transparent); mask-image: linear-gradient(transparent, #000 20%, #000 80%, transparent); }
+#chkaIntro .col { display: flex; flex-direction: column; will-change: transform; }
+#chkaIntro .col span { flex: none; height: 1.36em; display: grid; place-items: center; font-variant-numeric: lining-nums tabular-nums;
+  text-shadow: 0 1px 0 rgba(255, 252, 244, 0.85), 0 3px 4px rgba(74, 48, 16, 0.12), 0 8px 20px rgba(74, 48, 16, 0.2); }
+#chkaIntro .rule { flex: none; width: 132px; height: 0.75px; background: linear-gradient(90deg, transparent, rgba(43, 38, 32, 0.45), transparent); box-shadow: 0 1px 0 rgba(255, 252, 244, 0.7); }
+#chkaIntro .nm { margin-top: 18px; max-width: 88vw; font-size: 26px; line-height: 1.25; letter-spacing: 0.02em; text-shadow: 0 1px 0 rgba(255, 252, 244, 0.85), 0 3px 4px rgba(74, 48, 16, 0.1), 0 6px 16px rgba(74, 48, 16, 0.18); }
+#chkaIntro .hi { margin-top: 12px; font-size: 11px; line-height: 1.3; letter-spacing: 0.24em; text-transform: uppercase; color: rgba(43, 38, 32, 0.6); text-shadow: 0 1px 0 rgba(255, 252, 244, 0.75), 0 2px 8px rgba(74, 48, 16, 0.14); }
+#chkaIntro .ft { left: 0; right: 0; bottom: max(5.5%, env(safe-area-inset-bottom)); text-align: center; font-size: 11px; line-height: 1.3; letter-spacing: 0.3em; color: rgba(43, 38, 32, 0.42); text-shadow: 0 1px 0 rgba(255, 252, 244, 0.6); }

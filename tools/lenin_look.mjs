@@ -48,6 +48,7 @@ const hashSeed =(s) => { let h = 2166136261; for (const c of s) { h ^= c.charCod
 const INIT = () => {
   let vt = 10000, q = [];
   window.__mvFreeze = true;
+  try { localStorage.setItem('chka-visit', String(Date.now())); } catch (e) { /* без памяти */ }   // визит идёт: слой приветствия (assets/intro-overlay) не показывается, снимаем саму страницу
   performance.now = () => vt;
   window.requestAnimationFrame = (cb) => { q.push(cb); return q.length; };
   window.cancelAnimationFrame = () => {};
