@@ -69,14 +69,24 @@ async function first(loc, what, timeout = 20000) {
   catch { throw new Error(`не нашёл «${what}»`); }
 }
 function loggedOut(page, re) { if (re.test(page.url())) throw new Error(`вход потерян (${page.url()}) — пароли не вводим`); }
-async function typeInto(page, box, text) {
-  await box.click();
+async function typeInto(page, box, text, single = false) {
+  // вводим и ПРОВЕРЯЕМ, что в поле весь шаблон (TikTok однажды проглотил первую строку) — иначе очищаем и пробуем снова, до 3 раз; неполный текст не отправляем
+  // single — весь текст одним insertText с \n (TikTok/Draft.js: Shift+Enter между вставками ломает поле); иначе строки через Shift+Enter
   const lines = text.split('\n');
-  for (let i = 0; i < lines.length; i++) {
-    await page.keyboard.insertText(lines[i]);
-    if (i < lines.length - 1) await page.keyboard.press('Shift+Enter');
+  for (let k = 0; k < 3; k++) {
+    await box.click({ force: true, timeout: 8000 }).catch(() => box.focus());
+    await page.waitForTimeout(800);
+    if (k) { await page.keyboard.press('Meta+A'); await page.keyboard.press('Backspace'); await page.waitForTimeout(500); }
+    if (single) await page.keyboard.insertText(text);
+    else for (let i = 0; i < lines.length; i++) {
+      await page.keyboard.insertText(lines[i]);
+      if (i < lines.length - 1) await page.keyboard.press('Shift+Enter');
+    }
+    await page.waitForTimeout(600);
+    const got = norm(await box.innerText().catch(() => ''));
+    if (lines.every(l => got.includes(norm(l)))) return;
   }
-  await page.waitForTimeout(500);
+  throw new Error('шаблон не вставился в поле полностью — не отправляю');
 }
 async function scrollLoad(page, times = 4) { for (let i = 0; i < times; i++) { await page.mouse.wheel(0, 900); await page.waitForTimeout(900); } }
 
@@ -100,6 +110,11 @@ const PLATFORM = {
     await th.first().hover();
     await (await first(th.first().locator('#action-menu button, ytd-menu-renderer button'), 'меню комментария')).click();
     await (await first(page.getByRole('menuitem', { name: /Закрепить|Pin/ }), 'Закрепить')).click();
+    await page.waitForTimeout(1500);
+    if (/Подтвердите личность|Verify (it's|your) /i.test(await body(page))) { // YouTube просит телефон для закрепления — верификацию аккаунта не трогаем
+      await page.getByRole('button', { name: /^(Отмена|Cancel)$/ }).first().click().catch(() => {});
+      return 'COMMENTED';
+    }
     const dlg = page.locator('tp-yt-paper-dialog, yt-confirm-dialog-renderer').getByRole('button', { name: /^(Закрепить|Pin)$/ });
     if (await dlg.first().isVisible({ timeout: 5000 }).catch(() => false)) await dlg.first().click();
     await page.waitForTimeout(2000);
@@ -110,57 +125,83 @@ const PLATFORM = {
   async tiktok(page, url, text, dry) {
     await page.goto(url, { waitUntil: 'domcontentloaded' });
     loggedOut(page, /\/login/);
+    for (let k = 0; k < 3; k++) { // панель «Комментарии» закрыта, пока не нажмёшь значок; страница может ещё не ожить
+      await page.locator('[data-e2e="comment-icon"]').first().click({ timeout: 40000 }).catch(() => {});
+      if (await page.locator('[data-e2e="comment-input"], [data-e2e="comment-level-1"]').first().isVisible({ timeout: 6000 }).catch(() => false)) break;
+    }
     await page.waitForSelector('[data-e2e="comment-input"], [data-e2e="comment-level-1"]', { timeout: 40000 }).catch(() => { throw new Error('нет блока комментариев (вход/капча?)'); });
+    await page.mouse.move(1080, 600); // колесо — только над панелью комментариев, иначе лента перескочит на чужой ролик
     await scrollLoad(page, 2);
+    const vid = (url.match(/video\/(\d+)/) || [])[1];
+    if (!page.url().includes(vid)) throw new Error('лента ушла на другой ролик — стоп: ' + page.url());
     if ((await body(page)).includes(MARK)) return 'DUP';
     if (dry) return 'DRY';
-    await typeInto(page, await first(page.locator('[data-e2e="comment-input"] [contenteditable="true"]'), 'поле комментария'), text);
+    await typeInto(page, await first(page.locator('[data-e2e="comment-input"] [contenteditable="true"]'), 'поле комментария'), text, true);
     await (await first(page.locator('[data-e2e="comment-post"]'), 'Опубликовать комментарий')).click();
     await page.waitForTimeout(3000);
     const c = page.locator('[data-e2e="comment-level-1"]').filter({ hasText: MARK });
     await first(c, 'наш комментарий в ленте', 20000);
+    await c.first().scrollIntoViewIfNeeded();
     await c.first().hover();
-    await (await first(c.first().locator('[data-e2e="comment-more"], [data-e2e="more-menu-icon"]'), 'меню комментария')).click();
-    await (await first(page.getByText(/^(Закрепить|Pin( comment)?)$/), 'Закрепить')).click();
+    await page.waitForTimeout(800);
+    // кнопка «⋯» без data-e2e: строка комментария = ближайший предок с «Автор» и «Ответить», кнопка — у её правого верхнего угла
+    const box = await c.first().evaluate(e => { let p = e; for (let i = 0; i < 6 && p; i++, p = p.parentElement) { if (/Автор/.test(p.innerText) && /Ответить/.test(p.innerText)) { const r = p.getBoundingClientRect(); return { top: r.top, right: r.right }; } } return null; });
+    if (!box) return 'COMMENTED';
+    await page.mouse.click(box.right - 8, box.top + 12);
+    await page.waitForTimeout(1200);
+    const pin = page.getByText(/^(Закрепить|Pin( comment)?)$/).first();
+    if (!(await pin.isVisible().catch(() => false))) { await page.keyboard.press('Escape'); return 'COMMENTED'; } // у своих комментариев в меню TikTok только «Удалить» — закрепления нет
+    await pin.click();
     const ok = page.getByRole('button', { name: /^(Закрепить|Pin|Подтвердить|Confirm)$/ });
     if (await ok.first().isVisible({ timeout: 3000 }).catch(() => false)) await ok.first().click();
     await page.waitForTimeout(2000);
-    if (!/Закреплен|Pinned/i.test(await body(page))) throw new Error('отметки «Закреплён» нет — проверить по скрину');
+    if (!/Закреплен|Pinned/i.test(await body(page))) return 'COMMENTED';
     return 'DONE';
   },
 
   async instagram(page, url, text, dry) {
     await page.goto(url, { waitUntil: 'domcontentloaded' });
     loggedOut(page, /accounts\/login/);
-    const field = page.locator('textarea[aria-label*="омментар" i], textarea[aria-label*="comment" i]');
+    await page.locator('[aria-label="Комментировать"], [aria-label="Comment"]').first().click({ timeout: 40000 }).catch(() => {}); // панель комментариев справа
+    const field = page.locator('input[placeholder*="омментар" i]:visible, input[placeholder*="comment" i]:visible, textarea[aria-label*="омментар" i]:visible, textarea[aria-label*="comment" i]:visible');
     await first(field, 'поле комментария', 30000);
-    await scrollLoad(page, 1);
-    if ((await body(page)).includes(MARK)) return 'DUP';
-    if (dry) return 'DRY';
-    await field.first().click();
-    await field.first().fill(text.replace(/\n/g, ' ')); // в Instagram перенос строки отправляет комментарий — одна строка
-    await (await first(page.getByRole('button', { name: /^(Опубликовать|Post)$/ }), 'Опубликовать')).click();
-    await page.waitForTimeout(3500);
-    const row = page.locator('ul li, div[role=button]').filter({ hasText: MARK });
-    await first(row, 'наш комментарий в ленте', 20000);
-    await row.first().hover();
-    const more = row.first().getByRole('button', { name: /Параметры комментария|Comment options|Ещё|More options/ });
-    if (!(await more.first().isVisible({ timeout: 4000 }).catch(() => false))) return 'COMMENTED';
-    await more.first().click();
-    const pin = page.getByRole('button', { name: /^(Закрепить( комментарий)?|Pin( comment)?)$/ });
-    if (!(await pin.first().isVisible({ timeout: 4000 }).catch(() => false))) return 'COMMENTED';
+    await page.waitForTimeout(2500);
+    if (!page.url().includes((url.match(/reel\/([\w-]+)/) || [])[1])) throw new Error('ушли с нужного ролика — стоп: ' + page.url());
+    const mine = () => page.getByText(MARK).first();
+    // закреплён ли наш комментарий: от текста вверх до первой строки с «Ответить», в ней значок «Прикреплено»
+    const pinned = () => mine().evaluate(e => { let p = e; for (let i = 0; i < 8 && p; i++, p = p.parentElement) if (p.innerText.includes('Ответить')) return !!p.querySelector('svg[aria-label="Прикреплено"]'); return false; }).catch(() => false);
+    const exists = (await mine().count()) > 0;
+    if (exists && (await pinned())) return 'DUP';
+    if (dry) return exists ? 'DRY-PIN' : 'DRY';
+    if (!exists) {
+      await field.first().click({ force: true, timeout: 10000 });
+      await page.keyboard.insertText(text.replace(/\n/g, ' ')); // в Instagram перенос строки отправляет комментарий — одна строка
+      await page.waitForTimeout(800);
+      await (await first(page.getByRole('button', { name: /^(Опубликовать|Post)$/ }), 'Опубликовать')).click();
+      await page.waitForTimeout(3500);
+      await first(mine(), 'наш комментарий в ленте', 20000);
+    }
+    await mine().hover();
+    await page.waitForTimeout(1000); // кнопка «⋯» рисуется только при наведении
+    // кнопку «⋯» берём строго из строки НАШЕГО комментария: поднимаемся от текста до ближайшего предка с этой кнопкой
+    const marked = await mine().evaluate(e => { let p = e; for (let i = 0; i < 8 && p; i++, p = p.parentElement) { const m = p.querySelector('svg[aria-label="Действия с комментарием"]'); if (m) { m.setAttribute('data-pin-target', '1'); return true; } } return false; }).catch(() => false);
+    if (!marked) return 'COMMENTED';
+    await page.locator('svg[data-pin-target="1"]').first().click({ force: true });
+    const pin = page.getByText(/^(Прикрепить комментарий|Закрепить комментарий|Pin comment)$/);
+    if (!(await pin.first().waitFor({ state: 'visible', timeout: 6000 }).then(() => true, () => false))) return 'COMMENTED';
     await pin.first().click();
-    const ok = page.getByRole('dialog').getByRole('button', { name: /^(Закрепить|Pin)$/ });
-    if (await ok.first().isVisible({ timeout: 3000 }).catch(() => false)) await ok.first().click();
-    await page.waitForTimeout(2000);
-    return /Закреплен|Pinned/i.test(await body(page)) ? 'DONE' : 'COMMENTED';
+    await page.waitForTimeout(2500);
+    const ok = page.getByRole('dialog').getByText(/^(Прикрепить|Закрепить|Pin)$/);
+    if (await ok.first().waitFor({ state: 'visible', timeout: 2500 }).then(() => true, () => false)) { await ok.first().click(); await page.waitForTimeout(2000); }
+    await page.waitForTimeout(1500);
+    return (await pinned()) ? 'DONE' : 'COMMENTED';
   },
 
   async facebook(page, url, text, dry) {
     await page.goto(url, { waitUntil: 'domcontentloaded' });
     loggedOut(page, /\/login/);
     await page.waitForTimeout(4000);
-    const field = page.getByRole('textbox', { name: /Написать комментарий|Оставьте комментарий|Write a comment|Comment as|Комментарий от имени/ });
+    const field = page.getByRole('textbox', { name: /Комментировать как|Написать комментарий|Оставьте комментарий|Write a comment|Comment as|Комментарий от имени/ });
     await first(field, 'поле комментария', 30000);
     if ((await body(page)).includes(MARK)) return 'DUP';
     if (dry) return 'DRY';
@@ -242,6 +283,7 @@ export async function main(argv) {
   }
   if (-new Date().getTimezoneOffset() !== 240) die('часы Мака не в Asia/Yerevan (UTC+4)');
   const done = doneSet();
+  const LAST = {};
   const jobs = [];
   if (cmd === 'pin-backfill') {
     if (!fs.existsSync(VIDEOS)) die(`нет списка роликов ${path.relative(ROOT, VIDEOS)} (просмотры, площадка, ссылка, slug, метка — через табуляцию)`);
@@ -277,10 +319,14 @@ export async function main(argv) {
       try { j.url = await resolveUrl(p, j.platform, j.key); } catch (e) { j.err = e.message; } finally { await p.close().catch(() => {}); }
       if (!j.url) { rows.push({ platform: j.platform, url: j.key, r: 'ERR', msg: j.err || 'ссылку на ролик не нашёл (для Instagram/Facebook — дописать в videos.tsv и pin-backfill)' }); kept.push(j.line); continue; }
     }
+    // антибот (CLAUDE.md §8): пауза 3–8 с между действиями, на одну площадку — не чаще раза в 12 с
+    const wait = Math.max(3000 + Math.random() * 5000, (LAST[j.platform] || 0) + 12000 - Date.now());
+    await new Promise(r => setTimeout(r, wait));
+    LAST[j.platform] = Date.now();
     log(`${j.platform} ${j.url} (${j.slug})`);
     const x = await runOne(ctx, j.platform, j.url, j.slug, o.dry);
     rows.push({ platform: j.platform, url: j.url, ...x });
-    if (!o.dry && ['DONE', 'COMMENTED', 'DUP'].includes(x.r)) markDone(j.platform, j.url, j.slug, x.r);
+    if (!o.dry && (['DONE', 'DUP'].includes(x.r) || (x.r === 'COMMENTED' && j.platform !== 'instagram'))) markDone(j.platform, j.url, j.slug, x.r);
     else if (j.line) kept.push(j.line);
   }
   if (cmd === 'pin-pending' && !o.dry) fs.writeFileSync(PENDING, [...o.rest, ...kept, ...todo.slice(o.limit).map(j => j.line)].filter(l => l !== undefined).join('\n') + '\n');
