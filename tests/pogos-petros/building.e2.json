@@ -625,22 +625,6 @@
        "media": {
         "day": [
          {
-          "name": "vid_b_dog_am",
-          "rect": [
-           0.4,
-           0.68,
-           0.7,
-           0.84
-          ],
-          "video": "vid_b_dog_am.mp4",
-          "mask": "vid_b_dog_am_mask.png",
-          "hours": [
-           5,
-           11
-          ],
-          "end": 9.0
-         },
-         {
           "name": "vid_b_dog_day",
           "rect": [
            0.4,
@@ -650,22 +634,6 @@
           ],
           "video": "vid_b_dog_day.mp4",
           "mask": "vid_b_dog_day_mask.png",
-          "hours": [
-           11,
-           19
-          ],
-          "end": 9.0
-         },
-         {
-          "name": "vid_b_dog_day2",
-          "rect": [
-           0.4,
-           0.68,
-           0.7,
-           0.84
-          ],
-          "video": "vid_b_dog_day2.mp4",
-          "mask": "vid_b_dog_day2_mask.png",
           "hours": [
            11,
            19
@@ -699,6 +667,38 @@
           "video": "vid_b_dog.mp4",
           "mask": "vid_b_dog_mask.png",
           "end": 7.67
+         },
+         {
+          "name": "vid_b_dog_am",
+          "rect": [
+           0.22917,
+           0.63883,
+           0.875,
+           0.84322
+          ],
+          "video": "vid_b_dog_am.mp4",
+          "mask": "vid_b_dog_am_mask.png",
+          "hours": [
+           5.0,
+           11.0
+          ],
+          "end": 7.8
+         },
+         {
+          "name": "vid_b_dog_day2",
+          "rect": [
+           0.22917,
+           0.63883,
+           0.875,
+           0.84322
+          ],
+          "video": "vid_b_dog_day2.mp4",
+          "mask": "vid_b_dog_day2_mask.png",
+          "hours": [
+           11.0,
+           19.0
+          ],
+          "end": 7.84
          }
         ],
         "night": [
@@ -1572,7 +1572,20 @@
           "end": 9.0
          }
         ],
-        "night": "drawing"
+        "night": [
+         {
+          "name": "vid_f_pair_night",
+          "rect": [
+           0.0,
+           0.64469,
+           0.65755,
+           0.85275
+          ],
+          "video": "vid_f_pair_night.mp4",
+          "mask": "vid_f_pair_night_mask.png",
+          "end": 7.63
+         }
+        ]
        }
       },
       {

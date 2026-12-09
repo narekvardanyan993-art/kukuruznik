@@ -3,7 +3,8 @@
 //   node tools/google_jobs.mjs submit <gemini|task|flow|notebook> <#N|N|auto> <файл-запроса> [--expect мин]
 //        [--want text|image|video] [--out путь] [--notebook id|ссылка] [--model lite|omni] [--tag id-строки-бэклога]
 //        [--image файл[,файл]] — flow: кадр в «Первый»/«Последний»; gemini/task: картинка-вложение в чат (09.12)
-//        [--model «пункт меню»] [--tool «пункт меню»] — gemini: модель (напр. «Nano Banana») и инструмент («Создать изображение»)
+//        [--model «пункт меню»] [--tool «пункт меню»] — gemini: модель и инструмент (09.12: картинки — --tool «^Создание изображений»; Nano Banana по имени в веб-Gemini не выбирается)
+//        flow --want image [--image файл] [--model «Nano Banana 3»] [--aspect 9:16] — картинка Nano Banana 3 во Flow (0 бонусов; 09.12)
 //   node tools/google_jobs.mjs collect [--all]   БЕЗ ИИ: забрать готовое у заданий, у которых подошло время
 //   node tools/google_jobs.mjs status
 // Задания — _private/google-jobs.json (вне git, там адреса чатов/проектов), результаты по умолчанию — report/google-pool/async/.
@@ -88,6 +89,7 @@ async function geminiOpen(page, n) {
 }
 // Модель/инструмент Gemini по видимому тексту пункта меню (язык интерфейса у аккаунтов разный — регулярка без учёта регистра).
 async function geminiPick(page, opener, want, what) {
+  await page.waitForFunction((src) => { const op = new RegExp(src, 'i'); return [...document.querySelectorAll('button,[role="button"]')].some((e) => e.offsetParent && (op.test(e.getAttribute('aria-label') || '') || op.test((e.innerText || '').trim()))); }, opener, { timeout: 15000 }).catch(() => {}); // кнопки дорисовываются после поля ввода
   const ok = await page.evaluate(async ({ opener, want }) => {
     const w = (ms) => new Promise((r) => setTimeout(r, ms));
     const op = new RegExp(opener, 'i'); const re = new RegExp(want, 'i');
@@ -95,29 +97,43 @@ async function geminiPick(page, opener, want, what) {
     const b = [...document.querySelectorAll('button,[role="button"]')].filter(vis).find((e) => op.test(e.getAttribute('aria-label') || '') || op.test((e.innerText || '').trim()));
     if (!b) return 'нет кнопки';
     b.click(); await w(1200);
-    const items = [...document.querySelectorAll('[role="menuitem"],[role="menuitemradio"],[role="option"],mat-option,button')].filter(vis);
-    const it = items.find((e) => re.test((e.innerText || '').replace(/\s+/g, ' ').trim()));
+    const SEL = '[role="menuitem"],[role="menuitemradio"],[role="option"],mat-option,gem-menu-item,button';
+    let items = [...document.querySelectorAll(SEL)].filter(vis);
+    let it = items.find((e) => re.test((e.innerText || '').replace(/\s+/g, ' ').trim()));
+    if (!it) { // 09.12: «Создание изображений» — во вложенном «Другие варианты»
+      const sub = items.find((e) => /^(Другие варианты|More options|Другие инструменты|More tools)$/i.test((e.innerText || '').trim()));
+      if (sub) { sub.click(); await w(1000); items = [...document.querySelectorAll(SEL)].filter(vis); it = items.find((e) => re.test((e.innerText || '').replace(/\s+/g, ' ').trim())); }
+    }
     if (!it) { const seen = items.map((e) => (e.innerText || '').replace(/\s+/g, ' ').trim()).filter(Boolean).slice(0, 25).join(' | '); document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); return 'нет пункта; видно: ' + seen; }
     it.click(); await w(1000); return 'ok';
   }, { opener, want });
   if (ok !== 'ok') throw new Error(`Gemini: ${what} «${want}» — ${ok}`);
 }
-const GEMINI_MODEL_BTN = 'режим|mode|model|модел|выбор модели|switcher|^(Быстрая|Fast|Thinking|Думающая|Pro|Flash)';
-const GEMINI_TOOLS_BTN = '^(Инструменты|Tools|Outils)$|инструмент|tools';
+// Только с начала подписи: в боковой панели есть чаты вида «ПоискИнструментов: дополнительные параметры» — их не брать (09.12)
+const GEMINI_MODEL_BTN = '^(Выбор режима|Choose mode|Select mode|Mode|Режим|Выбор модели|Model)|^(Быстрая|Fast|Thinking|Думающая|Pro|Flash|Авто|Auto)$';
+const GEMINI_TOOLS_BTN = '^(Загрузка и инструменты|Upload and tools|Инструменты|Tools|Outils)$';
 
 // Вложение-картинка в чат Gemini (09.12): «+» → «Загрузить файлы» с перехватом окна выбора файла (окно ОС не открывается);
 // если в DOM уже есть input[type=file] — файл ставится прямо в него. Ждём превью вложения и конец загрузки — иначе Enter уходит без картинки.
 async function geminiAttach(page, files) {
   const before = await page.evaluate(() => document.querySelectorAll('uploader-file-preview, .file-preview-container img, [data-test-id*="file-preview"], .attachment-preview img').length);
   let done = false;
-  const opener = page.locator('button[aria-label*="загрузки файлов" i], button[aria-label*="upload file" i], button[aria-label*="Добавить файлы" i], button[aria-label*="Add files" i], button[aria-label*="téléverser" i], button[aria-label*="importer" i]').first();
+  // 09.12: кнопка у поля ввода — «Загрузка и инструменты» (меню: Загрузить файлы · Google Диск · Другие варианты · Другие инструменты)
+  const opener = page.locator('button[aria-label*="Загрузка и инструменты" i], button[aria-label*="Upload and tools" i], button[aria-label*="загрузки файлов" i], button[aria-label*="upload file" i], button[aria-label*="Добавить файлы" i], button[aria-label*="Add files" i], button[aria-label*="téléverser" i], button[aria-label*="importer" i]').first();
   if (await opener.count()) {
     await opener.click();
     await page.waitForTimeout(900);
-    const item = page.locator('[role="menuitem"], button').filter({ hasText: /^\s*(Загрузить файлы|Upload files|Importer des fichiers|Файлы|Files)\s*$/i }).first();
+    const item = page.locator('[data-test-id="local-images-files-uploader-button"], [role="menuitem"], gem-menu-item').filter({ hasText: /^\s*(Загрузить файлы|Upload files|Importer des fichiers|Файлы|Files)\b/i }).first();
     if (await item.count()) {
       const [fc] = await Promise.all([page.waitForEvent('filechooser', { timeout: 15000 }), item.click()]);
       await fc.setFiles(files); done = true;
+    }
+  }
+  if (!done) { // скрытая кнопка загрузки картинки (есть в DOM всегда) — тоже через перехват окна выбора
+    const hid = page.locator('[data-test-id="hidden-local-image-upload-button"]').first();
+    if (await hid.count()) {
+      const fc = await Promise.all([page.waitForEvent('filechooser', { timeout: 15000 }), hid.click({ force: true })]).then((r) => r[0]).catch(() => null);
+      if (fc) { await fc.setFiles(files); done = true; }
     }
   }
   if (!done) {
@@ -208,11 +224,19 @@ async function geminiRead(page, job) {
       } catch (e) { job.dlNote = 'кнопка скачивания: ' + String(e.message).split('\n')[0].slice(0, 120); }
       if (!buf) {
         const data = await page.evaluate(async (src) => {
-          const r = await fetch(src); const b = await r.blob();
-          return await new Promise((res) => { const f = new FileReader(); f.onload = () => res(f.result); f.readAsDataURL(b); });
+          try { const r = await fetch(src); const b = await r.blob(); return await new Promise((res) => { const f = new FileReader(); f.onload = () => res(f.result); f.readAsDataURL(b); }); } catch { return null; }
         }, st.imgs[i]);
-        buf = Buffer.from(data.split(',')[1], 'base64'); how.push('превью');
+        if (data) { buf = Buffer.from(data.split(',')[1], 'base64'); how.push('превью'); }
       }
+      if (!buf) { // blob: из ответа Gemini — fetch падает; та же картинка через canvas (naturalWidth × naturalHeight, PNG без потерь)
+        const data = await page.evaluate((k) => { try { const im = document.querySelector(`model-response:last-of-type img[data-gj="${k}"]`) || [...document.querySelectorAll('img[data-gj]')].filter((x) => x.getAttribute('data-gj') === String(k)).pop(); const c = document.createElement('canvas'); c.width = im.naturalWidth; c.height = im.naturalHeight; c.getContext('2d').drawImage(im, 0, 0); return c.toDataURL('image/png'); } catch { return null; } }, i);
+        if (data && data.length > 1000) { buf = Buffer.from(data.split(',')[1], 'base64'); how.push('превью (canvas)'); }
+      }
+      if (!buf && /^https?:/.test(st.imgs[i])) { // 09.12: fetch из страницы падает «Failed to fetch» (CORS) — тот же адрес запросом контекста (те же cookie)
+        const r = await page.context().request.get(st.imgs[i]).catch(() => null);
+        if (r && r.ok()) { buf = await r.body(); how.push('превью'); }
+      }
+      if (!buf) throw new Error('картинка в ответе есть, но не скачалась ни кнопкой, ни превью');
       bufs.push(buf);
     }
     const ext = (b) => (b[0] === 0x89 ? 'png' : b[0] === 0x52 ? 'webp' : 'jpg');
@@ -280,6 +304,7 @@ async function flowSubmit(page, job, text) {
     const cl = page.getByRole('button', { name: 'Закрыть', exact: true }); if (await cl.count()) await cl.first().click();
   }
   const chips = () => page.evaluate(() => document.querySelectorAll('button.empty-chip').length);
+  if (job.want === 'image') return flowImageSubmit(page, job, text);
   if (job.image) { // кадр-вход: первый = последний = вырезка (загрузка → «Добавить в запрос»)
     const base = path.basename(job.image);
     for (const slot of ['Первый', 'Последний']) {
@@ -313,7 +338,91 @@ async function flowSubmit(page, job, text) {
   if (!/\d{1,3}\s?%/.test(await page.evaluate(() => document.body.innerText))) throw new Error('Flow: нет плитки с процентами — генерация не стартовала');
   job.url = page.url(); job.note = 'отправлено';
 }
+// ---------- Flow: картинка Nano Banana 3 (09.12; 0 бонусов, «true transparency») ----------
+// submit flow N запрос --want image [--image файл] [--model «Nano Banana 3»] [--aspect 9:16|16:9|1:1]
+const flowSeen = (page) => page.evaluate(() => [...document.querySelectorAll('img')].filter((i) => i.naturalWidth >= 256).map((i) => i.currentSrc || i.src));
+const flowButtons = (page) => page.evaluate(() => [...document.querySelectorAll('button')].filter((e) => e.offsetParent).map((e) => (e.getAttribute('aria-label') || (e.innerText || '').replace(/\s+/g, ' ').trim()).slice(0, 40)).filter(Boolean).slice(-25).join(' | '));
+async function flowImageSubmit(page, job, text) {
+  const clickBtn = async (re, what) => {
+    const ok = await page.evaluate((src) => { const r = new RegExp(src, 'i'); const b = [...document.querySelectorAll('button,[role=menuitem],[role=option]')].filter((e) => e.offsetParent).find((e) => r.test(e.getAttribute('aria-label') || '') || r.test((e.innerText || '').replace(/\s+/g, ' ').trim())); if (b) b.click(); return !!b; }, re);
+    if (!ok) throw new Error(`Flow (картинка): нет «${what}»; видно: ${await flowButtons(page)}`);
+    await page.waitForTimeout(900);
+  };
+  await clickBtn('^Триггер настроек$', 'Триггер настроек');
+  await clickBtn('^image Изображение$|^Изображение$|^image Image$', 'Изображение');
+  const panelOpen = () => page.evaluate(() => [...document.querySelectorAll('button')].some((e) => e.offsetParent && /^Выбрать семейство моделей/.test(e.getAttribute('aria-label') || '')));
+  const reopen = async () => { if (!(await panelOpen())) await clickBtn('^Триггер настроек$', 'Триггер настроек'); }; // выбор в меню закрывает панель
+  if (job.aspect) { await clickBtn('^Соотношение сторон', 'Соотношение сторон'); await clickBtn('^(crop_\\S+\\s+)?' + job.aspect.replace(':', '\\s*:\\s*') + '(\\s|$)', job.aspect); await reopen(); } // пункты вида «9:16 Истории»
+  await clickBtn('^Выбрать семейство моделей', 'семейство моделей');
+  await clickBtn(job.model || 'Nano Banana 3', job.model || 'Nano Banana 3');
+  await reopen();
+  if (!/бонусах:\s*0\b/.test(await page.evaluate(() => document.body.innerText))) throw new Error('Flow (картинка): генерация не бесплатная (нет «Стоимость генерации в бонусах: 0») — не тратим');
+  await page.keyboard.press('Escape'); await page.waitForTimeout(800);
+  if (job.image) {
+    const base = path.basename(job.image);
+    await clickBtn('^Добавить ингредиенты в окно запроса$', 'Добавить ингредиенты');
+    const up = page.locator('button').filter({ hasText: /^\s*(upload\s*)?Загрузить\s*$/ }).first();
+    const [fc] = await Promise.all([page.waitForEvent('filechooser', { timeout: 15000 }), up.click({ force: true })]);
+    await fc.setFiles(path.resolve(ROOT, job.image));
+    await page.waitForTimeout(3000);
+    if (/Права на использование этого изображения/.test(await page.evaluate(() => document.body.innerText))) {
+      await page.getByRole('button', { name: 'Отмена' }).first().click().catch(() => {});
+      throw new Error('Flow: окно «Права на использование изображения» (первая загрузка на аккаунте) — согласие без Нарека не принимаем; взять аккаунт, где загрузки уже были');
+    }
+    await page.getByText(base).first().waitFor({ timeout: 40000 });
+    await page.waitForTimeout(1500);
+    await page.getByText(base).first().click({ force: true }); await page.waitForTimeout(1200);
+    const ab = page.getByRole('button', { name: 'Добавить в запрос' });
+    if (await ab.count()) { await ab.first().hover({ force: true }); await ab.first().click({ timeout: 15000 }); await page.waitForTimeout(1200); }
+    await page.keyboard.press('Escape'); await page.waitForTimeout(800);
+  }
+  job.seen = await flowSeen(page); // картинки, что уже были на странице (вход, прошлые) — результат = новые
+  const box = page.getByRole('textbox', { name: /что вы хотите создать|what do you want to create/i }).first();
+  await box.click({ force: true }); await box.fill(text); await page.waitForTimeout(1500);
+  const go = page.getByRole('button', { name: 'Начать генерацию' }).first(); // JS-клик по «arrow_forward» попадал не в ту кнопку (09.12)
+  if (!(await go.count()) || await go.isDisabled()) throw new Error('Flow (картинка): кнопка «Начать генерацию» неактивна');
+  await go.click();
+  job.url = page.url();
+  let started = false;
+  for (let k = 0; k < 10 && !started; k++) { // до 25 с: проценты на плитке или новая картинка
+    await page.waitForTimeout(2500);
+    started = /\d{1,3}\s?%/.test(await page.evaluate(() => document.body.innerText)) || (await flowSeen(page)).length > job.seen.length;
+  }
+  if (!started) {
+    fs.mkdirSync(ASYNC_DIR, { recursive: true }); await page.screenshot({ path: path.join(ASYNC_DIR, 'err-flow-image-' + job.id + '.png') }).catch(() => {});
+    throw new Error('Flow (картинка): ни процентов, ни новой картинки — генерация не стартовала; видно: ' + (await flowButtons(page)));
+  }
+  job.note = 'отправлено';
+}
+async function flowImageRead(page, job) {
+  await page.goto(job.url, { waitUntil: 'domcontentloaded', timeout: 45000 });
+  await page.waitForTimeout(6000);
+  const busy = await page.evaluate(() => /(^|\s)\d{1,3}\s?%/m.test(document.body.innerText));
+  const fresh = (await flowSeen(page)).filter((s) => !(job.seen || []).includes(s));
+  if (busy && !fresh.length) return { state: 'pending', why: 'картинка рисуется' };
+  if (!fresh.length) return LIMIT_RE.test(await body(page)) ? { state: 'limit' } : { state: 'pending', why: 'новой картинки пока нет' };
+  const bufs = []; const sizes = [];
+  const grab = (u) => page.evaluate(async (u) => { const r = await fetch(u); const bl = await r.blob(); return await new Promise((res) => { const f = new FileReader(); f.onload = () => res(f.result); f.readAsDataURL(bl); }); }, u);
+  for (const src of fresh.slice(0, 8)) {
+    // плитка проекта — превью 288 px; полный размер — на странице плитки (клик по ней): самое большое <img>
+    let best = src;
+    try {
+      if (!page.url().startsWith(job.url)) { await page.goto(job.url, { waitUntil: 'domcontentloaded', timeout: 45000 }); await page.waitForTimeout(5000); }
+      await page.locator(`img[src="${src}"]`).first().click({ timeout: 10000 });
+      await page.waitForTimeout(6000);
+      const big = await page.evaluate(() => [...document.querySelectorAll('img')].filter((i) => i.naturalWidth >= 256).sort((a, b) => b.naturalWidth - a.naturalWidth).map((i) => [i.currentSrc || i.src, i.naturalWidth, i.naturalHeight])[0]);
+      if (big) { best = big[0]; sizes.push(big[1] + '×' + big[2]); }
+    } catch (e) { sizes.push('превью (' + String(e.message).split('\n')[0].slice(0, 60) + ')'); }
+    const data = await grab(best);
+    bufs.push(Buffer.from(data.split(',')[1], 'base64'));
+    await page.goto(job.url, { waitUntil: 'domcontentloaded', timeout: 45000 }); await page.waitForTimeout(4000);
+  }
+  const ext = (b) => (b[0] === 0x89 ? 'png' : b[0] === 0x52 ? 'webp' : 'jpg');
+  return { state: 'done', buffer: bufs[0], ext: ext(bufs[0]), extra: bufs.slice(1).map((b) => ({ buffer: b, ext: ext(b) })), text: `[Flow ${job.model || 'Nano Banana 3'}: новых картинок ${bufs.length}; размер: ${sizes.join(', ')}]` };
+}
+
 async function flowRead(page, job) {
+  if (job.want === 'image') return flowImageRead(page, job);
   await page.goto(job.url, { waitUntil: 'domcontentloaded', timeout: 45000 });
   await page.waitForTimeout(5000);
   const st = await page.evaluate(() => ({
@@ -374,10 +483,10 @@ async function submit(pos, o) {
   if (!p) { console.error('нет подходящего аккаунта'); process.exit(1); }
   if (p.role === 'never') { console.error('аккаунт ' + p.num + ' — never, не выдаётся'); process.exit(2); }
   const want = o.want || (service === 'flow' ? 'video' : 'text');
-  const expect = Number(o.expect) || (want === 'image' && service === 'gemini' ? 3 : EXPECT[service]);
+  const expect = Number(o.expect) || (want === 'image' && (service === 'gemini' || service === 'flow') ? 3 : EXPECT[service]);
   jobs.seq += 1;
   const id = 'j' + String(jobs.seq).padStart(3, '0');
-  const job = { id, service, account: p.num, authuser: p.authuser, want, request: rel(path.resolve(file)), expectMin: expect, submittedAt: iso(now()), readyAt: iso(now() + expect * 60e3), status: 'submitting', attempts: 0, out: o.out ? String(o.out) : null, notebook: notebook || null, image: o.image ? String(o.image) : null, model: o.model || null, tool: o.tool ? String(o.tool) : null, tag: o.tag ? String(o.tag) : null, url: null, note: '' };
+  const job = { id, service, account: p.num, authuser: p.authuser, want, request: rel(path.resolve(file)), expectMin: expect, submittedAt: iso(now()), readyAt: iso(now() + expect * 60e3), status: 'submitting', attempts: 0, out: o.out ? String(o.out) : null, notebook: notebook || null, image: o.image ? String(o.image) : null, model: o.model || null, tool: o.tool ? String(o.tool) : null, aspect: o.aspect ? String(o.aspect) : null, tag: o.tag ? String(o.tag) : null, url: null, note: '' };
   try {
     await withBrowser((page) => IMPL[service].submit(page, job, text));
     job.status = 'waiting';
