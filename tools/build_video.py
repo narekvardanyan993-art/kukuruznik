@@ -40,9 +40,9 @@
 
 V2 (07.12, docs/VIDEO-V2.md; решение Нарека: шаблон из шагов, голос-факты и «Семейный архив» исчерпаны): сцена с "v2": "A"|"B"|"C"
   проверяется gate_v2 (строка rN календаря, формат ≠ двух прошлых, тип вопроса ≠ прошлого — только если оба вопросы; запреты V2:
-  нет family_ask / ask / vo / подсказок; правило 16; у каждого плана — год и файл из пула архива или кадр станка) и собирается
+  нет family_ask / ask / подсказок; голос — блоком vo с файлом (с 09.12, решение Нарека 08.12); правило 16; у каждого плана — год и файл из пула архива или кадр станка) и собирается
   content/remotion/v2/build_v2.py (без Remotion). Проверки качества — там же (<имя>-v2.json: 1080×1920, 60 к/с, 12–25 с,
-  −20 ± 1 LUFS, пик ≤ −1,8 dBFS, резкость, текст в безопасной зоне TikTok); обложка = первый кадр — здесь. Требования старого
+  −20 ± 1 LUFS (с голосом −14), пик ≤ −1,8 dBFS, резкость, текст в безопасной зоне TikTok); обложка = первый кадр — здесь. Требования старого
   шаблона (story-шаги, девиз голосом, 6 типов начала, стиль по 5 осям, R1–R32, пустота бумаги) к V2 не применяются.
 """
 import json, os, re, shutil, subprocess, sys, time
@@ -58,11 +58,21 @@ NO_VIDEO = ('--check', '--rhythm', '--still', '--dry', '--frames', '--gate-only'
 NO_SCENE = ('--silences', '--measure')  # служебные замеры без сценария
 
 
+def plan_text(p):
+    """Весь текст плана на экране: text + у наклейки-комментария вопрос музея comment.q (09.12, r24: слова зрителя —
+    дословно в text, вопрос музея к ним — своя бумажная плашка под наклейкой, Plans.tsx)."""
+    acc = [str(p['text'])] if p.get('text') else []
+    c = p.get('comment') if p.get('key') == 'open' and p.get('open') == 'comment' else None
+    if isinstance(c, dict) and str(c.get('q') or '').strip():
+        acc.append(str(c['q']))
+    return ' '.join(acc)
+
+
 def _plans_text(S, until):
     t, acc = 0.0, []
     for p in S.get('plans') or []:
-        if t < until and p.get('text'):
-            acc.append(str(p['text']))
+        if t < until and plan_text(p):
+            acc.append(plan_text(p))
         t += float(p.get('dur') or 0)
     return ' '.join(acc)
 
@@ -234,9 +244,16 @@ def gate_v2(S, calendar=None, stats=None):
     first = ' '.join(str(shots[0].get(x) or '') for x in ('cap', 'sub', 'year'))
     if vl.norm(hook) not in vl.norm(first) or float(shots[0].get('cap_at', 0.1)) > HOOK_SEC:
         err.append(f'крючок «{hook}» не виден в первые {HS} с: строка первого плана «{first.strip()}» (cap_at ≤ {HS})')
-    # запреты решения Нарека 07.12
-    if S.get('vo') or not silent(S) and S.get('voice') not in (None, 'none'):
-        err.append('V2: голоса, читающего факты, нет (решение Нарека 07.12) — блок "vo" убрать')
+    # голос (решение Нарека 08.12: «без голоса больше не делать», живая подача, не лекция) — запрет 07.12 снят;
+    # голос в V2 — только блоком "vo" и настоящим файлом (build_v2.py сводит его, музыка под ним приглушается, −14 LUFS)
+    if S.get('vo'):
+        vf = str(S['vo'].get('file') or f'content/vo/{S.get("name")}.mp3')
+        vf = vf[5:] if vf.startswith('repo:') else vf
+        if not (ROOT / vf).exists():
+            err.append(f'V2: блок "vo", а файла голоса {vf} нет — python3 tools/vo_eleven.py {S.get("name")}')
+    elif S.get('voice') not in (None, 'none'):
+        err.append('V2: голос задаётся блоком "vo" ({"file", "at"}), а не полем "voice"')
+    # остальные запреты решения Нарека 07.12 — в силе
     if m.get('family_ask') or any(str(d.get('key') or '') == 'ask' for d in shots):
         err.append('V2: «Семейный архив» (family_ask / шаг ask) убран решением Нарека 07.12')
     tx = ' '.join(_v2_texts(S))
@@ -536,8 +553,8 @@ def law_first_second(S):
         return []
     p0, hook = S['plans'][0], str((S.get('meta') or {}).get('hook_text') or '')
     err = []
-    if vl.norm(hook) not in vl.norm(p0.get('text') or ''):
-        err.append(f'первая секунда: вопрос «{hook}» не в первом плане (там «{p0.get("text") or "нет текста"}») — сильный кадр = картинка + вопрос сразу')
+    if vl.norm(hook) not in vl.norm(plan_text(p0)):
+        err.append(f'первая секунда: вопрос «{hook}» не в первом плане (там «{plan_text(p0) or "нет текста"}») — сильный кадр = картинка + вопрос сразу')
     if not plan_files(p0):
         err.append('первая секунда: в первом плане нет картинки — голый текст не сильный кадр (начало из openings.json)')
     return err

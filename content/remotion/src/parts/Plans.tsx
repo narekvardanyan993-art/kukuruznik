@@ -115,13 +115,18 @@ type Line = { words: (PWord & { k: number })[]; big: boolean; size: number; h: n
 // ещё не помещается — шрифт меньше. Проверка в сборке — покадровая, по DOM: audit_text.mjs (build.mjs гонит её перед рендером).
 export const TXT = { padX: 34, padY: 18, gap: 0.14, drift: 0.07, shift: 36, qMin: 0.35, subH: 36 };
 // 01.12 (формат 09): шапка наклейки-комментария — кружок, «ответ на комментарий» / ник, метка «ՕՐԻՆԱԿ» у образца; ширина и высота входят в раскладку плашки
-type Sticker = { head: string; badge?: string; mark: string };
+// 09.12 (r24): comment.q — вопрос музея к комментарию-утверждению: отдельная бумажная плашка под белой карточкой (не внутри неё —
+// слова зрителя и вопрос музея не смешиваются); комментарий остаётся дословным, вопрос первой секунды виден (build_video.py hook_seen_heard)
+type Sticker = { head: string; badge?: string; mark: string; q?: string };
 const stickerOf = (P: PlanP): Sticker | undefined => {
   if (P.key !== 'open' || P.p.open !== 'comment' || !P.p.comment) return undefined;
-  const c = P.p.comment as { user?: string; head?: string; example?: boolean };
+  const c = P.p.comment as { user?: string; head?: string; example?: boolean; q?: string };
   const user = String(c.user ?? '').trim();
-  return { head: c.head ?? (c.example ? COMMENT.head : `${COMMENT.head} · ${user}`), badge: c.example ? COMMENT.example : undefined, mark: c.example ? '?' : (user.replace(/^@/, '')[0] ?? '?').toUpperCase() };
+  const q = String(c.q ?? '').trim() || undefined;
+  return { head: c.head ?? (c.example ? COMMENT.head : `${COMMENT.head} · ${user}`), badge: c.example ? COMMENT.example : undefined, mark: c.example ? '?' : (user.replace(/^@/, '')[0] ?? '?').toUpperCase(), q };
 };
+const Q = { size: 56, gap: 16, padY: 14 };
+const qFont = (sz: number) => `${TYPE.small.weight} ${sz}px ${TYPE.small.font}`;
 const HEAD_FONT = `700 ${COMMENT.headFont}px ${SANS}`, BADGE_FONT = `800 22px ${SANS}`;
 const stickerW = (s?: Sticker) => (s ? COMMENT.avatar + 14 + measure(s.head, HEAD_FONT) + (s.badge ? 14 + measure(s.badge, BADGE_FONT) + 28 : 0) + 4 : 0);
 const layout = (tx: NonNullable<PlanP['text']>, ready: number, sub: boolean, st?: Sticker) => {
@@ -144,10 +149,13 @@ const layout = (tx: NonNullable<PlanP['text']>, ready: number, sub: boolean, st?
     }
     for (const l of lines) { l.size *= k; l.h = l.size * (l.big ? 1.02 : 1.25); }
     const wMax = Math.max(...lines.map((l) => (l.big ? measure(l.words[0].s, `${TYPE.big.weight} ${l.size}px ${TYPE.big.font}`) + 2 * TXT.gap * l.size : lineW(l.words, l.size))));
-    const W = Math.max(wMax, stickerW(st)) + 2 * TXT.padX, H = lines.reduce((a, l) => a + l.h, 0) + 2 * TXT.padY + (sub ? TXT.subH : 0) + (st ? COMMENT.headH : 0);
+    // вопрос музея (comment.q): шрифт — до ширины окна, плашка — своя, ниже карточки на Q.gap
+    const qSize = st?.q ? Math.min(Q.size * k, availW / ((measure(st.q, qFont(100)) || 1) / 100)) : 0;
+    const qH = st?.q ? qSize * 1.25 + 2 * Q.padY + Q.gap : 0, qW = st?.q ? measure(st.q, qFont(qSize)) + 2 * TXT.padX : 0;
+    const W = Math.max(Math.max(wMax, stickerW(st)) + 2 * TXT.padX, qW), H = lines.reduce((a, l) => a + l.h, 0) + 2 * TXT.padY + (sub ? TXT.subH : 0) + (st ? COMMENT.headH : 0) + qH;
     // сколько дрейфа помещается: ширина и высота окна
     const qw = (bw / W - 1) / TXT.drift, qh = (bh - H) / (TXT.shift + TXT.drift * H);
-    return { lines, W, H, q: Math.max(0, Math.min(1, qw, qh)), k };
+    return { lines, W, H, q: Math.max(0, Math.min(1, qw, qh)), k, qSize };
   };
   let r = build(1);
   for (let k = 0.97; r.q < TXT.qMin && k > 0.3; k *= 0.97) r = build(k);
@@ -158,7 +166,7 @@ const Words: React.FC<{ P: PlanP; t: number; inline?: React.ReactNode }> = ({ P,
   const ready = useContext(FontCtx);
   const tx = P.text!;
   const st = stickerOf(P);
-  const L = useMemo(() => layout(tx, ready, !!P.p.sub, st), [tx, ready, P.p.sub, st?.head, st?.badge]);
+  const L = useMemo(() => layout(tx, ready, !!P.p.sub, st), [tx, ready, P.p.sub, st?.head, st?.badge, st?.q]);
   const [x0, y0, x1, y1] = tx.box;
   const mode = tx.mode;
   // слой текста живёт весь план: лёгкий наезд и дрейф (у референсов текст не замирает)
@@ -226,6 +234,17 @@ const Words: React.FC<{ P: PlanP; t: number; inline?: React.ReactNode }> = ({ P,
         ))}
         {P.p.sub ? <div style={{ font: `700 28px/1.2 ${SANS}`, color: BRAND.ink2, marginTop: 8 }}>{P.p.sub}</div> : null}
       </div>
+      {st?.q ? (() => {
+        // вопрос музея входит на 0,25 с позже карточки: та же мягкая капля, бумага музея, акцентный цвет — видно, что это не слова зрителя
+        const qa = clamp01((t - w0 - 0.25) / 0.22), e = OUT(qa);
+        return (
+          <div data-plate="1" style={{ position: 'relative', marginTop: Q.gap, opacity: qa, padding: `${Q.padY}px ${TXT.padX}px`, whiteSpace: 'nowrap',
+            background: 'linear-gradient(170deg, #fffdf6 0%, #fbf6ea 60%, #f3e9d3 100%)', borderRadius: 18, boxShadow: frameShadow(0.2), border: '2px solid rgba(42, 36, 32, 0.22)',
+            transform: `translateY(${lerp(8, 0, e)}px) scale(${lerp(0.96, 1, e)})` }}>
+            <span style={{ display: 'inline-block', font: `${TYPE.small.weight} ${L.qSize}px/1.25 ${TYPE.small.font}`, color: P.accent, textShadow: inkShadow(1) }}>{st.q}</span>
+          </div>
+        );
+      })() : null}
     </div>
     </div>
   );

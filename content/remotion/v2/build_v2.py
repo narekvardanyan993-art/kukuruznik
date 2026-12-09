@@ -33,6 +33,20 @@ PHOTO_BOX = (0, 660, W, 1640)              # куда вписывается ф�
 ROLL = 0.34                                # счётчик года крутится столько секунд в конце плана
 # пороги проверок (VIDEO-V2 §6) — не ослаблять
 LUFS, LUFS_TOL, PEAK = -20.0, 1.0, -1.8
+LUFS_VO = -14.0   # 09.12 (решение Нарека 08.12: без голоса роликов больше не делать): с голосом — −14 LUFS, как у шаблона
+
+
+def vo_file(S):
+    """Голос V2: блок "vo" {"file": "content/vo/<имя>.mp3", "at": 0.05, "db": 0}; файла нет в сцене — content/vo/<имя>.mp3, если лежит."""
+    v = S.get('vo')
+    if not v:
+        return None
+    f = P(v.get('file') or f'content/vo/{S["name"]}.mp3')
+    return f if f.exists() else None
+
+
+def lufs_target(S):
+    return LUFS_VO if S.get('vo') else LUFS
 UPSCALE_MAX = 2.0                          # во сколько раз фото растянуто от исходника
 LAPLACE_MIN = 30.0                         # резкость фото в кадре (дисперсия лапласиана, 0–255)
 DUR_MIN, DUR_MAX = 12.0, 25.0
@@ -727,8 +741,23 @@ def audio(S, total, events):
         flt.append(f'[{idx}:a]volume={db}dB{extra},adelay={ms:.2f}|{ms:.2f}[s{j}]')
         lab.append(f'[s{j}]')
         idx += 1
+    vf = vo_file(S)
+    if S.get('vo') and not vf:
+        raise SystemExit(f'V2: в сцене блок "vo", а файла голоса нет (python3 tools/vo_eleven.py {name})')
+    if vf:   # голос поверх: музыка под ним приглушается сама (как duck в шаблоне), голос не трогаем по темпу
+        v = S['vo']
+        ins += ['-i', str(vf)]
+        ms = max(0.0, float(v.get('at', 0.05)) * 1000)
+        flt.append(f'[{idx}:a]volume={v.get("db", 0)}dB,adelay={ms:.2f}|{ms:.2f},asplit=2[vo][vk]')
+        if '[m]' in lab:
+            flt.append(f'[m][vk]sidechaincompress=threshold={v.get("duck_threshold", 0.05)}:ratio={v.get("duck_ratio", 4)}:attack=20:release=350[md]')
+            lab[lab.index('[m]')] = '[md]'
+        else:
+            flt.append('[vk]anullsink')
+        lab.append('[vo]')
+        idx += 1
     flt.append(f'{"".join(lab)}amix=inputs={len(lab)}:normalize=0:dropout_transition=0,atrim=0:{total:.4f},'
-               f'loudnorm=I={LUFS}:TP=-2.2:LRA=11,aresample=48000[a]')
+               f'loudnorm=I={lufs_target(S)}:TP=-2.2:LRA=11,aresample=48000[a]')
     wav = seg_dir(name) / 'mix.wav'
     subprocess.run([FFMPEG, '-y', '-loglevel', 'error'] + ins + ['-filter_complex', ';'.join(flt), '-map', '[a]', '-ac', '2', str(wav)], check=True)
     return wav
@@ -838,8 +867,9 @@ def check(S, infos):
         errs.append('нет звука')
     lu, pk = loudness(mp4)
     R.update({'lufs': lu, 'peak_dbfs': pk})
-    if lu is None or abs(lu - LUFS) > LUFS_TOL:
-        errs.append(f'громкость {lu} LUFS — нужно {LUFS:g} ± {LUFS_TOL:g} (без голоса)')
+    tg = lufs_target(S)
+    if lu is None or abs(lu - tg) > LUFS_TOL:
+        errs.append(f'громкость {lu} LUFS — нужно {tg:g} ± {LUFS_TOL:g} ({"с голосом" if S.get("vo") else "без голоса"})')
     if pk is None or pk > PEAK:
         errs.append(f'пик {pk} dBFS — нужно ≤ {PEAK:g}')
     tl = timeline(S)

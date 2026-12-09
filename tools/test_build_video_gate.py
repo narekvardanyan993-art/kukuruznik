@@ -879,12 +879,24 @@ def t_v2_green():
 
 
 def t_v2_bans():
-    """Решение Нарека 07.12: «Семейный архив», просьбы прислать фото, подсказки, голос — красные."""
+    """Решение Нарека 07.12: «Семейный архив», просьбы прислать фото, подсказки — красные.
+    Голос (решение Нарека 08.12, запрет 07.12 снят): блок vo с настоящим файлом — зелёный, без файла — красный."""
     _v2_setup()
     S = _v2_scene(); S['meta']['family_ask'] = 'B'; has(bv.gate(S), 'Семейный архив')
     S = _v2_scene(); S['caption'] = 'Ուղարկիր ընտանեկան լուսանկար Չկա, բայց կա՝ chka.am'; has(bv.gate(S), 'ընտանեկան')
     S = _v2_scene(); S['shots'][1]['cap'] = 'Հուշում՝ գմբեթ'; has(bv.gate(S), 'Հուշում')
-    S = _v2_scene(); S['vo'] = {'at': 0.05}; has(bv.gate(S), 'голоса')
+    S = _v2_scene(); S['vo'] = {'at': 0.05, 'file': 'content/vo/нет-такого-голоса.mp3'}; has(bv.gate(S), 'файла голоса')
+    vo = TMP / 'v2-vo.mp3'; vo.write_bytes(b'mp3')
+    S = _v2_scene(); S['vo'] = {'at': 0.05, 'file': str(vo)}; assert bv.gate(S) == [], bv.gate(S)
+    S = _v2_scene(); S['voice'] = 'roger'; has(bv.gate(S), 'блоком "vo"')
+
+
+def t_comment_q_visible():
+    """09.12 (r24): у наклейки-комментария вопрос музея — comment.q, своя плашка; виден в первом плане (комментарий — дословно)."""
+    p = {'key': 'open', 'open': 'comment', 'dur': 2.6, 'text': 'կուկոռուզնիկ չի կրծած կուկուռուզ ա', 'comment': {'user': 'x', 'source': 'https://t', 'q': 'Կուկուռուզնի՞կ, թե՞ կրծած կուկուռուզ'}}
+    S = {'plans': [p, {'key': 'push', 'dur': 3, 'text': 'այլ'}]}
+    assert 'Կուկուռուզնի՞կ' in bv._plans_text(S, 1.5) and 'Կուկուռուզնի՞կ' in bv.plan_text(p)
+    assert 'Կուկուռուզնի՞կ' not in bv.plan_text({**p, 'key': 'push'})   # q — только у наклейки-комментария
 
 
 def t_v2_rule16_sources_hook():
