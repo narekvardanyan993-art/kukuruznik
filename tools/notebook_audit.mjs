@@ -8,6 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import { bgCtx, bgFinish } from './bg_chrome.mjs'; // фоновые вкладки, фокус не отнимаем
+import { connectCDP } from './cdp_connect.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const pool = JSON.parse(fs.readFileSync(path.join(ROOT, '_private/google-pool.json'), 'utf8'));
@@ -16,7 +17,7 @@ const only = process.argv.slice(2).filter((a) => /^#?\d+$/.test(a)).map((a) => a
 // заголовок источника похож на спам/казино/парковку домена
 const BAD = /casino|казин|adjarabet|ставк|bet\b|betting|слот|slot|poker|покер|domain|домен|parked|for sale|продаётся|hosting|хостинг|buy now|порн|xxx|viagra|crypto|крипт/i;
 
-const browser = await chromium.connectOverCDP(CDP);
+const browser = await connectCDP(chromium, CDP);
 const ctx = bgCtx(browser);
 const out = [];
 for (const p of pool) {

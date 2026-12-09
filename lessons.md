@@ -69,6 +69,7 @@
 - Второе вложение с тем же именем файла Gemini отклоняет («файл уже загружен»): эталон позы (день e) класть копией под другим именем. Квадратная вырезка героя в Gem: без «output must be a SQUARE 1:1 … do not zoom, do not recompose» отдаёт 9:16 с перекомпоновкой (кучер снег №1); без «keep ALL colors outside X, no rain streaks, no puddles, no snow on the ground» перекрашивает фон или рисует дождь и лужи; жёсткая фиксация цвета иногда сама перекомпонует (фотограф снег №2) — тогда оставить попытку с совпавшей рамкой. [18.11 · Никольский герои]
 
 ## 3. Gemini/Veo: канал, браузер, лимиты
+- `connectOverCDP` падал на «Browser context management is not supported» (Chrome 159 отвергает Browser.setDownloadBehavior), а `catch {}` выдавал это за «нет Chrome на 9222». Не глотать причину; подключаться только через `tools/cdp_connect.mjs` (connectCDP: повтор + noDefaults), в скриптах голый connectOverCDP не писать.
 - Перед заходом проверить канал в ОБЕ стороны (загрузка и скачивание). Рабочее: расширение Chrome в сети, либо развёрнутое окно Claude, либо доступ к ~/Downloads. Без канала лимит вслепую не тратить. [заход 9 · L206]
 - Claude in Chrome может быть не подключён или Chrome закрыт: у задачи с Gemini всегда запасной путь без браузера; в отчёте честно «Gemini не было». [07.10, s32 · L40, L168]
 - Chrome закрыт (`list_connected_browsers` пуст) → открыть через `computer_open_application`; расширение в сети через пару секунд. [pp-3 · L180]

@@ -8,6 +8,7 @@ import { createRequire } from 'module';
 import fs from 'fs';
 import path from 'path';
 import { bgCtx, bgFinish } from './bg_chrome.mjs';
+import { connectCDP } from './cdp_connect.mjs';
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const OUT = path.join(ROOT, 'report/pin-comment/videos.tsv.raw');
 const SLUG = { r14: 'pogos-petros', r22: 'pogos-petros' }; // у остальных нет своей живой страницы здания → chka.am
@@ -88,7 +89,7 @@ const RUN = {
   },
 };
 const { chromium } = pw();
-let browser; try { browser = await chromium.connectOverCDP('http://127.0.0.1:9222', { timeout: 15000 }); } catch { die('нет Chrome на 9222'); }
+let browser; try { browser = await connectCDP(chromium); } catch (e) { die(e.message); }
 const ctx = bgCtx(browser); const res = {}, errs = [];
 for (const p of PL) {
   const page = await ctx.newPage(); await page.setViewportSize({ width: 1280, height: 900 }).catch(() => {});

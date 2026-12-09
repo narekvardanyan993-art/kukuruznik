@@ -12,6 +12,7 @@ import { createRequire } from 'module';
 import fs from 'fs';
 import path from 'path';
 import { bgCtx, bgFinish } from './bg_chrome.mjs'; // фоновые вкладки, фокус не отнимаем
+import { connectCDP } from './cdp_connect.mjs';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 function die(msg, code = 2) { console.error('ОШИБКА: ' + msg); process.exit(code); }
@@ -49,8 +50,8 @@ function mood(title, author) {
 const { chromium } = loadPlaywright();
 (await import('child_process')).spawnSync('bash', [path.join(ROOT, 'tools/chrome_guard.sh')], { stdio: 'inherit' });
 let browser;
-try { browser = await chromium.connectOverCDP('http://127.0.0.1:9222', { timeout: 15000 }); }
-catch { die('нет рабочего Chrome на 9222 (touch ~/chka-helper/inbox/agent-chrome и повторить)'); }
+try { browser = await connectCDP(chromium); }
+catch (e) { die(e.message + ' (touch ~/chka-helper/inbox/agent-chrome и повторить)'); }
 const ctx = bgCtx(browser);
 const page = await ctx.newPage();
 let rows = [];

@@ -16,6 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { chromium } from 'playwright-core';
 import { bgCtx, bgFinish } from './bg_chrome.mjs'; // фоновые вкладки, фокус не отнимаем
+import { connectCDP } from './cdp_connect.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const POOL = path.join(ROOT, '_private/google-pool.json');
@@ -70,7 +71,7 @@ function pickAuto(service, jobs) {
 }
 
 async function withBrowser(fn) {
-  const browser = await chromium.connectOverCDP(CDP);
+  const browser = await connectCDP(chromium, CDP);
   const ctx = bgCtx(browser);
   const page = await ctx.newPage(); // своя вкладка (фоновая), чужие не трогаем
   try { return await fn(page); } finally { await page.close().catch(() => {}); await bgFinish(browser); }
@@ -504,7 +505,7 @@ async function collect(o) {
   const due = jobs.jobs.filter((j) => j.status === 'waiting' && (o.all || Date.parse(j.readyAt) <= now()));
   if (!due.length) { console.log('collect: нечего собирать (' + jobs.jobs.filter((j) => j.status === 'waiting').length + ' ждут своего времени)'); return; }
   fs.mkdirSync(ASYNC_DIR, { recursive: true });
-  const browser = await chromium.connectOverCDP(CDP);
+  const browser = await connectCDP(chromium, CDP);
   const ctx = bgCtx(browser);
   try {
     for (const job of due) {

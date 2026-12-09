@@ -19,6 +19,7 @@ import path from 'path';
 import crypto from 'crypto';
 import { spawnSync } from 'child_process';
 import { bgCtx, bgFinish } from './bg_chrome.mjs'; // фоновые вкладки, фокус не отнимаем
+import { connectCDP } from './cdp_connect.mjs'; // подключение с повтором и настоящей причиной ошибки
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const DIR = path.join(ROOT, '_private/comments');
@@ -81,8 +82,8 @@ const EMPTY = '(без текста: стикер/гиф/эмодзи)';
 async function connect() {
   spawnSync('bash', [path.join(ROOT, 'tools/chrome_guard.sh')], { stdio: 'inherit' }); // сторож 9222
   const { chromium } = loadPlaywright();
-  try { return await chromium.connectOverCDP('http://127.0.0.1:9222', { timeout: 15000 }); }
-  catch { die('нет рабочего Chrome на 9222 (touch ~/chka-helper/inbox/agent-chrome и повторить)'); }
+  try { return await connectCDP(chromium); }
+  catch (e) { die(e.message + ' (touch ~/chka-helper/inbox/agent-chrome и повторить)'); }
 }
 const body = page => page.evaluate(() => document.body.innerText);
 async function newPage(ctx) { const p = await ctx.newPage(); await p.setViewportSize({ width: 1400, height: 1000 }).catch(() => {}); return p; }
