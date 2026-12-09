@@ -359,7 +359,7 @@ function parseReplyFile(f) {
 }
 // Карточка комментария на странице: ближайший предок текста, внутри которого есть кнопка «Ответить»
 function card(page, c) {
-  const key = c.text === EMPTY ? c.author : c.text.slice(0, 40);
+  const key = c.text === EMPTY ? c.author : c.text.slice(0, c.platform === 'facebook' ? 22 : 40);   // FB режет текст по строкам — короткий ключ
   return page.getByText(key, { exact: false }).locator('xpath=ancestor::*[.//*[normalize-space(text())="Ответить"]][1]').filter({ hasText: c.author.replace(/^@/, '') }).first();
 }
 async function sendReply(page, c, text, dry) {
@@ -368,7 +368,11 @@ async function sendReply(page, c, text, dry) {
   if (dry) return 'DRY';
   await k.getByText('Ответить', { exact: true }).first().click();
   await page.waitForTimeout(1200);
-  const box = page.locator('[contenteditable="true"]:visible, textarea:visible, input[type="text"]:visible').last();
+  let box = page.locator('[contenteditable="true"]:visible, textarea:visible, input[type="text"]:visible').last();
+  if (c.platform === 'facebook') {   // поле именно этого ответа («Ответить <автор>…»), а не общее «Комментировать как…» внизу
+    box = page.locator('[contenteditable="true"][aria-label^="Ответить"]:visible').last();
+    if (!(await box.isVisible({ timeout: 5000 }).catch(() => false))) return 'NOREPLYBOX';
+  }
   await box.click();
   await page.keyboard.insertText(text);
   await page.waitForTimeout(500);
@@ -377,7 +381,10 @@ async function sendReply(page, c, text, dry) {
   return (await body(page)).includes(text.slice(0, 30)) ? 'SENT' : 'SENT?';
 }
 async function openFor(page, c) {
-  if (c.platform === 'tiktok') {
+  if (c.platform === 'tiktok' && opt.url) {
+    await page.goto(opt.url, { waitUntil: 'domcontentloaded' });
+    await page.waitForTimeout(8000);
+  } else if (c.platform === 'tiktok') {
     await page.goto(TT, { waitUntil: 'domcontentloaded' });
     await page.waitForFunction(() => /Все комментарии/.test(document.body.innerText), null, { timeout: 45000 });
     await page.waitForTimeout(3000);
@@ -389,10 +396,13 @@ async function openFor(page, c) {
     await page.waitForTimeout(2500);
     for (let i = 0; i < 12 && !(await card(page, c).isVisible().catch(() => false)); i++) await scrollMore(page, 800, 600, 1);
   } else {
-    const u = c.link.split('#')[0];
+    const u = opt.url || c.link.split('#')[0];   // --url: страница самого поста/рилса (если в inbox Business Suite комментарий не находится)
     await page.goto(u, { waitUntil: 'domcontentloaded' });
     await page.waitForTimeout(9000);
-    for (let i = 0; i < 4 && !(await card(page, c).isVisible().catch(() => false)); i++) await scrollMore(page, 810, 600, 1);
+    for (let i = 0; i < (opt.url ? 14 : 4) && !(await card(page, c).isVisible().catch(() => false)); i++) {
+      if (opt.url) await expand(page, /^(Смотреть другие комментарии|Посмотреть \d+ ответ.*|Показать ещё.*)$/, 3);
+      await scrollMore(page, opt.url ? 1200 : 810, opt.url ? 420 : 600, 1, opt.url ? 700 : 1000);   // у рилса список комментариев справа
+    }
   }
 }
 async function reply() {
@@ -468,7 +478,33 @@ function likeBtn(k, c) {
   if (c.platform === 'youtube') return k.locator('ytcp-icon-button[aria-label="Нравится"]').first();
   return k.locator('[aria-label="Нравится"]').first();
 }
+// TikTok: лайк на публичной странице ролика (--url https://www.tiktok.com/@chka.am/video/ID) — в Studio digg уходит дважды и сервер отвечает пустым телом.
+// Комментарий ищется по тексту, а у стикеров без текста — по показываемому имени (--names id=ИМЯ,…: ник в seen.json ≠ имя на странице). Состояние — aria-pressed у [data-key-interaction="comment_like"].
+async function likePublic(page, c, dry) {
+  const names = Object.fromEntries((opt.names || '').split(',').filter(Boolean).map(x => x.split('=')));
+  const pubState = () => page.evaluate(({ txt, nm }) => [...document.querySelectorAll('[data-e2e="comment-level-1"]')].map((e, i) => {
+    const root = e.parentElement; const u = root.querySelector('[data-e2e^="comment-username"]');
+    const lk = root.querySelector('[data-key-interaction="comment_like"]');
+    const ok = txt ? e.innerText.replace(/\s+/g, ' ').trim().startsWith(txt) : (!e.innerText.trim() && u && u.innerText.startsWith(nm));
+    return ok && lk ? { i, on: lk.getAttribute('aria-pressed') === 'true' } : null;
+  }).filter(Boolean), { txt: c.text === EMPTY ? '' : c.text.slice(0, 25), nm: names[c.id] || c.author });
+  await page.locator('[data-e2e="comment-icon"]').first().click({ timeout: 8000 });
+  await page.waitForTimeout(3500);
+  let st = [];
+  for (let i = 0; i < 14; i++) { st = await pubState(); if (st.length) break; await scrollMore(page, 1200, 600, 1, 700); }
+  if (!st.length) return 'NOTFOUND';
+  const next = st.find(x => !x.on);
+  if (!next) return 'ALREADY';
+  if (dry) return 'DRY';
+  const lk = page.locator('[data-e2e="comment-level-1"]').nth(next.i).locator('xpath=..').locator('[data-key-interaction="comment_like"]').first();
+  await lk.scrollIntoViewIfNeeded();
+  await lk.click({ timeout: 5000 });
+  await page.waitForTimeout(2500);
+  const after = (await pubState()).filter(x => x.i === next.i)[0];
+  return after && after.on ? 'LIKED' : 'NOTLIKED';
+}
 async function likeOne(page, c, dry) {
+  if (c.platform === 'tiktok' && opt.url) return likePublic(page, c, dry);
   let k = card(page, c);
   if (c.platform !== 'facebook' && c.platform !== 'instagram') {
     const kv = k.filter({ hasText: c.video.slice(0, 20) });   // одинаковые стикеры одного автора под разными роликами
@@ -482,19 +518,33 @@ async function likeOne(page, c, dry) {
   if (opt.shot) await k.screenshot({ path: path.join(RAW, `like-${c.id}.png`) }).catch(() => {});
   await page.mouse.move(2, 2);
   const st = await likeState(page, c, k);
-  if (opt.debug) console.log('state', JSON.stringify(st));
+  if (opt.debug) { console.log('state', JSON.stringify(st)); console.log('HTML', (await k.evaluate(el => (el.querySelector('button[data-tt="components_MessageCell_Clickable"]') || el).outerHTML)).slice(0, 900)); }
   if (!st) return 'NOBTN';
   if (st.on) return 'ALREADY';
   if (dry) return 'DRY';
   const lb = likeBtn(k, c);
   if (opt.front) await page.bringToFront();
-  if (opt.debug) page.on('response', async r => { if (/comment\/digg/.test(r.url())) console.log('DIGG', r.status(), r.request().postData(), (await r.text().catch(() => '')).slice(0, 300)); });
-  await lb.click({ timeout: 5000 });
+  if (opt.debug) page.on('response', async r => { if (/comment\/digg/.test(r.url())) console.log('DIGG', r.status(), r.request().method(), r.request().postData(), (await r.body().then(b => b.length + ':' + b.toString()).catch(e => 'ERR ' + e.message)).slice(0, 300), r.url().slice(0, 140), JSON.stringify(await r.allHeaders().catch(() => ({}))).slice(0, 400)); });
+  if (c.platform === 'tiktok') {   // один настоящий клик мышью по сердцу (locator.click давал двойной digg)
+    await lb.scrollIntoViewIfNeeded();
+    const bb = await lb.boundingBox();
+    await page.mouse.move(bb.x + bb.width / 2, bb.y + bb.height / 2);
+    await page.waitForTimeout(300);
+    await page.mouse.down(); await page.mouse.up();
+  } else await lb.click({ timeout: 5000 });
   await page.mouse.move(2, 2);
   await page.waitForTimeout(2500);
   if (opt.shot) await k.screenshot({ path: path.join(RAW, `like-${c.id}-after.png`) }).catch(() => {});
   const st2 = await likeState(page, c, k);
   if (opt.debug) console.log('after', JSON.stringify(st2));
+  if (c.platform === 'tiktok') {   // проверка по свежей загрузке: лайк должен лежать на сервере
+    await openFor(page, c);
+    k = card(page, c).filter({ hasText: c.video.slice(0, 20) });
+    if (!(await k.isVisible({ timeout: 8000 }).catch(() => false))) k = card(page, c);
+    const st3 = await likeState(page, c, k);
+    if (opt.debug) console.log('reload', JSON.stringify(st3));
+    return st3 && st3.on ? 'LIKED' : 'NOTLIKED';   // сервер TikTok отвечает на digg пустым телом — лайк не лёг
+  }
   return st2 && (st2.on || st2.count !== st.count) ? 'LIKED' : 'LIKED?';
 }
 async function like() {
