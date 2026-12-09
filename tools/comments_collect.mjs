@@ -6,6 +6,8 @@
 //       Режим по умолчанию. ТОЛЬКО ЧТЕНИЕ: переходы по адресам, прокрутка, раскрытие «Просмотреть N ответов», чтение текста.
 //       Ни ответов, ни лайков, ни удаления/скрытия, ни блокировок. Пишет только НОВЫЕ (ещё не виденные) комментарии
 //       в _private/comments/ГГГГ-ММ-ДД.md (второй запуск за день — дополнение в тот же файл) и учёт в _private/comments/seen.json.
+//   node tools/comments_collect.mjs like [<файл-ответов>...] [--ids id1,id2] [--dry-run]
+//       Лайк от имени музея: комментариям из файлов ответов (по #c=…) и по --ids (эмодзи/стикеры/благодарности). Только лайк, больше ничего. Уже лайкнутое пропускает (seen.likes); список — _private/comments/likes-log.md.
 //   node tools/comments_collect.mjs reply <файл-ответов> [--dry-run]
 //       Публикует ответы ТОЛЬКО из файла (кладёт советник после «да» Нарека). Строка файла: <ссылка на комментарий> → <текст ответа>
 //       («->» или табуляция вместо стрелки тоже можно; # — комментарий). Ссылка — из поля «Ссылка» файла комментариев.
@@ -36,15 +38,18 @@ function loadPlaywright() {
 
 // ---------- аргументы ----------
 const argv = process.argv.slice(2);
-const mode = ['collect', 'reply'].includes(argv[0]) ? argv.shift() : 'collect';
+const mode = ['collect', 'reply', 'like'].includes(argv[0]) ? argv.shift() : 'collect';
 const opt = { days: '14', platforms: 'tiktok,youtube,instagram,facebook' };
 let replyFile = null;
+const likeFiles = [];
 for (let i = 0; i < argv.length; i++) {
   const a = argv[i];
   if (a === '--probe') opt.probe = true;
   else if (a === '--dry-run') opt.dry = true;
+  else if (a === '--force') opt.force = true;
   else if (a.startsWith('--')) opt[a.slice(2)] = argv[++i];
   else if (mode === 'reply' && !replyFile) replyFile = a;
+  else if (mode === 'like') likeFiles.push(a);
   else die('непонятный аргумент ' + a);
 }
 const DAYS = +opt.days;
@@ -431,4 +436,100 @@ async function reply() {
   process.exit(rows.some(x => x.r === 'ERR' || x.r === 'NOTFOUND') ? 1 : 0);
 }
 
-if (mode === 'reply') await reply(); else await collect();
+// ---------- лайки (от имени музея) ----------
+// Состояние и кнопка лайка внутри карточки комментария (у каждой площадки своя вёрстка)
+async function likeState(page, c, k) {
+  return k.evaluate((el, plat) => {
+    if (plat === 'tiktok') {
+      const b = el.querySelector('button[data-tt="components_MessageCell_Clickable"]');
+      if (!b) return null;
+      const fill = b.querySelector('[data-icon="HeartFill"]'), bold = b.querySelector('[data-icon="HeartBold"]');
+      const on = !bold;
+      const sv = bold && bold.querySelector('svg'), pathFill = sv ? (sv.getAttribute('fill') || '') : '';
+      return { on: !bold, count: (b.innerText || '').trim(), raw: pathFill };
+    }
+    if (plat === 'youtube') {
+      const b = el.querySelector('ytcp-comment-toggle-button#like-button, ytcp-comment-toggle-button') || el;
+      const ib = b.querySelector('ytcp-icon-button[aria-label="Нравится"]') || b.querySelector('ytcp-icon-button');
+      if (!ib) return null;
+      const inner = ib.querySelector('button');
+      const attrs = [ib.getAttribute('aria-pressed'), ib.getAttribute('toggled'), inner && inner.getAttribute('aria-pressed'), b.getAttribute('toggled'), b.getAttribute('aria-pressed')];
+      return { on: attrs.some(x => x === 'true' || x === ''), count: (el.querySelector('[aria-label*="отмет"]') || ib).getAttribute('aria-label') || '', raw: JSON.stringify(attrs) + ' ' + getComputedStyle(ib).color };
+    }
+    const b = el.querySelector('[aria-label="Нравится"], [aria-label="Не нравится"], [aria-label^="Отменить"]');
+    if (!b) return null;
+    const al = b.getAttribute('aria-label');
+    const t = b.querySelector('span') || b;
+    return { on: al !== 'Нравится' || /rgb\(8, 102, 255\)|rgb\(24, 119, 242\)/.test(getComputedStyle(t).color), count: '', raw: al + ' ' + getComputedStyle(t).color + ' ' + getComputedStyle(b).color };
+  }, c.platform);
+}
+function likeBtn(k, c) {
+  if (c.platform === 'tiktok') return k.locator('button[data-tt="components_MessageCell_Clickable"]').first();
+  if (c.platform === 'youtube') return k.locator('ytcp-icon-button[aria-label="Нравится"]').first();
+  return k.locator('[aria-label="Нравится"]').first();
+}
+async function likeOne(page, c, dry) {
+  let k = card(page, c);
+  if (c.platform !== 'facebook' && c.platform !== 'instagram') {
+    const kv = k.filter({ hasText: c.video.slice(0, 20) });   // одинаковые стикеры одного автора под разными роликами
+    if (c.video && await kv.isVisible({ timeout: 1500 }).catch(() => false)) k = kv;
+  } else {
+    // Facebook: ближайший предок текста, где есть кнопка «Нравится» именно этого комментария (не поста)
+    const key = c.text === EMPTY ? c.author : c.text.slice(0, 40);
+    k = page.getByText(key, { exact: false }).locator('xpath=ancestor::*[.//*[@aria-label="Нравится" or @aria-label="Не нравится"]][1]').first();
+  }
+  if (!(await k.isVisible({ timeout: 15000 }).catch(() => false))) return 'NOTFOUND';
+  if (opt.shot) await k.screenshot({ path: path.join(RAW, `like-${c.id}.png`) }).catch(() => {});
+  await page.mouse.move(2, 2);
+  const st = await likeState(page, c, k);
+  if (opt.debug) console.log('state', JSON.stringify(st));
+  if (!st) return 'NOBTN';
+  if (st.on) return 'ALREADY';
+  if (dry) return 'DRY';
+  const lb = likeBtn(k, c);
+  if (opt.front) await page.bringToFront();
+  if (opt.debug) page.on('response', async r => { if (/comment\/digg/.test(r.url())) console.log('DIGG', r.status(), r.request().postData(), (await r.text().catch(() => '')).slice(0, 300)); });
+  await lb.click({ timeout: 5000 });
+  await page.mouse.move(2, 2);
+  await page.waitForTimeout(2500);
+  if (opt.shot) await k.screenshot({ path: path.join(RAW, `like-${c.id}-after.png`) }).catch(() => {});
+  const st2 = await likeState(page, c, k);
+  if (opt.debug) console.log('after', JSON.stringify(st2));
+  return st2 && (st2.on || st2.count !== st.count) ? 'LIKED' : 'LIKED?';
+}
+async function like() {
+  const ids = new Set((opt.ids || '').split(',').map(s => s.trim()).filter(Boolean));
+  for (const f of likeFiles) if (fs.existsSync(f)) for (const j of parseReplyFile(f)) { const id = (/#c=(\w+)/.exec(j.link) || [])[1]; if (id) ids.add(id); }
+  if (!ids.size) { console.log('нечего лайкать'); process.exit(0); }
+  const seen = readSeen(); seen.likes ||= {};
+  const rows = [], todo = [];
+  for (const id of ids) {
+    const c = seen.items[id];
+    if (!c) rows.push({ id, r: 'ERR', msg: 'нет в seen.json' });
+    else if (seen.likes[id] && !opt.force) rows.push({ id, c, r: 'DUP' });
+    else if (!PLATFORMS.includes(c.platform)) rows.push({ id, c, r: 'SKIP', msg: 'площадка выключена' });
+    else todo.push(c);
+  }
+  if (todo.length) {
+    const browser = await connect(); const ctx = bgCtx(browser);
+    for (const c of todo) {
+      const page = await newPage(ctx);
+      let r;
+      try { await openFor(page, c); r = await likeOne(page, c, opt.dry); }
+      catch (e) { r = 'ERR'; rows.push({ id: c.id, c, r, msg: e.message.split('\n')[0] }); await page.screenshot({ path: path.join(RAW, `like-${c.platform}-error.png`) }).catch(() => {}); }
+      if (r !== 'ERR') rows.push({ id: c.id, c, r });
+      if (r.startsWith('LIKED') || r === 'ALREADY') {
+        seen.likes[c.id] = { at: new Date().toISOString(), status: r }; writeSeen(seen);
+        fs.appendFileSync(path.join(DIR, 'likes-log.md'), `- ${new Date().toISOString()} ${c.platform} ${c.author} #c=${c.id} | ${r} | ${c.text.slice(0, 60).replace(/\n/g, ' ')}\n`);
+      }
+      await page.close({ runBeforeUnload: false }).catch(() => {});
+      await new Promise(res => setTimeout(res, 3000 + Math.random() * 5000));
+    }
+    await bgFinish(browser);
+  }
+  console.log('\nИТОГ ' + (opt.dry ? 'DRY-RUN ЛАЙКОВ' : 'ЛАЙКИ'));
+  for (const x of rows) console.log(`- ${x.c ? x.c.platform + ' ' + x.c.author : ''} #c=${x.id} → ${x.r}${x.msg ? ' · ' + x.msg : ''}`);
+  process.exit(rows.some(x => ['ERR', 'NOTFOUND', 'NOBTN'].includes(x.r)) ? 1 : 0);
+}
+
+if (mode === 'reply') await reply(); else if (mode === 'like') await like(); else await collect();
