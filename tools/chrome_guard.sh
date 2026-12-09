@@ -12,7 +12,7 @@ lg() { echo "$(date '+%F %T') $*" >> "$LOG"; }
 FLAGS=(--user-data-dir="$H/chrome-agent" --remote-debugging-port=9222 --no-first-run --no-default-browser-check --disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows)
 busy() { pgrep -f "tools/(publish_social|google_jobs|google_pool|google_fleet|comments_collect|stats_collect|pin_comment|trend_sounds|notebook_audit)" >/dev/null 2>&1; }
 if up; then
-  if ! busy; then n=$(node "$ROOT/tools/chrome_tabs_blank.mjs" 2>/dev/null); [ "${n:-0}" != 0 ] && lg "задач нет: $n вкладок соцсетей → about:blank"; fi
+  if ! busy; then n=$(node "$ROOT/tools/chrome_tabs_blank.mjs" 2>/dev/null); [ "${n:-0}" != 0 ] && lg "задач нет: $n вкладок закрыто (соцсети и лишние about:blank)"; fi
   lg "ok: 9222 отвечает"; exit 0
 fi
 lg "9222 молчит, кладу inbox/agent-chrome"

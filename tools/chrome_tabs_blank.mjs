@@ -1,19 +1,25 @@
-// Уборка рабочего Chrome 9222: вкладки соцсетей (tiktok / instagram / youtube / facebook) → about:blank, без фокуса и без закрытия окна.
-// Вызывает chrome_guard.sh, когда ни одна задача не идёт (ролики крутятся всю ночь — Нарек 09.12). Печатает число переведённых вкладок.
+// Уборка рабочего Chrome 9222 (зовёт chrome_guard.sh, когда ни одна задача не идёт; Нарек 09.12):
+//  1) вкладки соцсетей с роликами (tiktok / instagram / youtube / facebook) — ЗАКРЫТЬ (/json/close), не переводить на about:blank;
+//  2) лишние about:blank — закрыть; остаётся одна и только если других вкладок нет (последняя в окне).
+// Окно не закрываем и не активируем: если закрытие оставило бы окно без вкладок — заранее заводим одну about:blank (фоном, /json/new).
+// Печатает число закрытых вкладок.
 const BASE = 'http://127.0.0.1:9222';
 const BAD = /^https?:\/\/([^/]*\.)?(tiktok\.com|instagram\.com|youtube\.com|youtu\.be|facebook\.com)\//i;
 let n = 0;
+const get = (p) => fetch(BASE + p, { signal: AbortSignal.timeout(4000) });
 try {
-  const list = await (await fetch(BASE + '/json/list', { signal: AbortSignal.timeout(4000) })).json();
-  for (const t of list) {
-    if (t.type !== 'page' || !BAD.test(t.url || '')) continue;
-    await new Promise((res) => {
-      const ws = new WebSocket(t.webSocketDebuggerUrl);
-      const done = () => { try { ws.close(); } catch {} res(); };
-      ws.onopen = () => ws.send(JSON.stringify({ id: 1, method: 'Page.navigate', params: { url: 'about:blank' } }));
-      ws.onmessage = () => { n++; done(); };
-      ws.onerror = done; setTimeout(done, 5000);
-    });
+  const pages = () => get('/json/list').then((r) => r.json()).then((l) => l.filter((t) => t.type === 'page'));
+  const list = await pages();
+  const close = async (t) => { await get('/json/close/' + t.id).catch(() => {}); n++; };
+  const social = list.filter((t) => BAD.test(t.url || ''));
+  const blanks = list.filter((t) => (t.url || '') === 'about:blank');
+  const others = list.length - social.length - blanks.length; // чужие вкладки (сервисы) — не трогаем
+  if (!others && !blanks.length && social.length) {
+    await fetch(BASE + '/json/new?about:blank', { method: 'PUT', signal: AbortSignal.timeout(4000) }).catch(() => {});
+    blanks.push(...(await pages()).filter((t) => t.url === 'about:blank'));
   }
+  for (const t of social) await close(t);
+  const keep = others ? 0 : 1; // есть другие вкладки — пустые не нужны; иначе одна пустая
+  for (const t of blanks.slice(keep)) await close(t);
 } catch { /* 9222 молчит — убирать нечего */ }
 console.log(n);

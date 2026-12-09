@@ -46,6 +46,10 @@ export async function bgFinish(browser) {
     let blank = ctx.pages().find((p) => !own.has(p) && p.url() === 'about:blank');
     if (!blank && !ctx.pages().some((p) => !own.has(p))) blank = await ctx.__create();
     for (const p of [...own]) await p.close({ runBeforeUnload: false }).catch(() => {});
+    // лишние пустые: есть вкладки не-blank — пустые не нужны; иначе остаётся ровно одна about:blank
+    const rest = ctx.pages().filter((p) => !p.isClosed());
+    const real = rest.filter((p) => p.url() !== 'about:blank');
+    for (const p of rest.filter((p) => p.url() === 'about:blank').slice(real.length ? 0 : 1)) await p.close({ runBeforeUnload: false }).catch(() => {});
   } catch { /* уборка не должна ронять работу */ }
   await browser.close().catch(() => {}); // по CDP это только отключение, Chrome остаётся
 }
