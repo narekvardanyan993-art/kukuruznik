@@ -569,7 +569,7 @@ async function likePublic(page, c, dry) {
   const pubState = () => page.evaluate(({ txt, nm }) => [...document.querySelectorAll('[data-e2e="comment-level-1"]')].map((e, i) => {
     const root = e.parentElement; const u = root.querySelector('[data-e2e^="comment-username"]');
     const lk = root.querySelector('[data-key-interaction="comment_like"]');
-    const ok = txt ? e.innerText.replace(/\s+/g, ' ').trim().startsWith(txt) : (!e.innerText.trim() && u && u.innerText.startsWith(nm));
+    const ok = txt ? e.innerText.replace(/\s+/g, ' ').trim().startsWith(txt) : (!e.innerText.trim() && u && u.innerText.toLowerCase().startsWith(nm.toLowerCase()));
     return ok && lk ? { i, on: lk.getAttribute('aria-pressed') === 'true' } : null;
   }).filter(Boolean), { txt: c.text === EMPTY ? '' : c.text.slice(0, 25), nm: names[c.id] || c.author });
   await page.locator('[data-e2e="comment-icon"]').first().click({ timeout: 8000 });
@@ -630,9 +630,28 @@ async function likeOne(page, c, dry) {
   }
   return st2 && (st2.on || st2.count !== st.count) ? 'LIKED' : 'LIKED?';
 }
+const ttUrlCache = {};
+// публичный URL ролика TikTok по названию (c.video) со страницы профиля
+async function ttPublicUrl(ctx, c) {
+  const key = (c.video || '').replace(/[«»"]/g, '').trim().slice(0, 30);
+  if (!key) throw new Error('нет названия ролика у ' + c.id);
+  if (ttUrlCache[key]) return ttUrlCache[key];
+  const pg = await newPage(ctx);
+  try {
+    await pg.goto('https://www.tiktok.com/@chka.am', { waitUntil: 'domcontentloaded' });
+    await pg.waitForTimeout(5000);
+    const u = await pg.evaluate(k => { const a = [...document.querySelectorAll('a[href*="/video/"]')].find(x => (((x.querySelector('img') || {}).alt || x.innerText || '').replace(/[«»"]/g, '')).includes(k)); return a ? a.href : ''; }, key);
+    if (!u) throw new Error('ролик не найден на профиле: ' + key);
+    return (ttUrlCache[key] = u);
+  } finally { await pg.close({ runBeforeUnload: false }).catch(() => {}); }
+}
 async function like() {
   const ids = new Set((opt.ids || '').split(',').map(s => s.trim()).filter(Boolean));
-  for (const f of likeFiles) if (fs.existsSync(f)) for (const j of parseReplyFile(f)) { const id = (/#c=(\w+)/.exec(j.link) || [])[1]; if (id) ids.add(id); }
+  // likes-queue.txt: «ссылка → любой текст» или одна ссылка в строке; берём только #c=ID
+  for (const f of likeFiles) if (fs.existsSync(f)) for (const raw of fs.readFileSync(f, 'utf8').split('\n')) {
+    const l = raw.trim(); if (!l || l.startsWith('#')) continue;
+    const id = (/#c=(\w+)/.exec(l.split(/\s+/)[0]) || [])[1]; if (id) ids.add(id);
+  }
   if (!ids.size) { console.log('нечего лайкать'); process.exit(0); }
   const seen = readSeen(); seen.likes ||= {};
   const rows = [], todo = [];
@@ -648,13 +667,18 @@ async function like() {
     for (const c of todo) {
       const page = await newPage(ctx);
       let r;
-      try { await openFor(page, c); r = await likeOne(page, c, opt.dry); }
+      const keepUrl = opt.url;
+      try {
+        if (c.platform === 'tiktok' && !keepUrl) opt.url = await ttPublicUrl(ctx, c);   // Studio-digg не ложится — лайкаем на публичной странице ролика
+        await openFor(page, c); r = await likeOne(page, c, opt.dry);
+      }
       catch (e) { r = 'ERR'; rows.push({ id: c.id, c, r, msg: e.message.split('\n')[0] }); await page.screenshot({ path: path.join(RAW, `like-${c.platform}-error.png`) }).catch(() => {}); }
       if (r !== 'ERR') rows.push({ id: c.id, c, r });
       if (r.startsWith('LIKED') || r === 'ALREADY') {
         seen.likes[c.id] = { at: new Date().toISOString(), status: r }; writeSeen(seen);
         fs.appendFileSync(path.join(DIR, 'likes-log.md'), `- ${new Date().toISOString()} ${c.platform} ${c.author} #c=${c.id} | ${r} | ${c.text.slice(0, 60).replace(/\n/g, ' ')}\n`);
       }
+      opt.url = keepUrl;
       await page.close({ runBeforeUnload: false }).catch(() => {});
       await new Promise(res => setTimeout(res, 3000 + Math.random() * 5000));
     }
