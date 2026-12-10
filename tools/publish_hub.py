@@ -130,6 +130,15 @@ def affected_pages(site, changed):
     return sorted(pg for pg in bp.site_pages(site) if ({pg} | bp.page_deps(site, pg, stop=stop)) & changed)
 
 
+COUNTER_JS = 'assets/chka-count.js'   # общий счётчик: его подключают ВСЕ страницы (в т.ч. живые Кукурузник и Ленин) — правка скрипта меняет их поведение намеренно
+
+
+def foreign_pages(site, changed, own):
+    """Чужие страницы (не главная и не about/history), которые задевает публикация. Правка только общего счётчика assets/chka-count.js
+    чужими страницами не считается (они лишь подключают этот скрипт, сами не меняются побайтно); любая другая зависимость — считается."""
+    return [pg for pg in affected_pages(site, [c for c in changed if c != COUNTER_JS]) if pg not in own]
+
+
 def hub_needs(text):
     """Файлы сайта, на которые ссылается главная и её слой стилей (без внешних адресов и #якорей): относительно корня сайта."""
     refs = set(re.findall(r'(?:src|href)="([^"#:]+?)(?:\?[^"]*)?"', text))
@@ -226,7 +235,7 @@ def main():
         # 4. другие страницы побайтно как на main (главная меняется намеренно; ссылка на неё — не зависимость)
         own = {p for p in files if p.endswith('.html')}
         affected = affected_pages(tmp, staged)
-        foreign = [pg for pg in affected if pg not in own]
+        foreign = foreign_pages(tmp, staged, own)
         if foreign:
             raise SystemExit('%sСТОП: публикация меняет и чужие страницы (не главную и не about/history): %s' % (tag, ', '.join(foreign)))
         nt = bp.untouched_problems(tmp, set(staged), set(affected), stop={'index.html'} | own)

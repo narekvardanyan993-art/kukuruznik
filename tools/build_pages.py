@@ -182,7 +182,7 @@ def deep_merge(base, over):
 DAY_KEYS = {'skyTop': 'SKY_TOP', 'skyHor': 'SKY_HOR', 'mix': 'MIX', 'greenHue': 'GREEN_HUE', 'greenPull': 'GREEN_PULL', 'greenSat': 'GREEN_SAT'}
 
 
-COUNT_V = '1'   # ?v= общего скрипта счётчика assets/chka-count.js
+COUNT_V = '2'   # ?v= общего скрипта счётчика assets/chka-count.js (2 — с 10.12.2026: + загрузка Microsoft Clarity)
 
 
 INTRO_DIR = ROOT / 'assets' / 'intro-overlay'

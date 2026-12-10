@@ -611,7 +611,7 @@ def check_publish_hub():
         sale_only = bool(changed) and all(f in ph.SALE_PAGES or f in ph.SALE_ASSETS for f in changed)   # витрина v2 (14.11): меняется только витрина
         if changed and not sale_only:
             # ветка отличается от origin/main по payload главной — index.html обязан попасть в затронутые.
-            aff_ok = 'index.html' in aff and set(aff) <= own
+            aff_ok = 'index.html' in aff and not ph.foreign_pages(site, changed, own)   # правка общего счётчика (chka-count.js) живые страницы не «чужие»
         else:
             # s45: main догнал ветку (Нарек уже опубликовал payload главной публикацией hub) — changed закономерно пуст,
             # и это не баг: affected_pages не обязана находить страницы без изменений. Защиту «ничего чужого» всё равно
@@ -627,6 +627,8 @@ def check_publish_hub():
             ', '.join(sorted(set(aff) - (set(ph.SALE_PAGES) if sale_only else own))) if changed else ('обнаружение не сработало на синтетической правке index.html' if not aff_ok else ''))
         foreign = set(ph.affected_pages(site, changed + ['engine/viewer.js'])) - own
         rec('publish_hub: правка движка задела бы страницы зданий — это ловится', bool(foreign))
+        rec('publish_hub: правка только chka-count.js не делает живые страницы «чужими», а с ней вместе правка движка — по-прежнему ловится',
+            not ph.foreign_pages(site, ['assets/chka-count.js'], own) and bool(ph.foreign_pages(site, ['assets/chka-count.js', 'engine/viewer.js'], own)))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     return ok, out

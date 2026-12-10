@@ -23,7 +23,31 @@
     };
     if (document.body) note(); else document.addEventListener('DOMContentLoaded', note);
   }
-  if (me || navigator.webdriver || !tok || !/(^|\.)chka\.am$/.test(location.hostname)) return;
+  if (me || navigator.webdriver || !/(^|\.)chka\.am$/.test(location.hostname)) return;
+  /* Microsoft Clarity (время на сайте, записи визитов; проект chka.am, маскировка Balanced; подключено 10.12.2026).
+     Грузится асинхронно и ТОЛЬКО когда прошли и 5 с после загрузки страницы, и первое касание/движение (что позже) —
+     первый показ и плавность не страдают. Ни окон, ни баннеров, ни запросов разрешений. Хозяин (?me) и автоматика сюда не доходят.
+     Выключатель: CLARITY_ON = false. */
+  var CLARITY_ON = true, CLARITY_ID = 'zqplmiuvsn';
+  if (CLARITY_ON) (function () {
+    var timeDone = false, touched = false, started = false, evs = ['touchstart', 'pointerdown', 'mousemove', 'keydown', 'wheel', 'scroll'];
+    var go = function () {
+      if (started || !timeDone || !touched) return;
+      started = true;
+      try {
+        (function (c, l, a, r, i, t, y) {
+          c[a] = c[a] || function () { (c[a].q = c[a].q || []).push(arguments); };
+          t = l.createElement(r); t.async = 1; t.src = 'https://www.clarity.ms/tag/' + i;
+          y = l.getElementsByTagName(r)[0]; y.parentNode.insertBefore(t, y);
+        })(window, document, 'clarity', 'script', CLARITY_ID);
+      } catch (e) { /* без Clarity сайт работает как раньше */ }
+    };
+    var onTouch = function () { touched = true; for (var k = 0; k < evs.length; k++) removeEventListener(evs[k], onTouch, true); go(); };
+    for (var k = 0; k < evs.length; k++) addEventListener(evs[k], onTouch, { capture: true, passive: true });
+    var arm = function () { setTimeout(function () { timeDone = true; go(); }, 5000); };
+    if (document.readyState === 'complete') arm(); else addEventListener('load', arm);
+  })();
+  if (!tok) return;
   var b = document.createElement('script');
   b.defer = true;
   b.src = 'https://static.cloudflareinsights.com/beacon.min.js';
