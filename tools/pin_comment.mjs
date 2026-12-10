@@ -17,6 +17,7 @@ import fs from 'fs';
 import path from 'path';
 import { bgCtx, bgFinish } from './bg_chrome.mjs'; // фоновые вкладки, фокус не отнимаем
 import { connectCDP } from './cdp_connect.mjs';
+import { loadAll, scanPage } from './pin_scan.mjs';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const DIR = path.join(ROOT, 'report/pin-comment');
@@ -24,7 +25,7 @@ const SHOTS = path.join(ROOT, 'report/pin');
 const DONE = path.join(DIR, 'done.md');
 const PENDING = path.join(DIR, 'pending.md');
 const VIDEOS = path.join(DIR, 'videos.tsv');
-const MARK = 'Ամբողջ պատմությունը և կենդանի նկարը';
+export const MARK = 'Ամբողջ պատմությունը և կենդանի նկարը';
 
 export const commentText = slug => `${MARK}՝ ${slug && slug !== '-' ? `chka.am/${slug}` : 'chka.am'} 🏛\nՉկա, բայց կա`;
 
@@ -85,9 +86,33 @@ async function typeInto(page, box, text, single = false) {
     }
     await page.waitForTimeout(600);
     const got = norm(await box.innerText().catch(() => ''));
-    if (lines.every(l => got.includes(norm(l)))) return;
+    const bare = x => norm(x.replace(/[\p{Extended_Pictographic}\uFE0F\u200d]/gu, '')); // эмодзи в поле бывает картинкой без текста — сверяем без него
+    if (lines.every(l => bare(got).includes(bare(l)))) return;
   }
   throw new Error('шаблон не вставился в поле полностью — не отправляю');
+}
+// Правило 10.12: шаблон — ОДИН комментарий верхнего уровня под видео. Писать только в общее поле под видео (не в поле ответа чужого комментария),
+// после отправки — проверить: на странице ровно одна копия и она верхнего уровня. Иначе — ошибка с halt: больше ничего не пишем.
+class Halt extends Error { constructor(m) { super(m); this.halt = true; } }
+const GENERAL = /^(Комментировать как|Comment as|Комментарий от имени|Добавьте комментарий|Add a comment|Оставьте комментарий|Добавить комментарий|Add comment|Написать комментарий|Write a comment)/i;
+const REPLYLIKE = /Ответ|Repl(y|ying)|^@/i;
+async function guardGeneral(box, what) { // поле должно быть общим: по подписи/плейсхолдеру, не «Ответить …»
+  const label = norm(await box.evaluate(e => [e.getAttribute('aria-label'), e.getAttribute('placeholder'), e.closest('[data-e2e="comment-input"]')?.innerText, e.innerText].filter(Boolean).join(' | ')).catch(() => ''));
+  if (REPLYLIKE.test(label) || !GENERAL.test(label.split(' | ').find(x => GENERAL.test(norm(x))) || '')) throw new Error(`${what}: поле не похоже на общее поле комментария («${label.slice(0, 80)}») — стоп`);
+}
+async function copies(page, platform, rounds) { await loadAll(page, platform, rounds); return (await scanPage(page, MARK)).hits; }
+/** До записи: есть ли уже наш шаблон. Ровно один верхнего уровня → 'DUP'; нет → null; что-то странное → ошибка (ничего не пишем). */
+async function precheck(page, platform) {
+  const hits = await copies(page, platform, 6);
+  if (!hits.length) return null;
+  if (hits.length === 1 && hits[0].level === 'TOP') return 'DUP';
+  throw new Error(`под видео уже ${hits.length} копий шаблона (${hits.map(h => h.level).join('/')}) — не пишу, нужна чистка (tools/pin_cleanup.mjs scan)`);
+}
+/** После записи: ровно одна копия и верхнего уровня; иначе Halt. */
+async function verifyOne(page, platform) {
+  const hits = await copies(page, platform, 6);
+  if (hits.length !== 1) throw new Halt(`после отправки копий шаблона ${hits.length}, нужна 1 — СТОП, больше не пишу`);
+  if (hits[0].level !== 'TOP') throw new Halt(`комментарий лёг ответом под чужим («${(hits[0].parent || '?').slice(0, 50)}») — СТОП, больше не пишу`);
 }
 async function scrollLoad(page, times = 4) { for (let i = 0; i < times; i++) { await page.mouse.wheel(0, 900); await page.waitForTimeout(900); } }
 
@@ -100,12 +125,15 @@ const PLATFORM = {
     loggedOut(page, /accounts\.google\.com/);
     await page.waitForSelector('ytd-comments', { state: 'attached', timeout: 30000 });
     await scrollLoad(page, 3);
-    if ((await body(page)).includes(MARK)) return 'DUP';
+    const ph = await first(page.locator('ytd-comments-header-renderer #simplebox-placeholder'), 'общее поле комментария под видео', 30000); // не поле ответа в ветке
+    if (await precheck(page, 'youtube')) return 'DUP';
     if (dry) return 'DRY';
-    await (await first(page.locator('#simplebox-placeholder'), 'поле комментария', 30000)).click();
-    await typeInto(page, await first(page.locator('#contenteditable-root'), 'ввод комментария'), text);
-    await (await first(page.locator('#submit-button'), 'Комментировать')).click();
+    await ph.click();
+    const edit = await first(page.locator('ytd-comments-header-renderer #contenteditable-root'), 'ввод комментария');
+    await typeInto(page, edit, text);
+    await (await first(page.locator('ytd-comments-header-renderer #submit-button'), 'Комментировать')).click();
     await page.waitForTimeout(3000);
+    await verifyOne(page, 'youtube');
     const th = page.locator('ytd-comment-thread-renderer').filter({ hasText: MARK });
     await first(th, 'наш комментарий в ленте', 20000);
     await th.first().hover();
@@ -135,11 +163,14 @@ const PLATFORM = {
     await scrollLoad(page, 2);
     const vid = (url.match(/video\/(\d+)/) || [])[1];
     if (!page.url().includes(vid)) throw new Error('лента ушла на другой ролик — стоп: ' + page.url());
-    if ((await body(page)).includes(MARK)) return 'DUP';
+    const tbox = await first(page.locator('[data-e2e="comment-input"] [contenteditable="true"]'), 'поле комментария');
+    await guardGeneral(tbox, 'TikTok');
+    if (await precheck(page, 'tiktok')) return 'DUP';
     if (dry) return 'DRY';
-    await typeInto(page, await first(page.locator('[data-e2e="comment-input"] [contenteditable="true"]'), 'поле комментария'), text, true);
+    await typeInto(page, tbox, text, true);
     await (await first(page.locator('[data-e2e="comment-post"]'), 'Опубликовать комментарий')).click();
     await page.waitForTimeout(3000);
+    await verifyOne(page, 'tiktok');
     const c = page.locator('[data-e2e="comment-level-1"]').filter({ hasText: MARK });
     await first(c, 'наш комментарий в ленте', 20000);
     await c.first().scrollIntoViewIfNeeded();
@@ -168,6 +199,7 @@ const PLATFORM = {
     await first(field, 'поле комментария', 30000);
     await page.waitForTimeout(2500);
     if (!page.url().includes((url.match(/reel\/([\w-]+)/) || [])[1])) throw new Error('ушли с нужного ролика — стоп: ' + page.url());
+    await guardGeneral(field.first(), 'Instagram');
     const mine = () => page.getByText(MARK).first();
     // закреплён ли наш комментарий: от текста вверх до первой строки с «Ответить», в ней значок «Прикреплено»
     const pinned = () => mine().evaluate(e => { let p = e; for (let i = 0; i < 8 && p; i++, p = p.parentElement) if (p.innerText.includes('Ответить')) return !!p.querySelector('svg[aria-label="Прикреплено"]'); return false; }).catch(() => false);
@@ -181,6 +213,7 @@ const PLATFORM = {
       await (await first(page.getByRole('button', { name: /^(Опубликовать|Post)$/ }), 'Опубликовать')).click();
       await page.waitForTimeout(3500);
       await first(mine(), 'наш комментарий в ленте', 20000);
+      await verifyOne(page, 'instagram');
     }
     await mine().hover();
     await page.waitForTimeout(1000); // кнопка «⋯» рисуется только при наведении
@@ -202,9 +235,10 @@ const PLATFORM = {
     await page.goto(url, { waitUntil: 'domcontentloaded' });
     loggedOut(page, /\/login/);
     await page.waitForTimeout(4000);
-    const field = page.getByRole('textbox', { name: /Комментировать как|Написать комментарий|Оставьте комментарий|Write a comment|Comment as|Комментарий от имени/ });
+    const field = page.getByRole('textbox', { name: /^(Комментировать как|Написать комментарий|Оставьте комментарий|Write a comment|Comment as|Комментарий от имени)/ }); // «Ответить …» сюда не попадает
     await first(field, 'поле комментария', 30000);
-    if ((await body(page)).includes(MARK)) return 'DUP';
+    await guardGeneral(field.first(), 'Facebook');
+    if (await precheck(page, 'facebook')) return 'DUP';
     if (dry) return 'DRY';
     // автор комментария должен быть страница «Չկա Museum», не личный профиль
     const who = (await field.first().getAttribute('aria-label')) || '';
@@ -212,7 +246,7 @@ const PLATFORM = {
     await typeInto(page, field.first(), text);
     await page.keyboard.press('Enter');
     await page.waitForTimeout(3500);
-    if (!(await body(page)).includes(MARK)) throw new Error('комментарий не появился');
+    await verifyOne(page, 'facebook');
     return 'COMMENTED'; // закрепления у комментариев к Reels на Facebook нет
   },
 };
@@ -263,7 +297,7 @@ async function runOne(ctx, platform, url, slug, dry) {
     return { r, f };
   } catch (e) {
     const f = await shot(page, platform, slug, 'error');
-    return { r: 'ERR', msg: e.message.split('\n')[0], f };
+    return { r: 'ERR', msg: e.message.split('\n')[0], f, halt: !!e.halt };
   } finally { await page.close({ runBeforeUnload: false }).catch(() => {}); }
 }
 function report(rows, dry) {
@@ -307,7 +341,7 @@ export async function main(argv) {
     }
     o.rest = rest;
   } else die('команда: pin-pending | pin-backfill');
-  const todo = jobs.filter(j => (!o.only || o.only.includes(j.platform)) && !(j.url && done.has(`${j.platform} ${j.url}`)));
+  const todo = jobs.filter(j => (!o.only || o.only.includes(j.platform)) && (o.dry || !(j.url && done.has(`${j.platform} ${j.url}`))));
   log(`${cmd}: ${todo.length} из ${jobs.length} (остальные уже сделаны/отфильтрованы)${o.dry ? ' · DRY-RUN' : ''}`);
   if (!todo.length) report([], o.dry);
   const browser = await connect();
@@ -327,6 +361,7 @@ export async function main(argv) {
     log(`${j.platform} ${j.url} (${j.slug})`);
     const x = await runOne(ctx, j.platform, j.url, j.slug, o.dry);
     rows.push({ platform: j.platform, url: j.url, ...x });
+    if (x.halt) { for (const r of todo.slice(todo.indexOf(j) + 1, o.limit)) if (r.line) kept.push(r.line); console.error('СТОП: ' + x.msg); break; }
     if (!o.dry && (['DONE', 'DUP'].includes(x.r) || (x.r === 'COMMENTED' && j.platform !== 'instagram'))) markDone(j.platform, j.url, j.slug, x.r);
     else if (j.line) kept.push(j.line);
   }
