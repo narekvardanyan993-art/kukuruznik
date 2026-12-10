@@ -203,7 +203,7 @@ def _actor_rects(g):
     return rs
 
 
-ACTOR_KEYS = ('id', 'emotion', 'rect', 'hit', 'underShow', 'media')
+ACTOR_KEYS = ('id', 'emotion', 'rect', 'hit', 'underShow', 'loop', 'media')     # loop (e2.0.93): вода, пламя — петля без пауз
 ACTOR_SLOTS = ('day', 'sunset', 'night', 'rain', 'snow', 'tap')
 VARIANT_KEYS = ('name', 'rect', 'video', 'webm', 'mask', 'image', 'imageRect', 'hours', 'end', 'lit', 'note')
 
@@ -261,6 +261,10 @@ def _actors(v, where):
         g['rect'] = _value(a.get('rect'), {'type': 'rect'}, w + '.rect')
         g['hit'] = _value(a['hit'], {'type': 'rect'}, w + '.hit') if a.get('hit') is not None else None
         g['underShow'] = _value(a.get('underShow', True), {'type': 'bool'}, w + '.underShow')
+        if _value(a.get('loop', False), {'type': 'bool'}, w + '.loop'):
+            g['loop'] = True
+        if g.get('loop') and g['emotion']:
+            fail('%s.loop — петля без пауз только у предмета (вода, пламя), не у изюминки: герой живёт расписанием (STANOK §4.6.1)' % w)
         m = a.get('media')
         if not isinstance(m, dict) or not m:
             fail('%s.media — нужен блок {day: […], rain: […], snow: […], …}' % w)

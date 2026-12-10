@@ -306,7 +306,15 @@
     "en": "Late 1920s · the west entrance and the three-tier belfry"
    },
    "effects": {
-    "parallax": {},
+    "parallax": {
+     "crop": [
+      0,
+      0,
+      1,
+      0.95
+     ],
+     "tilt": 0.8
+    },
     "tod": {
      "sky": {
       "end": 0.76
@@ -592,7 +600,15 @@
     "en": "Around 1929 · the long side of the church and the yard"
    },
    "effects": {
-    "parallax": {},
+    "parallax": {
+     "crop": [
+      0,
+      0,
+      1,
+      0.95
+     ],
+     "tilt": 0.7
+    },
     "tod": {
      "sky": {
       "end": 0.74
@@ -618,7 +634,18 @@
      "snowMask": true
     },
     "sky": {
-     "shadow": 0.15
+     "shadow": 0.15,
+     "drift": {
+      "box": [
+       0.0,
+       0.0,
+       1.0,
+       0.2
+      ],
+      "px": 34,
+      "periodS": 92,
+      "phase": 1.3
+     }
     },
     "actors": {
      "list": [
@@ -921,7 +948,15 @@
     "en": "1923 · a street in the Shahar quarter, the Zalkhan minaret in the distance"
    },
    "effects": {
-    "parallax": {},
+    "parallax": {
+     "crop": [
+      0,
+      0,
+      1,
+      0.965
+     ],
+     "tilt": 0.55
+    },
     "tod": {
      "sky": {
       "end": 0.61
@@ -946,9 +981,50 @@
      "snowMask": true
     },
     "sky": {
-     "shadow": 0.15
+     "shadow": 0.15,
+     "drift": {
+      "box": [
+       0.0,
+       0.0,
+       1.0,
+       0.18
+      ],
+      "px": 30,
+      "periodS": 86,
+      "phase": 2.6
+     }
     },
-    "actors": {},
+    "actors": {
+     "list": [
+      {
+       "id": "c-aryk",
+       "emotion": false,
+       "rect": [
+        0.10026,
+        0.74725,
+        0.89974,
+        1.0
+       ],
+       "media": {
+        "day": [
+         {
+          "name": "vid_c_aryk",
+          "rect": [
+           0.10026,
+           0.74725,
+           0.89974,
+           1.0
+          ],
+          "video": "vid_c_aryk.mp4",
+          "mask": "vid_c_aryk_mask.png",
+          "end": 7.92
+         }
+        ]
+       },
+       "loop": true
+      }
+     ]
+    },
     "show": {
      "type": "video",
      "video": {
@@ -1072,7 +1148,14 @@
     "en": "1915 · the carved portal and door in winter"
    },
    "effects": {
-    "parallax": {},
+    "parallax": {
+     "crop": [
+      0,
+      0.02,
+      1,
+      0.97
+     ]
+    },
     "tod": {
      "sky": {
       "end": 0.1
@@ -1084,7 +1167,37 @@
     "sky": {
      "shadow": 0.15
     },
-    "actors": {},
+    "actors": {
+     "list": [
+      {
+       "id": "d-candle",
+       "emotion": false,
+       "rect": [
+        0.10026,
+        0.55018,
+        0.70052,
+        0.75018
+       ],
+       "media": {
+        "day": [
+         {
+          "name": "vid_d_candle",
+          "rect": [
+           0.10026,
+           0.55018,
+           0.70052,
+           0.75018
+          ],
+          "video": "vid_d_candle.mp4",
+          "mask": "vid_d_candle_mask.png",
+          "end": 7.92
+         }
+        ]
+       },
+       "loop": true
+      }
+     ]
+    },
     "show": {
      "type": "fx",
      "dur": 25.0,
@@ -1227,7 +1340,14 @@
     "en": "1915–1927 · the altar, the white-stone canopy and the frescoes"
    },
    "effects": {
-    "parallax": {},
+    "parallax": {
+     "crop": [
+      0,
+      0,
+      1,
+      0.955
+     ]
+    },
     "tod": {
      "sky": {
       "end": 0.01
@@ -1486,7 +1606,14 @@
     "en": "Today · the Moscow Cinema stands where the church was"
    },
    "effects": {
-    "parallax": {},
+    "parallax": {
+     "crop": [
+      0,
+      0,
+      1,
+      0.955
+     ]
+    },
     "tod": {
      "sky": {
       "end": 0.6
@@ -1511,7 +1638,18 @@
      "snowMask": true
     },
     "sky": {
-     "shadow": 0.15
+     "shadow": 0.15,
+     "drift": {
+      "box": [
+       0.0,
+       0.0,
+       1.0,
+       0.27
+      ],
+      "px": 36,
+      "periodS": 100,
+      "phase": 4.0
+     }
     },
     "actors": {
      "list": [
@@ -1598,15 +1736,29 @@
        }
       },
       {
-       "id": "f-fountain-snow",
+       "id": "f-fountain",
        "emotion": false,
        "rect": [
-        0.4,
-        0.7,
+        0.29948,
+        0.61978,
         1.0,
-        0.86
+        0.84029
        ],
        "media": {
+        "day": [
+         {
+          "name": "vid_f_fountain",
+          "rect": [
+           0.29948,
+           0.61978,
+           1.0,
+           0.84029
+          ],
+          "video": "vid_f_fountain.mp4",
+          "mask": "vid_f_fountain_mask.png",
+          "end": 7.92
+         }
+        ],
         "snow": [
          {
           "name": "show_wx_f_fountain_snow",
@@ -1619,7 +1771,8 @@
           "image": "show_wx_f_fountain_snow.png"
          }
         ]
-       }
+       },
+       "loop": true
       }
      ]
     },

@@ -5,7 +5,7 @@
 // Снег и дождь — днём (кнопки осадков), закат и ночь — без осадков.
 // Наклоны: (-1,-1), (0,0), (1,1) — оба крайних по обеим осям (на y=1 включается приближение).
 // Итог: <out>/<страница>/f<N>-<состояние>-t<L|C|R>.png и <out>/<страница>/shots.json (sha256 каждого PNG).
-// Использование: node stanok_look.mjs --site DIR --page kukuruznik --out DIR --chrome PATH [--frames 0,1] [--states day,snow] [--tilts C]
+// Использование: node stanok_look.mjs --site DIR --page kukuruznik --out DIR --chrome PATH [--frames 0,1] [--states day,snow] [--tilts C] [--query tone=0]
 import puppeteer from 'puppeteer-core';
 import { guard } from './stanok_guard.mjs';
 import http from 'http';
@@ -24,6 +24,7 @@ for (let i = 0; i < argv.length; i++) {
   else if (a === '--frames') opt.frames = val().split(',').map(Number);
   else if (a === '--states') opt.states = val().split(',');
   else if (a === '--tilts') opt.tilts = val().split(',');
+  else if (a === '--query') opt.query = val().replace(/^[?&]+/, ''); // 10.12: доп. параметры адреса (листы до/после: tone=0, break=sky-crown)
   else { console.error('неизвестный параметр', a); process.exit(2); }
 }
 if (!opt.site || !opt.page || !opt.out) { console.error('нужны --site, --page, --out'); process.exit(2); }
@@ -121,7 +122,7 @@ async function main() {
     if (process.env.PROF) log('  snap', name, 'mv', T[1] - T[0], 'dom', T[2] - T[1], 'gpu', T[3] - T[2], 'shot', T[4] - T[3]);
   };
   try {
-    await page.goto(`${origin}/${opt.page}/?still=1&perf=0`, { waitUntil: 'load', timeout: 60000 });
+    await page.goto(`${origin}/${opt.page}/?still=1&perf=0${opt.query ? '&' + opt.query : ''}`, { waitUntil: 'load', timeout: 60000 });
     for (let i = 0; i < 960; i++) {   // до 4 минут реального времени; виртуальное стоит
       const ok = await page.evaluate(() => document.documentElement.getAttribute('data-loaded') === 'all' && !!window.Details && !document.getElementById('stage').classList.contains('loading')).catch(() => false);
       if (ok) break;
@@ -178,7 +179,7 @@ async function main() {
     problems.push('fatal: ' + e.message);
   }
   const ver = await page.evaluate(() => (document.querySelector('meta[name=engine-version]') || {}).content || null).catch(() => null);
-  fs.writeFileSync(path.join(outDir, 'shots.json'), JSON.stringify({ page: opt.page, engineVersion: ver, chrome: await browser.version(), viewport: VP, query: '?still=1&perf=0', problems, shots }, null, 1));
+  fs.writeFileSync(path.join(outDir, 'shots.json'), JSON.stringify({ page: opt.page, engineVersion: ver, chrome: await browser.version(), viewport: VP, query: '?still=1&perf=0' + (opt.query ? '&' + opt.query : ''), problems, shots }, null, 1));
   await browser.close(); srv.close();
   log(opt.page, 'снимков', Object.keys(shots).length, 'проблем', problems.length);
   log('virtual ms', advMs, 'real adv s', (advT / 1000).toFixed(1));

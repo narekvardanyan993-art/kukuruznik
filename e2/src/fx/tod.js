@@ -18,7 +18,7 @@ E2.effect({
   // полдень поднимает яркость там, где свет уже нарисован (пятна на полу и стенах), и по маске окон рисунка (<кадр>_win2.webp, em.a)
   // со сдвигом beam (свет от окна ложится ниже и вбок); закат — тот же дневной свет, только тусклее; ночь — ночной рисунок (свечи, лампы).
   // ?break=noon-flat — полдень без теней и туши, ×1,05 (красный случай G18); ?break=inside-warm — интерьер красится закатом (красный случай G7).
-  frameUniforms: [['vec2', 'skyRef'], ['float', 'hasS'], ['float', 'noonK'], ['float', 'hasN'], ['vec3', 'noonW'], ['float', 'inr'], ['vec2', 'beam'], ['vec4', 'hr0'], ['vec4', 'hr1'], ['vec4', 'hr2'], ['vec4', 'hr3']],
+  frameUniforms: [['vec2', 'skyRef'], ['float', 'crown'], ['float', 'hasS'], ['float', 'noonK'], ['float', 'hasN'], ['vec3', 'noonW'], ['float', 'inr'], ['vec2', 'beam'], ['vec4', 'hr0'], ['vec4', 'hr1'], ['vec4', 'hr2'], ['vec4', 'hr3']],
   P: { day: 0, sunset: 1, night: 2.1667 },
   // интерьер: light — подъём света в нарисованных пятнах и под окнами (множитель 1 + light, с плечом — без выбивания), shade — остальное в полдень,
   // dusk — яркость на закате (без тёплого тона), oc — доля пасмурности снаружи, которая доходит внутрь (окна тусклее)
@@ -33,6 +33,9 @@ E2.effect({
       '      vec3 cw = c * mix(vec3(1.0), noonW, ' + glf(cfg.effects.tod.noon.wb) + ');',
       '      cw *= nl / max(dot(cw, vec3(0.299, 0.587, 0.114)), 0.001);',
       '      float nsw = smoothstep(0.35, 0.85, sky) * smoothstep(0.55, 0.85, rel) * (1.0 - smoothstep(skyRef.y - 0.03, skyRef.y + 0.01, uv.y));',
+      // e2.0.92: полдень (V4, по умолчанию) второй раз перекрашивал «небо» по той же маске — светлая листва крон становилась голубо-белой
+      // (отзыв 09.12 «края деревьев — бледные белые фигни»; ?off=tod — кроны чистые). Тот же вырез листвы, что и у дневной подкраски.
+      E2.brk('sky-crown') ? '' : '      { vec3 nv = rgb2hsv(cOrig); nsw *= 1.0 - crown * smoothstep(0.16, 0.24, nv.y) * smoothstep(0.095, 0.115, nv.x) * (1.0 - smoothstep(0.45, 0.52, nv.x)); }',
       '      float sunK = ' + (this.hasWx(cfg) ? '1.0 - clamp(wx.x * 1.25, 0.0, 1.0)' : '1.0') + ';',     // пасмурно — солнца нет, теней от зенита тоже
       flat ? '      cw *= 1.05;' : [
         // карта полудня снята с рисунка: где герой или шоу двигаются (ролик в слое здания), тени рисунка уже не на месте —
@@ -119,6 +122,11 @@ E2.effect({
       '    }',
       '    float skyW = max(max(smoothstep(0.35, 0.85, sky), haloW), ringW);',
       '    skyW *= (1.0 - smoothstep(0.10, 0.19, c.r - c.b)) * (1.0 - smoothstep(skyRef.y - 0.03, skyRef.y + 0.01, uv.y)) * (1.0 - smoothstep(0.12, 0.28, env.r));',
+      // e2.0.92 (отзыв 09.12 «края деревьев — бледные белые фигни»): маска неба станка (половинная сетка, блоками) заходит на светлую листву крон,
+      // и подкраска неба красила верх кроны бледно-голубым. Листва — жёлто-зелёный тон с насыщенностью (бумага неба — тёплая и почти серая):
+      // там неба нет. ?break=sky-crown — как было. Окно — по замеру Никольского e под маской неба: листва — тон 0,12–0,20 при насыщенности > 0,2,
+      // тёплая бумага неба между листьями — тон 0,06–0,09 при насыщенности 0,08–0,2 (первое окно 0,12–0,16 пропускало ~85 % кроны).
+      E2.brk('sky-crown') ? '' : '    { vec3 sv = rgb2hsv(cOrig); skyW *= 1.0 - crown * smoothstep(0.16, 0.24, sv.y) * smoothstep(0.095, 0.115, sv.x) * (1.0 - smoothstep(0.45, 0.52, sv.x)); }',
       '    c = mix(c, mix(c, tinted, smoothstep(0.55, 0.85, rel)), skyW);',
       '    vec3 hv = rgb2hsv(c);',
       '    float gw = smoothstep(0.10, 0.16, hv.x) * (1.0 - smoothstep(0.36, 0.45, hv.x)) * smoothstep(0.06, 0.16, hv.y) * smoothstep(0.18, 0.40, hv.z) * (1.0 - skyW);',
@@ -180,8 +188,12 @@ E2.effect({
       '    float l = lum(c);',
       '    vec3 dk = c * (1.0 - ' + glf(SH.strength) + ' * smear) * mix(1.0, ' + glf(SH.dark) + ', smoothstep(0.50, 0.22, l));',
       '    c = mix(c, dk, uSunsetPost);',
-      '  }'
-    ].join('\n');
+      '  }',
+      // e2.0.92 (отзыв Нарека 09.12 «контрастности не помешало бы везде»): глубина тона — тёмное и средние тона чуть глубже, белое бумаги не трогается
+      // (кривая только темнит: l − k·l·(1−l)²·4, максимум у l = 1/3), цвет точки не меняется (умножение). Все состояния: день, закат, ночь, погода.
+      // ?tone=0 — без неё, 1 — умеренно (по умолчанию, k 0,10), 2 — сильнее (k 0,18).
+      this.toneK() > 0 ? '  { float tl = lum(c); float tk = ' + glf(this.toneK()) + ' * tl * (1.0 - tl) * (1.0 - tl) * 4.0; c *= (tl - tk) / max(tl, 0.001); }' : ''
+    ].filter(function (l) { return l !== ''; }).join('\n');
     return {
       uniforms: ['uniform float uSunset; uniform float uSunMix; uniform float uNightMix; uniform vec2 uNightGS; uniform float uDayK; uniform float uNoonOn;'],     // uDayK: 0 — ?off=daylook (проверки G18: «день» = сам рисунок)     // uNightGS: ночь земли и неба 0..1 (для погоды и теней облаков)
       funcs: [
@@ -219,6 +231,7 @@ E2.effect({
     entry.em = G.texRGBA(r.ew, r.eh, r.emis);
     var sk = entry.cfg.effects.tod.sky;
     entry.skyRef = [sk.ref, sk.end];
+    entry.crown = sk.crown == null ? 1 : sk.crown;     // e2.0.92: вырез листвы из подкраски неба (схема: tod.sky.crown)
     entry.noonK = entry.cfg.effects.tod.noonK;
     entry.noonW = this.noonGains(r);
     entry.inr = entry.cfg.kind === 'interior' ? 1 : 0;
@@ -246,6 +259,7 @@ E2.effect({
   textures: function (f) { return [f.em, f.sg || f.bg, f.sb || f.bg, f.ng || f.bg, f.nb || f.bg]; },   // картинки ещё нет — заглушка (шейдер её не читает: hasS = 0, hasN = 0)
   bind: function (gl, U, f, s) {
     gl.uniform2f(U['uSkyRef' + s], f.skyRef[0], f.skyRef[1]);
+    gl.uniform1f(U['uCrown' + s], f.crown);
     gl.uniform1f(U['uHasS' + s], f.sg ? 1 : 0);
     gl.uniform1f(U['uNoonK' + s], f.noonK);
     gl.uniform1f(U['uHasN' + s], this.hasN(f));
@@ -297,5 +311,6 @@ E2.effect({
     return (no(S.fa) && (!S.fb || no(S.fb))) ? 0 : this.look().s;
   },
   needsPost: function (S) { return this.postAmount(S) > 0.001; },
+  toneK: function () { var q = E2.query('tone'); return q === '0' ? 0 : (q === '2' ? 0.18 : 0.10); },
   postUniforms: function (gl, U, S) { gl.uniform1f(U.uSunsetPost, this.postAmount(S)); }
 });

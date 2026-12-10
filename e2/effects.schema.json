@@ -471,6 +471,13 @@
               "min": 0,
               "max": 1,
               "about": "где небо кончается, доля высоты"
+            },
+            "crown": {
+              "type": "number",
+              "min": 0,
+              "max": 1,
+              "default": 1,
+              "about": "e2.0.92: светлая листва под маской неба не красится небом (1); 0 — как раньше: в небе рисунка дефект, который подкраска прятала"
             }
           }
         },
@@ -1128,7 +1135,7 @@
         "list": {
           "type": "actors",
           "default": [],
-          "about": "герои кадра: [{id, emotion, rect, hit, underShow, media: {day, sunset, night, rain, snow, tap}}]; вариант — {name, rect, video (mp4, рядом webm), mask, image, hours, end}; end — секунда ролика, где кончилось движение героя (stanok ends, e2.0.45: тихий хвост не держит героя мёртвым рисунком); night: \"drawing\" — ночью тот же дневной ролик в ночном тоне (e2.0.25); живая логика сцены — tests/<здание>/life.json, гейт G22"
+          "about": "герои кадра: [{id, emotion, rect, hit, underShow, loop, media: {day, sunset, night, rain, snow, tap}}]; вариант — {name, rect, video (mp4, рядом webm), mask, image, hours, end}; end — секунда ролика, где кончилось движение героя (stanok ends, e2.0.45: тихий хвост не держит героя мёртвым рисунком); night: \"drawing\" — ночью тот же дневной ролик в ночном тоне (e2.0.25); живая логика сцены — tests/<здание>/life.json, гейт G22; loop: true (e2.0.93) — вода фонтана/арыка, пламя свечи: ролик-петля идёт без пауз расписания (не у изюминки)"
         }
       }
     },

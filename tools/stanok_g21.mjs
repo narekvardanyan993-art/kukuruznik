@@ -3,11 +3,11 @@
 //   node tools/stanok_g21.mjs --site DIR --page PAGE --out DIR [--frames 0,4] [--secs 90] [--query break=life-loop] --chrome PATH
 // Телефон 390×844, ?vt=1&ui=0 (БЕЗ ?life=loop — меряется настоящее расписание), «День». На каждом кадре с героями движок ведут шагами
 // по 0,5 с виртуального времени и читают __e2.fx('actors'). Проверки:
-//   первый кадр   — сразу после загрузки герои первого кадра в рисунке (фаза rest), на их месте ровно рисунок (как с ?off=actors);
+//   вход в кадр   — (e2.0.93) при входе в каждый кадр герой уже играет (вес ≈ 1), ролик с середины; loop (вода, пламя) — без пауз;
 //   паузы         — у каждого героя за SECS не меньше двух выходов и двух пауз; пауза (конец ролика → следующий выход) в пределах
 //                   REST_S движка (± шаг выборки); посреди паузы на месте героя ровно рисунок (возврат в рисунок, а не стоп-кадр ролика);
 //   варианты      — у героя с ≥ 2 вариантами в слоте тот же вариант подряд не идёт, за SECS вышли все варианты;
-//   не синхронно  — у героев одного кадра первые выходы не в одну и ту же секунду (разница ≥ 0,3 с).
+//   не синхронно  — у героев одного кадра первый ролик кончается не в одну и ту же секунду (разница ≥ 0,3 с).
 // Итог: OUT/g21.json. Код выхода 0 — проблем нет, 1 — есть.
 import puppeteer from 'puppeteer-core';
 import { guard } from './stanok_guard.mjs';
@@ -100,20 +100,20 @@ try {
     await settle();
     let dbg = await page.evaluate(() => window.__e2.fx('actors'));
     const t0 = await page.evaluate(() => window.__e2.now());
-    if (!firstDone) {   // первый кадр здания: герои в рисунке, на их месте — сам рисунок
-      firstDone = true;
-      const on = await shot(), off = await shotOff();
-      for (const A of dbg.actors) {
-        const d = changed(on, off, await project(A.rect), 6);
-        F.heroes[A.id] = { firstPhase: A.phase, firstDiff: +d.toFixed(4) };
-        if (A.phase !== 'rest' || d > DRAW_MAX) bad('первый кадр здания изменился: герой «' + A.id + '» сразу ' + (A.phase === 'rest' ? 'не в рисунке (' + (100 * d).toFixed(2) + ' % точек)' : 'играет (' + A.phase + ')') + ' — до живого слоя первый кадр был рисунком');
-      }
+    // e2.0.93 (отзыв Нарека 09.12 «при входе на кадр пара сначала стоит»): при входе в КАЖДЫЙ кадр герой уже в движении — играет (вес ≈ 1),
+    // ролик не с начала; до e2.0.93 первый кадр был рисунком (FIRST_S). Красный случай — ?break=life-enter.
+    for (const A of dbg.actors) {
+      if (A.loop || !(A.pool && A.pool.length)) continue;     // предмет-петля; у героя нет ролика в этом состоянии (картинка погоды)
+      F.heroes[A.id] = { enterPhase: A.phase, enterW: +(A.w || 0).toFixed(2) };
+      if (A.phase !== 'play' || !(A.w > 0.9)) bad('герой «' + A.id + '» стоит рисунком при входе в кадр (' + A.phase + ', вес ' + (A.w || 0).toFixed(2) + ') — при входе он уже в движении (e2.0.93)');
     }
+    firstDone = true;
     const log = {};      // id → [{t, phase, cur, plays, rests}]
     const drawn = {};    // id → проверено «посреди паузы — рисунок»
     for (let t = 0; t <= SECS * 1000; t += STEP) {
       if (t) { await adv(STEP); await settle(); }
       dbg = await page.evaluate(() => window.__e2.fx('actors'));
+      if (dbg.overlap > 0 && !F.overlapSeen) { F.overlapSeen = true; bad('ролики накладываются: ' + dbg.overlap + ' точек, куда в один момент пишут два ролика (' + dbg.actors.filter((A) => A.w > 0).map((A) => A.id + ':' + A.cur).join(', ') + ') — в одном окне в один момент один ролик (e2.0.92)'); }
       const now = (await page.evaluate(() => window.__e2.now())) - t0;
       for (const A of dbg.actors) {
         (log[A.id] = log[A.id] || []).push({ t: now, phase: A.phase, cur: A.cur, last: A.last, plays: A.plays, rests: A.rests, restTo: A.restTo, pool: A.pool });
@@ -124,21 +124,30 @@ try {
         const calm = (B) => { const LB = log[B.id] || [], s = LB.filter((q) => q.phase === 'rest' && q.rests === B.rests);
           return B.phase === 'rest' && s.length && now - s[0].t >= cfg.fadeS * 1000 + 300; };
         const over = (r, q) => r[0] < q[2] && q[0] < r[2] && r[1] < q[3] && q[1] < r[3];
-        const nbOk = dbg.actors.every((B) => B.id === A.id || !over(A.rect, B.rect) || calm(B));
+        // e2.0.93: сосед-петля (вода, пламя: loop) не гаснет никогда — его окно вычитается из места героя (меряется часть без соседа)
+        const nbOk = dbg.actors.every((B) => B.id === A.id || B.loop || !over(A.rect, B.rect) || calm(B));
+        let rr = A.rect;
+        for (const B of dbg.actors) if (B.loop && B.id !== A.id && over(rr, B.rect)) {
+          const L = B.rect[0] - rr[0], R = rr[2] - B.rect[2];
+          rr = L >= R ? [rr[0], rr[1], Math.max(rr[0] + 1e-3, B.rect[0]), rr[3]] : [Math.min(rr[2] - 1e-3, B.rect[2]), rr[1], rr[2], rr[3]];
+        }
         if (!drawn[A.id] && nbOk && A.phase === 'rest' && A.rests >= 1 && p && p.phase === 'rest' && A.restTo - (await page.evaluate(() => window.__e2.now())) > 500) {
           const since = L.filter((q) => q.phase === 'rest' && q.rests === A.rests);
           if (since.length && now - since[0].t >= cfg.fadeS * 1000 + 300) {
             drawn[A.id] = true;
-            const on = await shot(), off = await shotOff(), d = changed(on, off, await project(A.rect), 6);
+            const on = await shot(), off = await shotOff(), d = changed(on, off, await project(rr), 6);
             (F.heroes[A.id] = F.heroes[A.id] || {}).restDiff = +d.toFixed(4);
             if (d > DRAW_MAX) bad('герой «' + A.id + '» в паузе не вернулся в рисунок: на его месте ' + (100 * d).toFixed(2) + ' % точек не как в рисунке (можно ≤ ' + (100 * DRAW_MAX) + ' %)');
           }
         }
       }
     }
-    const firstPlay = {};
-    for (const id of Object.keys(log)) if (!drawn[id]) bad('герой «' + id + '»: за ' + SECS + ' с не нашлось паузы (с погасшими соседями по окну), чтобы проверить «на месте героя — рисунок»');
+    const firstRest = {};
+    const loopIds = new Set(dbg.actors.filter((A) => A.loop).map((A) => A.id));
+    for (const id of loopIds) if (log[id].some((q) => q.phase !== 'play')) bad('«' + id + '» (вода/пламя, loop) встал в паузу — петля без пауз');
+    for (const id of Object.keys(log)) if (!loopIds.has(id) && !drawn[id]) bad('герой «' + id + '»: за ' + SECS + ' с не нашлось паузы (с погасшими соседями по окну), чтобы проверить «на месте героя — рисунок»');
     for (const id of Object.keys(log)) {
+      if (loopIds.has(id)) continue;
       const L = log[id], H = F.heroes[id] = F.heroes[id] || {};
       const plays = [], rests = [];
       for (let i = 1; i < L.length; i++) {
@@ -146,7 +155,7 @@ try {
         if (L[i].rests > L[i - 1].rests) rests.push({ t: L[i].t });
       }
       if (L[0].phase === 'play') plays.unshift({ t: L[0].t, v: L[0].last });
-      firstPlay[id] = plays.length ? plays[0].t : null;
+      firstRest[id] = rests.length ? rests[0].t : null;
       const gaps = [];      // пауза: начало паузы → следующий выход
       for (const r of rests) { const nx = plays.find((q) => q.t > r.t); if (nx) gaps.push((nx.t - r.t) / 1000); }
       H.plays = plays.map((q) => [+(q.t / 1000).toFixed(1), q.v]); H.gaps = gaps.map((g) => +g.toFixed(1)); H.pool = L[L.length - 1].pool;
@@ -160,9 +169,27 @@ try {
         pool.forEach((v) => { if (!seen.has(v)) bad('герой «' + id + '»: вариант ' + v + ' за ' + SECS + ' с не вышел ни разу'); });
       }
     }
-    const ids = Object.keys(firstPlay).filter((k) => firstPlay[k] !== null);
+    // смена погоды посреди ролика (отзыв 09.12 «в дождь видео лезут друг на друга»): у героя свой ролик дождя — дневной должен погаснуть
+    // раньше, чем выйдет дождевой; шаги 100 мс, 3 с после переключения — ни одной точки с двумя роликами
+    const wxHero = await page.evaluate((f) => ((window.E2_BUILDING.frames[f].effects.actors || {}).list || []).filter((a) => {
+      const d = (a.media.day || []).map((v) => v.name).join(), r = Array.isArray(a.media.rain) ? a.media.rain.map((v) => v.name).join() : ''; return r && r !== d; }).map((a) => a.id), f);
+    if (wxHero.length) {
+      let playing = false;
+      for (let k = 0; k < 60 && !playing; k++) { await adv(250); await settle(); const d = await page.evaluate(() => window.__e2.fx('actors')); playing = d.actors.some((A) => wxHero.includes(A.id) && A.phase === 'play' && A.w > 0.9); }
+      if (!playing) bad('смена погоды: герой с роликом дождя (' + wxHero.join(', ') + ') за 15 с не вышел — наложение не проверено');
+      else {
+        await page.evaluate(() => window.__e2.setWx('rain'));
+        let worst = 0;
+        for (let k = 0; k < 30; k++) { await adv(100); await settle(); const d = await page.evaluate(() => window.__e2.fx('actors')); worst = Math.max(worst, d.overlap); }
+        F.wxOverlap = worst;
+        if (worst > 0) bad('смена погоды посреди ролика: ' + worst + ' точек с двумя роликами сразу (дневной ещё гаснет, дождевой уже вышел) — в одном окне в один момент один ролик');
+        await page.evaluate(() => window.__e2.setWx('none')); await adv(12000); await settle();
+      }
+    }
+    // e2.0.93: при входе играют все — «не синхронно» теперь по концу первого ролика (у каждого героя своя секунда входа в ролик)
+    const ids = Object.keys(firstRest).filter((k) => firstRest[k] !== null);
     for (let i = 0; i < ids.length; i++) for (let j = i + 1; j < ids.length; j++)
-      if (Math.abs(firstPlay[ids[i]] - firstPlay[ids[j]]) < 300) bad('герои «' + ids[i] + '» и «' + ids[j] + '» выходят одновременно — синхронно');
+      if (Math.abs(firstRest[ids[i]] - firstRest[ids[j]]) < 300) bad('герои «' + ids[i] + '» и «' + ids[j] + '» замирают одновременно — синхронно');
     result.frames.push(F);
     F.problems.forEach((p) => result.problems.push('кадр ' + (f + 1) + ' (' + cfg.names[f] + '): ' + p));
   }

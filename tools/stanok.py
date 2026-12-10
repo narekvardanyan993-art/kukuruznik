@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Станок chka.am — конвейер и гейты движка e2 (docs/STANOK.md). Путь здания: пакет → init → intake → layers → insert → build → check → бета.
-Гейты G1, G2, G3, G5, G6, G7, G8, G9, G10, G12, G13, G14, G15, G16, G17, G18, G19, G20, G21, G22 + гейт пакета, паритет, сверка шоу.
+Гейты G1, G2, G3, G5, G6, G7, G8, G9, G10, G12, G13, G14, G15, G16, G17, G18, G19, G20, G21, G22, G23, G24 + гейт пакета, паритет, сверка шоу.
 
   python3 tools/stanok.py check   --story surb-nikolay [--selftest]   # гейт пакета buildings-next/<slug>/ (tools/stanok_pack.py)
   python3 tools/stanok.py init    surb-nikolay [--spare] [--force]    # пакет → tests/<slug>/building.e2.json (заготовка), zones.json, work/<slug>/
@@ -28,6 +28,10 @@
   python3 tools/stanok.py actor-cut tests/<slug> <кадр> --id <герой> --from <вариант> --keep u0,v0,u1,v1 --name vid_… --slot night [--dry-run]
         вариант героя из его же ролика: вне keep каждый кадр = кадр 0 (рисунок) — только режет (старик Погоса ночью без голубей, e2.0.45)
   python3 tools/stanok.py ends    tests/<slug> [--dry-run]            # у каждого ролика героя end — секунда, где кончилось движение (e2.0.45)
+  python3 tools/stanok.py check   tests/<slug> --gate G23             # e2.0.92: герой едет с местом при наклоне ±max (≤ 1 px), tools/stanok_tilt.mjs
+  python3 tools/stanok.py tilt    tests/<slug> [--frames 0,4] [--states day,rain] [--out DIR]   # ролик наклона ±max по кадрам с героями + числа G23 (mp4 в DIR)
+  python3 tools/stanok.py rec     tests/<slug> [--frames 0,5] [--states day,night] [--url бета] [--tag before|after] [--out DIR]   # ролики кадров до/после (stanok_rec.py)
+  python3 tools/stanok.py check   tests/<slug> --gate G24             # e2.0.93: «ничего не статично» — ≥ 3 живых на кадре в каждом состоянии, небо живое (STANOK §4.6.3)
   python3 tools/stanok.py check   tests/<slug> --gate G22             # живая логика сцены: tests/<slug>/life.json против героев и ветра (docs/STANOK.md §4.6.2)
   python3 tools/stanok.py show    tests/<slug> <кадр> <ролик-снос.mp4> [--raw] [--rect u0,v0,u1,v1] [--hero-out уход.mp4 --hero-back возврат.mp4
         --window x,y,w,h] [--pre с] [--hold с] [--back-at с] [--out-end с] [--old-hero с0,с1 [--old-zone u0,v0,u1,v1]] [--after стало.png]
@@ -1337,13 +1341,94 @@ def selftest_g21(bdir, site, page, chrome):
         res.append(('G21', 'тот же вариант подряд (?break=life-repeat)', any('дважды подряд' in p for p in probs)))
     else:
         res.append(('G21', 'у здания нет героя с двумя дневными вариантами — случай «повтор» ПРОПУЩЕН', None))
-    two = [i for i, f in enumerate(read_building(bdir)[0]['frames']) if len((f.get('effects', {}).get('actors') or {}).get('list') or []) >= 2]
-    if two:    # e2.0.36: у всех героев кадра одна задержка первого выхода → «одновременно»
+    # e2.0.93: при входе в кадр герой уже в движении (ролик с середины) — до e2.0.93 стоял рисунком FIRST_S (отзыв 09.12 «пара сначала стоит»)
+    probs = g21_run(site, page, chrome, tempfile.mkdtemp(prefix='stanok-g21-self-'), str(fr[0]), 'break=life-enter', 12)
+    res.append(('G21', 'при входе в кадр герой стоит рисунком (?break=life-enter, e2.0.93)', any('при входе в кадр' in p for p in probs)))
+    two = [i for i, f in enumerate(read_building(bdir)[0]['frames'])
+           if len([a for a in (f.get('effects', {}).get('actors') or {}).get('list') or [] if not a.get('loop') and a.get('media', {}).get('day')]) >= 2]
+    if two:    # e2.0.36: у всех героев кадра одна задержка первого выхода → «одновременно»; e2.0.93 — один конец первого ролика
         probs = g21_run(site, page, chrome, tempfile.mkdtemp(prefix='stanok-g21-self-'), str(two[0]), 'break=life-sync', 20)
-        res.append(('G21', 'герои кадра выходят одновременно (?break=life-sync, e2.0.36)', any('одновременно' in p for p in probs)))
+        res.append(('G21', 'герои кадра замирают одновременно (?break=life-sync, e2.0.36/0.93)', any('одновременно' in p for p in probs)))
     else:
         res.append(('G21', 'у здания нет кадра с двумя героями — случай «синхронно» ПРОПУЩЕН', None))
+    # e2.0.92: смена погоды посреди ролика смешивала два ролика героя в одном окне (отзыв 09.12 «в дождь видео лезут друг на друга»)
+    wx = [i for i, f in enumerate(read_building(bdir)[0]['frames']) for a in (f.get('effects', {}).get('actors') or {}).get('list', [])
+          if isinstance(a.get('media', {}).get('rain'), list) and [v['name'] for v in a['media']['rain']] != [v['name'] for v in a['media'].get('day', [])]]
+    if wx:
+        probs = g21_run(site, page, chrome, tempfile.mkdtemp(prefix='stanok-g21-self-'), str(wx[0]), 'break=actors-overlap', 20)
+        res.append(('G21', 'два ролика в одном окне (?break=actors-overlap, e2.0.92)', any('двумя роликами' in p or 'накладываются' in p for p in probs)))
+    else:
+        res.append(('G21', 'у здания нет героя со своим роликом дождя — случай «накладываются» ПРОПУЩЕН', None))
     return res
+
+
+def tilt_run(site, page, chrome, out, frames=None, query=None, states=None, png=False, steps=None):
+    """Прогон tools/stanok_tilt.mjs (G23: герой едет с местом при наклоне, e2.0.92). Список проблем."""
+    out = Path(out)
+    args = ['node', str(ROOT / 'tools' / 'stanok_tilt.mjs'), '--site', str(site), '--page', page, '--out', str(out), '--chrome', chrome]
+    for k, v in (('frames', frames), ('query', query), ('states', states), ('steps', steps), ('png', '1' if png else None)):
+        if v:
+            args += ['--' + k, str(v)]
+    r = run_node(args, 'G23' + (' ?' + query if query else ''))
+    if r.returncode == 124:
+        return [r.stdout.strip().split('\n')[0]]
+    jp = out / 'tilt.json'
+    if not jp.is_file():
+        return ['прогон G23 не дал отчёта: ' + (r.stdout + r.stderr).strip()[-300:]]
+    return json.loads(jp.read_text(encoding='utf-8'))['problems']
+
+
+def gate_g23(bdir, site, page, chrome, out, frames=None):
+    """G23 «герой едет с местом» (отзыв Нарека 09.12, e2.0.92): наклон ±max (с силой наклона кадра), сдвиг точек героя относительно
+    рисунка места ≤ 1 px CSS (tools/stanok_tilt.mjs)."""
+    if not chrome:
+        return [], ' (ПРОПУЩЕНО: нет Chrome)'
+    # 5 шагов на диагональ: −1, −0,5, 0, 0,5, 1 по обеим диагоналям — крайние ±max всегда в замере (съезд растёт с наклоном линейно);
+    # 16 шагов на кадр с героем — ~4 мин в программном рендере, 4 кадра × 2 состояния не влезали в 900 с (10.12)
+    return tilt_run(site, page, chrome, Path(out), frames, states='day,rain', steps='5'), ' (наклон ±max, день и дождь: %s/tilt.json)' % out
+
+
+def cmd_tilt(bdir, opt):
+    """Ролик наклона ±max по кадрам с героями (отзыв 09.12): числа G23 + mp4 на кадр/состояние в --out; кадры PNG убираются после mp4."""
+    chrome = chrome_path(opt.get('chrome'))
+    if not chrome:
+        raise SystemExit('tilt: нужен Chrome')
+    out = Path(opt.get('out') or (ROOT / 'report' / 'tilt' / bdir.rstrip('/').split('/')[-1]))
+    out.mkdir(parents=True, exist_ok=True)
+    site = Path(tempfile.mkdtemp(prefix='stanok-tilt-site-'))
+    b = read_building(bdir)[0]
+    build(bdir, site, quiet=True)
+    page = 'beta/e2/%s' % b['id']
+    fr = opt.get('frames') or ','.join(str(i) for i, f in enumerate(b['frames']) if (f.get('effects', {}).get('actors') or {}).get('list'))
+    probs = tilt_run(site, page, chrome, out, fr, opt.get('query'), opt.get('states', 'day'), png=True, steps=opt.get('steps', '24'))
+    ff = os.environ.get('CHKA_FFMPEG')
+    png = out / 'png'
+    made = []
+    if ff and png.is_dir():
+        for key in sorted({p.name.rsplit('_', 1)[0] for p in png.glob('*.png')}):
+            mp4 = out / (key + '.mp4')
+            r = subprocess.run([ff, '-v', 'error', '-y', '-framerate', '12', '-i', str(png / (key + '_%03d.png')), '-vf', 'scale=780:-2',
+                                '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '20', str(mp4)], capture_output=True, text=True)
+            if r.returncode == 0:
+                made.append(mp4.name)
+                for p in png.glob(key + '_*.png'):
+                    p.unlink()
+            else:
+                probs.append('ролик %s не собрался: %s' % (key, r.stderr.strip()[-200:]))
+    shutil.rmtree(site, ignore_errors=True)
+    print('ролики: %s' % ', '.join(made))
+    print('\n'.join(probs) if probs else 'G23: проблем нет')
+    return 1 if probs else 0
+
+
+def selftest_g23(bdir, site, page, chrome):
+    if not chrome:
+        return [('G23', 'наклон в браузере ПРОПУЩЕН: нет Chrome', None)]
+    fr = [i for i, f in enumerate(read_building(bdir)[0]['frames']) if (f.get('effects', {}).get('actors') or {}).get('list')]
+    if not fr:
+        return [('G23', 'у здания нет героев — самопроверка наклона ПРОПУЩЕНА', None)]
+    probs = tilt_run(site, page, chrome, tempfile.mkdtemp(prefix='stanok-g23-self-'), ','.join(map(str, fr)), 'break=actors-depth', steps=4)
+    return [('G23', 'кусок героя едет по глубине здания (?break=actors-depth, до e2.0.92)', any('съезжает' in p for p in probs))]
 
 
 G19_TONE_REF = ROOT / 'tests' / 'pogos-petros'    # здание-эталон формулы тона героя ночью (старик a-old: широкая маска, ролик стоит на месте)
@@ -1381,6 +1466,109 @@ def gate_g22(bdir, site, page, chrome, out, frames=None):
     else:
         note += '; «стоит рисунком» ПРОПУЩЕНО: нет Chrome)'
     return probs, note
+
+
+G24_STATES = ('day', 'sunset', 'night', 'rain', 'snow')
+G24_MIN = 3             # живых элементов на кадре в каждом состоянии (отзыв Нарека 09.12 «ничего не должно выглядеть как статичная картинка»)
+G24_SKY = 0.15          # небо «в кадре», если полоса неба рисунка (tod.sky.end) не уже этой доли высоты — тогда одно из живых обязано быть в небе
+
+
+def g24_count(cfg):
+    """G24 «ничего не статично» (e2.0.93, docs/STANOK.md §4.6.3): по каждому кадру и состоянию — что на нём живёт.
+    Считается только то, что движок реально двигает: герой/предмет с роликом в этом состоянии (картинка-поза не в счёт), ветер по зонам,
+    тени облаков по земле, облака рисунка плывут (sky.drift), осадки (дождь, снег — и в небе), огни ночью. Небо: облака плывут, осадки
+    или ролик, чьё окно лежит в полосе неба (стая Veo). Возврат: {кадр: {состояние: {'live': [...], 'sky': bool, 'needSky': bool}}}."""
+    out = {}
+    for f in cfg['frames']:
+        e, inner = f.get('effects', {}), f.get('kind') == 'interior'
+        sky_end = ((e.get('tod') or {}).get('sky') or {}).get('end') or 0
+        need_sky = not inner and sky_end >= G24_SKY
+        wx = e.get('weather') or {}
+        wind = (e.get('wind') or {}).get('on') and (e.get('wind') or {}).get('zones')
+        sk = e.get('sky') or {}
+        rows = {}
+        for st in G24_STATES:
+            live, sky = [], False
+            for a in (e.get('actors') or {}).get('list') or []:
+                m = a.get('media') or {}
+                p = m.get(st)
+                if st == 'sunset' and p is None:
+                    p = m.get('day')
+                if st == 'night' and (p is None or p == 'drawing'):
+                    p = m.get('day')        # ночью без своего — дневной ролик в ночном тоне (e2.0.25)
+                if st in ('rain', 'snow') and p is None:
+                    p = m.get('day')        # погоды у героя нет — живёт как днём (fx/actors.js poolOf)
+                if isinstance(p, list) and any(v.get('video') for v in p):
+                    live.append('ролик «%s»' % a['id'])
+                    r = a.get('rect') or [0, 1, 0, 1]
+                    if need_sky and r[3] <= sky_end + 0.02:
+                        sky = True
+            if wind and not inner:
+                live.append('ветер (%d зон)' % len(wind))
+            if not inner and (sk.get('shadow') or 0) > 0:
+                live.append('тени облаков')
+            if not inner and sk.get('drift'):
+                live.append('облака плывут')
+                sky = True
+            if st in ('rain', 'snow') and wx.get(st) and not inner:
+                live.append('дождь' if st == 'rain' else 'снег')
+                sky = True
+            if st == 'night' and (e.get('lights') or {}).get('on'):
+                live.append('огни ночью')
+            rows[st] = {'live': live, 'sky': sky, 'needSky': need_sky}
+        out[f['name']] = rows
+    return out
+
+
+def gate_g24(bdir, out=None, cfg=None):
+    """G24: на кадре в любом состоянии ≥ G24_MIN живых элементов, одно из них — в небе, если небо в кадре. Красное — пустое небо или
+    статичный кадр. Таблица — OUT/g24.md."""
+    cnt = g24_count(cfg or resolved_cfg(bdir))
+    probs, lines = [], ['| кадр | состояние | живых | небо | что живёт |', '|---|---|---|---|---|']
+    for fn, rows in cnt.items():
+        for st, r in rows.items():
+            n = len(r['live'])
+            lines.append('| %s | %s | %d | %s | %s |' % (fn, st, n, ('да' if r['sky'] else 'ПУСТОЕ') if r['needSky'] else '—', ', '.join(r['live']) or '—'))
+            if n < G24_MIN:
+                probs.append('%s, %s: живых элементов %d (нужно ≥ %d) — кадр выглядит статичной картинкой: %s' % (fn, st, n, G24_MIN, ', '.join(r['live']) or 'ничего'))
+            if r['needSky'] and not r['sky']:
+                probs.append('%s, %s: небо в кадре пустое — нет ни плывущих облаков, ни стаи, ни осадков' % (fn, st))
+    if out:
+        Path(out).mkdir(parents=True, exist_ok=True)
+        (Path(out) / 'g24.md').write_text('# G24 «ничего не статично» — %s\n\n' % Path(bdir).name + '\n'.join(lines) + '\n', encoding='utf-8')
+    return probs, ' (кадров %d × %d состояний; таблица: %s)' % (len(cnt), len(G24_STATES), (Path(out) / 'g24.md') if out else '—')
+
+
+def selftest_g24(bdir):
+    import copy
+    cfg, res = resolved_cfg(bdir), []
+    sky = [i for i, f in enumerate(cfg['frames']) if f.get('kind') != 'interior' and (((f['effects'].get('tod') or {}).get('sky') or {}).get('end') or 0) >= G24_SKY]
+    if sky:
+        c = copy.deepcopy(cfg)
+        f = c['frames'][sky[0]]
+        f['effects'].setdefault('sky', {})['drift'] = False
+        f['effects'].setdefault('actors', {})['list'] = []
+        probs, _ = gate_g24(bdir, cfg=c)
+        res.append(('G24', 'небо кадра пустое (облака не плывут, стаи нет) — красное', any(f['name'] in p and 'небо' in p and 'пустое' in p and ', day:' in p for p in probs)))
+    else:
+        res.append(('G24', 'у здания нет кадра с небом — случай «пустое небо» ПРОПУЩЕН', None))
+    c = copy.deepcopy(cfg)
+    f = c['frames'][0]
+    f['effects']['actors'] = {'list': []}
+    f['effects']['wind'] = {'on': False, 'zones': []}
+    f['effects']['sky'] = {'shadow': 0, 'drift': False}
+    probs, _ = gate_g24(bdir, cfg=c)
+    res.append(('G24', 'кадр без героев, ветра и неба — статичная картинка, красное', any(f['name'] + ', day: живых элементов 0' in p for p in probs)))
+    c = copy.deepcopy(cfg)
+    for f in c['frames']:
+        for a in (f['effects'].get('actors') or {}).get('list') or []:
+            for k, v in list((a.get('media') or {}).items()):
+                if isinstance(v, list):
+                    a['media'][k] = [dict(q, video=None) for q in v]
+    probs, _ = gate_g24(bdir, cfg=c)
+    base, _ = gate_g24(bdir)
+    res.append(('G24', 'герой картинкой без ролика не считается живым (живых меньше, чем с роликами)', len(probs) > len(base) or any('живых элементов' in p for p in probs)))
+    return res
 
 
 def selftest_g22(bdir, site, page, chrome):
@@ -1726,6 +1914,12 @@ def selftest(bdir, gates, chrome, e1site=None):
     if 'G22' in gates:
         gate_clock('G22 самопроверка')
         res += selftest_g22(bdir, site, page, chrome)
+    if 'G23' in gates:
+        gate_clock('G23 самопроверка')
+        res += selftest_g23(bdir, site, page, chrome)
+    if 'G24' in gates:
+        gate_clock('G24 самопроверка')
+        res += selftest_g24(bdir)
     if 'G12' in gates:
         gate_clock('G12 самопроверка')
         res += selftest_g12(bdir, site, page, chrome)
@@ -2012,6 +2206,19 @@ def check(bdir, gates, chrome, do_selftest, frames=None, out=None, e1site=None):
         g22out = (Path(out) / 'g22') if out else Path(tempfile.mkdtemp(prefix='stanok-g22-'))
         probs, note = gate_g22(bdir, site, page, chrome, g22out, frames)
         show('G22', probs, note)
+    if 'G23' in gates:
+        gate_clock('G23')
+        g23out = (Path(out) / 'g23') if out else Path(tempfile.mkdtemp(prefix='stanok-g23-'))
+        fr23 = ','.join(str(i) for i, f in enumerate(read_building(bdir)[0]['frames']) if (f.get('effects', {}).get('actors') or {}).get('list') and (not frames or str(i) in frames.split(',')))
+        if fr23:
+            probs, note = gate_g23(bdir, site, page, chrome, g23out, fr23)
+            show('G23', probs, note)
+        else:
+            print('G23 ПРОПУЩЕНО: у здания нет героев')
+    if 'G24' in gates:
+        gate_clock('G24')
+        probs, note = gate_g24(bdir, (Path(out) / 'g24') if out else (Path(bdir) / 'report'))
+        show('G24', probs, note)
     if 'G12' in gates:
         gate_clock('G12')
         if chrome:
@@ -2996,6 +3203,11 @@ def main(argv):
     chrome = None if opt.get('chrome') == 'none' else chrome_path(opt.get('chrome'))     # --chrome none — только гейты по файлам (Chrome под службой виснет)
     if cmd == 'migrate':
         migrate(bdir)
+    elif cmd == 'tilt':                                          # e2.0.92: ролик наклона ±max + числа G23 (герой едет с местом)
+        return cmd_tilt(bdir, opt)
+    elif cmd == 'rec':                                           # e2.0.93: ролики кадров «до / после» (вход, наклон, состояния) — tools/stanok_rec.py
+        import stanok_rec
+        return stanok_rec.rec(bdir, opt, build, len(read_building(bdir)[0]['frames']), ensure_ffmpeg())
     elif cmd == 'build':
         if 'site' not in opt:
             raise SystemExit('нужен --site ПАПКА (копия сайта; в репозиторий страница e2 пока не собирается)')
@@ -3010,7 +3222,7 @@ def main(argv):
     elif cmd == 'live':
         return publish_live_e2(bdir, dry=bool(opt.get('dry-run')), message=opt.get('message'))
     elif cmd == 'check':
-        gates = opt.get('gate', 'G1,G2,G3,G5,G6,G7,G8,G9,G10,G12,G13,G14,G15,G16,G17,G18,G19,G20,G21,G22').split(',')
+        gates = opt.get('gate', 'G1,G2,G3,G5,G6,G7,G8,G9,G10,G12,G13,G14,G15,G16,G17,G18,G19,G20,G21,G22,G23,G24').split(',')
         return check(bdir, gates, chrome, bool(opt.get('selftest')), opt.get('frames'), opt.get('out'), opt.get('e1site'))
     elif cmd == 'parity':
         return parity(bdir, opt.get('out', tempfile.mkdtemp(prefix='stanok-parity-')), chrome, opt.get('frames'), opt.get('states', 'day,sunset,night,rain,snow'),

@@ -24,12 +24,13 @@
 E2.effect({
   name: 'actors',
   low: 'on',            // изюминки отключаются последними (§5.1)
-  REST_S: [3, 11],      // пауза героя в рисунке между роликами, секунд (случайно по часам движка, своя у каждого выхода)
+  // e2.0.93 (отзыв 09.12 «паузы короче»): днём 2–6 с (было 3–11), ночью 1–3,5 с (было 1,5–5)
+  REST_S: [2, 6],       // пауза героя в рисунке между роликами, секунд (случайно по часам движка, своя у каждого выхода)
   // e2.0.45 (отзыв Нарека 02.12 «ночью всё замерзает — пара на последнем кадре застывает»): ночью рисунок тёмный и неподвижен (ни теней облаков,
   // ни полуденного света), и пауза 3–11 с плюс тихий хвост ролика (у пары 2,5 с) читались как «заморозка» до 14 с. Ночью пауза короче;
   // ролик кончается там, где кончилось движение героя (variant.end — считает станок, `stanok ends`), а не в конце файла.
   // ?break=life-nightrest — ночью дневная пауза; ?break=life-tail — ролик доигрывает тихий хвост (красные случаи G22 «стоит рисунком»).
-  REST_NIGHT_S: [1.5, 5],
+  REST_NIGHT_S: [1, 3.5],
   FIRST_S: [0.6, 5],    // первый выход героя после показа кадра — своя задержка у каждого героя (не синхронно)
   loopMode: function () { return E2.query('life') === 'loop' || E2.brk('life-loop'); },
   RELIGHT: [24, 64],    // отличие ролика от дневного рисунка (0..255, наибольший канал): ниже — тон «отличием» (дождь, блики), выше — пиксель ролика в тоне версии (силуэт сдвинулся; e2.0.20)
@@ -72,7 +73,25 @@ E2.effect({
       for (var c = 0; c < 4; c++) base[q * 4 + c] = pm[o * 4 + c];
       for (c = 0; c < 3; c++) dfull[q * 3 + c] = Math.min(255, pm[o * 4 + c] + g[o * gc + c] * (1 - al));
     }
-    var st = { x0: x0, y0: y0, w: w, h: h, W: W, H: H, base: base, dfull: dfull, out: new Uint8Array(n * 4), versions: {}, actors: [], dirty: true, last: -1e9, off: null, idx: entry.idx };
+    var st = { x0: x0, y0: y0, w: w, h: h, W: W, H: H, base: base, dfull: dfull, out: new Uint8Array(n * 4), versions: {}, actors: [], dirty: true, last: -1e9, off: null, idx: entry.idx,
+      stamp: new Int16Array(n), overlap: 0, overlapMax: 0, ready: false, depthFix: 0 };
+    // e2.0.92 (отзыв Нарека 09.12 «при наклоне видно, что на картинку положили видео» — фотограф, собака): кусок героя живёт в слое здания и при
+    // наклоне ехал по ГЛУБИНЕ ЗДАНИЯ (альфа земли — поле bldD, вне вырезки оно лишь продолжает глубину стены), а место под героем (мостовая,
+    // ступень) — по карте глубины рисунка. Разница глубин × сдвиг наклона = окно героя съезжает с места, край виден. Теперь там, где герой
+    // пишется в слой (маски всех его вариантов, с запасом), глубина слоя здания = глубина того, что нарисовано в этой точке: где в рисунке
+    // здание — его глубина, где земля — карта глубины земли (та же выборка, что у шейдера: половинная сетка, линейно). Ролик и рисунок под
+    // ним едут одним сдвигом. ?break=actors-depth — старое (красный случай G23). Земли «по точкам» нет (r.ground4) — правки нет (depthFix −1).
+    if (r.ground4 && r.gpuDepth) {
+      var gd = r.gpuDepth, ew = r.ew, eh = r.eh, g4c = new Uint8Array(n * 4), gdep = new Float32Array(n), cl = function (v, m) { return v < 0 ? 0 : (v > m ? m : v); };
+      for (y = 0; y < h; y++) for (x = 0; x < w; x++) {
+        var oo = (y0 + y) * W + x0 + x, qq = y * w + x;
+        for (var cc = 0; cc < 4; cc++) g4c[qq * 4 + cc] = r.ground4[oo * 4 + cc];
+        var fx = (x0 + x + 0.5) / W * ew - 0.5, fy = (y0 + y + 0.5) / H * eh - 0.5, ix = Math.floor(fx), iy = Math.floor(fy), ax = fx - ix, ay = fy - iy;
+        var xa = cl(ix, ew - 1), xb = cl(ix + 1, ew - 1), ya = cl(iy, eh - 1), yb = cl(iy + 1, eh - 1);
+        gdep[qq] = (gd[(ya * ew + xa) * 4] * (1 - ax) + gd[(ya * ew + xb) * 4] * ax) * (1 - ay) + (gd[(yb * ew + xa) * 4] * (1 - ax) + gd[(yb * ew + xb) * 4] * ax) * ay;
+      }
+      st.dp = { g4: g4c, gd: gdep };
+    } else st.depthFix = -1;
     var self = this;
     L.forEach(function (a, k) {
       var A = { cfg: a, k: k, slot: null, pool: [], cur: null, prev: null, w: 0, want: null, n: 0 };
@@ -217,13 +236,73 @@ E2.effect({
     if (A.cur === V) return;
     var now = at === undefined ? E2.Clock.now() : Math.min(at, E2.Clock.now());
     if (A.prev === V) { A.prev = null; A.pw = 0; }     // тот же ролик ещё гаснет после паузы-нуля — не держать его дважды
-    if (A.cur && A.cw > 0.01) { if (A.prev && A.prev !== A.cur) this.stopVid(A.prev); A.prev = A.cur; A.pw0 = A.cw; A.tp = now; } else if (A.cur) this.stopVid(A.cur);
-    A.cur = V; A.cw = 0; A.tc = now; V.t0 = now; V.ended = false; V.endAt = 0; V.vT = -1; V.want = -1;
+    // e2.0.92 (отзыв 09.12 «в дождь видео лезут друг на друга»): смена условия посреди ролика (дождь, ночь, тап) раньше СМЕШИВАЛА два ролика
+    // героя — старый гас, новый проявлялся в том же окне за те же fadeS. Теперь старый сначала гаснет в рисунок, новый выходит после (gap):
+    // в одном окне в один момент — один ролик. ?break=actors-overlap — смешивание, как было (красный случай G21 «накладываются»).
+    var gap = 0;
+    if (A.cur && A.cw > 0.01) { if (A.prev && A.prev !== A.cur) this.stopVid(A.prev); A.prev = A.cur; A.pw0 = A.cw; A.tp = now; if (!E2.brk('actors-overlap')) gap = this.C.fadeS * 1000; } else if (A.cur) this.stopVid(A.cur);
+    else if (A.prev && A.pw > 0.002 && !E2.brk('actors-overlap')) gap = Math.max(0, this.C.fadeS * 1000 - (now - A.tp));     // прежний ещё гаснет после паузы-нуля
+    var off = A.enterOff || 0; A.enterOff = 0;      // e2.0.93: вход в кадр — ролик с середины (enter), с этой секунды
+    A.cur = V; A.cw = 0; A.tc = now + gap; V.t0 = now + gap - off * 1000; V.ended = false; V.endAt = 0; V.vT = -1; V.want = -1;
+    if (off > 0) A.tc = now - this.C.fadeS * 1000;   // герой уже виден целиком — кадр сам проявляется сменой кадров
     A.phase = 'play'; A.lastV = V; A.plays = (A.plays || 0) + 1;
-    if (V.vid && !E2.Clock.virtual) { try { V.vid.currentTime = 0; } catch (e) {} }
+    if (V.vid && !E2.Clock.virtual) { try { V.vid.currentTime = off; } catch (e) {} }
     st.dirty = true;
   },
   stopVid: function (V) { if (V && V.vid && !V.vid.paused) { try { V.vid.pause(); } catch (e) {} } },
+  // e2.0.92: когда маски и картинки всех вариантов кадра загрузились — (1) окна соседей не пересекаются, (2) глубина слоя под героями = глубине места.
+  prepare: function (f, st) {
+    var all = [], k = 0;
+    st.actors.forEach(function (A) { Object.keys(A.vars).forEach(function (nm) { all.push([A, A.vars[nm]]); }); });
+    if (!all.every(function (p) { var V = p[1]; return V.bad || ((!V.cfg.mask || V.mask) && (!V.cfg.image || V.img)); })) return false;
+    var w = st.w, h = st.h, n = w * h;
+    all.forEach(function (p) { p[1].uid = k++; });
+    function each(V, fn) {      // точки варианта в куске: маска ролика и альфа картинки погоды
+      if (V.mask) for (var y = 0; y < V.bh; y++) for (var x = 0; x < V.bw; x++) { var X = V.box[0] + x, Y = V.box[1] + y; if (X >= 0 && Y >= 0 && X < w && Y < h) fn(Y * w + X, V.mask, y * V.bw + x, 1); }
+      if (V.img) for (y = 0; y < V.ih; y++) for (x = 0; x < V.iw; x++) { X = V.ibox[0] + x; Y = V.ibox[1] + y; if (X >= 0 && Y >= 0 && X < w && Y < h) fn(Y * w + X, V.img, (y * V.iw + x) * 4 + 3, 4); }
+    }
+    // (1) Одно окно — один ролик (отзыв 09.12 «в дождь видео лезут друг на друга»): где маски двух героев кадра пересекаются (лаваш под караваном,
+    // голубь у кошки), точка остаётся только меньшему герою — у большего там рисунок (Veo перерисовал соседа «по-своему», два ролика в одной
+    // точке давали двойной контур). ?break=actors-overlap — как было (красный случай G21 «накладываются»).
+    if (st.actors.length > 1 && !E2.brk('actors-overlap')) {
+      var own = st.actors.map(function (A) {
+        var U = new Uint8Array(n), area = 0;
+        Object.keys(A.vars).forEach(function (nm) { each(A.vars[nm], function (q, src, i) { if (src[i] > 5 && !U[q]) { U[q] = 1; area++; } }); });
+        return { A: A, U: U, area: area };
+      }).sort(function (a, b) { return a.area - b.area; });
+      for (var i = 1; i < own.length; i++) {
+        var big = own[i];
+        Object.keys(big.A.vars).forEach(function (nm) {
+          each(big.A.vars[nm], function (q, src, j) { for (var s = 0; s < i; s++) if (own[s].U[q]) { src[j] = 0; break; } });
+        });
+      }
+    }
+    // (2) глубина места под героем — в альфу земли (поле глубины слоя здания), только в масках героев с запасом 4 px (+ мягкий край 2 px наружу)
+    var dp = st.dp;
+    if (dp && !E2.brk('actors-depth')) {
+      var M = new Float32Array(n), T = new Float32Array(n), R = 4, x, y, q;
+      all.forEach(function (p) { each(p[1], function (qq, src, j) { if (src[j] > 5) M[qq] = 1; }); });
+      for (y = 0; y < h; y++) for (x = 0; x < w; x++) { var m = 0; for (var dx = -R; dx <= R && !m; dx++) { var xx = x + dx; if (xx >= 0 && xx < w && M[y * w + xx]) m = 1; } T[y * w + x] = m; }
+      for (y = 0; y < h; y++) for (x = 0; x < w; x++) { m = 0; for (var dy = -R; dy <= R && !m; dy++) { var yy = y + dy; if (yy >= 0 && yy < h && T[yy * w + x]) m = 1; } M[y * w + x] = m; }
+      var S = M.slice(), B = 2;      // мягкий край: среднее 5×5 — внутри маски (запас 4 > 2) вес ровно 1
+      for (y = 0; y < h; y++) for (x = 0; x < w; x++) { var sm = 0, c2 = 0; for (dy = -B; dy <= B; dy++) for (dx = -B; dx <= B; dx++) { xx = x + dx; yy = y + dy; if (xx >= 0 && yy >= 0 && xx < w && yy < h) { sm += M[yy * w + xx]; c2++; } } S[y * w + x] = sm / c2; }
+      var out = dp.g4.slice(), ch = 0;
+      for (q = 0; q < n; q++) {
+        var wq = S[q] * (1 - st.base[q * 4 + 3] / 255);       // где в рисунке здание (альфа слоя) — глубина здания как была
+        if (wq <= 0) continue;
+        var bd = dp.g4[q * 4 + 3], nd = Math.round(bd + (dp.gd[q] - bd) * wq);
+        if (nd !== bd) { out[q * 4 + 3] = nd; ch++; }
+      }
+      if (f.bg) {
+        var gl = E2.GL.gl();
+        gl.activeTexture(gl.TEXTURE0); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+        gl.bindTexture(gl.TEXTURE_2D, f.bg); gl.texSubImage2D(gl.TEXTURE_2D, 0, st.x0, st.y0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, out);
+      }
+      st.depthFix = ch;
+    }
+    st.dp = null;
+    return true;
+  },
   // Доля окна FIRST_S для первого выхода героя (e2.0.36, G21 на Никольском: свеча и кошка кадра c вышли в одну полсекунды — у каждого была
   // своя случайная задержка, но две случайные точки на 4,4 с сходятся часто). Теперь окно делится на столько долей, сколько героев у кадра;
   // порядок долей — случайный (детерминированный hash), место в доле — случайное в её середине (25…75 %): соседние выходы — не ближе
@@ -233,6 +312,15 @@ E2.effect({
     var n = st.actors.length, key = function (q) { return E2.hash(st.idx * 131 + q.k, 7919); }, me = key(A), slot = 0;
     st.actors.forEach(function (B) { var kb = key(B); if (B !== A && (kb < me || (kb === me && B.k < A.k))) slot++; });
     return (slot + 0.25 + 0.5 * E2.hash(st.idx * 131 + A.k, 7907)) / n;
+  },
+  // e2.0.93: с какой секунды ролика герой стоит при входе в кадр — с середины движения (12…62 % до конца движения variant.end), у каждого героя
+  // кадра своя доля (firstK — те же доли, что были у первого выхода): герои не синхронны. Остаток ролика ≥ 1,2 с. ?break=life-sync — все
+  // кончают первый ролик в одну секунду (красный случай G21 «синхронно»).
+  enterOff: function (st, A, V) {
+    var E = V && V.cfg.end > 0 ? V.cfg.end : (V && V.vid && V.vid.duration > 0 ? V.vid.duration : 0);
+    if (!(E > 1.5)) return 0;
+    if (E2.brk('life-sync')) return Math.max(0, E - 2.5);
+    return Math.min(E - 1.2, E * (0.12 + 0.5 * this.firstK(st, A)));
   },
   pick: function (A, pool, st, avoid) {   // следующий ролик слота: случайный по часам движка, по возможности другой
     if (E2.brk('life-repeat')) avoid = null;      // красный случай G21: тот же вариант подряд
@@ -263,11 +351,21 @@ E2.effect({
   },
   frameStep: function (f, S) {
     var st = f.actors, self = this, now = S.t, C = this.C;
+    if (!st.ready && (st.ready = this.prepare(f, st))) st.dirty = true;
+    // e2.0.93 (отзыв Нарека 09.12 «при входе на кадр пара сначала стоит, через пару секунд говорит и снова замирает»): кадр вне экрана не шагает,
+    // и при возврате расписание шло со старых часов — ролик «давно кончился», и герой вставал в паузу. Теперь каждый вход в кадр (шага не было
+    // > 1,5 с) — заново: герой сразу в движении, ролик с середины (enterOff). ?break=life-enter — как было.
+    if (st.stepAt !== undefined && now - st.stepAt > 1500 && !E2.brk('life-enter')) {
+      st.actors.forEach(function (A) { self.stopVid(A.cur); self.stopVid(A.prev); A.cur = null; A.prev = null; A.cw = 0; A.pw = 0; A.slot = null; A.phase = 'rest'; });
+      st.dirty = true;
+    }
+    st.stepAt = now;
     var off = E2.off('actors'), tod = E2.fxGet('tod');
     if (off !== st.off) { st.off = off; st.dirty = true; }
     var slot = this.slotNow(f), mute = st.showMute || 0;
     st.pending = 0;
     var loopMode = this.loopMode();
+    var LM = function (A) { return loopMode || (A.cfg.loop && !E2.brk('life-waterrest')); };     // e2.0.93: вода и пламя (loop) — без пауз и без входа с середины
     function rest(A, ms, at) {                     // возврат в рисунок: ролик мягко гаснет (его последний кадр = рисунок), пауза до restTo
       at = at === undefined ? now : at;            // от момента конца ролика по часам движка, а не от шага, где конец заметили (G6:
       if (A.cur) { if (A.prev && A.prev !== A.cur) self.stopVid(A.prev); A.prev = A.cur; A.pw0 = A.cw; A.tp = at; A.cur = null; A.cw = 0; }   // ролик мог догрузиться позже)
@@ -279,17 +377,18 @@ E2.effect({
         var first = A.slot === null;
         A.slot = slot; A.pool = self.poolOf(A, slot);
         if (!A.pool.length) rest(A, 0);
-        else if (first && !loopMode) rest(A, span(self.FIRST_S, self.firstK(st, A)));   // первый выход — после своей задержки
+        else if (first && !LM(A) && E2.brk('life-enter')) rest(A, span(self.FIRST_S, self.firstK(st, A)));   // до e2.0.93: первый выход — после своей задержки (красный случай G21 «при входе стоит»)
+        else if (first && !LM(A)) { var V0 = self.pick(A, A.pool, st, null); A.enterOff = self.enterOff(st, A, V0); self.start(A, V0, st); }
         else self.start(A, self.pick(A, A.pool, st, null), st);
       }
       if (A.want) { var wv = A.want; A.want = null; if (!wv.bad) { self.start(A, wv, st); A.tapOn = true; } }
       var V = A.cur;
-      if (loopMode) {
+      if (LM(A)) {
         if (V && V.ended && (A.pool.length > 1 || A.tapOn)) {
           A.tapOn = false;
           // стык двух петель: последний кадр старой = рисунок = первый кадр новой — смена сразу, без затухания (иначе герой полсекунды
           // «полупрозрачный»: вес нового ролика 0,2 — G10 «пропала»)
-          if (A.pool.length) { self.start(A, self.pick(A, A.pool, st, V), st, Math.min(now, V.endAt || now)); A.tc -= C.fadeS * 1000; if (A.prev === V) { self.stopVid(V); A.prev = null; A.pw = 0; } }
+          if (A.pool.length) { var at0 = Math.min(now, V.endAt || now); self.start(A, self.pick(A, A.pool, st, V), st, at0); A.tc = at0 - C.fadeS * 1000; A.cur.t0 = at0; if (A.prev === V) { self.stopVid(V); A.prev = null; A.pw = 0; } }
         }
       } else {
         // конец → пауза → выход — за один проход (G6: перерисовка того же момента состояние не меняет; конец, замеченный поздно,
@@ -327,13 +426,13 @@ E2.effect({
     V.seen = now;
     if (!vd) return;
     if (w <= 0.002 && V !== A.cur) { this.stopVid(V); return; }
-    var dur = vd.duration, loop = this.loopMode() && A.pool.length <= 1 && !A.tapOn;   // живой слой: ролик идёт один раз (петля — только ?life=loop)
+    var dur = vd.duration, loop = (this.loopMode() || (A.cfg.loop && !E2.brk('life-waterrest'))) && A.pool.length <= 1 && !A.tapOn;   // e2.0.93: loop — вода, пламя: петля без пауз   // живой слой: ролик идёт один раз (петля — только ?life=loop)
     var frozen = E2.brk('actors-wxfreeze') && (slot === 'rain' || slot === 'snow');
     // конец живого: движение героя кончилось раньше файла (тихий хвост — герой уже в позе рисунка) — ролик «кончился» там (e2.0.45)
     var endS = !loop && V.cfg.end > 0 && !E2.brk('life-tail') && dur > 0 ? Math.min(dur, V.cfg.end + 0.05) : dur;
     if (E2.Clock.virtual) {
       if (!(vd.readyState >= 1) || !(dur > 0)) { st.pending++; return; }
-      var tt = frozen ? 0 : (now - V.t0) / 1000;
+      var tt = frozen ? 0 : Math.max(0, (now - V.t0) / 1000);     // e2.0.92: до выхода (gap) ролик стоит на кадре 0
       if (!loop && tt >= endS - 0.05) {
         // конец замечен только сейчас (ролик догрузился) — состояние героя сменится на следующей перерисовке: проверки ждут (pending)
         if (!V.ended) { V.endAt = V.t0 + (endS - 0.05) * 1000; if (V === A.cur) { st.pending++; st.dirty = true; } }
@@ -350,6 +449,7 @@ E2.effect({
     }
     vd.loop = loop;
     if (frozen) { this.stopVid(V); return; }
+    if (now < V.t0) { this.stopVid(V); if (vd.currentTime > 0.01 && !vd.seeking) { try { vd.currentTime = 0; } catch (e) {} } return; }     // e2.0.92: ждёт, пока прежний ролик погаснет
     if (vd.paused && !V.ended) { var pr = vd.play(); if (pr && pr.catch) pr.catch(function () {}); }
     if (!loop && now - V.t0 > 500 && (vd.ended || (dur > 0 && vd.currentTime >= endS - 0.06))) { V.ended = true; V.endAt = now; }   // 0,5 с — перемотка на 0 после повтора ещё идёт
     if (vd.readyState >= 2 && !vd.seeking && vd.currentTime !== V.vT) this.grab(V, st, vd.currentTime);
@@ -362,7 +462,8 @@ E2.effect({
     var w = st.w, o = st.out, c;
     o.set(st.base);
     var layers = [];
-    if (!st.off) st.actors.forEach(function (A) {     // ?off=actors — рисунок как есть (замеры сравнивают один момент с героями и без: веса не трогаем)
+    // e2.0.92: героев нет, пока не загрузились маски всех вариантов кадра (prepare: окна соседей и глубина места) — первый выход и так через 0,6–5 с
+    if (!st.off && st.ready) st.actors.forEach(function (A) {     // ?off=actors — рисунок как есть (замеры сравнивают один момент с героями и без: веса не трогаем)
       if (A.prev && A.pw > 0.002) layers.push([A.prev, A.pw, A.fromDay, A.dayClip]);
       if (A.cur && A.cw > 0.002) layers.push([A.cur, A.cw, A.fromDay, A.dayClip]);
     });
@@ -377,7 +478,9 @@ E2.effect({
     // тёмный след («чёрная тень»). Теперь, где ролик заметно отличается от дневного рисунка (герой пришёл или ушёл), берётся сам пиксель ролика
     // в тоне версии: ролик × (версия / день, размыто) — герой непрозрачен по силуэту, а ушедший — открывает стену в ночном свете; где ролик = рисунку,
     // остаётся прежняя формула (ошибка 0 — ровно рисунок версии). Доля — плавно по отличию RELIGHT. ?break=actors-nightclip — старая формула (красный случай G16).
-    function lay(src, bx, bw, alpha, k, lin, boost) {     // lin — тон местной связью (герой ночью на дневном ролике, e2.0.26); boost — подъём тона ночью (дневной ролик, e2.0.37)   // один слой героя: src — RGBA своего прямоугольника, alpha(p) — непрозрачность точки 0..1
+    var stamp = st.stamp, ovl = 0;
+    stamp.fill(-1);
+    function lay(src, bx, bw, alpha, k, lin, boost, uid) {     // uid — вариант героя: точка, куда за один шаг пишут два разных варианта, — наложение (G21, e2.0.92)   // lin — тон местной связью (герой ночью на дневном ролике, e2.0.26); boost — подъём тона ночью (дневной ролик, e2.0.37)   // один слой героя: src — RGBA своего прямоугольника, alpha(p) — непрозрачность точки 0..1
       var ya = Math.max(0, bx[1]), yb = Math.min(st.h, bx[3]), xa = Math.max(0, bx[0]), xb = Math.min(w, bx[2]), rw = xb - xa, dm = null;
       if (vers.length && relight && rw > 0 && yb > ya) {
         // отличие «ролик − дневной рисунок» — наибольшее в окрестности 3×3: версия может стоять на 1 px в стороне от дня (G9 допускает 1 px),
@@ -395,6 +498,7 @@ E2.effect({
         var p = (y - bx[1]) * bw + (x - bx[0]), a = alpha(p) * k;
         if (a <= 0.002) continue;
         var q = y * w + x, s4 = p * 4, b1 = 1 - a;
+        if (a > 0.05) { if (stamp[q] >= 0 && stamp[q] !== uid) ovl++; stamp[q] = uid; }
         o[q * 4] = src[s4] * a + o[q * 4] * b1; o[q * 4 + 1] = src[s4 + 1] * a + o[q * 4 + 1] * b1; o[q * 4 + 2] = src[s4 + 2] * a + o[q * 4 + 2] * b1;
         o[q * 4 + 3] = 255 * a + o[q * 4 + 3] * b1;       // слой здания: цвет умножен на альфу, герой непрозрачен
         if (!vers.length) continue;
@@ -427,9 +531,10 @@ E2.effect({
     }
     layers.forEach(function (L) {   // картинка героя (погода, поза), поверх неё — ролик по маске
       var V = L[0], k = L[1], img = V.img, vd = V.vdata, m = V.mask;
-      if (img) lay(img, V.ibox, V.iw, function (p) { return img[p * 4 + 3] / 255; }, k, L[2], L[3]);
-      if (V.cfg.video && vd && m) lay(vd, V.box, V.bw, function (p) { return m[p] / 255; }, k, L[2], L[3]);
+      if (img) lay(img, V.ibox, V.iw, function (p) { return img[p * 4 + 3] / 255; }, k, L[2], L[3], V.uid);
+      if (V.cfg.video && vd && m) lay(vd, V.box, V.bw, function (p) { return m[p] / 255; }, k, L[2], L[3], V.uid);
     });
+    st.overlap = ovl; if (ovl > st.overlapMax) st.overlapMax = ovl;
     var gl = E2.GL.gl();
     gl.activeTexture(gl.TEXTURE0);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
@@ -453,6 +558,7 @@ E2.effect({
     return {
       pending: st.pending || 0, slot: this.slotNow(f), mute: st.showMute || 0,
       box: [st.x0, st.y0, st.w, st.h],
+      ready: !!st.ready, overlap: st.overlap || 0, overlapMax: st.overlapMax || 0, depthFix: st.depthFix,     // e2.0.92: точек с двумя роликами (G21), точек с глубиной места (G23)
       actors: st.actors.map(function (A) {
         var c = A.cfg;
         function bb(V, mb) {    // где герой на самом деле (маска ролика, иначе альфа картинки) — доли кадра
@@ -471,7 +577,7 @@ E2.effect({
           var L2 = PV.mask ? [PV.mask, PV.box, PV.bw, PV.bh, 1, 0] : [PV.img, PV.ibox, PV.iw, PV.ih, 4, 3];
           for (var yy = 0; yy < L2[3]; yy += 6) for (var xx = 0; xx < L2[2]; xx += 6) if (L2[0][(yy * L2[2] + xx) * L2[4] + L2[5]] >= 128) pts.push([+((st.x0 + L2[1][0] + xx) / st.W).toFixed(4), +((st.y0 + L2[1][1] + yy) / st.H).toFixed(4)]);
         }
-        return { id: c.id, emotion: c.emotion, rect: c.rect, hit: c.hit || null, figure: fig, pts: pts, slot: A.slot,
+        return { id: c.id, emotion: c.emotion, loop: !!c.loop, rect: c.rect, hit: c.hit || null, figure: fig, pts: pts, slot: A.slot,
           cur: A.cur ? A.cur.cfg.name : null, kind: A.cur ? (A.cur.cfg.video ? 'clip' : 'image') : (A.slot === 'night' && c.media.day && (c.media.night === undefined || c.media.night === 'drawing') && E2.brk('actors-nightdrawing') ? 'drawing' : 'none'),
           w: +(A.cw || 0).toFixed(3), vT: A.cur ? A.cur.vT : null, tap: !!A.tapOn, pool: A.pool.map(function (V) { return V.cfg.name; }),
           phase: A.phase || null, restTo: A.restTo === undefined ? null : A.restTo, plays: A.plays || 0, rests: A.rests || 0, last: A.lastV ? A.lastV.cfg.name : null };
