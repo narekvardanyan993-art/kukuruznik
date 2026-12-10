@@ -4,6 +4,7 @@
 // Окно не закрываем и не активируем: если закрытие оставило бы окно без вкладок — заранее заводим одну about:blank (фоном, /json/new).
 // Печатает число закрытых вкладок.
 const BASE = 'http://127.0.0.1:9222';
+const IDLE = 'file:///Users/narekvardanyan/chka-helper/idle/index.html'; // заставка музея вместо пустой вкладки (Нарек 10.12)
 const BAD = /^https?:\/\/([^/]*\.)?(tiktok\.com|instagram\.com|youtube\.com|youtu\.be|facebook\.com)\//i;
 let n = 0;
 const get = (p) => fetch(BASE + p, { signal: AbortSignal.timeout(4000) });
@@ -12,11 +13,12 @@ try {
   const list = await pages();
   const close = async (t) => { await get('/json/close/' + t.id).catch(() => {}); n++; };
   const social = list.filter((t) => BAD.test(t.url || ''));
-  const blanks = list.filter((t) => (t.url || '') === 'about:blank');
+  const isBlank = (t) => (t.url || '') === 'about:blank' || (t.url || '') === IDLE;
+  const blanks = list.filter(isBlank).sort((a, b) => (b.url === IDLE) - (a.url === IDLE)); // заставка первой — её и оставляем
   const others = list.length - social.length - blanks.length; // чужие вкладки (сервисы) — не трогаем
   if (!others && !blanks.length && social.length) {
-    await fetch(BASE + '/json/new?about:blank', { method: 'PUT', signal: AbortSignal.timeout(4000) }).catch(() => {});
-    blanks.push(...(await pages()).filter((t) => t.url === 'about:blank'));
+    await fetch(BASE + '/json/new?' + IDLE, { method: 'PUT', signal: AbortSignal.timeout(4000) }).catch(() => {});
+    blanks.push(...(await pages()).filter(isBlank));
   }
   for (const t of social) await close(t);
   const keep = others ? 0 : 1; // есть другие вкладки — пустые не нужны; иначе одна пустая

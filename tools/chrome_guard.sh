@@ -22,7 +22,7 @@ for i in $(seq 1 30); do
   if up; then lg "поднят за $i с"; exit 0; fi
   if [ "$i" = 12 ]; then
     lg "хелпер не откликнулся за 12 с, запасной запуск"
-    open -g -na "Google Chrome" --args "${FLAGS[@]}" about:blank
+    open -g -na "Google Chrome" --args "${FLAGS[@]}" file:///Users/narekvardanyan/chka-helper/idle/index.html
   fi
 done
 lg "FAIL: 9222 не поднялся за 30 с"; exit 1
