@@ -2923,7 +2923,7 @@ def cmd_hotspots(pos, opt, chrome):
 
 
 def cmd_menus(pos, opt, chrome):
-    """stanok.py menus tests/<slug> [--video 0] [--gates 0] [--photo 1] [--nav 1] [--g7 0] [--g20 0] [--g12 0] [--g7frames all|0,1] [--fps 60] [--out report/menu-luch/final] —
+    """stanok.py menus tests/<slug> [--video 0] [--gates 0] [--photo 1] [--nav 1] [--navx 1 [--navs 2a,2b,2c,2d]] [--g7 0] [--g20 0] [--g12 0] [--g7frames all|0,1] [--fps 60] [--out report/menu-luch/final] —
     меню e2 «Стекло» (e2.0.68, одно меню по умолчанию; tools/stanok_menu.mjs): снимки iPhone 390×844 и 375×667, ru и hy — закрыто / открыто /
     касание / прокрутка / ночь / «О здании» / интерьер — и проверки (все пункты, в экране, ≤ 48 % высоты, без border/outline, ячейка у каждого
     значка и выбранная светлее, разделители и заголовки групп, прокрутка до последней кнопки, кнопки ≥ 44×44, подписи не обрезаны, панель у правого
@@ -3004,6 +3004,41 @@ def cmd_menus(pos, opt, chrome):
             for s in shots:
                 args += ['-i', str(out / (s + '.png'))]
             subprocess.run(args + ['-filter_complex', '[0][1][2][3]hstack=4[a];[4][5][6][7]hstack=4[b];[a][b]vstack=2,scale=1640:-2', '-q:v', '3', str(out / 'compare.jpg')], check=True)
+            print('   ' + str(out / 'compare.jpg'))
+    if opt.get('navx', '0') != '0':    # e2.0.94 стрелки ?nav=2a|2b|2c|2d: ролики 390×844 → OUT/2a.mp4…2d.mp4 (кадры после mp4 убираются) + OUT/compare.jpg (4 колонки × день / ночь / затухла)
+        fps = str(opt.get('fps', 30))
+        ff = shutil.which('ffmpeg', path=str(ROOT / '_bin') + os.pathsep + os.environ.get('PATH', ''))
+        vs = str(opt.get('navs', '2a,2b,2c,2d')).split(',')
+        r = run_node(base + ['--mode', 'navx', '--fps', fps, '--navs', ','.join(vs)], 'MENU-navx')
+        print((r.stdout + r.stderr).strip()[-1500:])
+        code |= r.returncode
+        for v in vs:
+            fd = out / ('nav' + v)
+            if (fd / 'f0000.png').exists():
+                subprocess.run([ff, '-v', 'error', '-y', '-framerate', fps, '-i', str(fd / 'f%04d.png'), '-vf', 'scale=780:-2:flags=lanczos', '-c:v', 'libx264', '-preset', 'slow', '-crf', '18',
+                                '-pix_fmt', 'yuv420p', '-r', fps, '-movflags', '+faststart', str(out / (v + '.mp4'))], check=True)
+                print('   ' + str(out / (v + '.mp4')))
+                if (out / (v + '.mp4')).stat().st_size > 0:     # кадры уже в mp4 — инструмент убирает своё (lessons §0, disk-1)
+                    shutil.rmtree(fd, ignore_errors=True)
+        rows = [('day', 'день'), ('night', 'ночь'), ('fade', 'затухла · 3,6 с')]
+        if all((out / ('navx-%s-%s.png' % (v, rw))).exists() for v in vs for rw, _ in rows):
+            from PIL import Image, ImageDraw, ImageFont
+            def font(sz):
+                for f in ('/System/Library/Fonts/Supplemental/Arial.ttf', '/System/Library/Fonts/Helvetica.ttc', '/Library/Fonts/Arial Unicode.ttf'):
+                    if Path(f).exists():
+                        return ImageFont.truetype(f, sz)
+                return ImageFont.load_default()
+            CW, CH, G, TOP, LEFT = 390, 844, 14, 56, 0
+            sheet = Image.new('RGB', (LEFT + len(vs) * CW + (len(vs) + 1) * G, TOP + len(rows) * (CH + 40) + G), (24, 22, 20))
+            dr, f1, f2 = ImageDraw.Draw(sheet), font(34), font(22)
+            for ci, v in enumerate(vs):
+                x = LEFT + G + ci * (CW + G)
+                dr.text((x + 4, 12), v, fill=(255, 248, 236), font=f1)
+                for ri, (rw, nm) in enumerate(rows):
+                    y = TOP + ri * (CH + 40)
+                    dr.text((x + 4, y + 8), nm, fill=(214, 204, 188), font=f2)
+                    sheet.paste(Image.open(out / ('navx-%s-%s.png' % (v, rw))).convert('RGB').resize((CW, CH), Image.LANCZOS), (x, y + 40))
+            sheet.save(out / 'compare.jpg', quality=88)
             print('   ' + str(out / 'compare.jpg'))
     if opt.get('gates', '1') != '0':
         g7f = opt.get('g7frames', 'all')

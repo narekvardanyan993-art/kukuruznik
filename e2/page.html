@@ -492,6 +492,71 @@
   @keyframes nhSwipe { 0% { transform: translateX(7px); } 55% { transform: translateX(-9px); } 100% { transform: translateX(7px); } }
   @media (prefers-reduced-motion: reduce) { #nav .nav-hint.on .nh-hand { animation: none; } }
   html.no-anim :is(#nav .nav-g, #nav .nav-dot i, #nav .nav-hint, #nav .nh-hand) { transition: none !important; animation: none !important; }
+  /* --- e2.0.94 стрелки 2a…2d (Нарек 10.12 11:31 выбрал стрелки ?nav=2, «слишком простые»; 11:33 — не мешать, гаснуть «Лучом») — ТОЛЬКО за ?nav=2a|2b|2c|2d (#nav.nav-x, core/ui.js).
+         Проявление: тёплый свет под стрелкой вспыхивает и расходится (nxBloom), стекло собирается из 0,9 пружиной, тушь — из размытости 2,5 px.
+         Затухание через 2,4 с без касаний: стекло тает 1 с (opacity + scale 0,9), свет под ним на миг теплеет и гаснет последним (nxDusk). 2d в покое не исчезает, а еле видна (22 %).
+         Нажатие: стекло проседает ×0,88 и упруго возвращается, от него расходится волосяная волна света. opacity/transform — только у самого стекла (.nx-v): у предка стекло бы «ослепло». --- */
+  html[data-nav^="2"] .edge .eg, html[data-nav^="2"] .edge .ew { display: none; }
+  #nav.nav-x .nav-arr { --w: 42px; --h: 42px; --r: 50%; width: 56px; height: 56px; margin: -28px 0 0; color: var(--lu-ink); font-family: var(--font); }
+  #nav.nav-x .nav-arr > :not(.nx-halo) { grid-area: 1 / 1; }
+  #nav.nav-x .nx-v { position: relative; display: grid; place-items: center; box-sizing: border-box; width: var(--w); height: var(--h); border-radius: var(--r); color: var(--lu-ink);
+    background: linear-gradient(170deg, rgba(255, 252, 246, 0.76), rgba(246, 240, 230, 0.6)); -webkit-backdrop-filter: blur(14px) saturate(1.45) brightness(1.06); backdrop-filter: blur(14px) saturate(1.45) brightness(1.06);
+    box-shadow: 0 10px 24px -12px rgba(20, 14, 6, 0.5), inset 0 0 0 0.75px rgba(255, 255, 255, 0.66), 0 0 0 0.5px rgba(40, 28, 14, 0.16);
+    opacity: 0; transform: scale(0.9); transition: opacity 1000ms cubic-bezier(0.45, 0, 0.25, 1), transform 1100ms cubic-bezier(0.45, 0, 0.25, 1); will-change: transform, opacity; }
+  #nav.nav-x .nx-v .ic { filter: blur(2.5px); transition: filter 900ms cubic-bezier(0.45, 0, 0.25, 1); }
+  #nav.nav-x.nx-on .nx-v { opacity: 1; transform: none; transition: opacity 520ms cubic-bezier(0.22, 0.61, 0.36, 1) 80ms, transform 760ms var(--spring) 60ms; }
+  #nav.nav-x.nx-on .nx-v .ic { filter: blur(0); transition: filter 620ms cubic-bezier(0.22, 0.61, 0.36, 1) 160ms; }
+  #nav.nav-x .nx-halo { position: absolute; left: 50%; top: 50%; width: 96px; height: 96px; margin: -48px 0 0 -48px; border-radius: 50%; pointer-events: none; opacity: 0;
+    background: radial-gradient(closest-side, rgba(255, 250, 236, 0.62) 0 16%, rgba(255, 240, 208, 0.3) 40%, rgba(255, 238, 200, 0.09) 68%, rgba(255, 238, 200, 0)); }
+  #nav.nav-x.nx-on .nx-halo { animation: nxBloom 1300ms cubic-bezier(0.22, 0.61, 0.36, 1) both; }
+  #nav.nav-x.nx-was:not(.nx-on) .nx-halo { animation: nxDusk 1500ms cubic-bezier(0.45, 0, 0.25, 1) both; }
+  @keyframes nxBloom { 0% { opacity: 0; transform: scale(0.4); } 36% { opacity: 1; transform: scale(1.06); } 100% { opacity: 0; transform: scale(1.22); } }
+  @keyframes nxDusk { 0% { opacity: 0; transform: scale(1); } 30% { opacity: 0.6; transform: scale(0.96); } 100% { opacity: 0; transform: scale(0.55); } }
+  #nav.nav-x .nx-ring { width: var(--w); height: var(--h); border-radius: var(--r); pointer-events: none; opacity: 0; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.9), 0 0 12px rgba(255, 240, 205, 0.7); }
+  #nav.nav-x .nav-arr.press .nx-ring { animation: nxRing 720ms cubic-bezier(0.22, 0.61, 0.36, 1) both; }
+  #nav.nav-x .nav-arr.press .nx-v { animation: nxPress 460ms cubic-bezier(0.3, 0.1, 0.2, 1) both; }
+  @keyframes nxRing { 0% { opacity: 0.95; transform: scale(0.92); } 100% { opacity: 0; transform: scale(1.9); } }
+  @keyframes nxPress { 0% { transform: scale(1); } 22% { transform: scale(0.88); } 62% { transform: scale(1.035); } 100% { transform: scale(1); } }
+  #nav.nav-x .nav-l { left: calc(var(--e2-sx) + 4px); } #nav.nav-x .nav-r { right: calc(var(--e2-sx) + 4px); left: auto; }
+  /* 2a — стеклянный круг 42 px, тонкая стрелка тушью (линия 1,15 на сетке 24) */
+  #nav.nav-a .nx-v .ic { width: 21px; height: 21px; --ic-w: 1.15; }
+  /* 2b — превью соседнего кадра 44×56 (4:5) в стеклянной рамке 3 px; рамка на 12 px уходит за край — подглядывает; шеврон светлый на внутренней стороне превью */
+  #nav.nav-b .nav-arr { --w: 50px; --h: 62px; --r: 14px; width: 56px; height: 80px; margin-top: -40px; }
+  #nav.nav-b .nav-l { left: var(--e2-sx); } #nav.nav-b .nav-r { right: var(--e2-sx); }
+  #nav.nav-b .nav-l .nx-v, #nav.nav-b .nav-l .nx-ring { left: -9px; } #nav.nav-b .nav-r .nx-v, #nav.nav-b .nav-r .nx-ring { left: 9px; }
+  #nav.nav-b .nx-ring { position: relative; }
+  #nav.nav-b canvas { display: block; width: 44px; height: 56px; border-radius: 11px; background: rgba(246, 240, 230, 0.5); }
+  #nav.nav-b .nav-arr.nx-new canvas { animation: nxPic 480ms cubic-bezier(0.22, 0.61, 0.36, 1) both; }
+  @keyframes nxPic { from { opacity: 0; } to { opacity: 1; } }
+  #nav.nav-b .nx-ch { position: absolute; top: 50%; width: 18px; height: 18px; margin-top: -9px; color: #fffaf0; }
+  #nav.nav-b .nav-l .nx-ch { right: 5px; } #nav.nav-b .nav-r .nx-ch { left: 5px; }
+  #nav.nav-b .nx-ch .ic { width: 18px; height: 18px; --ic-w: 2; filter: blur(2.5px) drop-shadow(0 0.5px 1.5px rgba(10, 6, 2, 0.7)); }
+  #nav.nav-b.nx-on .nx-ch .ic { filter: blur(0) drop-shadow(0 0.5px 1.5px rgba(10, 6, 2, 0.7)); }
+  /* 2c — плашка «‹ Портал» / «Пять глав ›»: высота 34, кнопка 44, имя ≤ 42 % ширины сцены (многоточие) */
+  #nav.nav-c .nav-arr { --h: 34px; --r: 17px; width: auto; height: 44px; margin-top: -22px; }
+  #nav.nav-c .nx-v { width: auto; display: flex; gap: 3px; padding: 0 13px 0 8px; white-space: nowrap; }
+  #nav.nav-c .nav-r .nx-v { padding: 0 8px 0 13px; }
+  #nav.nav-c .nx-ring { width: 100%; }
+  #nav.nav-c .nx-t { display: block; max-width: calc(var(--e2-sw) * 0.42); overflow: hidden; text-overflow: ellipsis; font-size: 13.5px; line-height: 1; letter-spacing: 0.01em; font-weight: 400; padding-top: 1px;
+    transition: filter 900ms cubic-bezier(0.45, 0, 0.25, 1); filter: blur(2px); }
+  #nav.nav-c.nx-on .nx-t { filter: blur(0); transition: filter 620ms cubic-bezier(0.22, 0.61, 0.36, 1) 160ms; }
+  #nav.nav-c .nx-v .ic { width: 15px; height: 15px; --ic-w: 1.5; flex: none; }
+  /* 2d — вытянутая стеклянная капля 20×100 у самого края (на 5 px за край), шеврон 14 px; при входе один раз «дышит» (2,2 с), в покое еле видна */
+  #nav.nav-d .nav-arr { --w: 20px; --h: 100px; --r: 10px; width: 44px; height: 132px; margin-top: -66px; }
+  #nav.nav-d .nav-l { left: var(--e2-sx); } #nav.nav-d .nav-r { right: var(--e2-sx); }
+  #nav.nav-d .nav-l .nx-v, #nav.nav-d .nav-l .nx-ring { position: relative; left: -7px; } #nav.nav-d .nav-r .nx-v, #nav.nav-d .nav-r .nx-ring { position: relative; left: 7px; }
+  #nav.nav-d .nx-v .ic { width: 14px; height: 14px; --ic-w: 1.6; }
+  #nav.nav-d .nx-v { opacity: 0.22; transform: scale(0.94); }
+  #nav.nav-d .nx-halo { width: 64px; height: 170px; margin: -85px 0 0 -32px; }
+  #nav.nav-d .nav-l .nx-halo { left: 14px; } #nav.nav-d .nav-r .nx-halo { left: 30px; }
+  #nav.nav-d.nx-on .nx-v { opacity: 1; transform: none; }
+  #nav.nav-d.nx-hello .nx-v { animation: nxBreathe 2200ms cubic-bezier(0.45, 0, 0.25, 1) 500ms both; }
+  #nav.nav-d.nx-hello .nx-halo { animation: nxBloom 1300ms cubic-bezier(0.22, 0.61, 0.36, 1) both, nxBreatheL 2200ms cubic-bezier(0.45, 0, 0.25, 1) 500ms; }
+  @keyframes nxBreathe { 0% { transform: scale(1); } 45% { transform: scale(1.1, 1.07); } 100% { transform: scale(1); } }
+  @keyframes nxBreatheL { 0% { opacity: 0; } 45% { opacity: 0.85; } 100% { opacity: 0; } }
+  #nav.nx-cut, #nav.nx-cut * { transition: none !important; animation: none !important; }
+  @media (prefers-reduced-motion: reduce) { #nav.nav-x .nx-v { transform: none !important; animation: none !important; } #nav.nav-x .nx-halo { animation: none !important; } }
+  html.no-anim :is(#nav.nav-x .nx-v, #nav.nav-x .nx-halo, #nav.nav-x .nx-ring, #nav.nav-x .ic, #nav.nav-x .nx-t, #nav.nav-x canvas) { transition: none !important; animation: none !important; }
 </style>
 </head>
 <body>
