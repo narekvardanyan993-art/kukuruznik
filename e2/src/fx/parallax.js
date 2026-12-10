@@ -66,6 +66,7 @@ E2.effect({
     var ba = (S.still || S.tier !== 'full' || E2.off('breath')) ? 0 : P.breath.amp;
     var ic = window.__intro && window.__intro.calm;     // e2.0.88: под приветствием сцена стоит (карандаш = сцена попиксельно), после — «дыхание» набирается за 1,6 с
     if (ic) ba *= ic();
+    ba *= 1 - (S.hold || 0);                            // e2.0.90: под фото (fx/original.js) сцена стоит — «дыхание» гаснет
     var bx = ba * Math.sin(t * 2 * Math.PI / P.breath.periodS), by = ba * Math.cos(t * 2 * Math.PI / (P.breath.periodS * 0.7));
     var tkA = S.fa ? S.fa.tiltK : 1, tkB = S.fb ? S.fb.tiltK : tkA, tk = tkA + (tkB - tkA) * (S.fb ? S.mix : 0);
     S.shiftX = S.tiltX * P.shiftX * tk + bx;

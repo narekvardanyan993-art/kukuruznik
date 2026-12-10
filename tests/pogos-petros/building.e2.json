@@ -237,6 +237,15 @@
    "en": "Welcome to Poghos-Petros Church"
   }
  },
+ "intro": {
+  "year": 1915,
+  "label": {
+   "hy": "ամենահին լուսանկարը",
+   "ru": "старейший снимок",
+   "en": "the oldest photograph"
+  },
+  "note": "Постройка V–VI вв.; год — старейшие снимки церкви, 1915 (pogos-petros/sources/sources.md: pastvu 1389608, 1389607, 1389610 и др.)"
+ },
  "look": {
   "frameSize": [
    768,

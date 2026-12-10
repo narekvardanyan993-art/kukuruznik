@@ -13,7 +13,7 @@
 E2.effect({
   name: 'sky',
   low: 'off',
-  state: { t: 0, pin: null, stillT: null, k: 0, oc: 0, night: 1, on: true },
+  state: { t: 0, pin: null, stillT: null, heldT: null, lag: 0, k: 0, oc: 0, night: 1, on: true },
   glsl: function (cfg) {
     var C = cfg.effects.sky.clouds, glf = E2.glf, FW = cfg.look.frameSize[0], FH = cfg.look.frameSize[1];
     var drift = cfg.frames.some(function (f) { return !!f.effects.sky.drift; });
@@ -81,7 +81,10 @@ E2.effect({
     var st = this.state, C = S.cfg.effects.sky.clouds, tod = E2.fxGet('tod'), wx = E2.fxGet('weather');
     st.on = !E2.off('sky') && (S.tier !== 'min' || E2.brk('sky-min'));     // ?break=sky-min — слабая ступень не выключает небо
     if (S.still || E2.off('skymove')) { if (st.stillT === null) st.stillT = S.t; } else st.stillT = null;
-    st.t = st.pin !== null ? st.pin : (E2.brk('sky-still') ? 0 : (st.stillT !== null ? st.stillT : S.t) / 1000);     // ?break=sky-still — небо стоит
+    // e2.0.90: под фото (fx/original.js, S.held) тучи стоят; после — идут дальше с того же места (lag — сколько стояли), без скачка
+    if (S.held) { if (st.heldT === null) st.heldT = S.t; } else if (st.heldT !== null) { st.lag += S.t - st.heldT; st.heldT = null; }
+    var sT = st.heldT !== null ? st.heldT - st.lag : S.t - st.lag;
+    st.t = st.pin !== null ? st.pin : (E2.brk('sky-still') ? 0 : (st.stillT !== null ? st.stillT : sT) / 1000);     // ?break=sky-still — небо стоит
     var on = st.on && !E2.off('clouds'), kA = S.fa ? S.fa.skyK : 0, kB = S.fb ? S.fb.skyK : kA;
     var oA = wx && wx.overcast && S.fa ? wx.overcast(S.fa) : 0, oB = wx && wx.overcast && S.fb ? wx.overcast(S.fb) : oA;
     st.k = on ? kA + (kB - kA) * S.mix : 0;

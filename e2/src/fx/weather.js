@@ -153,9 +153,10 @@ E2.effect({
   part: function (kind, i, t, f) {
     var st = this.state, span = st.spans[kind], M = this.M, snow = kind === 'snow', K = snow ? 0 : 1000003, H = E2.hash;
     if (!span || span.on === null) return null;
+    var L = st.lag || 0, te = t - L;      // e2.0.90: своё время осадков — стоит, пока сцена под фото (fx/original.js); рождение — снова в часах движка (+L)
     var z = 0.06 + 0.94 * Math.pow(H(i, 11 + K), 1.6);                       // дальних больше, ближних меньше
     var vs = snow ? 0.05 + 0.10 * z : 0.95 + 0.75 * z;                       // скорость падения, высот кадра в секунду: ближние быстрее
-    var P = (1 + 2 * M) / vs, tt = t / 1000 + H(i, 23 + K) * P, k = Math.floor(tt / P), tau = tt - k * P, born = (t / 1000 - tau) * 1000;
+    var P = (1 + 2 * M) / vs, tt = te / 1000 + H(i, 23 + K) * P, k = Math.floor(tt / P), tau = tt - k * P, born = (te / 1000 - tau) * 1000 + L;
     if (E2.brk('precip-pop')) { if (t < span.on || (span.off !== null && t >= span.off)) return null; }     // поломка: вся толпа разом посреди кадра
     else {
       if (born < span.on || (span.off !== null && born >= span.off)) return null;
@@ -209,9 +210,11 @@ E2.effect({
   },
   over: function (gl, S, view) {
     var st = this.state, f = S.fb && S.mix >= 0.5 ? S.fb : S.fa, slot = f === S.fb ? 'B' : 'A';
+    // e2.0.90: под фото (S.held) осадки стоят на месте; сняли — идут дальше с того же мига (lag копит, сколько стояли), без перетасовки
+    if (S.held) { if (st.heldT == null) st.heldT = S.t; } else if (st.heldT != null) { st.lag = (st.lag || 0) + S.t - st.heldT; st.heldT = null; }
     if (!f || !this.cfg) return false;
     var fm = S.fb ? Math.abs(1 - 2 * S.mix) : 1, W = this.cfg.effects.weather, cw = view.width(), ch = view.height(), css = view.css(), d = cw / Math.max(1, css[0]), sc = css[1] / 844;
-    var kinds = [], self = this, t = S.t, night = st.night || 0;
+    var kinds = [], self = this, t = st.heldT != null ? st.heldT : S.t, night = st.night || 0;
     if (!E2.off('precip') && this.atlas) ['snow', 'rain'].forEach(function (k) { var sp = st.spans[k]; if (f.wxOn && f.wxOn[k] && sp.on !== null && (sp.off === null || t - sp.off < 30000)) kinds.push(k); });
     var rb = f.rainbow && f.rainbow.tex && st.rainbowA > 0.003 && f.wxOn.rain && !E2.off('rainbow') ? f.rainbow : null;
     if (!kinds.length && !rb) return false;
@@ -261,7 +264,7 @@ E2.effect({
   // u, v, z — БЕЗ округления (e2.0.11): z = 0,2814 округлялось до 0,281 и попадало в соседний слой карты посадки — G7 видел «сквозь крышу», которой у частицы нет
   // (кадр b, частица 145, 16.11)
   debug: function (f) {
-    var st = this.state, t = E2.Clock.now(), self = this, parts = { snow: [], rain: [] }, view = E2.Stage.view();
+    var st = this.state, t = st.heldT != null ? st.heldT : E2.Clock.now(), self = this, parts = { snow: [], rain: [] }, view = E2.Stage.view();
     if (f && this.cfg && this.atlas) ['snow', 'rain'].forEach(function (k) {
       if (!f.wxOn || !f.wxOn[k] || st.spans[k].on === null) return;
       for (var i = 0, n = self.count(k, view), p; i < n; i++) if ((p = self.part(k, i, t, f)) && (p[3] > 0 || p[6] === 2)) { var q = E2.Stage.project(p[0], p[1], p[2]); parts[k].push([i, p[0], p[1], p[2], +p[3].toFixed(3), +p[5].toFixed(4), p[6], Math.round(q[0]), Math.round(q[1]), +self.landV(f, p[0], 0).toFixed(4)]); }

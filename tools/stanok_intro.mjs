@@ -13,7 +13,10 @@
 //         без параметра ?intro — экрана приветствия нет (прежняя загрузка).
 // wk:     WebKit (Playwright, телефон iPhone 15 — движок Safari), e2.0.87, Нарек 09.12 00:30: новый заход — полное; обновление той же вкладки — короткое с часами и
 //         «chka.am»; вкладку закрыть и открыть новую (тот же профиль) — снова полное; касание — сразу к сцене. Длительность — по часам страницы (что видит зритель).
-// video:  ?introrec=1, кадры по 1/fps → OUT/V<n>-<first|repeat>/f0000.png… (mp4 и compare.mp4 2×2 собирает stanok.py intro).
+// e2.0.89 (Нарек 09.12 14:37, «время идёт назад к году здания»): на миге 2 — годы встали на intro.year, подпись года и название здания на языке страницы,
+//         весь текст с мягкой тенью, часы — рисунки Gemini загружены, стрелки идут назад, у корпуса тень. Один раз за визит (localStorage, 30 мин): обновление
+//         и новая вкладка внутри визита — mode visit, без часов/годов/названия, 0,8–1,3 с; метка старше 30 мин — снова полное (timing и wk). Режим assets — рисунки часов.
+// video:  ?introrec=1 (--lang ru|hy|en), кадры по 1/fps → OUT/V<n>-<first|repeat>/f0000.png… (mp4 и compare.mp4 2×2 собирает stanok.py intro).
 // Код выхода 0 — проблем нет, 1 — есть.
 import puppeteer from 'puppeteer-core';
 import { guard } from './stanok_guard.mjs';
@@ -28,12 +31,19 @@ const FPS = +(opt.fps || 60), VS = (opt.v || '1').split(',').map(Number), VIEW =
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json', '.webp': 'image/webp', '.png': 'image/png',
   '.jpg': 'image/jpeg', '.mp4': 'video/mp4', '.webm': 'video/webm', '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.css': 'text/css' };
+// overlay (e2.0.89): слой assets/intro-overlay/ — из репозитория (--overlay DIR), а в страницу здания он вписывается только в ответе этого сервера: живые страницы не меняются
+const OVL = opt.overlay ? path.resolve(opt.overlay) : null;
 const srv = http.createServer((q, r) => {
   const p = decodeURIComponent(q.url.split('?')[0]); let f = path.join(site, p);
-  if (!f.startsWith(site)) { r.writeHead(403); r.end(); return; }
+  if (OVL && p.startsWith('/assets/intro-overlay/')) f = path.join(OVL, p.slice('/assets/intro-overlay/'.length));
+  else if (!f.startsWith(site)) { r.writeHead(403); r.end(); return; }
   if (fs.existsSync(f) && fs.statSync(f).isDirectory()) f = path.join(f, 'index.html');
   if (!fs.existsSync(f)) { r.writeHead(404); r.end('not found'); return; }
   const st = fs.statSync(f), type = MIME[path.extname(f).toLowerCase()] || 'application/octet-stream';
+  if (OVL && f === path.join(site, page_, 'index.html')) {
+    const h = fs.readFileSync(f, 'utf8').replace('</head>', `<script src="/assets/intro-overlay/intro-overlay.js" data-building="${opt.building || page_}" defer></script></head>`);
+    r.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'no-store' }); r.end(h); return;
+  }
   r.writeHead(200, { 'Content-Type': type, 'Content-Length': st.size, 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' });
   fs.createReadStream(f).pipe(r);
 });
@@ -59,7 +69,9 @@ const WATCH = () => {     // documentElement ещё может не быть —
     }
     if (g === 'gone' && window.__im.gone == null) window.__im.gone = performance.now();
     const ir = document.getElementById('intro');     // что было на экране приветствия (после ухода его уже нет): часы, строка
-    if (ir && window.__im.row == null) { const r = [...ir.querySelectorAll('.w1 .sl > i')].map((e) => e.textContent).join(''); if (r) { window.__im.row = r; window.__im.clock = !!ir.querySelector('.clk'); } }
+    if (ir && window.__im.clock == null) {     // e2.0.89: часы, годы и название здания (в заходе внутри визита их нет — только карандаш)
+      window.__im.clock = !!ir.querySelector('.clk .dial'); window.__im.year = !!ir.querySelector('.yr .col'); window.__im.name = (ir.querySelector('.nm') || {}).textContent || '';
+    }
     if (window.__im.first != null && window.__im.gone != null) clearInterval(id);
   }, 8);
 };
@@ -182,19 +194,66 @@ async function align(page, info, tag) {
 // покадрово (60 к/с, ролик первого и повторного захода): положение картинки не прыгает (сдвиг соседних кадров в каждой четверти ≤ 1 точки CSS),
 // нет кадра «пусто» (разброс яркости < 6 после того, как появились часы), нет кадра «резко»: разница с соседним кадром > 14 из 255 или одиночный всплеск
 // (> 3 и больше 2,5 × соседних разниц). → res.m.frames
-async function frames(dir, tag) {
+// e2.0.89: «картинка» — рисунок (карандаш → сцена); до его появления (picFrom — кадр начала карандаша) на экране часы и катящиеся годы — их движение задумано,
+// а пустая бумага (разброс < 6) не даёт картинки, сдвиг по шуму не считается; «пусто» и «резко» — по всем кадрам, как прежде.
+async function frames(dir, tag, picFrom = 0) {
   const L = await lab(); await L.evaluate(() => { window.__prev = null; });
   const fl = fs.readdirSync(dir).filter((f) => /^f\d+\.png$/.test(f)).sort(), rows = [];
   for (const f of fl) rows.push(await L.evaluate((b) => window.lab.next(b, 2), fs.readFileSync(path.join(dir, f)).toString('base64')));
   const d = rows.map((r) => r.df || 0); let worstShift = 0, jumps = 0, spikes = 0, empty = 0, shown = false;     // «пусто» — только после того, как на экране что-то появилось (часы)
   rows.forEach((r, i) => {
-    if (r.q) r.q.forEach((q) => { const s = Math.max(Math.abs(q.dx), Math.abs(q.dy)); if (q.c > 0.5) worstShift = Math.max(worstShift, s); if (s > 1 && q.c > 0.5) { jumps++; if (jumps <= 5) bad(`${tag}: кадр ${i}: картинка прыгнула на ${q.dx}, ${q.dy} точки CSS`); } });
+    if (r.q && i >= picFrom && r.sd >= 6 && rows[i - 1].sd >= 6) r.q.forEach((q) => { const s = Math.max(Math.abs(q.dx), Math.abs(q.dy)); if (q.c > 0.5) worstShift = Math.max(worstShift, s); if (s > 1 && q.c > 0.5) { jumps++; if (jumps <= 5) bad(`${tag}: кадр ${i}: картинка прыгнула на ${q.dx}, ${q.dy} точки CSS`); } });
     if (r.sd >= 6) shown = true;
     if (r.sd < 6 && shown) { empty++; if (empty <= 3) bad(`${tag}: кадр ${i} пустой (разброс яркости ${r.sd})`); }
     const nb = Math.max(d[i - 2] || 0, d[i - 1] || 0, d[i + 1] || 0, d[i + 2] || 0);
     if (i > 0 && (d[i] > 14 || (d[i] > 3 && d[i] > 2.5 * nb))) { spikes++; if (spikes <= 5) bad(`${tag}: кадр ${i} резкий: разница с прошлым ${d[i]} (соседние ≤ ${nb.toFixed(2)})`); }
   });
   res.m.frames = Object.assign(res.m.frames || {}, { [tag]: { n: rows.length, maxDiff: Math.max(...d), worstShiftCss: worstShift, jumps, spikes, empty, sd: rows.map((r) => r.sd) } });
+}
+
+// assets (e2.0.89): рисунки часов Gemini (--src: dial.jpg — циферблат с латунным ободом, hands.jpg — две стрелки на белом) → --out: clock-dial.webp (круг, края мягкие),
+// clock-hour.webp / clock-minute.webp (белый фон → прозрачность), clock.json (размеры и оси стрелок в долях диаметра циферблата) и clock-inline.json (те же
+// картинки data:-адресами — их вписывают в e2/page.html: у страницы e2 нет своей папки картинок, а e2/lib — только копии e1.62, гейт G5).
+// Кодом только режется и сжимается — рисунок не меняется. Геометрия (замер по пикселям рисунков 1024×1024): круг x 122–900, центр 511 / 511,5;
+// часовая x 306–429 y 290–911, ось 367,5 / 854,5; минутная x 601–711 y 107–911, ось 655,5 / 855,5; стрелки к циферблату ×0,44.
+if (MODE === 'assets') {
+  const src = path.resolve(opt.src), N = +(opt.size || 540), Q = +(opt.q || 0.86);
+  const D = { cx: 511, cy: 511.5, r: 389 }, HK = 0.44, HANDS = { hour: [306, 290, 429, 911, 367.5, 854.5], minute: [601, 107, 711, 911, 655.5, 855.5] };
+  const pg = await browser.newPage(); await pg.setContent('<!doctype html><title>assets</title>');
+  const b64 = (f) => fs.readFileSync(path.join(src, f)).toString('base64');
+  const r = await pg.evaluate(async (dial, hands, D, HK, HANDS, N, Q) => {
+    const load = async (s) => createImageBitmap(await (await fetch('data:image/jpeg;base64,' + s)).blob());
+    const enc = async (c) => { const bl = await c.convertToBlob({ type: 'image/webp', quality: Q }); return new Promise((res) => { const f = new FileReader(); f.onload = () => res(String(f.result)); f.readAsDataURL(bl); }); };
+    const out = {}, k = N / (2 * D.r);     // точек вывода на точку рисунка
+    const di = await load(dial), c = new OffscreenCanvas(N, N), x = c.getContext('2d');
+    x.imageSmoothingQuality = 'high'; x.drawImage(di, D.cx - D.r, D.cy - D.r, 2 * D.r, 2 * D.r, 0, 0, N, N);
+    const g = x.createRadialGradient(N / 2, N / 2, N / 2 - 2.2, N / 2, N / 2, N / 2 - 0.6); g.addColorStop(0, '#000'); g.addColorStop(1, 'rgba(0,0,0,0)');
+    x.globalCompositeOperation = 'destination-in'; x.fillStyle = g; x.fillRect(0, 0, N, N);
+    out.dial = await enc(c);
+    const hi = await load(hands), geo = {};
+    for (const [n, [x0, y0, x1, y1, px, py]] of Object.entries(HANDS)) {
+      const s = k * HK, w = Math.round((x1 - x0) * s), h = Math.round((y1 - y0) * s), hc = new OffscreenCanvas(w, h), hx = hc.getContext('2d');
+      hx.imageSmoothingQuality = 'high'; hx.drawImage(hi, x0, y0, x1 - x0, y1 - y0, 0, 0, w, h);
+      const im = hx.getImageData(0, 0, w, h), p = im.data;
+      for (let i = 0; i < p.length; i += 4) {     // белая бумага → прозрачно; цвет стрелки — без примеси белого (p = a·c + (1 − a)·255)
+        const a = Math.min(1, Math.max(0, (246 - Math.min(p[i], p[i + 1], p[i + 2])) / 46));
+        for (let j = 0; j < 3; j++) p[i + j] = a > 0.004 ? Math.max(0, Math.min(255, (p[i + j] - (1 - a) * 255) / a)) : 0;
+        p[i + 3] = Math.round(a * 255);
+      }
+      hx.putImageData(im, 0, 0); out[n] = await enc(hc);
+      geo[n] = { w: w / N, h: h / N, ox: (px - x0) * s / N, oy: (py - y0) * s / N };     // в долях диаметра циферблата
+    }
+    return { out, geo };
+  }, b64('dial.jpg'), b64('hands.jpg'), D, HK, HANDS, N, Q);
+  const file = (n) => Buffer.from(r.out[n].split(',')[1], 'base64');
+  fs.writeFileSync(path.join(out, 'clock-dial.webp'), file('dial'));
+  fs.writeFileSync(path.join(out, 'clock-hour.webp'), file('hour'));
+  fs.writeFileSync(path.join(out, 'clock-minute.webp'), file('minute'));
+  const round = (o) => JSON.parse(JSON.stringify(o, (k, v) => (typeof v === 'number' ? +v.toFixed(5) : v)));
+  fs.writeFileSync(path.join(out, 'clock.json'), JSON.stringify({ src: 'Gemini (report/beta-fb-0311/clock/A: dial.jpg, hands.jpg) — work/intro-clock/gemini/', size: N, hands: round(r.geo) }, null, 1) + '\n');
+  fs.writeFileSync(path.join(out, 'clock-inline.json'), JSON.stringify({ dial: r.out.dial, hour: r.out.hour, minute: r.out.minute, hands: round(r.geo) }) + '\n');
+  res.m.assets = { dial: file('dial').length, hour: file('hour').length, minute: file('minute').length, geo: round(r.geo) };
+  await pg.close();
 }
 
 if (MODE === 'shots') {
@@ -218,9 +277,39 @@ if (MODE === 'shots') {
         g.text = await page.evaluate(() => document.getElementById('intro').textContent.replace(/\s+/g, ' '));     // textContent: CSS прописные не мешают
         if (g.text.indexOf(WELCOME[lang]) < 0) bad(`V${v} ${lang}: нет «${WELCOME[lang]}» (текст: ${g.text.slice(0, 60)})`);
         for (const o of Object.keys(WELCOME)) if (o !== lang && g.text.indexOf(WELCOME[o]) >= 0) bad(`V${v} ${lang}: приветствие на чужом языке ${o}`);
-        const row = await page.evaluate(() => [...document.querySelectorAll('#intro .w1 .sl > i')].map((e) => e.textContent).join(''));
-        if (row !== 'chka.am') bad(`V${v} ${lang}: название «${row}», а нужно «chka.am» (только латиницей)`);
-        if (/Չկա/.test(await page.evaluate(() => [...document.querySelectorAll('#intro .w1 .sl > i, #intro .hi')].map((e) => e.textContent).join('')))) bad(`V${v} ${lang}: в приветствии есть «Չկա»`);
+        // e2.0.89 (Нарек 09.12 14:37): годы встали на годе здания (building.e2.json → intro.year), над ним подпись года, под ним название здания —
+        // всё на языке страницы, видно (непрозрачно), весь текст с мягкими тенями; часы — рисунок Gemini (циферблат и стрелки загружены), стрелки шли назад
+        const y = await page.evaluate((lang) => {
+          const r = document.getElementById('intro'), B = window.E2_BUILDING || {}, IN = B.intro || {}, pk = (o) => (o && typeof o === 'object' ? o[lang] || o.hy || '' : o || '');
+          const op = (e) => { let o = 1; for (let x = e; x && x !== r.parentNode; x = x.parentElement) o *= +getComputedStyle(x).opacity; return o; };
+          const yr = r.querySelector('.yr'), yb = yr && yr.getBoundingClientRect();
+          const shown = yr ? [...yr.querySelectorAll('.col')].map((c) => { let best = null, bd = 1e9;
+            c.querySelectorAll('span').forEach((s) => { const b = s.getBoundingClientRect(), d = Math.abs(b.top + b.height / 2 - (yb.top + yb.height / 2)); if (d < bd) { bd = d; best = s; } });
+            return best ? best.textContent : '?'; }).join('') : '';
+          const cap = r.querySelectorAll('.cap b'), nm = r.querySelector('.nm');
+          const txt = [...r.querySelectorAll('.yr span, .cap b, .nm, .hi, .ft')];
+          const flat = txt.filter((e) => getComputedStyle(e).textShadow === 'none').map((e) => e.className || e.textContent.slice(0, 12));
+          const imgs = [...r.querySelectorAll('.clk img')], hands = [...r.querySelectorAll('.clk .hw:not(.sh) img')];
+          const back = hands.map((h) => { const a = h.getAnimations()[0]; if (!a) return null; const k = a.effect.getKeyframes(), deg = (t) => +(/rotate\((-?[\d.]+)deg\)/.exec(t) || [0, NaN])[1];
+            return deg(k[k.length - 1].transform) - deg(k[0].transform); });
+          return { want: IN.year, label: pk(IN.label), name: pk(IN.name) || pk(B.text && B.text.title), shown, stops: window.__intro.info().stops,
+            capText: cap[1] ? cap[1].textContent : '', capOp: cap[1] ? op(cap[1]) : 0, nmText: nm ? nm.textContent : '', nmOp: nm ? op(nm) : 0, flat,
+            imgs: imgs.length, loaded: imgs.filter((i) => i.complete && i.naturalWidth > 0).length, back,
+            shadow: getComputedStyle(r.querySelector('.clk .csh')).boxShadow, all: [...r.querySelectorAll('.nm, .hi, .cap b, .ft')].map((e) => e.textContent).join(' ') };
+        }, lang);
+        res.m[`V${v}-${lang}-year`] = y;
+        if (!y.want) bad(`V${v} ${lang}: в building.e2.json нет intro.year — годам не на чем остановиться`);
+        else {
+          if (y.shown !== String(y.want)) bad(`V${v} ${lang}: годы встали на «${y.shown}», а год здания ${y.want}`);
+          if (y.stops[0] !== '2026' || y.stops[y.stops.length - 1] !== String(y.want)) bad(`V${v} ${lang}: годы катятся не от 2026 к ${y.want} (${y.stops.join(' → ')})`);
+          if (!y.label || y.capText !== y.label || y.capOp < 0.9) bad(`V${v} ${lang}: подпись года «${y.capText}» (нужно «${y.label}», видна на ${y.capOp.toFixed(2)})`);
+        }
+        if (!y.name || y.nmText !== y.name || y.nmOp < 0.9) bad(`V${v} ${lang}: название здания «${y.nmText}» (нужно «${y.name}», видно на ${y.nmOp.toFixed(2)})`);
+        if (y.flat.length) bad(`V${v} ${lang}: текст без мягкой тени: ${y.flat.join(', ')}`);
+        if (y.imgs < 5 || y.loaded !== y.imgs) bad(`V${v} ${lang}: часы — рисунки Gemini не загружены (${y.loaded} из ${y.imgs})`);
+        if (y.back.length !== 2 || y.back.some((d) => !(d < 0))) bad(`V${v} ${lang}: стрелки часов идут не назад (${y.back.join(', ')}°)`);
+        if (!y.shadow || y.shadow === 'none') bad(`V${v} ${lang}: у корпуса часов нет тени (плоско)`);
+        if (/Չկա/.test(y.all)) bad(`V${v} ${lang}: в приветствии есть «Չկա»`);
       }
       if (k === 2) {     // карандаш: рисунок здания виден, цвета (самой сцены под бумагой) ещё нет — бумага непрозрачна
         const o = await page.evaluate(() => ({ g: +getComputedStyle(document.querySelector('#introP .g2')).opacity, c: 1 - +getComputedStyle(document.getElementById('intro')).opacity }));
@@ -253,8 +342,8 @@ if (MODE === 'timing') {
     let m = null;
     for (let i = 0; i < 240; i++) {
       m = await page.evaluate(() => ({ first: window.__im.first, paint: window.__im.paint, gone: window.__im.gone, has: !!window.__intro, act: window.__intro ? window.__intro.act() : null,
-        short: window.__intro ? window.__intro.short : null, mode: window.__intro ? window.__intro.mode : null, clock: !!window.__im.clock,
-        row: window.__im.row || '', nav: performance.timing.navigationStart, t: window.__intro ? Object.assign({}, window.__intro.t) : null, intro: document.documentElement.getAttribute('data-intro') })).catch(() => null);
+        short: window.__intro ? window.__intro.short : null, mode: window.__intro ? window.__intro.mode : null, clock: !!window.__im.clock, year: !!window.__im.year,
+        name: window.__im.name || '', nav: performance.timing.navigationStart, t: window.__intro ? Object.assign({}, window.__intro.t) : null, intro: document.documentElement.getAttribute('data-intro') })).catch(() => null);
       if (m && m.first != null && (m.gone != null || !m.has)) break;
       await sleep(100);
     }
@@ -268,11 +357,17 @@ if (MODE === 'timing') {
     const ctx = await browser.createBrowserContext();
     const a = await one(ctx, `&lang=ru`), b = await one(ctx, '', false, a.page);     // b — обновление той же вкладки
     delete a.page;
-    const d = await one(ctx, `&lang=ru`); d.page.close(); delete d.page;           // d — новая вкладка того же профиля: снова полное
+    const d = await one(ctx, `&lang=ru`);           // d — новая вкладка того же профиля (или другое здание) внутри визита: без приветствия, только карандаш → сцена
+    // e — визит кончился: метка последнего захода старше 30 мин → новая вкладка снова с полным приветствием
+    const vi = await d.page.evaluate(() => window.__intro.info());
+    delete d.page; for (const p of await ctx.pages()) await p.close();     // открытые вкладки визита обновляли бы метку
+    const st = await ctx.newPage(); await st.goto(`${origin}/${page_}/?perf=0&wl=1`, { waitUntil: 'domcontentloaded' });     // ?wl=1 — без приветствия: метку не трогает
+    await st.evaluate((i) => localStorage.setItem(i.key, String(Date.now() - i.visitMs - 60000)), vi); await st.close();
+    const e = await one(ctx, `&lang=ru`); e.page.close(); delete e.page;
     const ctx2 = await browser.createBrowserContext();
     const c = await one(ctx2, `&lang=ru`, true);
     await ctx.close(); await ctx2.close();
-    res.m['V' + v] = { first: a, reload: b, newtab: d, tap: c };
+    res.m['V' + v] = { first: a, reload: b, newtab: d, stale: e, tap: c };
     const tag = `V${v} «${NAMES[v]}»`;
     if (a.gone == null) bad(`${tag}: первый заход — приветствие не ушло`);
     else {
@@ -284,19 +379,22 @@ if (MODE === 'timing') {
       } else bad(`${tag}: страница не отдала начало действия (__intro.t.go)`);
       if (a.gone < a.first) bad(`${tag}: приветствие ушло раньше первого кадра`);
     }
-    if (b.gone == null) bad(`${tag}: повторный заход — приветствие не ушло`);
-    else {
-      if (b.mode !== 'short') bad(`${tag}: обновление вкладки — не короткая версия (${b.mode})`);
-      if (!b.clock || b.row !== 'chka.am') bad(`${tag}: обновление вкладки — нет часов или «chka.am» (${b.row})`);
-      if (b.t && b.t.go != null) {
-        b.dur = (b.t.start != null && b.t.lv != null ? b.t.start + b.t.lv : b.gone) - b.t.go;
-        if (b.first <= b.t.go + b.act && (b.dur < 1300 || b.dur > 1900)) bad(`${tag}: обновление вкладки — приветствие идёт ${b.dur} мс от начала действия, нужно 1,3–1,9 с`);
-      } else bad(`${tag}: обновление — страница не отдала начало действия (__intro.t.go)`);
+    if (!a.clock || !a.year || !a.name) bad(`${tag}: первый заход — нет часов, годов или названия здания`);
+    // e2.0.89 (Нарек 09.12 14:37): приветствие один раз за визит — обновление страницы и новая вкладка (другое здание) меньше чем через 30 мин идут без часов,
+    // годов и названия: только карандаш → сцена ≈ 1 с (0,8–1,3 с от начала действия); визит кончился (метка старше 30 мин) — снова полное
+    for (const [n, x] of [['обновление вкладки', b], ['новая вкладка внутри визита', d]]) {
+      if (x.gone == null) { bad(`${tag}: ${n} — приветствие не ушло`); continue; }
+      if (x.mode !== 'visit') bad(`${tag}: ${n} — показано «${x.mode}», нужно «visit» (без приветствия)`);
+      if (x.clock || x.year || x.name) bad(`${tag}: ${n} — снова показаны часы/годы/название (приветствие — один раз за визит)`);
+      if (x.t && x.t.go != null) {
+        x.dur = (x.t.start != null && x.t.lv != null ? x.t.start + x.t.lv : x.gone) - x.t.go;
+        if (x.first <= x.t.go + x.act && (x.dur < 800 || x.dur > 1300)) bad(`${tag}: ${n} — карандаш → сцена идёт ${x.dur} мс от начала действия, нужно 0,8–1,3 с`);
+      } else bad(`${tag}: ${n} — страница не отдала начало действия (__intro.t.go)`);
     }
-    if (d.mode !== 'full') bad(`${tag}: новая вкладка того же профиля — не полное приветствие (${d.mode})`);
+    if (e.mode !== 'full' || !e.clock || !e.year) bad(`${tag}: визит кончился (метка старше 30 мин) — не полное приветствие (${e.mode})`);
     if (c.gone == null) bad(`${tag}: касание — приветствие не ушло`);
     else if (c.gone > Math.max(c.first, 300) + 700) bad(`${tag}: касание на 300 мс — ушло только на ${c.gone} мс (кадр ${c.first} мс)`);
-    for (const [n, x] of [['первый', a], ['обновление', b], ['новая вкладка', d], ['касание', c]]) if (x.errs.length) bad(`${tag} ${n}: ошибки JS: ${x.errs.join(' | ')}`);
+    for (const [n, x] of [['первый', a], ['обновление', b], ['новая вкладка', d], ['после визита', e], ['касание', c]]) if (x.errs.length) bad(`${tag} ${n}: ошибки JS: ${x.errs.join(' | ')}`);
   }
   const ctx = await browser.createBrowserContext();
   const p = await open(ctx, '&lang=ru&wl=1');
@@ -320,7 +418,7 @@ if (MODE === 'wk') {
     let m = null;
     for (let i = 0; i < 300; i++) {
       m = await page.evaluate(() => ({ first: window.__im.first, gone: window.__im.gone, has: !!window.__intro, mode: window.__intro ? window.__intro.mode : null, act: window.__intro ? window.__intro.act() : null,
-        t: window.__intro ? Object.assign({}, window.__intro.t) : null, row: window.__im.row || '', clock: !!window.__im.clock })).catch(() => null);
+        t: window.__intro ? Object.assign({}, window.__intro.t) : null, clock: !!window.__im.clock, year: !!window.__im.year, name: window.__im.name || '' })).catch(() => null);
       if (m && m.first != null && (m.gone != null || !m.has)) break;
       await sleep(100);
     }
@@ -336,16 +434,25 @@ if (MODE === 'wk') {
   await p1.close();                                                    // вкладку закрыли
   const p2 = await ctx.newPage();                                      // и открыли сайт заново
   await p2.goto(url, { waitUntil: 'domcontentloaded', timeout: 120000 });
-  const d = await look(p2);
-  await p2.reload({ waitUntil: 'domcontentloaded', timeout: 120000 });
-  const e = await look(p2, true);                                     // обновление + касание
+  const d = await look(p2);                                            // e2.0.89: внутри визита (< 30 мин) — без приветствия
+  const vi = await p2.evaluate(() => window.__intro.info());
   await p2.close();
-  res.m.webkit = { version: wk.version(), first: a, reload: b, reopen: d, tap: e };
+  const p3 = await ctx.newPage();                                      // визит кончился: метка старше 30 мин (?wl=1 — страница без приветствия, метку не трогает)
+  await p3.goto(url + '&wl=1', { waitUntil: 'domcontentloaded', timeout: 120000 });
+  await p3.evaluate((i) => localStorage.setItem(i.key, String(Date.now() - i.visitMs - 60000)), vi);
+  await p3.goto(url, { waitUntil: 'domcontentloaded', timeout: 120000 });
+  const f = await look(p3);
+  await p3.reload({ waitUntil: 'domcontentloaded', timeout: 120000 });
+  const e = await look(p3, true);                                     // обновление + касание
+  await p3.close();
+  res.m.webkit = { version: wk.version(), first: a, reload: b, reopen: d, stale: f, tap: e };
   const tag = 'WebKit (iPhone 15)';
-  for (const [n, x, want, lo, hi] of [['новый заход', a, 'full', 4500, 5100], ['обновление вкладки', b, 'short', 1300, 1900], ['закрыть и открыть вкладку', d, 'full', 4500, 5100]]) {
+  for (const [n, x, want, lo, hi] of [['новый заход', a, 'full', 4500, 5100], ['обновление вкладки', b, 'visit', 800, 1300], ['закрыть и открыть вкладку', d, 'visit', 800, 1300],
+    ['визит кончился (> 30 мин)', f, 'full', 4500, 5100]]) {
     if (!x || x.gone == null) { bad(`${tag} ${n}: приветствие не ушло`); continue; }
     if (x.mode !== want) bad(`${tag} ${n}: показано ${x.mode}, нужно ${want}`);
-    if (!x.clock || x.row !== 'chka.am') bad(`${tag} ${n}: не видно часов и «chka.am» (${x.row})`);
+    if (want === 'full' && (!x.clock || !x.year || !x.name)) bad(`${tag} ${n}: не видно часов, годов или названия здания`);
+    if (want === 'visit' && (x.clock || x.year || x.name)) bad(`${tag} ${n}: внутри визита снова часы/годы/название`);
     if (x.first <= x.t.go + x.act && (x.dur < lo || x.dur > hi)) bad(`${tag} ${n}: идёт ${x.dur} мс, нужно ${lo / 1000}–${hi / 1000} с`);
   }
   if (!e || e.gone == null) bad(`${tag} касание: приветствие не ушло`);
@@ -368,14 +475,104 @@ if (MODE === 'video') {
       await page.screenshot({ path: path.join(dir, 'f' + String(i).padStart(4, '0') + '.png') });
     }
     res.m[`V${v}-${kind}`] = { total_ms: total, frames: n };
-    await frames(dir, `V${v}-${kind}`);     // e2.0.88: покадрово — без скачка положения и без кадра «пусто/резко»
+    const pic = await page.evaluate(() => (window.__intro.pic ? window.__intro.pic() : 0));
+    await frames(dir, `V${v}-${kind}`, Math.round(0.25 * FPS) + Math.floor(pic / 1000 * FPS));     // e2.0.88: покадрово — без скачка положения и без кадра «пусто/резко»
     if (page.__errs.length) bad(`V${v} ${kind}: ошибки JS: ${page.__errs.join(' | ')}`);
     await page.close();
   }
   await ctx.close();
 }
 
-fs.writeFileSync(path.join(out, `intro-${MODE}.json`), JSON.stringify(res, null, 1));
+// overlay (e2.0.89, прототип для Кукурузника и Ленина на engine-k): --site копия живого сайта, --page kukuruznik|lenin, --overlay assets/intro-overlay.
+// Снимки 4 мигов ru/hy (OVL-<lang>-<k>.png), проверки (годы встали на год здания, подпись года и название на языке страницы, «Добро пожаловать», текст с
+// мягкой тенью, рисунки часов загружены, стрелки назад, только transform/opacity/filter, к концу слой прозрачен), настоящие часы (первый заход 4,5–5,1 с;
+// обновление внутри визита — слоя нет; касание — уход ≤ 0,7 с), кадры ролика OVL-<lang>/f0000.png (mp4 — ffmpeg после).
+if (MODE === 'overlay') {
+  const ctx = await browser.createBrowserContext();
+  const openO = async (q) => {
+    const page = await ctx.newPage(); const errs = []; page.on('pageerror', (e) => errs.push(String(e.message).slice(0, 200))); page.__errs = errs;
+    await page.setViewport(Object.assign({ deviceScaleFactor: 2, isMobile: true, hasTouch: true }, VIEW));
+    await page.goto(`${origin}/${page_}/?${q}`, { waitUntil: 'load', timeout: 120000 });
+    return page;
+  };
+  for (const lang of ['ru', 'hy']) {
+    const page = await openO(`introrec=1&introfirst=1&lang=${lang}`);
+    for (let i = 0; i < 200 && !(await page.evaluate(() => !!(window.__chkaIntro && window.__chkaIntro.ready()))); i++) await sleep(100);
+    await sleep(+(opt.settle || 7000));     // страница под слоем (engine-k: своя загрузка ≥ 3 с) дошла до сцены
+    const info = await page.evaluate(() => ({ act: window.__chkaIntro.act(), total: window.__chkaIntro.total(), lang: window.__chkaIntro.lang, year: window.__chkaIntro.year, stops: window.__chkaIntro.stops }));
+    if (info.lang !== lang) bad(`OVL ${lang}: язык слоя ${info.lang}`);
+    const props = await page.evaluate(() => { const r = document.getElementById('chkaIntro'), b = new Set(), ok = new Set(['transform', 'opacity', 'filter', 'offset', 'easing', 'composite', 'computedOffset']);
+      document.getAnimations().forEach((a) => { const t = a.effect && a.effect.target; if (t && r && (t === r || r.contains(t))) a.effect.getKeyframes().forEach((k) => Object.keys(k).forEach((p) => { if (!ok.has(p)) b.add(p); })); });
+      return [...b]; });
+    if (props.length) bad(`OVL ${lang}: анимация двигает не только transform/opacity/filter: ${props.join(', ')}`);
+    const marks = [1000, 2980, info.act + 300, Math.round(info.act + (info.total - info.act) * 0.6)];
+    for (let k = 0; k < marks.length; k++) {
+      await page.evaluate((t) => window.__chkaIntro.seek(t), marks[k]); await sleep(80);
+      if (k === 1) {
+        const y = await page.evaluate(() => {
+          const r = document.getElementById('chkaIntro'), yr = r.querySelector('.yr'), yb = yr.getBoundingClientRect();
+          const op = (e) => { let o = 1; for (let x = e; x && x !== r.parentNode; x = x.parentElement) o *= +getComputedStyle(x).opacity; return o; };
+          const shown = [...yr.querySelectorAll('.col')].map((c) => { let best = null, bd = 1e9;
+            c.querySelectorAll('span').forEach((s) => { const b = s.getBoundingClientRect(), d = Math.abs(b.top + b.height / 2 - (yb.top + yb.height / 2)); if (d < bd) { bd = d; best = s; } }); return best ? best.textContent : '?'; }).join('');
+          const flat = [...r.querySelectorAll('.yr span, .cap b, .nm, .hi, .ft')].filter((e) => getComputedStyle(e).textShadow === 'none').map((e) => e.className);
+          const imgs = [...r.querySelectorAll('.clk img')], hands = [...r.querySelectorAll('.clk .hw:not(.sh) img')];
+          const back = hands.map((h) => { const a = h.getAnimations()[0], kf = a.effect.getKeyframes(), deg = (t) => +(/rotate\((-?[\d.]+)deg\)/.exec(t) || [0, NaN])[1]; return deg(kf[kf.length - 1].transform) - deg(kf[0].transform); });
+          return { shown, cap: r.querySelectorAll('.cap b')[1].textContent, capOp: op(r.querySelectorAll('.cap b')[1]), nm: r.querySelector('.nm').textContent, nmOp: op(r.querySelector('.nm')),
+            hi: r.querySelector('.hi').textContent, flat, imgs: imgs.length, loaded: imgs.filter((i) => i.complete && i.naturalWidth > 0).length, back };
+        });
+        res.m[`OVL-${lang}`] = Object.assign({ info }, y);
+        if (y.shown !== String(info.year)) bad(`OVL ${lang}: годы встали на «${y.shown}», а год здания ${info.year}`);
+        if (info.stops[0] !== '2026' || info.stops[info.stops.length - 1] !== String(info.year)) bad(`OVL ${lang}: годы катятся не от 2026 к ${info.year}`);
+        if (!y.cap || y.capOp < 0.9) bad(`OVL ${lang}: подпись года не видна`);
+        if (!y.nm || y.nmOp < 0.9) bad(`OVL ${lang}: название здания не видно`);
+        if (y.hi !== WELCOME[lang]) bad(`OVL ${lang}: нет «${WELCOME[lang]}» (${y.hi})`);
+        if (y.flat.length) bad(`OVL ${lang}: текст без мягкой тени: ${y.flat.join(', ')}`);
+        if (y.imgs < 5 || y.loaded !== y.imgs) bad(`OVL ${lang}: рисунки часов не загружены (${y.loaded} из ${y.imgs})`);
+        if (y.back.some((d) => !(d < 0))) bad(`OVL ${lang}: стрелки идут не назад`);
+      }
+      await page.screenshot({ path: path.join(out, `OVL-${lang}-${k + 1}.png`) });
+    }
+    await page.evaluate((t) => window.__chkaIntro.seek(t + 5), info.total);
+    const end = await page.evaluate(() => +getComputedStyle(document.getElementById('chkaIntro')).opacity);
+    if (end > 0.01) bad(`OVL ${lang}: к концу слой не прозрачен (${end})`);
+    if (lang === (opt.lang || 'ru') && opt.frames !== '0') {     // кадры ролика (--frames 0 — без них): 0,25 с до начала и 0,35 с страницы после
+      const dir = path.join(out, `OVL-${lang}`); fs.mkdirSync(dir, { recursive: true });
+      for (const f of fs.readdirSync(dir)) if (/^f\d+\.png$/.test(f)) fs.unlinkSync(path.join(dir, f));
+      const n = Math.ceil((info.total + 350) / 1000 * FPS) + Math.round(0.25 * FPS);
+      for (let i = 0; i < n; i++) { await page.evaluate((x) => window.__chkaIntro.seek(x), Math.max(0, (i - Math.round(0.25 * FPS)) * 1000 / FPS)); await page.screenshot({ path: path.join(dir, 'f' + String(i).padStart(4, '0') + '.png') }); }
+      res.m[`OVL-${lang}`].frames = n;
+    }
+    if (page.__errs.length) bad(`OVL ${lang}: ошибки JS: ${page.__errs.join(' | ')}`);
+    await page.close();
+  }
+  // настоящие часы: первый заход (полное), обновление внутри визита (слоя нет), визит кончился (снова есть), касание
+  const ctx2 = await browser.createBrowserContext();
+  const live = async (p, tap) => {
+    if (tap) { await sleep(500); await p.touchscreen.tap(VIEW.width / 2, VIEW.height / 2).catch(() => {}); }
+    let m = null;
+    for (let i = 0; i < 150; i++) { m = await p.evaluate(() => ({ has: !!window.__chkaIntro, st: window.__chkaIntro ? window.__chkaIntro.state() : null, t: window.__chkaIntro ? Object.assign({}, window.__chkaIntro.t) : null })); if (!m.has || m.st === 'gone') break; await sleep(100); }
+    if (m.t && m.t.go != null && (m.t.gone != null || m.t.start != null)) m.dur = (m.t.start != null && m.t.lv != null ? m.t.start + m.t.lv : m.t.gone) - m.t.go;     // видимый конец ухода
+    return m;
+  };
+  const p1 = await ctx2.newPage(); await p1.setViewport(Object.assign({ deviceScaleFactor: 2, isMobile: true, hasTouch: true }, VIEW));
+  await p1.goto(`${origin}/${page_}/?lang=ru`, { waitUntil: 'domcontentloaded' }); const a = await live(p1);
+  await p1.reload({ waitUntil: 'domcontentloaded' }); await sleep(1500); const b = await live(p1);
+  await p1.close();     // слой при уходе со страницы сам обновляет метку — старую метку ставим с другой страницы сайта (без слоя)
+  const p2 = await ctx2.newPage(); await p2.setViewport(Object.assign({ deviceScaleFactor: 2, isMobile: true, hasTouch: true }, VIEW));
+  await p2.goto(`${origin}/404.html`); await p2.evaluate(() => localStorage.setItem('chka-visit', String(Date.now() - 31 * 60000)));
+  await p2.goto(`${origin}/${page_}/?lang=ru`, { waitUntil: 'domcontentloaded' }); const e = await live(p2, true); await p2.close();
+  await ctx2.close();
+  res.m.overlayTiming = { first: a, reload: b, staleTap: e };
+  if (!a.has || a.dur == null) bad('OVL первый заход: слой не показан или не ушёл');
+  else if (a.dur < 4500 || a.dur > 5100) bad(`OVL первый заход идёт ${a.dur} мс, нужно 4,5–5,1 с`);
+  if (b.has) bad('OVL обновление внутри визита: слой снова показан');
+  if (!e.has || e.t.gone == null || e.t.skip == null) bad('OVL визит кончился + касание: слой не показан или не ушёл');
+  else if ((e.t.start != null ? e.t.start + e.t.lv : e.t.gone) - e.t.skip > 700) bad(`OVL касание: ушёл через ${(e.t.start != null ? e.t.start + e.t.lv : e.t.gone) - e.t.skip} мс`);
+  await ctx.close();
+}
+
+if (MODE !== 'assets') fs.writeFileSync(path.join(out, `intro-${MODE}.json`), JSON.stringify(res, null, 1));
+else console.log(JSON.stringify(res.m.assets));
 console.log(`INTRO ${MODE}: ${res.problems.length ? 'КРАСНЫЙ\n  - ' + res.problems.join('\n  - ') : 'зелёный'}`);
 await browser.close(); srv.close();
 process.exit(res.problems.length ? 1 : 0);

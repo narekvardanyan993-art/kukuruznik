@@ -16,7 +16,7 @@
   python3 tools/stanok.py replay  tests/<slug> [--frames a,b]           # пересобрать кадры из чистых файлов и журнала
   python3 tools/stanok.py original tests/<slug> <кадр> <фото> --year 1927 [--approx] --credit '{"hy":…,"ru":…,"en":…}' [--url …] [--crop u0,v0,u1,v1]
         [--fit x0,y0,x1,y1 | --pins "pu,pv:fu,fv; …"] [--dry-run] | <кадр> --remove   # «Оригинал»: архивное фото кадра → frames/<кадр>_orig.webp,
-        место на рисунке по контуру (tools/stanok_original.py), лист report/original_<кадр>.jpg; в меню e2 — пункт «Оригинал» (шторка рисунок ↔ фото)
+        место на рисунке по контуру (tools/stanok_original.py), лист report/original_<кадр>.jpg; в меню e2 — значок «Фото» (e2.0.90: ползунок фото ↔ рисунок прямо на сцене)
   python3 tools/stanok.py clip    <ролик.mp4> --out файл.mp4 [--seg с0,с1] [--crop x,y,w,h]   # удачный отрезок и зона героя из сырого ролика Veo
   python3 tools/stanok.py actor   tests/<slug> <кадр> <ролик.mp4> --window x,y,w,h --id <герой> [--slot day|sunset|night|rain|snow|tap]
         [--back возврат.mp4] [--seg с0,с1] [--out-end с] [--away с] [--hours ч0,ч1] [--image show_wx_….png] [--hit u0,v0,u1,v1]
@@ -57,8 +57,9 @@
         герой ночью в своём цвете (как ночной рисунок), шоу ночью не дороже ×5 дня и без «тени снесённого» (tools/stanok_g19.mjs);
         красные случаи ?break=fit-cover, perf-mean, actors-ratio, show-slow, show-ghost (всё — e2.0.25)
         + часть fail (e2.0.28): кадр не пришёл / viewer.js не загрузился → плашка «страница не загрузилась» (hy+ru, «попробовать снова», «на главную»); красный ?break=fail-silent
-  G20 (check, Chrome + WebKit, e2.0.29) — «Оригинал»: архивное фото кадра по центру и вписано (≥ 80 % рамки по ширине или высоте, e2.0.31), шторка на 60 % (справа фото, слева рисунок
-        не тронут), протяжка, табличка в экране с годом и автором/архивом, ссылка-источник (target=_blank, rel=noopener), закрытие биркой меню, пункт меню неактивен на кадре
+  G20 (check, Chrome + WebKit, e2.0.29; e2.0.90 — «Фото» на сцене) — фото закрывает сцену (cover, без искажения), точка центра над серединой рисунка (±3 px от расчёта),
+        линия на 60 % (слева фото, справа рисунок не тронут), линия тонкая, ручка ≥ 44 px, протяжка туда-сюда, взмах вбок не листает кадр, сцена на паузе,
+        табличка с годом и автором/архивом, ссылка-источник (target=_blank, rel=noopener), выход биркой меню / касанием / смахом вниз, значок погашен на кадре
         без фото; снимки телефона и ПК (tools/stanok_g20.mjs); красные случаи ?break=orig-shift, orig-small. У здания без фото — ПРОПУЩЕНО
   G16, G17, G19 WebKit (check, 24.11) — те же гейты второй раз в WebKit Playwright (движок Safari, телефон iPhone 15; tools/stanok_gwk.mjs):
         Нарек смотрит на iPhone, а Chrome-прогон его не видит (в WebKit ночная сборка шоу была ×8 дня — в Chrome ×3,5). WebKit не установлен —
@@ -2715,7 +2716,7 @@ def cmd_hotspots(pos, opt, chrome):
 
 
 def cmd_menus(pos, opt, chrome):
-    """stanok.py menus tests/<slug> [--video 0] [--gates 0] [--g7 0] [--g20 0] [--g12 0] [--g7frames all|0,1] [--fps 60] [--out report/menu-luch/final] —
+    """stanok.py menus tests/<slug> [--video 0] [--gates 0] [--photo 1] [--nav 1] [--g7 0] [--g20 0] [--g12 0] [--g7frames all|0,1] [--fps 60] [--out report/menu-luch/final] —
     меню e2 «Стекло» (e2.0.68, одно меню по умолчанию; tools/stanok_menu.mjs): снимки iPhone 390×844 и 375×667, ru и hy — закрыто / открыто /
     касание / прокрутка / ночь / «О здании» / интерьер — и проверки (все пункты, в экране, ≤ 48 % высоты, без border/outline, ячейка у каждого
     значка и выбранная светлее, разделители и заголовки групп, прокрутка до последней кнопки, кнопки ≥ 44×44, подписи не обрезаны, панель у правого
@@ -2767,6 +2768,36 @@ def cmd_menus(pos, opt, chrome):
             subprocess.run([ff, '-v', 'error', '-y', '-framerate', fps, '-i', str(out / 'edges' / 'f%04d.png'), '-vf', 'scale=780:-2:flags=lanczos',
                             '-c:v', 'libx264', '-preset', 'slow', '-crf', '18', '-pix_fmt', 'yuv420p', '-r', fps, '-movflags', '+faststart', str(out / 'edges-tap.mp4')], check=True)
             print('   ' + str(out / 'edges-tap.mp4'))
+    if opt.get('photo', '0') != '0':     # e2.0.90 «Фото»: ролик 390×844 (меню → значок → ручка туда-сюда → смах вниз) → OUT/photo-slider.mp4 + снимки ru/hy
+        fps = str(opt.get('fps', 60))
+        ff = shutil.which('ffmpeg', path=str(ROOT / '_bin') + os.pathsep + os.environ.get('PATH', ''))
+        r = run_node(base + ['--mode', 'photo', '--fps', fps, '--langs', str(opt.get('langs', 'ru,hy'))], 'MENU-photo')
+        print((r.stdout + r.stderr).strip()[-1500:])
+        code |= r.returncode
+        if (out / 'photo' / 'f0000.png').exists():
+            subprocess.run([ff, '-v', 'error', '-y', '-framerate', fps, '-i', str(out / 'photo' / 'f%04d.png'), '-vf', 'scale=780:-2:flags=lanczos',
+                            '-c:v', 'libx264', '-preset', 'slow', '-crf', '18', '-pix_fmt', 'yuv420p', '-r', fps, '-movflags', '+faststart', str(out / 'photo-slider.mp4')], check=True)
+            print('   ' + str(out / 'photo-slider.mp4'))
+    if opt.get('nav', '0') != '0':     # e2.0.91 навигация по кадрам, варианты ?nav=1|2|3: ролики 390×844 → OUT/1.mp4 2.mp4 3.mp4 + снимки ru/hy → OUT/compare.jpg
+        fps = str(opt.get('fps', 30))
+        ff = shutil.which('ffmpeg', path=str(ROOT / '_bin') + os.pathsep + os.environ.get('PATH', ''))
+        r = run_node(base + ['--mode', 'nav', '--fps', fps, '--langs', str(opt.get('langs', 'ru,hy'))], 'MENU-nav')
+        print((r.stdout + r.stderr).strip()[-1500:])
+        code |= r.returncode
+        for v in '123':
+            if (out / ('nav' + v) / 'f0000.png').exists():
+                subprocess.run([ff, '-v', 'error', '-y', '-framerate', fps, '-i', str(out / ('nav' + v) / 'f%04d.png'), '-c:v', 'libx264', '-preset', 'slow', '-crf', '18',
+                                '-pix_fmt', 'yuv420p', '-r', fps, '-movflags', '+faststart', str(out / (v + '.mp4'))], check=True)
+                print('   ' + str(out / (v + '.mp4')))
+                if (out / (v + '.mp4')).stat().st_size > 0:     # кадры (≈ 1 ГБ PNG на вариант, с old-* прошлых прогонов) уже в mp4 — инструмент убирает своё (lessons §0, disk-1)
+                    shutil.rmtree(out / ('nav' + v), ignore_errors=True)
+        shots = ['nav1-ru', 'nav2-ru', 'nav3-ru-hint', 'nav3-ru', 'nav1-hy', 'nav2-hy', 'nav3-hy-hint', 'nav3-hy']
+        if all((out / (s + '.png')).exists() for s in shots):     # лист сравнения: верхний ряд ru, нижний hy (1 · 2 · 3 подсказка · 3 полоска)
+            args = [ff, '-v', 'error', '-y']
+            for s in shots:
+                args += ['-i', str(out / (s + '.png'))]
+            subprocess.run(args + ['-filter_complex', '[0][1][2][3]hstack=4[a];[4][5][6][7]hstack=4[b];[a][b]vstack=2,scale=1640:-2', '-q:v', '3', str(out / 'compare.jpg')], check=True)
+            print('   ' + str(out / 'compare.jpg'))
     if opt.get('gates', '1') != '0':
         g7f = opt.get('g7frames', 'all')
         p7 = g7_run(site, page, chrome, out / 'g7', frames=None if g7f == 'all' else g7f) if opt.get('g7', '1') != '0' else []
@@ -2800,6 +2831,8 @@ def cmd_intro(pos, opt, chrome):
     page = build(bdir, site, quiet=True)
     vs = opt.get('v', '1')
     base = ['node', str(ROOT / 'tools' / 'stanok_intro.mjs'), '--site', str(site), '--page', page, '--out', str(out), '--chrome', chrome, '--v', vs]
+    if opt.get('lang'):     # e2.0.89: язык роликов (по умолчанию ru)
+        base += ['--lang', opt['lang']]
     ff = shutil.which('ffmpeg', path=str(ROOT / '_bin') + os.pathsep + os.environ.get('PATH', ''))
     enc = ['-c:v', 'libx264', '-preset', 'slow', '-crf', '18', '-pix_fmt', 'yuv420p', '-movflags', '+faststart']
     code = 0

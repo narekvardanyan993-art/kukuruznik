@@ -40,6 +40,15 @@
    "en": "Welcome to Saint Nikolai Cathedral"
   }
  },
+ "intro": {
+  "year": 1901,
+  "label": {
+   "hy": "օծվել է",
+   "ru": "освящён",
+   "en": "consecrated"
+  },
+  "note": "Проект 1894, в 1899–1900 достраивается (Ф1), освящён в 1901 (Т5, описания pastvu 422685), к 1906 готов (Ф2) — work/surb-nikolay/story.md, sources.md"
+ },
  "look": {
   "frameSize": [
    768,

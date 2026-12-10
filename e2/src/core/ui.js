@@ -35,6 +35,7 @@ E2.ICON = (function () {
     'card': '<rect x="3" y="5.5" width="18" height="13" rx="1.6"/><path d="M12 8.2v7.6"/><rect x="15" y="7.8" width="3.6" height="4" rx=".5"/><path d="M14.4 14.4h4.6M14.4 16.4h3.2M5.8 9.4l1.2-.6 1.2.6 1.2-.6 1.2.6M5.8 12.2h4.4M5.8 14.6h3.2"/>',   // «Открытка»: оборот — марка, адрес, строки
     'info': '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.4"/><circle class="dot" cx="12" cy="7.9" r="1.05"/>',
     'book': '<path d="M12 6.6C10 5.2 7.2 4.8 4 5.4v12.4c3.2-.6 6-.2 8 1.2 2-1.4 4.8-1.8 8-1.2V5.4c-3.2-.6-6-.2-8 1.2zM12 6.6V19"/>',
+    'swipe': '<path d="M9.2 20.4 5.6 15.6a1.5 1.5 0 0 1 2.3-1.9l1.6 1.8V7.2a1.55 1.55 0 0 1 3.1 0v5.2l4.4.9a2 2 0 0 1 1.6 2.2l-.6 4.9"/><path d="M3.5 5h6M3.5 5l2-2M3.5 5l2 2M20.5 5h-5.2"/>',   // e2.0.91 подсказка «смахните» (?nav=3): палец и стрелка влево
     'home': '<path d="M4.5 11.4 12 5l7.5 6.4M6.6 9.8V19h4.1v-4.8h2.6V19h4.1V9.8"/>'
   };
   return function (name, cls) {
@@ -59,7 +60,7 @@ E2.UI = {
       cardFront: { hy: 'Երես', ru: 'Лицо', en: 'Front' }, cardBackSide: { hy: 'Հետնակողմ', ru: 'Оборот', en: 'Back' },   // подписи при касании над превью открытки (e2.0.75); hy — вычитать
       history: { hy: 'Շենքի պատմությունը ›', ru: 'История здания ›', en: 'Building history ›' }, home: { hy: 'Գլխավոր էջ', ru: 'На главную', en: 'Home' },
       exit: { hy: 'Դուրս գալ', ru: 'Выйти', en: 'Exit' },
-      original: { hy: 'Բնօրինակը', ru: 'Оригинал', en: 'Original' }, beforeAfter: { hy: 'Առաջ և հետո', ru: 'До и после', en: 'Before / After' }, noPhoto: { hy: 'Լուսանկար չկա', ru: 'нет снимка', en: 'no photo' },   // e2.0.80: кнопка ползунка «фото | рисунок» со словом; hy «Առաջ և հետո» — выбор Нарека, «Լուսանկար չկա» — вычитать   // e2.0.29 (fx/original.js); hy — вычитать
+      photo: { hy: 'Տեսնել բնօրինակը', ru: 'Посмотреть оригинал', en: 'See the original' }, noPhoto: { hy: 'Լուսանկար չկա', ru: 'Фото нет', en: 'No photo' },   // e2.0.90: значок — фото ↔ рисунок ползунком на сцене (fx/original.js), слово — подписью при касании; кадр без снимка — «Фото нет»; e2.0.91 (Нарек 09.12 21:04): «Посмотреть оригинал»; hy — вычитать
       tilt: { hy: 'Թեքում', ru: 'Наклон', en: 'Tilt' }, tiltOff: { hy: 'Անջատված', ru: 'Выкл', en: 'Off' }, tiltOn: { hy: 'Միացված', ru: 'Вкл', en: 'On' },   // e2.0.23; hy — вычитать
       // «Небо и воздух» (e2.0.42) — слова живого e1.62/e1.65 (engine/config.json UI_I18N) без перемен
       skyAir: { hy: 'Երկինք և օդ', ru: 'Небо и воздух', en: 'Sky and air' }, together: { hy: 'կարելի է միասին', ru: 'можно вместе', en: 'combine' },
@@ -486,15 +487,15 @@ E2.UI = {
         });
       });
     });
-    // «Оригинал» (e2.0.29, fx/original.js): пункт меню — как «Ожить»: шторка меню уходит, потом по рисунку идёт линия и проявляется фото. Пункт есть, если хоть у одного
-    // кадра есть фото; на кадре без фото — неактивен
+    // «Фото» (e2.0.90, fx/original.js): значок рядом с «Ожить» — шторка меню уходит, по сцене от левого края идёт светлая линия, за ней — архивное фото. Значок есть, если хоть у одного
+    // кадра есть фото; на кадре без фото — погашен (aria-disabled: касание показывает подпись «Фото нет», режим не включается)
     var orig = E2.Orig && E2.Orig.any() ? E2.Orig : null, origWait = false;
     if (orig) $('pnOrig').hidden = false;
     each('[data-orig]', function (b) {
       b.addEventListener('click', function () {
-        if (!orig || origWait) return;
-        origWait = true; setPanel(false);
-        E2.Clock.after(260, function () { origWait = false; orig.open(); });
+        if (!orig || origWait || !orig.has(E2.Stage.frame())) return;
+        origWait = true;     // e2.0.90: как у «Ожить» — сначала над значком подпись «Фото» (0,4 с), потом меню мягко закрывается и выезжает линия
+        E2.Clock.after(400, function () { setPanel(false); E2.Clock.after(260, function () { origWait = false; orig.open(); }); });
       });
     });
     document.addEventListener('keydown', function (e) { if (e.key === 'ArrowRight') E2.Stage.go(E2.Stage.frame() + 1); if (e.key === 'ArrowLeft') E2.Stage.go(E2.Stage.frame() - 1); });
@@ -578,8 +579,9 @@ E2.UI = {
       insideNow(fr); skyNight(); showWxName(); segSync();
       if (show) each('[data-show]', function (b) { var d = !show.has(fr) && !show.run; if (b.disabled !== d) b.disabled = d; });
       if (orig) each('[data-orig]', function (b) {
-        var d = !orig.has(fr) || sh; if (b.disabled !== d) b.disabled = d;
-        var nw = !orig.has(fr) ? tx('noPhoto') : tx('beforeAfter'), w = b.querySelector('.mf-w'); if (w && w.textContent !== nw) w.textContent = nw;     // кадр без снимка: «нет снимка»
+        var d = !orig.has(fr) || sh, k = !orig.has(fr) ? 'noPhoto' : 'photo';     // кадр без снимка: погашена, подпись «Фото нет»
+        if ((b.getAttribute('aria-disabled') === 'true') !== d) b.setAttribute('aria-disabled', d ? 'true' : 'false');
+        if (b.getAttribute('data-tip') !== k || b.getAttribute('aria-label') !== tx(k)) { b.setAttribute('data-tip', k); b.setAttribute('aria-label', tx(k)); }
       });
       if (st === 'all' && !thumbsSet) fillThumbs();
       var cardHidden = !cardBtn, acts = $('pnActs');
@@ -609,20 +611,66 @@ E2.UI = {
       if (host) host.addEventListener('pointerdown', function (e) { var b = e.target.closest && e.target.closest('[data-tip]'); if (b && host.contains(b)) tipShow(b); });
     });
     // ---------- световые края вместо стрелок (e2.0.70): виден после касания, гаснет через 3 с без касаний (зона нажатия остаётся); нажатие у края — волна света и соседний кадр; свайп по рисунку листает кадры ----------
+    // ---------- навигация по кадрам: три варианта на выбор Нареку (e2.0.91, отзыв 09.12 21:04 «края сильно светятся, непонятно, куда нажимать») ----------
+    // ТОЛЬКО за ?nav=1|2|3 — без параметра страница как была (световые края e2.0.70). Внешний вид — page.html, html[data-nav]; docs/ANIMATION.md «Навигация по кадрам».
+    //   1 — края почти незаметные (свет ≤ 6 %, виден 1 с при входе и при касании) + маленький счётчик «2 / 5» у левого нижнего угла;
+    //   2 — тонкие стеклянные стрелки ‹ › у краёв на середине высоты (полупрозрачные, кнопки 44 px), света краёв нет — нажатие у края по-прежнему листает;
+    //   3 — полоска кадров внизу (как в сторис: отрезок на кадр, текущий светлый) + при первом заходе подсказка смахом пальца (один раз, память chka-navhint).
+    var NAV = /^[123]$/.test(E2.query('nav') || '') ? E2.query('nav') : '', navEl = null, navCnt = null, navDots = [], navHint = null, navFr = -1, hintAt = 0, hintDone = false, hintK = 0;
+    var NAVTX = { hint: { hy: 'Սահեցրեք՝ թերթելու համար', ru: 'Смахните, чтобы листать', en: 'Swipe to browse' } };
+    function navTx(k) { return NAVTX[k][lg()] || NAVTX[k].en; }
+    function navGo(d) { E2.Stage.go(E2.Stage.frame() + d, 640); edgesWake(); }
+    if (NAV) {
+      html.setAttribute('data-nav', NAV);
+      var n0 = cfg.frames.length;
+      navEl = document.createElement('div'); navEl.id = 'nav'; navEl.className = 'nav nav-' + NAV; document.body.appendChild(navEl);
+      if (NAV === '1') { navCnt = document.createElement('div'); navCnt.className = 'nav-cnt'; navCnt.setAttribute('aria-live', 'polite'); navEl.appendChild(navCnt); }
+      if (NAV === '2') [[-1, 'chev-l', 'prev'], [1, 'chev-r', 'next']].forEach(function (q) {
+        var b = document.createElement('button'); b.type = 'button'; b.className = 'nav-arr ' + (q[0] < 0 ? 'nav-l' : 'nav-r'); b.setAttribute('data-go', String(q[0]));
+        b.setAttribute('aria-label', tx(q[2])); b.innerHTML = '<span class="nav-g">' + E2.ICON(q[1]) + '</span>';
+        b.addEventListener('click', function () { navGo(q[0]); }); navEl.appendChild(b);
+      });
+      if (NAV === '3') {
+        var bar3 = document.createElement('div'); bar3.className = 'nav-dots'; bar3.style.setProperty('--n', n0); navEl.appendChild(bar3);
+        for (var j = 0; j < n0; j++) (function (j) {
+          var b = document.createElement('button'); b.type = 'button'; b.className = 'nav-dot'; b.setAttribute('aria-label', (j + 1) + ' / ' + n0); b.innerHTML = '<i></i>';
+          b.addEventListener('click', function () { E2.Stage.go(j, 640); }); bar3.appendChild(b); navDots.push(b);
+        })(j);
+        navHint = document.createElement('div'); navHint.className = 'nav-hint'; navHint.setAttribute('aria-hidden', 'true');
+        navHint.innerHTML = '<span class="nh-hand">' + E2.ICON('swipe') + '</span><span class="nh-t"></span>'; navEl.appendChild(navHint);
+        hintDone = lsGet('chka-navhint') === '1' && E2.query('navhint') !== '1';   // ?navhint=1 — показать снова (снимки и ролик)
+      }
+    }
+    function navSync(fr) {
+      if (!NAV) return;
+      if (fr !== navFr) {
+        navFr = fr;
+        if (navCnt) navCnt.textContent = (fr + 1) + ' / ' + cfg.frames.length;
+        navDots.forEach(function (b, i) { b.classList.toggle('on', i === fr); b.setAttribute('aria-current', i === fr ? 'true' : 'false'); });
+      }
+      if (navHint && !hintDone) {     // подсказка: после ухода плашки (≈ 2,6 с от первого кадра), 2,8 с — рука дважды ведёт влево; касание сцены гасит её сразу
+        if (!hintAt) hintAt = E2.Clock.now() + 2600;
+        if (E2.Clock.now() >= hintAt && !busy()) {
+          hintDone = true; lsSet('chka-navhint', '1');
+          navHint.querySelector('.nh-t').textContent = navTx('hint');
+          navHint.classList.remove('on'); void navHint.offsetWidth; navHint.classList.add('on');
+          var hk = ++hintK; E2.Clock.after(2800, function () { if (hk === hintK) navHint.classList.remove('on'); });
+        }
+      }
+    }
     var arrT = 0, edgeL = document.querySelector('.edge.edge-l'), edgeR = document.querySelector('.edge.edge-r'), edgeBusy = false;
     function edgesWake() {
       var k = ++arrT; body.classList.remove('edges-idle');
-      E2.Clock.after(3000, function () { if (k === arrT) body.classList.add('edges-idle'); });
+      E2.Clock.after(NAV === '1' ? 1000 : 3000, function () { if (k === arrT) body.classList.add('edges-idle'); });
     }
-    function edgesSync(fr) {   // у первого / последнего кадра с этой стороны света нет (и нажатия нет)
-      var n = E2.Frames.count();
-      body.classList.toggle('edge-l-off', fr <= 0); body.classList.toggle('edge-r-off', fr >= n - 1);
+    function edgesSync(fr) {   // e2.0.91 (Нарек 09.12 21:04): кадры по кругу — с последнего вперёд снова первый, с первого назад последний (E2.Stage.go берёт по модулю);
+      navSync(fr);              // свет и нажатие есть с обеих сторон на любом кадре (прежние edge-l-off / edge-r-off больше не ставятся)
     }
     function edgeTap(x, y) {   // касание у края: точка внутри светящейся зоны (она не покрывает кнопки меню) → волна от края и через ~220 мс соседний кадр
       if (edgeBusy) return false;
       var d = 0, el = null;
       [[edgeL, -1], [edgeR, 1]].forEach(function (q) {
-        var e = q[0]; if (!e || d || body.classList.contains(q[1] < 0 ? 'edge-l-off' : 'edge-r-off') || getComputedStyle(e).display === 'none') return;
+        var e = q[0]; if (!e || d || getComputedStyle(e).display === 'none') return;
         var r = e.getBoundingClientRect(); if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) { d = q[1]; el = e; }
       });
       if (!d) return false;
@@ -634,7 +682,7 @@ E2.UI = {
     var stageEl = $('stage'), sw = null;
     function swipeOff() { return panelOn() || body.classList.contains('orig-on') || body.classList.contains('card-open') || body.classList.contains('hs-reading') || !!(show0 && show0.run); }
     stageEl.addEventListener('pointerdown', function (e) {
-      edgesWake();
+      edgesWake(); if (navHint) { hintDone = true; hintK++; navHint.classList.remove('on'); }
       sw = e.isPrimary && !swipeOff() ? { x: e.clientX, y: e.clientY, t: e.timeStamp, id: e.pointerId } : null;
     }, { passive: true });
     stageEl.addEventListener('pointerup', function (e) {   // быстрый взмах вбок (≥ 50 px, ≤ 600 мс, ≥ 0,25 px/мс, вбок больше, чем вверх-вниз) — кадр; медленная протяжка — наклон, как было; короткое касание у края — «луч»
@@ -711,6 +759,11 @@ E2.UI = {
         if (!E2.Orig) return null;
         if (cmd === 'open') return E2.Orig.open(); if (cmd === 'close') return E2.Orig.close(); if (cmd === 'set') return E2.Orig.set(x);
         return E2.Orig.state();
+      },
+      nav: function (cmd) {   // e2.0.91 варианты ?nav=1|2|3: состояние; 'hint' — показать подсказку смахом ещё раз (ролик)
+        if (cmd === 'hint' && navHint) { hintDone = false; hintAt = E2.Clock.now(); return true; }
+        return { mode: NAV, frame: navFr, count: navCnt ? navCnt.textContent : '', dots: navDots.length, on: navDots.map(function (b) { return b.classList.contains('on') ? 1 : 0; }).join(''),
+          hint: !!navHint && navHint.classList.contains('on'), hintText: navHint ? navHint.textContent : '', arrows: navEl ? navEl.querySelectorAll('.nav-arr').length : 0 };
       },
       skyT: function (s) { var e = E2.fxGet('sky'); if (e) e.state.pin = (s === null || s === undefined) ? null : +s; return !!e; }   // время неба, с (null — снова по часам): паритет с e1.62
     };

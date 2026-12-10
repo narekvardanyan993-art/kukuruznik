@@ -75,6 +75,17 @@
       "type": "any",
       "optional": true
     },
+    "intro": {
+      "type": "object",
+      "optional": true,
+      "about": "приветствие e2.0.89 «время идёт назад к году здания» (page.html #intro): year — год, на котором встают годы (год постройки; у древней постройки — год изображённого момента или самого старого снимка), label — что это за год (hy/ru/en, честно по источникам: «освящён», «на старейшем снимке»), name — название в приветствии (по умолчанию text.title), note — откуда год (справка, движок не читает)",
+      "keys": {
+        "year": {"type": "number", "min": 1000, "max": 2025},
+        "label": {"type": "i18n"},
+        "name": {"type": "i18n", "optional": true},
+        "note": {"type": "string", "optional": true}
+      }
+    },
     "sale": {
       "type": "sale",
       "optional": true,

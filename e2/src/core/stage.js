@@ -2,9 +2,9 @@
 // Время — только из E2.Clock. Эффекты получают общее состояние S и сами считают свои числа (step → uniforms).
 E2.Stage = (function () {
   var cfg, fx, G, gl, canvas, stageEl, scene = null, sceneFx = null, post = null, quad = null, layout = null, lost = false;
-  var S = { t: 0, dt: 16.667, tiltX: 0, tiltY: 0, shiftX: 0, shiftY: 0, zoom: 0, mix: 0, fa: null, fb: null, tier: 'full', still: false, cfg: null };
+  var S = { t: 0, dt: 16.667, tiltX: 0, tiltY: 0, shiftX: 0, shiftY: 0, zoom: 0, mix: 0, fa: null, fb: null, tier: 'full', still: false, cfg: null, held: false, hold: 0 };
   var targetX = 0, targetY = 0, curX = 0, curY = 0, ret = null, pointer = false, dragId = null, dsx = 0, dsy = 0, dbx = 0, dby = 0;
-  var gx = 0, gy = 0, b0 = null, g0 = null, gyroOn = false;
+  var gx = 0, gy = 0, b0 = null, g0 = null, gyroOn = false, hold = false, holdK = 0;
   var frameIndex = 0, fade = null, zoomA = 1, zoomB = 1, lastT = null, natW = 768, natH = 1365;
   var cover = { w: 1, h: 1, x: 0, y: 0 }, base = { w: 1, h: 1, x: 0, y: 0 }, lastW = 0, lastH = 0, drawn = 0;
 
@@ -111,6 +111,8 @@ E2.Stage = (function () {
       curX += (targetX - curX) * k; curY += (targetY - curY) * k;
     }
     S.tiltX = E2.clamp(curX, -1, 1); S.tiltY = E2.clamp(curY, -1, 1);
+    holdK += ((hold ? 1 : 0) - holdK) * E2.lerpK(0.14, S.dt); if (Math.abs((hold ? 1 : 0) - holdK) < 0.002) holdK = hold ? 1 : 0;
+    S.held = hold; S.hold = holdK;      // e2.0.90: сцена «на паузе» под фото (fx/original.js) — наклон к нулю, «дыхание» гаснет (parallax), осадки и тучи стоят (weather, sky)
     resize(false);
     S.fa = E2.Frames.get(fade ? fade.from : frameIndex);
     S.fb = fade ? E2.Frames.get(fade.to) : null;
@@ -147,6 +149,7 @@ E2.Stage = (function () {
       pointer = true; dragId = e.pointerId; ret = null; dsx = e.clientX; dsy = e.clientY; dbx = curX; dby = curY;
     });
     stageEl.addEventListener('pointermove', function (e) {
+      if (hold) return;
       if (e.pointerType === 'mouse') { fromClient(e.clientX, e.clientY); return; }
       if (!pointer || e.pointerId !== dragId) return;
       var W = stageEl.clientWidth || 1;   // палец: протяжка на всю ширину экрана = полный наклон
@@ -161,7 +164,7 @@ E2.Stage = (function () {
       if (!gyroOn || e.beta === null || e.gamma === null || e.beta === undefined) return;
       if (b0 === null) { b0 = e.beta; g0 = e.gamma; }
       gx = E2.clamp((e.gamma - g0) / deg, -1, 1); gy = E2.clamp((e.beta - b0) / deg, -1, 1);
-      if (!pointer) { targetX = gx; targetY = gy; }
+      if (!pointer && !hold) { targetX = gx; targetY = gy; }
     });
     window.addEventListener('resize', function () { resize(true); });
     deg = cfg.effects.parallax.maxTiltDeg;
@@ -172,6 +175,13 @@ E2.Stage = (function () {
     gyroOn = !!on; b0 = null; g0 = null; gx = 0; gy = 0;
     if (!gyroOn && !pointer) { targetX = 0; targetY = 0; ret = { t0: null, fx: curX, fy: curY }; }
     return gyroOn;
+  }
+  // e2.0.90: пауза сцены на время сравнения с фото — наклон плавно к нулю (палец и датчик не наклоняют), снято — к датчику / центру
+  function setHold(on) {
+    on = !!on; if (on === hold) return hold;
+    hold = on; pointer = false; dragId = null;
+    targetX = on ? 0 : gx; targetY = on ? 0 : gy; ret = { t0: null, fx: curX, fy: curY };
+    return hold;
   }
   return {
     init: function (c, effects, el) {
@@ -200,6 +210,7 @@ E2.Stage = (function () {
       fade = { from: from, to: i, t0: null, ms: ms > 0 ? ms : 0 }; return true;
     },
     gyro: function (on) { return on === undefined ? gyroOn : gyro(on); },
+    hold: function (on) { return on === undefined ? hold : setHold(on); },
     tilt: function (x, y) { ret = null; targetX = curX = x; targetY = curY = y; },   // для проверок: наклон сразу, без сглаживания
     frame: function () { return frameIndex; },
     fading: function () { return !!fade; },

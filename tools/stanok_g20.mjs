@@ -1,15 +1,19 @@
 #!/usr/bin/env node
 // stanok_g20 — гейт G20 «Оригинал» страницы e2 (e2.0.29, fx/original.js): архивное фото кадра на своём месте, шторка рисунок ↔ фото.
 // Телефон 390×844 и ПК 1440×900, по виртуальным часам (?vt=1) и без «дыхания» (?still=1). На каждом кадре с фото (effects.original.photo):
-//   место  — e2.0.31: фото ПО ЦЕНТРУ рамки (±PLACE_PX), вписано целиком (не вылезает), занимает ≥ FILL_MIN (80 %) рамки по ширине ИЛИ высоте, без искажения
-//            пропорций, под табличкой не лежит; шторка после открытия на OPEN_CUT (60 %); красные случаи ?break=orig-shift (не по центру), ?break=orig-small (мелкое);
+//   место  — e2.0.90 (Нарек 09.12 20:25, сравнение прямо на сцене): фото ЗАКРЫВАЕТ всю сцену (нет пустого края, «cover»), без искажения пропорций,
+//            его точка центра (effects.original.photo.center) — над серединой рисунка на экране, а где так остался бы пустой край — минимальный сдвиг
+//            (место сверяется с расчётом гейта ±PLACE_PX); линия после открытия на OPEN_CUT (60 %);
+//            красные случаи ?break=orig-shift (не по центру), ?break=orig-small (мелкое);
 //   данные — у КАЖДОГО кадра есть фото и точка центра (кадр без «Оригинала» — красный);
-//   подпись — автор/архив мелко на самом фото: текст из настроек, целиком в экране, на стороне фото (правее шторки), не под табличкой;
+//   источник — e2.0.91 (Нарек 09.12 21:04): на сцене и в окне фото НЕТ ни ссылки на чужой сайт, ни строки автора/архива, ни адреса url (они — на странице истории здания);
 //   загрузка — e2.0.30: экран загрузки (?wl=1) виден сразу после открытия страницы и уходит сам после первого кадра (≤ WL_GONE_MS);
-//   шторка — после открытия линия у середины; справа от линии на месте фото экран ОТЛИЧАЕТСЯ от чистого рисунка (≥ SIDE_MIN), слева — совпадает (≤ LEFT_MAX);
-//            протяжка влево — линия идёт за пальцем (мышью); закрытие биркой меню — фото уходит, бирка снова «Меню»;
-//   табличка — целиком в экране, год и автор/архив из настроек, ссылка «источник» = url и открывается в новой вкладке (target=_blank, rel=noopener); стрелки кадров спрятаны; страница не шире экрана;
-//   меню — пункт «Оригинал» есть; на кадре без фото — неактивен.
+//   линия  — e2.0.90: слева от линии на месте фото экран ОТЛИЧАЕТСЯ от чистого рисунка (≥ SIDE_MIN), справа — совпадает с ним (≤ LEFT_MAX: сцена на паузе);
+//            линия тонкая (≤ 4 px) и на месте, ручка ≥ KNOB_MIN (44 px); протяжка за ручку влево и обратно вправо — линия за пальцем туда-сюда;
+//            взмах вбок вне ручки — тоже линия, кадр не меняется; сцена на паузе (E2.Stage.hold) и снята после выхода;
+//            выход: бирка меню (бирка снова «Меню»), короткое касание вне ручки, смах вниз;
+//   табличка — целиком в экране, год из настроек; стрелки кадров спрятаны; страница не шире экрана;
+//   меню — значок «Фото» есть; на кадре без фото — погашен (aria-disabled) и режим не включает.
 // Снимки (для отчёта и глаз Нарека): OUT/g20_<W>x<H>_<кадр>.png — сцена (пиксели WebGL) + интерфейс; OUT/g20_<W>x<H>_menu.png — меню с пунктом.
 //   node tools/stanok_g20.mjs --site DIR --page PAGE --out DIR [--query break=…] [--engine webkit] --chrome PATH
 // Итог: OUT/g20.json. Код 0 — проблем нет, 1 — есть.
@@ -22,7 +26,7 @@ import { PNG } from 'pngjs';
 const argv = process.argv.slice(2), opt = {};
 for (let i = 0; i < argv.length; i++) if (argv[i].startsWith('--')) { opt[argv[i].slice(2)] = argv[i + 1]; i++; }
 const site = path.resolve(opt.site), page_ = opt.page.replace(/^\/+|\/+$/g, ''), out = path.resolve(opt.out);
-const PLACE_PX = 3, SIDE_MIN = 18, LEFT_MAX = 4, FILL_MIN = 0.8, OPEN_CUT = 0.6, WL_GONE_MS = 9000;
+const PLACE_PX = 3, SIDE_MIN = 18, LEFT_MAX = 4, OPEN_CUT = 0.6, WL_GONE_MS = 9000, KNOB_MIN = 44;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json', '.webp': 'image/webp', '.png': 'image/png', '.jpg': 'image/jpeg', '.mp4': 'video/mp4', '.webm': 'video/webm', '.woff2': 'font/woff2' };
 const srv = http.createServer((q, r) => {
@@ -43,7 +47,7 @@ await new Promise((res) => srv.listen(0, '127.0.0.1', res));
 const origin = 'http://127.0.0.1:' + srv.address().port;
 const browser = await launchBrowser(opt, 'G20' + (engineOf(opt) === 'webkit' ? ' WebKit' : ''));
 fs.mkdirSync(out, { recursive: true });
-const result = { engine: engineOf(opt), page: page_, query: opt.query || '', limits: { PLACE_PX, SIDE_MIN, LEFT_MAX, FILL_MIN, OPEN_CUT, WL_GONE_MS }, m: {}, problems: [] };
+const result = { engine: engineOf(opt), page: page_, query: opt.query || '', limits: { PLACE_PX, SIDE_MIN, LEFT_MAX, OPEN_CUT, WL_GONE_MS, KNOB_MIN }, m: {}, problems: [] };
 const bad = (t) => result.problems.push(t);
 
 async function open(W, H, extra) {
@@ -109,17 +113,21 @@ for (const [W, H] of [[390, 844], [1440, 900]]) {
   // меню: пункт «Оригинал» есть; на кадре без фото — неактивен
   const noPhoto = frames.find((f) => !f.photo);
   await page.evaluate(() => window.__e2.panel(true, true)); await adv(page, 800);
-  const menu = await page.evaluate(() => { const b = document.querySelector('[data-orig]'); const s = document.getElementById('pnOrig'); return { has: !!b && !s.hidden, text: b ? b.textContent.trim() : '', disabled: b ? b.disabled : null }; });
-  if (!menu.has) bad(`${tag}: в меню нет пункта «Оригинал»`);
+  const menu = await page.evaluate(() => { const b = document.querySelector('[data-orig]'); const s = document.getElementById('pnOrig'); return { has: !!b && !s.hidden, tip: b ? b.getAttribute('aria-label') || '' : '', disabled: b ? b.getAttribute('aria-disabled') === 'true' : null }; });
+  if (!menu.has) bad(`${tag}: в меню нет значка «Фото»`);
   await page.evaluate(() => { const b = document.querySelector('[data-orig]'); if (b) b.scrollIntoView({ block: 'center' }); });
   await shot(page, path.join(out, `g20_${W}x${H}_menu.png`));
   await page.evaluate(() => window.__e2.panel(false, true)); await adv(page, 400);
   for (const f of frames.filter((q) => !q.photo || !q.photo.center)) bad(`${tag}: кадр ${f.name} без «Оригинала» (${f.photo ? 'нет точки центра' : 'нет фото'})`);
   if (noPhoto) {
     await page.evaluate((i) => window.__e2.go(i), noPhoto.i); await adv(page, 2500);
-    const d = await page.evaluate(() => document.querySelector('[data-orig]').disabled);
-    if (!d) bad(`${tag}: на кадре ${noPhoto.name} фото нет, а пункт «Оригинал» активен`);
-    if (await page.evaluate(() => window.__e2.orig('open'))) bad(`${tag}: на кадре ${noPhoto.name} без фото «Оригинал» открылся`);
+    await page.evaluate(() => window.__e2.panel(true, true)); await adv(page, 800);
+    const d = await page.evaluate(() => document.querySelector('[data-orig]').getAttribute('aria-disabled') === 'true');
+    if (!d) bad(`${tag}: на кадре ${noPhoto.name} фото нет, а значок «Фото» не погашен`);
+    await page.evaluate(() => document.querySelector('[data-orig]').click()); await adv(page, 800);
+    if (await page.evaluate(() => window.__e2.orig().on)) bad(`${tag}: на кадре ${noPhoto.name} без фото значок «Фото» включил режим`);
+    await page.evaluate(() => window.__e2.panel(false, true)); await adv(page, 400);
+    if (await page.evaluate(() => window.__e2.orig('open'))) bad(`${tag}: на кадре ${noPhoto.name} без фото «Фото» открылось`);
   }
   result.m[tag] = {};
   for (const f of withPhoto) {
@@ -128,61 +136,88 @@ for (const [W, H] of [[390, 844], [1440, 900]]) {
     if ((await page.evaluate(() => window.__e2.state().frame)) !== f.i) { bad(`${tag} ${f.name}: кадр не открылся`); continue; }
     await adv(page, 300);
     const clean = await shot(page, null);
-    if (!(await page.evaluate(() => window.__e2.orig('open')))) { bad(`${tag} ${f.name}: «Оригинал» не открылся`); continue; }
+    if (!(await page.evaluate(() => window.__e2.orig('open')))) { bad(`${tag} ${f.name}: «Фото» не открылось`); continue; }
     let st = null;
     for (let k = 0; k < 80; k++) { await adv(page, 100); st = await page.evaluate(() => window.__e2.orig()); if (st.ready && k >= 18) break; await sleep(50); }
     await sleep(1600);                                   // проявление фото — CSS-переход по настоящим часам
     await adv(page, 100); st = await page.evaluate(() => window.__e2.orig());
     if (!st.ready) { bad(`${tag} ${f.name}: фото не загрузилось`); continue; }
-    // место (e2.0.31, уточнение Нарека 26.11): фото ПО ЦЕНТРУ экрана и вписано целиком — по ширине или высоте не меньше FILL_MIN рамки; шторка на 60 %
+    if (!st.on || !st.img) { bad(`${tag} ${f.name}: режим «Фото» закрылся сам после открытия (${JSON.stringify({ on: st.on, frame: st.frame, cut: st.cut })})`); continue; }
+    // место (e2.0.90): фото закрывает сцену («cover», без искажения), точка центра — над серединой рисунка; пустой край не допускается — тогда минимальный сдвиг
     const sr0 = await page.evaluate(() => document.getElementById('stage').getBoundingClientRect().toJSON());
-    const iw = st.img.right - st.img.left, ih = st.img.bottom - st.img.top, midX = sr0.left + sr0.width / 2;
-    const dx = Math.abs((st.img.left + st.img.right) / 2 - midX), fillW = iw / sr0.width, fillH = ih / sr0.height, fill = Math.max(fillW, fillH);
-    m.centerPx = +dx.toFixed(2); m.cut = st.cut; m.fillW = +fillW.toFixed(3); m.fillH = +fillH.toFixed(3);
-    if (dx > PLACE_PX) bad(`${tag} ${f.name}: фото не по центру экрана — ${dx.toFixed(1)} px от середины (порог ${PLACE_PX})`);
-    if (st.img.left < sr0.left - 1 || st.img.right > sr0.right + 1 || st.img.top < sr0.top - 1 || st.img.bottom > sr0.bottom + 1) bad(`${tag} ${f.name}: фото не вписано в экран (вылезает за рамку)`);
-    if (fill < FILL_MIN) bad(`${tag} ${f.name}: фото мелкое — ${(fillW * 100).toFixed(0)} % рамки по ширине, ${(fillH * 100).toFixed(0)} % по высоте (нужно ≥ ${FILL_MIN * 100} % хотя бы по одной)`);
-    if (st.img.top < st.plate.bottom - 2) bad(`${tag} ${f.name}: фото залезло под табличку`);
+    const iw = st.img.right - st.img.left, ih = st.img.bottom - st.img.top, ps = f.photo.size || [iw, ih];
+    const kk = Math.max(sr0.width / ps[0], sr0.height / ps[1]), ew = ps[0] * kk, eh = ps[1] * kk, c = f.photo.center || [0.5, 0.5];
+    const clampv = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
+    const ex0 = clampv(st.drawMid[0] - sr0.left - c[0] * ew, Math.min(0, sr0.width - ew), Math.max(0, sr0.width - ew));
+    const ey0 = clampv(st.drawMid[1] - sr0.top - c[1] * eh, Math.min(0, sr0.height - eh), Math.max(0, sr0.height - eh));
+    const dx = Math.max(Math.abs(st.img.left - sr0.left - ex0), Math.abs(st.img.top - sr0.top - ey0));
+    const dc = Math.hypot(st.centerPx[0] - st.drawMid[0], st.centerPx[1] - st.drawMid[1]), fillW = iw / sr0.width, fillH = ih / sr0.height;
+    m.placePx = +dx.toFixed(2); m.centerToMidPx = +dc.toFixed(1); m.cut = st.cut; m.fillW = +fillW.toFixed(3); m.fillH = +fillH.toFixed(3); m.held = st.held;
+    if (fillW < 0.999 || fillH < 0.999) bad(`${tag} ${f.name}: фото мелкое — не закрывает сцену (${(fillW * 100).toFixed(0)} % по ширине, ${(fillH * 100).toFixed(0)} % по высоте, нужно 100 %)`);
+    else if (dx > PLACE_PX) bad(`${tag} ${f.name}: фото не по центру рисунка — ${dx.toFixed(1)} px от расчётного места (точка центра над серединой рисунка, порог ${PLACE_PX})`);
+    if (st.img.left > sr0.left + 1 || st.img.right < sr0.right - 1 || st.img.top > sr0.top + 1 || st.img.bottom < sr0.bottom - 1) bad(`${tag} ${f.name}: у фото пустой край (не закрывает сцену)`);
     if (Math.abs(st.cut - OPEN_CUT) > 0.03) bad(`${tag} ${f.name}: после открытия линия не на ${OPEN_CUT * 100} % (cut ${st.cut})`);
     if (f.photo.size && Math.abs(iw / ih - f.photo.size[0] / f.photo.size[1]) > 0.01 * (f.photo.size[0] / f.photo.size[1])) bad(`${tag} ${f.name}: фото растянуто (пропорции не как у файла)`);
+    if (!st.held) bad(`${tag} ${f.name}: сцена не на паузе под фото (E2.Stage.hold)`);
+    if (!st.knob || st.knob.width < KNOB_MIN - 0.5 || st.knob.height < KNOB_MIN - 0.5) bad(`${tag} ${f.name}: ручка меньше ${KNOB_MIN} px (${st.knob ? st.knob.width.toFixed(0) : '—'})`);
+    if (!st.line || st.line.width > 4 || Math.abs((st.line.left + st.line.right) / 2 - (sr0.left + st.cut * sr0.width)) > 2) bad(`${tag} ${f.name}: линия не тонкая или не на месте (${JSON.stringify(st.line)})`);
     const scr = await shot(page, path.join(out, `g20_${W}x${H}_${f.name}.png`));
     const sr = await page.evaluate(() => document.getElementById('stage').getBoundingClientRect().toJSON());
     const cx = sr.left + st.cut * sr.width;
     const top = Math.max(st.img.top, st.plate.bottom + 4), bot = Math.min(st.img.bottom, H - 90);
-    const right = regionDiff(scr, clean, Math.max(cx + 30, st.img.left + 4), top, Math.min(st.img.right - 4, sr.right - 4), bot);
-    const left = regionDiff(scr, clean, sr.left + 4, top, cx - 60, bot);
-    m.diffPhotoSide = +right.toFixed(2); m.diffDrawingSide = +left.toFixed(2);
-    if (right < SIDE_MIN) bad(`${tag} ${f.name}: справа от линии фото не видно (разница с рисунком ${right.toFixed(1)} < ${SIDE_MIN})`);
-    if (cx - 60 > sr.left + 30 && left > LEFT_MAX) bad(`${tag} ${f.name}: слева от линии рисунок испорчен (разница ${left.toFixed(1)} > ${LEFT_MAX})`);
+    const left = regionDiff(scr, clean, sr.left + 4, top, cx - 30, bot);                 // фото
+    const right = regionDiff(scr, clean, cx + 60, top, sr.right - 4, bot);               // рисунок (ручка и бирки — у линии, не в счёт)
+    m.diffPhotoSide = +left.toFixed(2); m.diffDrawingSide = +right.toFixed(2);
+    if (left < SIDE_MIN) bad(`${tag} ${f.name}: слева от линии фото не видно (разница с рисунком ${left.toFixed(1)} < ${SIDE_MIN})`);
+    if (cx + 60 < sr.right - 30 && right > LEFT_MAX) bad(`${tag} ${f.name}: справа от линии рисунок испорчен (разница ${right.toFixed(1)} > ${LEFT_MAX})`);
     // табличка
     if (st.plate.left < 0 || st.plate.right > W || st.plate.top < 0 || st.plate.bottom > H) bad(`${tag} ${f.name}: табличка вылезла из экрана`);
     if (!st.text.includes(f.photo.year)) bad(`${tag} ${f.name}: на табличке нет года («${st.text}»)`);
-    const cb = st.creditBox;
-    m.credit = st.credit;
-    if (!st.credit.includes(f.photo.credit.ru)) bad(`${tag} ${f.name}: на фото нет подписи автора/архива («${st.credit}»)`);
-    else if (!cb || cb.width < 4 || cb.left < 0 || cb.right > W || cb.top < 0 || cb.bottom > H) bad(`${tag} ${f.name}: подпись автора вне экрана`);
-    else if (cb.left < cx) bad(`${tag} ${f.name}: подпись автора не на стороне фото (левее шторки)`);
-    else if (cb.top < st.plate.bottom) bad(`${tag} ${f.name}: подпись автора залезла под табличку`);
-    const ui = await page.evaluate(() => ({ href: (document.querySelector('#orig .og-plate a:not([hidden])') || {}).href || '', target: (document.querySelector('#orig .og-plate a:not([hidden])') || {}).target || '', rel: (document.querySelector('#orig .og-plate a:not([hidden])') || {}).rel || '', arrows: [...document.querySelectorAll('.edge')].some((e) => getComputedStyle(e).display !== 'none') ? 1 : 0,
-      word: document.querySelector('#menuBtn .pb-txt').textContent, sw: document.scrollingElement.scrollWidth, iw: window.innerWidth }));
-    if (f.photo.url && ui.href !== f.photo.url) bad(`${tag} ${f.name}: ссылка «источник» ведёт не туда (${ui.href})`);
-    if (f.photo.url && ui.target !== '_blank') bad(`${tag} ${f.name}: ссылка «источник» не открывается в новой вкладке (target=«${ui.target}»)`);
-    if (f.photo.url && !/noopener/.test(ui.rel)) bad(`${tag} ${f.name}: у ссылки «источник» нет rel=noopener (rel=«${ui.rel}»)`);
-    if (+ui.arrows > 0.05) bad(`${tag} ${f.name}: световые края кадров видны поверх оригинала`);
+    // источник (e2.0.91): ни ссылки, ни автора/архива, ни адреса снимка — ни в окне фото, ни на плашке кадра
+    const ui = await page.evaluate((cr, url) => { const vis = [...document.querySelectorAll('#orig, #plate, #plateTag')].map((e) => e.textContent).join(' '), host = url ? new URL(url).host : '';
+      return { links: document.querySelectorAll('#orig a').length, credit: !!cr && [cr.ru, cr.hy, cr.en].some((c) => c && vis.includes(c)), url: !!host && (vis.includes(host) || !!document.querySelector('a[href*="' + host + '"]')),
+        srcWord: /источник ↗|աղբյուրը ↗|source ↗/.test(vis), arrows: [...document.querySelectorAll('.edge')].some((e) => getComputedStyle(e).display !== 'none') ? 1 : 0,
+        word: document.querySelector('#menuBtn .pb-txt').textContent, sw: document.scrollingElement.scrollWidth, iw: window.innerWidth }; }, f.photo.credit || null, f.photo.url || '');
+    m.source = { links: ui.links, credit: ui.credit, url: ui.url, srcWord: ui.srcWord };
+    if (ui.links) bad(`${tag} ${f.name}: в окне фото есть ссылка (${ui.links}) — источник только на странице истории`);
+    if (ui.credit) bad(`${tag} ${f.name}: на сцене видна строка автора/архива фото — источник только на странице истории`);
+    if (ui.url || ui.srcWord) bad(`${tag} ${f.name}: на сцене виден адрес/«источник» чужого сайта — только на странице истории`);
+    if (+ui.arrows > 0.05) bad(`${tag} ${f.name}: световые края кадров видны поверх фото`);
     if (ui.word !== 'Закрыть') bad(`${tag} ${f.name}: бирка меню «${ui.word}», а должна быть «Закрыть»`);
     if (ui.sw > ui.iw) bad(`${tag} ${f.name}: страница шире экрана (${ui.sw} > ${ui.iw})`);
-    // протяжка влево — линия за пальцем
-    const mouse = (page.raw || page).mouse, y = sr.top + sr.height * 0.4;
-    await mouse.move(cx, y); await mouse.down(); await mouse.move(sr.left + sr.width * 0.15, y, { steps: 6 }); await mouse.up();
-    await adv(page, 800);
+    // протяжка за ручку влево и обратно вправо — линия за пальцем туда-сюда
+    const mouse = (page.raw || page).mouse, ky = (st.knob.top + st.knob.bottom) / 2, kx = (st.knob.left + st.knob.right) / 2;
+    await mouse.move(kx, ky); await mouse.down(); await mouse.move(sr.left + sr.width * 0.15, ky, { steps: 6 }); await adv(page, 600);
     const c2 = (await page.evaluate(() => window.__e2.orig())).cut; m.cutAfterDrag = c2;
-    if (c2 > 0.25) bad(`${tag} ${f.name}: протяжка влево не сдвинула линию (cut ${c2})`);
-    // закрыть биркой меню
+    await mouse.move(sr.left + sr.width * 0.85, ky, { steps: 8 }); await mouse.up(); await adv(page, 800);
+    const c3 = (await page.evaluate(() => window.__e2.orig())).cut; m.cutAfterDragBack = c3;
+    if (c2 > 0.25) bad(`${tag} ${f.name}: протяжка ручки влево не сдвинула линию (cut ${c2})`);
+    if (c3 < 0.75) bad(`${tag} ${f.name}: протяжка ручки обратно вправо не сдвинула линию (cut ${c3})`);
+    // взмах вбок вне ручки (как свайп кадров) — двигает линию, кадр прежний, фото не закрывается
+    const y2 = sr.top + sr.height * 0.3;
+    await mouse.move(sr.left + sr.width * 0.5, y2); await mouse.down(); await mouse.move(sr.left + sr.width * 0.3, y2, { steps: 3 }); await mouse.up(); await adv(page, 800);
+    const sw = await page.evaluate(() => ({ cut: window.__e2.orig().cut, on: window.__e2.orig().on, frame: window.__e2.state().frame }));
+    m.swipe = sw;
+    if (sw.frame !== f.i || !sw.on) bad(`${tag} ${f.name}: взмах вбок в режиме «Фото» сменил кадр или закрыл фото (${JSON.stringify(sw)})`);
+    else if (sw.cut > 0.6) bad(`${tag} ${f.name}: взмах вбок вне ручки не сдвинул линию (cut ${sw.cut})`);
+    // выход 1: бирка меню
     await page.evaluate(() => document.getElementById('menuBtn').click());
     await adv(page, 1500);
-    const cl = await page.evaluate(() => ({ on: window.__e2.orig().on, body: document.body.classList.contains('orig-on'), word: document.querySelector('#menuBtn .pb-txt').textContent }));
-    if (cl.on || cl.body) bad(`${tag} ${f.name}: бирка меню не закрыла оригинал`);
+    const cl = await page.evaluate(() => ({ on: window.__e2.orig().on, body: document.body.classList.contains('orig-on'), held: E2.Stage.hold(), word: document.querySelector('#menuBtn .pb-txt').textContent }));
+    if (cl.on || cl.body) bad(`${tag} ${f.name}: бирка меню не закрыла фото`);
     else if (cl.word !== 'Меню') bad(`${tag} ${f.name}: после закрытия бирка «${cl.word}», а не «Меню»`);
+    if (cl.held) bad(`${tag} ${f.name}: после выхода сцена осталась на паузе`);
+    if (f !== withPhoto[0]) continue;
+    // выход 2: короткое касание вне ручки; выход 3: смах вниз (на первом кадре с фото)
+    const reopen = async () => { await page.evaluate(() => window.__e2.orig('open')); for (let k = 0; k < 30; k++) { await adv(page, 100); if ((await page.evaluate(() => window.__e2.orig())).ready && k > 14) break; await sleep(40); } };
+    await reopen();
+    await mouse.click(sr.left + sr.width * 0.15, sr.top + sr.height * 0.45); await adv(page, 1500);
+    if (await page.evaluate(() => window.__e2.orig().on)) bad(`${tag} ${f.name}: касание вне ручки не закрыло фото`);
+    await reopen();
+    await mouse.move(sr.left + sr.width * 0.3, sr.top + sr.height * 0.35); await mouse.down();
+    await mouse.move(sr.left + sr.width * 0.31, sr.top + sr.height * 0.35 + 160, { steps: 5 }); await mouse.up(); await adv(page, 1500);
+    if (await page.evaluate(() => window.__e2.orig().on)) bad(`${tag} ${f.name}: смах вниз не закрыл фото`);
+    if (await page.evaluate(() => E2.Stage.hold())) bad(`${tag} ${f.name}: после смаха вниз сцена осталась на паузе`);
   }
   await page.close();
 }
