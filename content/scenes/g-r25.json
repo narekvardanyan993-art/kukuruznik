@@ -1,0 +1,127 @@
+{
+ "name": "g-r25",
+ "v2": "A",
+ "fps": 60,
+ "meta": {
+  "release": "r25",
+  "format": "01",
+  "hook_type": "проходишь мимо?",
+  "hook_text": "Անցնո՞ւմ ես Շահումյանի հրապարակով",
+  "v2_format": "A «одна точка, сто лет» с голосом Roger (docs/VIDEO-V2.md §3, §6; решение Нарека 08.12)",
+  "rule16": "живых людей и нынешних виновников нет: снёс собор только советская власть 1920–30-х, люди на архивных снимках 1919–1935 — история, имён нет",
+  "facts": "tests/surb-nikolay/history.html (гл. 5: разобран при советской власти, 1925 ещё цел, 1931 памятник на его месте); work/surb-nikolay/story.md (Т5: закрыт 1929, разобран 1930–31); work/surb-nikolay/stories.md (1925 — митинг закладки памятника у собора, Ф4 PastVu 426734); годы снимков — work/archive-pool/surb-nikolay.md, work/today-places/README.md",
+  "voice_text": "content/vo/g-r25.txt (hy вычитан веб-Gemini: report/r25/hy-gemini.txt, v2 — report/google-pool/async/j126-gemini.txt; «նրա տեղում» оставлено — первая вычитка его не трогала, вторая предложила «տեղում» — двусмысленно; подпись плана 1919 «1930-ականներին քանդեցին» — чтобы над фото 1919 не читалось «снесли в 1919», вычитка j131)"
+ },
+ "vo": {
+  "file": "content/vo/g-r25.mp3",
+  "at": 0.05
+ },
+ "audio": {
+  "music": "content/music/stone-memory.mp3",
+  "music_from": 0,
+  "music_db": -8,
+  "tick": "content/sfx/key_1.mp3",
+  "tick_db": -10,
+  "tock": "content/sfx/tick_2.mp3",
+  "tock_db": -26,
+  "thud": "content/sfx/stamp_1.mp3",
+  "thud_db": -4,
+  "final": "content/sfx/pop_soft-ui.mp3",
+  "final_db": -20,
+  "final_at": 1.9,
+  "_about": "музыка stone-memory (каталог; доли beats.py: 139,9 BPM, 0,4288 с, первая 0,42) — не как у r22/r23/r24; склейка = смена года = доля = щелчок (key_1 — короткий механический щелчок: мягкий tick_1 тонул в согласных голоса, sync красный); голос одним куском с 0,05 с, планы поставлены по словам content/vo/g-r25-words.json"
+ },
+ "shots": [
+  {
+   "year": 2018,
+   "beats": 4,
+   "src": "work/today-places/shaumyan-square/03_shahumyan_statue_sunset_2018.jpg",
+   "focus": [0.54, 0.5],
+   "cap": "Անցնո՞ւմ ես\nՇահումյանի հրապարակով",
+   "cap_at": 0,
+   "zoom": [1.0, 1.05]
+  },
+  {
+   "year": 2013,
+   "beats": 1,
+   "src": "work/archive-pool/surb-nikolay/nikolay_20_today_shahumyan_square.jpg",
+   "zoom": [1.0, 1.02]
+  },
+  {
+   "year": 1935,
+   "beats": 1,
+   "src": "work/archive-pool/surb-nikolay/nikolay_13_bank_monument_place_1935.jpg",
+   "crop": [0, 0, 1, 0.965],
+   "zoom": [1.0, 1.02]
+  },
+  {
+   "year": 1931,
+   "beats": 12,
+   "src": "work/archive-pool/surb-nikolay/nikolay_14_shahumyan_square_bus_1931.jpg",
+   "crop": [0, 0, 1, 0.97],
+   "focus": [0.3, 0.5],
+   "cap": "տաճարն արդեն չկա",
+   "cap_at": 1.6,
+   "zoom": [1.0, 1.06]
+  },
+  {
+   "year": 1925,
+   "beats": 13,
+   "src": "work/archive-pool/surb-nikolay/nikolay_04_rally_1925.jpg",
+   "crop": [0, 0, 1, 0.96],
+   "cap": "հազարավոր մարդիկ՝\nտաճարի դիմաց",
+   "cap_at": 1.4,
+   "zoom": [1.0, 1.08]
+  },
+  {
+   "year": 1919,
+   "beats": 9,
+   "src": "work/archive-pool/surb-nikolay/nikolay_05_soldiers_convoy_1919.jpg",
+   "crop": [0.02, 0.02, 0.98, 0.95],
+   "focus": [0.5, 0.3],
+   "cap": "1930-ականներին քանդեցին",
+   "cap_at": 2.85,
+   "zoom": [1.0, 1.05]
+  },
+  {
+   "year": 1906,
+   "beats": 6,
+   "src": "work/archive-pool/surb-nikolay/nikolay_01_building_tarverdyan.jpg",
+   "crop": [0, 0.075, 1, 0.97],
+   "cap": "Սուրբ Նիկոլայ տաճար",
+   "cap_at": 0.3,
+   "zoom": [1.0, 1.04]
+  },
+  {
+   "year": 2026,
+   "beats": 11,
+   "full": true,
+   "src": "tests/surb-nikolay/frames/nikolay_d.webp",
+   "then": "tests/surb-nikolay/frames/nikolay_d_night.webp",
+   "then_at": 2.3,
+   "reveal_at": 0.0,
+   "reveal": 0.5,
+   "shift": 260,
+   "zoom": [1.0, 1.04],
+   "cap": "Չկա, բայց կա",
+   "cap_at": 0.15,
+   "sub": "chka.am",
+   "sub_at": 1.9
+  }
+ ],
+ "caption": "Անցնում ենք Շահումյանի հրապարակով, իսկ այստեղ 1931-ից առաջ կանգնած էր հինգգմբեթանի Սուրբ Նիկոլայ տաճարը։ Ժամանակը հետ ենք պտտում՝ այսօրվանից մինչև 1906։\nՉկա, բայց կա՝ chka.am\n\nԼուսանկարները՝ IM3847 / Wikimedia Commons, CC BY-SA 4.0 (2018); Beko / Wikimedia Commons, CC BY-SA 4.0 (2013); PastVu — 1935 (423517), 1931 (1358521), 1925 (426734, Երևանի պատմության թանգարան), 1919 (1380370, Library of Congress), մոտ 1906 (1370700, լուս.՝ Գ. Թարվերդյան) — հանրային սեփականություն։ Նկարը՝ chka.am\n#Երևան #հինԵրևան #Շահումյանիհրապարակ #chkaam",
+ "beat": {
+  "first": 0.42,
+  "period": 0.4288,
+  "source": "content/music/stone-memory.mp3.beats.json"
+ },
+ "clock": {
+  "speed_from": 150,
+  "speed_to": 1500,
+  "freeze": [16.2, 17.572, 16.7],
+  "final_min": 156.0,
+  "settle": 0.9,
+  "over": 0.42,
+  "_about": "старинные часы кодом: стрелки назад, рывок на каждой склейке; на «քանդեց» (16,7 с) часы стоят, музыка молчит 0,5 с, глухой удар; финал — 20:26 = 2026"
+ }
+}
