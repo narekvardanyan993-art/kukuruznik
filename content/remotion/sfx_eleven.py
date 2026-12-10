@@ -26,6 +26,14 @@ SOUNDS = {
     "paper_slide-2.mp3": ("soft light rustle of an old paper photograph moved by hand on a table, short, close, quiet, dry, no whoosh, no wind", 0.6),
     "paper_card-1.mp3": ("a thick cardboard photo card softly placed down on a cloth-covered table, muted low soft tap with a tiny paper rustle, close, dry, no whoosh, no hiss", 0.5),
     # paper_card-2 («открытку согнули») нарастает 0,25 с и шипит 49 % — похоже на свист, в _old/paper_card-2_swish.mp3
+    # r26 «Звартноц» (10.12): детали номеров — зал, табло, громкоговоритель, тушь, рубильник, принтер, бумага
+    "amb_hall-1.mp3": ("ambience of a large round 1980s airport departure hall with concrete walls, soft distant indistinct crowd murmur, footsteps, a suitcase rolling, gentle reverb, no music, no announcements, no intelligible words", 22.0),
+    "flap_board-1.mp3": ("mechanical split-flap departure board updating, rapid dry clatter of many small plastic flaps flipping then settling row by row, close, no music", 2.2),
+    "pa_chime-1.mp3": ("old airport public address two-tone chime before an announcement, soft ding-dong through a loudspeaker in a big hall, slight reverb", 1.6),
+    "pen_draw-1.mp3": ("technical drawing pen drawing long smooth circles on drafting paper, soft dry scratching, close and quiet", 2.0),
+    "breaker_clunk-1.mp3": ("one heavy old electrical breaker switched off in an empty hall, deep metallic clunk with a short reverb tail", 0.8),
+    "print_dot-1.mp3": ("old dot matrix printer printing a short ticket, buzzing needle head and paper feeding in small jerks, close, dry", 2.0),
+    "paper_tear-1.mp3": ("a thick cardboard ticket slowly torn in half by hand, close, dry paper tearing, no whoosh", 1.0),
 }
 PEAK_DB = -6.0   # файлы выравниваются по пику, как остальные звуки content/sfx/ (−0 … −9 dB): тише делает SND_GAIN
 

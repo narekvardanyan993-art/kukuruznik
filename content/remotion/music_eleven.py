@@ -33,6 +33,14 @@ TRACKS = {
                   "the melody rises slightly in the second half and ends with a soft resolved final chord.",
         "music_length_ms": 38000,
     },
+    # r26 «Звартноц» v2 (10.12, отзыв Нарека «слушать не интересно»): документальное напряжение под голос, входит после объявления
+    "zvartnots-hall-70": {
+        "prompt": "Instrumental only, no vocals, no choir, no humming. Restrained documentary underscore with quiet tension, 70 BPM, "
+                  "sparse felt piano notes over a low sustained string drone and a soft warm analog synth pad from the 1980s, a faint ticking pulse; "
+                  "melancholic, adult, not sentimental; leaves space for a narrator; slowly builds a little in the middle, "
+                  "thins out near the end to a single held piano note and a soft final chord. No drums, no drops, no silence.",
+        "music_length_ms": 36000,
+    },
 }
 
 

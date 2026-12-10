@@ -22,3 +22,11 @@
 - paper_card-1.mp3 — «a thick cardboard photo card softly placed down on a cloth-covered table» 0,5 с
 - брак (в _old/): paper_slide-1_hiss.mp3 (шипит 82 % выше 4 кГц), paper_card-2_swish.mp3 (нарастает 0,25 с — как свист); сырые ответы — _old/raw-*.mp3
 Тип paper_* — движение камеры / шторка (v3c). whoosh_* в роликах v3c запрещены (R23), файлы оставлены для старых сценариев.
+
+# 10.12 r26 «Звартноц» — ElevenLabs Sound Effects (sfx_eleven.py, тот же тариф), детали номеров
+- amb_hall-1.mp3 — гул круглого зала аэропорта 80-х, неразборчивая толпа, без объявлений и слов (22 с)
+- flap_board-1.mp3 — треск перекидного табло; pa_chime-1.mp3 — двухтоновый сигнал громкоговорителя
+- breaker_clunk-1.mp3 — рубильник в пустом зале; print_dot-1.mp3 — матричный принтер с рывками бумаги
+- paper_tear-1.mp3 — разрыв плотного талона (hiss 0,74 по sfx_check: шорох разрыва и есть звук; тихо и только в номере талона)
+- брак: _old/pen_draw-1_hiss.mp3 (скрип рапидографа, hiss 0,89 — как свист)
+Голос диктора объявления — content/vo/g-r26-ann.mp3: синтез ElevenLabs (премейд-голос Sarah), не чужая запись.

@@ -35,6 +35,12 @@
   "stone-memory": {
    "file": "content/music/stone-memory.mp3", "bpm": null, "dur": null, "vocals": false, "energy": "unknown", "moods": [], "verified": false,
    "source": "Eleven Music, 13.11 (первая проба)", "license": "Eleven Music, платный тариф"
+  },
+  "zvartnots-hall-70": {
+   "file": "content/music/zvartnots-hall-70.mp3", "bpm": 70, "dur": 36,
+   "vocals": false, "energy": "low", "moods": ["tense", "documentary", "melancholic"], "verified": false,
+   "source": "Eleven Music (music_eleven.py, промпт там же) — r26 v2 10.12", "license": "Eleven Music, платный тариф: свои ролики и посты",
+   "note": "не прослушан человеком; сетки долей нет (r26 режет по паузам голоса)"
   }
  },
  "formats": {

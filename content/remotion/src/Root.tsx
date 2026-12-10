@@ -1,13 +1,28 @@
 import React from 'react';
 import { Composition } from 'remotion';
 import { Promo, PromoProps } from './Promo';
+import { ZvartnotsFlapboard, ZvartnotsPlan, ZvartnotsBoardingPass } from './setpieces/zvartnots';
 
 const empty: PromoProps = {
   fps: 30, width: 1080, height: 1920, durationInFrames: 30, safe: [250, 600, 160],
   bg: { paper: '', grid: 60 }, fonts: [], cards: [], items: [], shakes: [],
 };
 
+// номера роликов V2 (docs/VIDEO-V2.md §10, реестр content/remotion/setpieces.json): длина и время событий — из props сцены
+const spMeta = ({ props }: any) => ({ durationInFrames: props.durationInFrames, fps: props.fps, width: 1080, height: 1920 });
+const spDefault = { durationInFrames: 270, fps: 60, width: 1080, height: 1920 };
+const SETPIECES: [string, React.FC<any>][] = [
+  ['sp-zvartnots-flapboard', ZvartnotsFlapboard],
+  ['sp-zvartnots-plan', ZvartnotsPlan],
+  ['sp-zvartnots-boardingpass', ZvartnotsBoardingPass],
+];
+
 export const Root: React.FC = () => (
+  <>
+  {SETPIECES.map(([id, C]) => (
+    <Composition key={id} id={id} component={C} defaultProps={spDefault as any} fps={60} width={1080} height={1920} durationInFrames={270}
+      calculateMetadata={spMeta} />
+  ))}
   <Composition
     id="promo"
     component={Promo as any}
@@ -23,4 +38,5 @@ export const Root: React.FC = () => (
       height: props.height,
     })}
   />
+  </>
 );

@@ -91,7 +91,21 @@ def font_lat(size):
 
 def text_img(text, size, lat=False, max_w=ZONE[2] - ZONE[0] - 20):
     """RGBA-картинка строки с мягкой тенью; армянский и латиница — каждым своим шрифтом (как обложка).
-    Не влезает в ширину безопасной зоны — кегль уменьшается (не ниже 0,7 исходного), текст не режется."""
+    Не влезает в ширину безопасной зоны — кегль уменьшается (не ниже 0,7 исходного), текст не режется.
+    "\\n" в строке (10.12, r25: вопрос-крючок длиннее зоны) — строки по центру одна под другой, кегль общий."""
+    if '\n' in text:
+        lines = [l.strip() for l in text.split('\n') if l.strip()]
+        for sz in range(size, int(size * 0.7) - 1, -2):
+            ims = [_text_img(l, sz, lat) for l in lines]
+            if max(i.width for i in ims) <= max_w:
+                break
+        gap = int(sz * 0.12)
+        out = Image.new('RGBA', (max(i.width for i in ims), sum(i.height for i in ims) + gap * (len(ims) - 1)), (0, 0, 0, 0))
+        y = 0
+        for i in ims:
+            out.alpha_composite(i, ((out.width - i.width) // 2, y))
+            y += i.height + gap
+        return out
     for sz in range(size, int(size * 0.7) - 1, -2):
         im = _text_img(text, sz, lat)
         if im.width <= max_w:
@@ -623,10 +637,23 @@ def sync_check_c(S, mp4):
     return rows, errs
 
 
+def _sp_hash(d):
+    """Номер пересобирается, если поменялся его код (файл номера, общий common.tsx, Root.tsx) или реестр."""
+    if not d.get('setpiece'):
+        return None
+    e = bv.SETPIECES().get(d['setpiece']) or {}
+    h = hashlib.sha1(json.dumps(e, sort_keys=True, ensure_ascii=False).encode())
+    for f in (ROOT / str(e.get('file') or 'x'), REMOTION_DIR / 'src/setpieces/common.tsx', REMOTION_DIR / 'src/Root.tsx'):
+        if f.is_file():
+            h.update(f.read_bytes())
+    return h.hexdigest()[:16]
+
+
 def shot_key(S, i):
     d = json.dumps({'shot': S['shots'][i], 'fps': S.get('fps', 60), 'frames': frames_of(S, i), 'clock': S.get('clock'), 'beat': S.get('beat'),
                     'v2': S.get('v2'), 'snow': S.get('snow'),
-                    'beats': [x.get('beats') for x in S['shots']], 'v': 4, 'code': hashlib.sha1(Path(__file__).read_bytes()).hexdigest()}, sort_keys=True)
+                    'beats': [x.get('beats') for x in S['shots']], 'durs': [x.get('dur') for x in S['shots']], 'v': 5,
+                    'code': hashlib.sha1(Path(__file__).read_bytes()).hexdigest(), 'sp': _sp_hash(S['shots'][i])}, sort_keys=True)
     return hashlib.sha1(d.encode()).hexdigest()[:16]
 
 
@@ -636,8 +663,78 @@ def seg_dir(name):
     return d
 
 
+# ---------- НОМЕРА (set pieces, docs/VIDEO-V2.md §10): план {"setpiece": "<id реестра>", "dur"|"beats", "props": {…}, "sfx": [...]} ----------
+REMOTION_DIR = ROOT / 'content/remotion'
+
+
+def sp_entry(sid):
+    e = bv.SETPIECES().get(sid)
+    if not e:
+        raise SystemExit(f'номер «{sid}» не в реестре content/remotion/setpieces.json')
+    return e
+
+
+def sp_props(S, d, n):
+    return {'durationInFrames': n, 'fps': int(S.get('fps', 60)), 'width': W, 'height': H, **(d.get('props') or {})}
+
+
+def remotion(args):
+    exe = REMOTION_DIR / 'node_modules/.bin/remotion'
+    if not exe.exists():
+        raise SystemExit('нет Remotion: npm install в content/remotion')
+    br = os.environ.get('REMOTION_CHROME')
+    r = subprocess.run([str(exe)] + args + (['--browser-executable', br] if br else []) + ['--log', 'error'], cwd=REMOTION_DIR)
+    if r.returncode:
+        raise SystemExit(f'Remotion упал: {" ".join(args[:3])}')
+
+
+def render_setpiece(S, i, seg):
+    """Номер рендерит Remotion (моушн-графика кодом) → тот же кодек, что у планов-фото (склейка concat без перекодирования)."""
+    d = S['shots'][i]
+    e = sp_entry(d['setpiece'])
+    f0, f1 = frames_of(S, i)
+    n = f1 - f0
+    tmpd = seg_dir(S['name'])
+    props = tmpd / f'sp_{i:02d}.props.json'
+    props.write_text(json.dumps(sp_props(S, d, n)), encoding='utf-8')
+    raw = tmpd / f'sp_{i:02d}.raw.mp4'
+    remotion(['render', 'src/index.ts', e['composition'], str(raw), '--props', str(props), '--codec', 'h264', '--crf', '14',
+              '--pixel-format', 'yuv420p', '--muted', '--concurrency', os.environ.get('SP_CONCURRENCY', '50%'), '--image-format', 'jpeg', '--jpeg-quality', '95'])
+    subprocess.run([FFMPEG, '-y', '-loglevel', 'error', '-i', str(raw), '-frames:v', str(n), '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '17',
+                    '-pix_fmt', 'yuv420p', '-r', str(int(S.get('fps', 60))), str(seg)], check=True)
+    raw.unlink()
+    if i == 0:
+        frame0(seg).save(OUT / f'{S["name"]}-cover.jpg', quality=93)
+    boxes = [list(b) for b in e.get('text_boxes') or []]
+    return {'key': shot_key(S, i), 'frames': n, 'f0': f0, 'upscale': 1.0, 'full': True, 'src': f'setpiece:{d["setpiece"]}', 'year': d.get('year'),
+            'setpiece': d['setpiece'], 'photo_box': None, 'text_boxes': boxes,
+            'text_box': [min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes), max(b[3] for b in boxes)] if boxes else None}
+
+
+def frame0(mp4):
+    r = subprocess.run([FFMPEG, '-v', 'error', '-i', str(mp4), '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], capture_output=True, check=True)
+    return Image.frombytes('RGB', (W, H), r.stdout[:W * H * 3])
+
+
+def sp_still(sid, sec, out, props=None):
+    """Пробный кадр номера: build_v2.py --sp-still <id> <сек> <out.png> [props.json] (без сборки ролика)."""
+    e = sp_entry(sid)
+    pf = Path(out).with_suffix('.props.json')
+    pr = {'durationInFrames': 600, 'fps': 60, 'width': W, 'height': H}
+    if props:
+        pr.update(json.loads(Path(props).read_text(encoding='utf-8')))
+    pf.write_text(json.dumps(pr), encoding='utf-8')
+    remotion(['still', 'src/index.ts', e['composition'], str(Path(out).resolve()), '--frame', str(round(float(sec) * pr['fps'])), '--props', str(pf.resolve())])
+    pf.unlink()
+
+
 def render_shot(S, i, t0):
     name = S['name']
+    if S['shots'][i].get('setpiece'):
+        seg = seg_dir(name) / f'seg_{i:02d}.mp4'
+        info = render_setpiece(S, i, seg)
+        (seg_dir(name) / f'seg_{i:02d}.json').write_text(json.dumps(info, ensure_ascii=False), encoding='utf-8')
+        return info
     sh = (ShotC if S.get('v2') == 'C' else Shot)(S, i, t0)
     seg = seg_dir(name) / f'seg_{i:02d}.mp4'
     cmd = [FFMPEG, '-y', '-loglevel', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{W}x{H}', '-r', str(sh.fps), '-i', '-',
@@ -714,7 +811,39 @@ def sound_events(S):
     a = S.get('audio') or {}
     if a.get('final'):
         ev.append((tl[-1][0] + float(a.get('final_at', 1.1)), 'final'))
-    return sorted(ev)
+    # звуки номеров и планов: "sfx": [{"file", "at" (от начала плана), "db"}] — каждое событие номера озвучено (щелчок, бумага, рубильник)
+    for i, (t0, _) in enumerate(tl):
+        for k, x in enumerate(S['shots'][i].get('sfx') or []):
+            ev.append((t0 + float(x.get('at', 0)), {'file': x['file'], 'db': x.get('db', -16), 'n': f'{i}_{k}'}))
+    return sorted(ev, key=lambda e: e[0])
+
+
+# фильтр «громкоговоритель зала»: узкая полоса, лёгкое насыщение, эхо круглого зала (голос диктора, синтез ElevenLabs)
+FX = {'pa': 'highpass=f=320,lowpass=f=3400,acompressor=threshold=0.2:ratio=3,aecho=0.8:0.55:90|170:0.32|0.2'}
+
+
+def layer_inputs(S, total, idx):
+    """audio.layers: долгие слои (гул зала, объявление) с абсолютным временем: {"file", "at", "db", "fx", "fade_in", "fade_out", "until"}."""
+    ins, flt, lab = [], [], []
+    for j, L in enumerate((S.get('audio') or {}).get('layers') or []):
+        f = P(L['file'])
+        at = float(L.get('at', 0))
+        until = float(L.get('until', total))
+        ins += ['-i', str(f)]
+        chain = [f'volume={L.get("db", -12)}dB']
+        if L.get('fx'):
+            chain.append(FX[L['fx']])
+        chain.append(f'atrim=0:{max(0.05, until - at):.4f}')
+        if L.get('fade_in'):
+            chain.append(f'afade=t=in:st=0:d={L["fade_in"]}')
+        if L.get('fade_out'):
+            chain.append(f'afade=t=out:st={max(0.0, until - at - float(L["fade_out"])):.4f}:d={L["fade_out"]}')
+        ms = at * 1000
+        chain.append(f'adelay={ms:.2f}|{ms:.2f}')
+        flt.append(f'[{idx}:a]aformat=channel_layouts=stereo,' + ','.join(chain) + f'[L{j}]')
+        lab.append(f'[L{j}]')
+        idx += 1
+    return ins, flt, lab, idx
 
 
 def audio(S, total, events):
@@ -727,10 +856,19 @@ def audio(S, total, events):
     if mus:
         ins += ['-ss', str(a.get('music_from', 0)), '-t', f'{total + 0.5:.2f}', '-i', str(P(mus))]
         mute = f",volume=enable='between(t,{fz[0]:.4f},{fz[2]:.4f})':volume=0" if fz else ''
-        flt.append(f'[0:a]volume={a.get("music_db", -6)}dB{mute},afade=t=out:st={total - 1.4:.2f}:d=1.4[m]')
+        mat = float(a.get('music_at', 0))     # музыка может войти позже (r26: сначала только зал и объявление)
+        late = f',afade=t=in:st=0:d={a.get("music_fade_in", 1.2)},adelay={mat * 1000:.2f}|{mat * 1000:.2f}' if mat else ''
+        flt.append(f'[0:a]volume={a.get("music_db", -6)}dB{mute}{late},afade=t=out:st={total - 1.4:.2f}:d=1.4[m]')
         lab.append('[m]')
         idx = 1
     for j, (t, kind) in enumerate(events):
+        if isinstance(kind, dict):          # звук номера/плана: ставится началом файла на своё время
+            ins += ['-i', str(P(kind['file']))]
+            ms = max(0.0, t * 1000)
+            flt.append(f'[{idx}:a]aformat=channel_layouts=stereo,volume={kind["db"]}dB,adelay={ms:.2f}|{ms:.2f}[s{j}]')
+            lab.append(f'[s{j}]')
+            idx += 1
+            continue
         f = a.get(kind)
         if not f:
             continue
@@ -741,6 +879,10 @@ def audio(S, total, events):
         flt.append(f'[{idx}:a]volume={db}dB{extra},adelay={ms:.2f}|{ms:.2f}[s{j}]')
         lab.append(f'[s{j}]')
         idx += 1
+    li, lf, ll, idx = layer_inputs(S, total, idx)
+    ins += li
+    flt += lf
+    lab += ll
     vf = vo_file(S)
     if S.get('vo') and not vf:
         raise SystemExit(f'V2: в сцене блок "vo", а файла голоса нет (python3 tools/vo_eleven.py {name})')
@@ -748,7 +890,9 @@ def audio(S, total, events):
         v = S['vo']
         ins += ['-i', str(vf)]
         ms = max(0.0, float(v.get('at', 0.05)) * 1000)
-        flt.append(f'[{idx}:a]volume={v.get("db", 0)}dB,adelay={ms:.2f}|{ms:.2f},asplit=2[vo][vk]')
+        # apad до конца ролика: sidechaincompress кончается вместе с боковым входом — без этого музыка (и ролик) обрывались,
+        # когда голос кончался раньше последнего плана (r26, 10.12: 28,9 с вместо 30,0)
+        flt.append(f'[{idx}:a]volume={v.get("db", 0)}dB,adelay={ms:.2f}|{ms:.2f},apad=whole_dur={total:.4f},asplit=2[vo][vk]')
         if '[m]' in lab:
             flt.append(f'[m][vk]sidechaincompress=threshold={v.get("duck_threshold", 0.05)}:ratio={v.get("duck_ratio", 4)}:attack=20:release=350[md]')
             lab[lab.index('[m]')] = '[md]'
@@ -760,6 +904,15 @@ def audio(S, total, events):
                f'loudnorm=I={lufs_target(S)}:TP=-2.2:LRA=11,aresample=48000[a]')
     wav = seg_dir(name) / 'mix.wav'
     subprocess.run([FFMPEG, '-y', '-loglevel', 'error'] + ins + ['-filter_complex', ';'.join(flt), '-map', '[a]', '-ac', '2', str(wav)], check=True)
+    # второй проход (r26, 10.12): однопроходный loudnorm в динамическом режиме недобирает до цели (−15,5 при −14) —
+    # ровная поправка громкости по замеру, пик не выше PEAK − 0,4 dB (проверка в check() та же, порог не меняется)
+    lu, pk = loudness(wav)
+    if lu is not None and pk is not None and abs(lu - lufs_target(S)) > 0.3:
+        g = min(lufs_target(S) - lu, (PEAK - 0.4) - pk)
+        if abs(g) > 0.05:
+            tmp = wav.with_name('mix_pre.wav')
+            wav.replace(tmp)
+            subprocess.run([FFMPEG, '-y', '-loglevel', 'error', '-i', str(tmp), '-af', f'volume={g:.2f}dB', str(wav)], check=True)
     return wav
 
 
@@ -911,6 +1064,12 @@ def check(S, infos):
 
 
 def main(argv):
+    if '--sp-still' in argv:      # пробный кадр номера: --sp-still <id> <сек> <out.png> [props.json]
+        k = argv.index('--sp-still')
+        sid, sec, out = argv[k + 1:k + 4]
+        sp_still(sid, sec, out, argv[k + 4] if len(argv) > k + 4 else None)
+        print(f'[v2] номер {sid} @ {sec} с → {out}')
+        return 0
     scene = next(a for a in argv if a.endswith('.json'))
     S = json.loads(Path(scene).read_text(encoding='utf-8'))
     S.setdefault('name', Path(scene).stem)

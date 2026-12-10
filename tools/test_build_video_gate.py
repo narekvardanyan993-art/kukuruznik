@@ -405,7 +405,7 @@ def t_real_calendar_rows():
     cal = vl.read_calendar(p)
     assert 'r6' in cal and cal['r6']['format'] == '01' and cal['r6']['hook_type'] == 'помнишь?', cal.get('r6')
     for r in cal.values():
-        assert r['format'] != '?' and r['hook_type'] in vl.HOOK_TYPES + [vl.NO_Q] and r['date'], r   # «нет вопроса» — r21 (07) и V2
+        assert r['format'] != '?' and r['hook_type'] in vl.HOOK_TYPES + [vl.NO_Q] + vl.HOOK_KINDS and r['date'], r   # с r26 — тип крючка (закон 10.12)   # «нет вопроса» — r21 (07) и V2
 
 
 # ---------- обложка (25.11: лист кадров ушёл обложкой на Pinterest) ----------
@@ -774,7 +774,7 @@ RIDDLE = 'Գիտե՞ս՝ ինչ էր կանգնած այստեղ'
 
 def _silent_setup(mark='ЗАГАДКА без голоса'):
     cal, st = setup()
-    cal.write_text(CAL + f'| r30 | 10.12 | Никольский — {mark} | 06 загадка | знаешь, что стояло? | {RIDDLE} |\n', encoding='utf-8')
+    cal.write_text(CAL + f'| r19 | 10.12 | Никольский — {mark} | 06 загадка | знаешь, что стояло? | {RIDDLE} |\n', encoding='utf-8')
 
 
 def _silent_scene():
@@ -782,7 +782,7 @@ def _silent_scene():
     S = r6_scene()
     S.update(name='g-r30', voice='none')
     S.pop('vo')
-    S['meta'].update(release='r30', format='06', hook_type='знаешь, что стояло?', hook_text=RIDDLE)
+    S['meta'].update(release='r19', format='06', hook_type='знаешь, что стояло?', hook_text=RIDDLE)
     for s in S['story']['steps']:
         s.pop('vo_say', None); s['vo'] = ''
     S['plans'][0]['text'] = '*Գիտե՞ս*՝ ինչ էր կանգնած այստեղ'
@@ -852,22 +852,36 @@ def t_silent_voice_and_publish():
 
 
 # ---------- V2 (07.12, docs/VIDEO-V2.md) ----------
-V2ROW = '| r40 | 10.12 | Погос — V2-A «одна точка, сто лет» (без голоса) | 01 было/стало | нет вопроса | «Մոսկվա» կինոթատրոն |\n'
+# r40 ≥ r26: закон начала (крючок «тишина и слово») и 2–3 своих номера (реестр — свой файл теста, CHKA_SETPIECES)
+V2ROW = '| r40 | 10.12 | Погос — V2-A «одна точка, сто лет» (без голоса) | 01 было/стало | тишина и слово | «Մոսկվա» կինոթատրոն |\n'
+SPFILE = 'content/remotion/src/setpieces/zvartnots.tsx'
+SPREG = {'t-a': {'scene': 'g-v2-t', 'composition': 'sp-t-a', 'component': 'ZvartnotsPlan', 'file': SPFILE, 'what': 'план зала рисуется линией и гаснет по секторам'},
+         't-b': {'scene': 'g-v2-t', 'composition': 'sp-t-b', 'component': 'ZvartnotsBoardingPass', 'file': SPFILE, 'what': 'талон печатается рывками и рвётся пополам'},
+         'other': {'scene': 'g-r99', 'composition': 'sp-o', 'component': 'ZvartnotsFlapboard', 'file': SPFILE, 'what': 'табло чужого ролика перещёлкивает буквы'}}
+
+
+def _spreg(reg=SPREG):
+    f = TMP / 'setpieces.json'
+    f.write_text(json.dumps({'setpieces': reg}, ensure_ascii=False), encoding='utf-8')
+    os.environ['CHKA_SETPIECES'] = str(f)
 V2HOOK = '«Մոսկվա» կինոթատրոն'
 
 
 def _v2_scene():
     return copy.deepcopy({
         'name': 'g-v2-t', 'v2': 'A', 'fps': 60,
-        'meta': {'release': 'r40', 'format': '01', 'hook_type': 'нет вопроса', 'hook_text': V2HOOK,
+        'meta': {'release': 'r40', 'format': '01', 'hook_type': 'тишина и слово', 'hook_text': V2HOOK,
                  'rule16': 'живых людей нет, только годы и здание'},
         'shots': [{'year': 2014, 'dur': 2, 'src': 'work/archive-pool/pogos-petros/pogos_20_today_moscow_cinema_facade.jpg', 'cap': V2HOOK, 'cap_at': 0},
                   {'year': 1927, 'dur': 2, 'src': 'work/archive-pool/pogos-petros/pogos_01_west_facade_belltower_1927.jpg'},
+                  {'year': 1931, 'dur': 3, 'setpiece': 't-a'},
+                  {'year': 1930, 'dur': 3, 'setpiece': 't-b'},
                   {'year': 2026, 'dur': 3, 'full': True, 'src': 'tests/pogos-petros/frames/pogos_a.webp', 'cap': 'Չկա, բայց կա', 'sub': 'chka.am'}],
         'caption': 'Չկա, բայց կա՝ chka.am'})
 
 
 def _v2_setup(past=PAST, row=V2ROW):
+    _spreg()
     cal, st = setup(past)
     cal.write_text(CAL + row, encoding='utf-8')
     return cal, st
@@ -887,7 +901,7 @@ def t_v2_bans():
     S = _v2_scene(); S['shots'][1]['cap'] = 'Հուշում՝ գմբեթ'; has(bv.gate(S), 'Հուշում')
     S = _v2_scene(); S['vo'] = {'at': 0.05, 'file': 'content/vo/нет-такого-голоса.mp3'}; has(bv.gate(S), 'файла голоса')
     vo = TMP / 'v2-vo.mp3'; vo.write_bytes(b'mp3')
-    S = _v2_scene(); S['vo'] = {'at': 0.05, 'file': str(vo)}; assert bv.gate(S) == [], bv.gate(S)
+    S = _v2_scene(); S['vo'] = {'at': 0.8, 'file': str(vo)}; assert bv.gate(S) == [], bv.gate(S)   # крючок «тишина и слово» — голос не раньше 0,6 с
     S = _v2_scene(); S['voice'] = 'roger'; has(bv.gate(S), 'блоком "vo"')
 
 
@@ -917,6 +931,67 @@ def t_v2_calendar():
     assert bv.gate(_v2_scene()) == []          # «нет вопроса» подряд — не повтор типа вопроса (правило 3 — только для вопросов)
 
 
+def t_hook_law():
+    """Закон начала (Нарек 10.12, с r26): тип крючка из списка, ≠ двум прошлым, «вопрос» — не чаще 1 из 5, признак типа, без вопроса и зова в конце."""
+    _v2_setup()
+    S = _v2_scene(); S['meta']['hook_type'] = 'помнишь?'; has(bv.gate(S), 'тип крючка один из')
+    _v2_setup(past=PAST + [('2026-12-08', 'r38', 'g-r38', '07', 'тишина и слово')])
+    has(bv.gate(_v2_scene()), 'как у ролика')                                  # тип = позапрошлого/прошлого — красный
+    _v2_setup(past=PAST + [('2026-12-07', 'r37', 'g-r37', '07', 'тишина и слово'), ('2026-12-08', 'r38', 'g-r38', '02', 'звук эпохи'),
+                           ('2026-12-09', 'r39', 'g-r39', '06', 'конец в начале')])
+    assert bv.gate(_v2_scene()) == [], bv.gate(_v2_scene())                    # три ролика назад — уже можно
+    # вопрос — не чаще 1 из 5: старый тип вопроса («помнишь?») в журнале тоже считается вопросом
+    row = V2ROW.replace('тишина и слово', 'вопрос')
+    _v2_setup(past=PAST + [('2026-12-06', 'r36', 'g-r36', '07', 'помнишь?'), ('2026-12-08', 'r38', 'g-r38', '02', 'звук эпохи'),
+                           ('2026-12-09', 'r39', 'g-r39', '06', 'конец в начале')], row=row)
+    S = _v2_scene(); S['meta']['hook_type'] = 'вопрос'; S['meta']['hook_text'] = S['shots'][0]['cap'] = 'Հիշո՞ւմ ես'
+    has(bv.gate(S), '1 из 5')
+    _v2_setup(row=row)
+    assert bv.gate(S) == [], bv.gate(S)                                        # вопросов в 4 прошлых нет — можно
+    _v2_setup()
+    S = _v2_scene(); S['meta']['hook_text'] = S['shots'][0]['cap'] = 'Մոսկվա՞'; has(bv.gate(S), 'не маскировать')
+    S = _v2_scene(); S['meta']['hook_text'] = S['shots'][0]['cap'] = 'Մի օր այստեղ կինո կար'; has(bv.gate(S), 'одно-два слова')
+    S = _v2_scene(); S['shots'][0]['cap'] = 'այլ'; has(bv.gate(S), 'не виден')
+    # звук эпохи: файл звука, в слоях, до 1,5 с, откуда звук
+    _v2_setup(row=V2ROW.replace('тишина и слово', 'звук эпохи'))
+    S = _v2_scene(); S['meta']['hook_type'] = 'звук эпохи'
+    has(bv.gate(S), 'hook_audio.file')
+    snd = TMP / 'ann.mp3'; snd.write_bytes(b'mp3')
+    S['meta']['hook_audio'] = {'file': str(snd.relative_to(ROOT)) if snd.is_relative_to(ROOT) else 'content/vo/g-r26-ann.mp3', 'at': 2.0, 'what': 'синтез голоса диктора'}
+    e = bv.gate(S); has(e, 'не в audio.layers'); has(e, 'нужно ≤')
+    S['audio'] = {'layers': [{'file': S['meta']['hook_audio']['file'], 'at': 0.5}]}; S['meta']['hook_audio']['at'] = 0.5
+    assert bv.gate(S) == [], bv.gate(S)
+    S['meta']['hook_audio']['what'] = ''; has(bv.gate(S), 'чужих записей')
+    # конец: последняя фраза голоса — вопрос / зов в комментарии — красный (голос и экран)
+    _v2_setup()
+    vo, txt = TMP / 'v2-vo.mp3', TMP / 'v2-vo.txt'; vo.write_bytes(b'mp3')
+    txt.write_text('# тест\nԱյստեղ կինո կար։ [pause] Պահե՞լ, թե՞ քանդել։\n', encoding='utf-8')
+    S = _v2_scene(); S['vo'] = {'at': 0.8, 'file': str(vo), 'text': str(txt)}; has(bv.gate(S), 'последняя фраза голоса — вопрос')
+    txt.write_text('Այստեղ կինո կար։ [pause] Գրիր քոմենթներում։\n', encoding='utf-8'); has(bv.gate(S), 'в голосе')
+    txt.write_text('Այստեղ կինո կար։ [pause] Դեռ կա։\n', encoding='utf-8'); assert bv.gate(S) == [], bv.gate(S)
+    S['vo']['at'] = 0.1; has(bv.gate(S), 'тишины нет')
+    S = _v2_scene(); S['shots'][-1]['sub'] = 'Գրեք քոմենթներում · chka.am'; has(bv.gate(S), 'на экране')
+    # до r26 закон старый (вопрос) — прошлые ролики не краснеют задним числом
+    assert not bv.hook_law_on({'meta': {'release': 'r25'}}) and bv.hook_law_on({'meta': {'release': 'r26'}})
+
+
+def t_setpieces():
+    """Номера (Нарек 10.12 21:46): 2–3 своих у ролика с r26; чужой, повтор, копия кода под новым именем — красные."""
+    _v2_setup()
+    S = _v2_scene(); S['shots'] = [d for d in S['shots'] if d.get('setpiece') != 't-b']; has(bv.gate(S), 'нужно 2–3')
+    S = _v2_scene(); S['shots'][3]['setpiece'] = 't-a'; has(bv.gate(S), 'повтор номера')
+    S = _v2_scene(); S['shots'][3]['setpiece'] = 'other'; has(bv.gate(S), 'чужого номера')
+    S = _v2_scene(); S['shots'][3]['setpiece'] = 'нет-такого'; has(bv.gate(S), 'нет в реестре')
+    reg = dict(SPREG); reg['other'] = {**SPREG['other'], 'component': 'ZvartnotsPlan'}   # чужой номер с тем же кодом, что t-a
+    _spreg(reg); has(bv.gate(_v2_scene()), 'копия чужого номера')
+    _spreg()
+    # настоящий реестр: у r26 три номера, все свои
+    real = bv.SETPIECES(bv.SETPIECES_JSON)
+    assert sum(1 for e in real.values() if e['scene'] == 'g-r26') == 3, real.keys()
+    S26 = json.loads((ROOT / 'content/scenes/g-r26.json').read_text(encoding='utf-8'))
+    assert bv.law_setpieces(S26, real) == [], bv.law_setpieces(S26, real)
+
+
 def t_v2_publish():
     d = TMP / 'v2'; d.mkdir(exist_ok=True)
     mp4 = d / 'g-v2-t.mp4'; mp4.write_bytes(b'v2-1')
@@ -938,6 +1013,6 @@ if __name__ == '__main__':
                 f(); print('ok  ', k)
             except AssertionError as e:
                 bad += 1; print('FAIL', k, e)
-    os.environ.pop('CHKA_CALENDAR', None); os.environ.pop('CHKA_STATS', None)
+    os.environ.pop('CHKA_CALENDAR', None); os.environ.pop('CHKA_STATS', None); os.environ.pop('CHKA_SETPIECES', None)
     print('итог:', 'ЗЕЛЁНЫЙ' if not bad else f'КРАСНЫХ {bad}')
     sys.exit(1 if bad else 0)

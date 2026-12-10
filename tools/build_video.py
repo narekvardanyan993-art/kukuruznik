@@ -137,6 +137,159 @@ def hook_seen_heard(S, hook):
     return err
 
 
+# ---------- ЗАКОН НАЧАЛА (Нарек 10.12, r26): первая секунда — КРЮЧОК, вопрос — редкий тип; в конце голосом не спрашиваем ----------
+COMMENT_CALL = ('քոմենթ', 'մեկնաբանություն', 'գրիր', 'գրեք', 'կոմենտ', 'коммент', 'comment')
+FIRST_PERSON_WORDS = {'ես', 'իմ', 'ինձ', 'ինձնից', 'եմ', 'էի', 'ինքս'}      # «я», «мой», «мне», связка «есть/был» 1-го лица
+FIRST_PERSON_END = ('եցի', 'ացի', 'վեցի')                                # прошедшее 1-го лица: «կանգնեցի», «սպասեցի»
+
+
+def first_person(text):
+    words = vl.norm(text).split()
+    return any(w in FIRST_PERSON_WORDS or w.endswith(FIRST_PERSON_END) for w in words)
+HOOK_AUDIO_EXT = ('.mp3', '.wav', '.m4a')
+
+
+def voice_phrases(S):
+    """Фразы голоса по порядку: V2 — строка с [pause] из content/vo/<имя>.txt (как читает vo_eleven.py); шаблон — story.steps[].vo."""
+    name = S.get('name') or ''
+    vt = str((S.get('vo') or {}).get('text') or '')       # путь к тексту голоса в сцене (иначе content/vo/<имя>.txt)
+    txt = Path(vt) if vt.startswith('/') else ROOT / (vt or f'content/vo/{name}.txt')
+    if S.get('v2') and txt.exists():
+        lines = [l for l in txt.read_text(encoding='utf-8').splitlines() if l.strip() and not l.lstrip().startswith('#')]
+        one = [l for l in lines if '[pause]' in l]
+        if one:
+            return [p.strip() for p in one[-1].split('[pause]') if p.strip()]
+        return [l.strip() for l in lines]
+    return [str(s.get('vo_say') or s.get('vo') or '').strip() for s in (S.get('story') or {}).get('steps') or [] if s.get('vo') or s.get('vo_say')]
+
+
+def hook_law_on(S):
+    return release_num(S) >= vl.HOOK_LAW_FROM
+
+
+def law_hook(S, past, kind, hook):
+    """С r26: тип крючка из HOOK_KINDS; ≠ двум прошлым роликам; «вопрос» — не чаще 1 из 5; у каждого типа свой признак;
+    финального вопроса и «пиши в комментариях» в голосе и на экране нет (зов — только в подписи поста)."""
+    err = []
+    if kind not in vl.HOOK_KINDS:
+        return [f'закон начала: meta.hook_type «{kind}» — тип крючка один из: {" / ".join(vl.HOOK_KINDS)} (docs/VIDEO-V2.md §9)']
+    for r in past[-2:]:
+        if vl.hook_class(r['тип вопроса']) == kind:
+            err.append(f'закон начала: крючок «{kind}» — как у ролика {r["дата"]} {r["файл"]} ({r["ролик"]}); тип ≠ двум прошлым')
+    q = vl.is_question(hook)
+    if kind == vl.HOOK_Q:
+        qs = [r for r in past[-4:] if vl.hook_class(r['тип вопроса']) == vl.HOOK_Q]
+        if qs:
+            err.append(f'закон начала: «вопрос» — не чаще 1 из 5 роликов, а он уже был: ' + ', '.join(f'{r["дата"]} {r["файл"]}' for r in qs))
+        if not q:
+            err.append(f'закон начала: крючок «вопрос», а hook_text «{hook}» — не вопрос')
+    elif q:
+        err.append(f'закон начала: hook_text «{hook}» — вопрос, а тип «{kind}»: вопрос — отдельный редкий тип, не маскировать')
+    m = S.get('meta') or {}
+    phrases = voice_phrases(S)
+    vo_at = float((S.get('vo') or {}).get('at', 0.05)) if S.get('vo') else None
+    if S.get('v2'):
+        sh0 = (S.get('shots') or [{}])[0]
+        seen = ' '.join(str(sh0.get(x) or '') for x in ('cap', 'sub')) if float(sh0.get('cap_at', 0.1)) <= HOOK_SEC else ''
+        seen += ' ' + ' '.join(str(x) for x in (SETPIECES().get(sh0.get('setpiece'), {}).get('hook_words') or [])) if sh0.get('setpiece') else ''
+    else:
+        seen = _plans_text(S, HOOK_SEC) if S.get('plans') else ''
+    heard = phrases[0] if phrases and vo_at is not None and vo_at < HOOK_SEC else ''
+    if kind == 'звук эпохи':
+        ha = m.get('hook_audio') or {}
+        f = str(ha.get('file') or '')
+        layers = [str(l.get('file') or '') for l in (S.get('audio') or {}).get('layers') or []]
+        if not f or not f.endswith(HOOK_AUDIO_EXT) or not (ROOT / f).exists():
+            err.append(f'закон начала: крючок «звук эпохи» — meta.hook_audio.file (звук объявления/радио, mp3/wav) не найден: «{f or "нет"}»')
+        elif f not in layers:
+            err.append(f'закон начала: звук крючка {f} не в audio.layers — его не слышно в ролике')
+        if float(ha.get('at', 9)) > HOOK_SEC:
+            err.append(f'закон начала: звук крючка начинается на {ha.get("at")} с — нужно ≤ {HS} с')
+        if len(str(ha.get('what') or '').split()) < 3:
+            err.append('закон начала: meta.hook_audio.what — чей это звук и откуда (синтез/своя запись), ≥ 3 слов: чужих записей нет')
+    elif kind == 'тишина и слово':
+        if len(vl.norm(hook).split()) > 2:
+            err.append(f'закон начала: «тишина и слово» — одно-два слова, а hook_text «{hook}»')
+        if vl.norm(hook) not in vl.norm(seen):
+            err.append(f'закон начала: крючок «{hook}» не виден в первые {HS} с')
+        if vo_at is not None and vo_at < 0.6:
+            err.append(f'закон начала: «тишина и слово» — голос с {vo_at} с, тишины нет (vo.at ≥ 0,6)')
+    else:
+        if vl.norm(hook) not in vl.norm(seen) and vl.norm(hook) not in vl.norm(heard):
+            err.append(f'закон начала: крючок «{hook}» не виден и не слышен в первые {HS} с (подпись первого плана или первая фраза голоса)')
+        if kind == 'цитата документа' and len(str(m.get('hook_source') or '').split()) < 2:
+            err.append('закон начала: «цитата документа» — meta.hook_source: какой документ/газета и где лежит копия')
+        if kind == 'от лица места' and not first_person(hook):
+            err.append(f'закон начала: «от лица места» — здание говорит «я», а в hook_text «{hook}» первого лица нет')
+    # конец: последний вопрос голосом и зов в комментарии — нет (решение Нарека 10.12: «детские вопросы в начале и в конце»)
+    if phrases and vl.is_question(phrases[-1]):
+        err.append(f'закон начала: последняя фраза голоса — вопрос «{phrases[-1]}»; финал — утверждение (вопрос — только в подписи поста)')
+    said = ' '.join(phrases).lower()
+    shown = ' '.join(str(x) for x in (_v2_texts(S)[2:] if S.get('v2') else [plan_text(p) for p in S.get('plans') or []])).lower()
+    for w in COMMENT_CALL:
+        if w in said:
+            err.append(f'закон начала: «{w}» в голосе — зов в комментарии только в подписи поста')
+        if w in shown:
+            err.append(f'закон начала: «{w}» на экране — зов в комментарии только в подписи поста')
+    return err
+
+
+# ---------- НОМЕРА (set pieces, Нарек 10.12 21:46: «просто текст и карусель фото»): 2–3 своих номера у каждого ролика V2 с r26 ----------
+SETPIECES_JSON = ROOT / 'content/remotion/setpieces.json'
+SP_MIN, SP_MAX = 2, 3
+
+
+def SETPIECES(path=None):
+    p = Path(path or os.environ.get('CHKA_SETPIECES') or SETPIECES_JSON)
+    try:
+        return json.loads(p.read_text(encoding='utf-8')).get('setpieces') or {}
+    except (FileNotFoundError, ValueError):
+        return {}
+
+
+def _sp_code(reg, sid):
+    """Код номера без пробелов и комментариев: у копии под новым именем он тот же (сравнение по функции компонента)."""
+    e = reg.get(sid) or {}
+    f = ROOT / str(e.get('file') or '')
+    if not f.is_file():
+        return None
+    src = f.read_text(encoding='utf-8')
+    comp = str(e.get('component') or '')
+    if comp:   # один файл на ролик — сравнивается тело компонента номера
+        m = re.search(r'export const ' + re.escape(comp) + r'\b.*?(?=\nexport const |\Z)', src, re.S)
+        src = m.group(0).split('=', 1)[-1] if m else src
+    src = re.sub(r'//[^\n]*|/\*.*?\*/', '', src, flags=re.S)
+    return re.sub(r'\s+', '', src)
+
+
+def law_setpieces(S, reg=None):
+    """С r26 (V2): у ролика 2–3 номера; каждый — в реестре и принадлежит этому ролику; в ролике не повторяется; код не копия чужого."""
+    reg = SETPIECES() if reg is None else reg
+    name = S.get('name') or ''
+    ids = [str(d['setpiece']) for d in S.get('shots') or [] if d.get('setpiece')]
+    err = []
+    if not SP_MIN <= len(ids) <= SP_MAX:
+        err.append(f'номера: в ролике {len(ids)} номер(ов) — нужно {SP_MIN}–{SP_MAX} своих анимаций под эту историю (docs/VIDEO-V2.md §10); фото — только между ними')
+    for sid in sorted(set(i for i in ids if ids.count(i) > 1)):
+        err.append(f'номера: «{sid}» стоит в ролике {ids.count(sid)} раза — повтор номера')
+    for sid in dict.fromkeys(ids):
+        e = reg.get(sid)
+        if not e:
+            err.append(f'номера: «{sid}» нет в реестре content/remotion/setpieces.json')
+            continue
+        if e.get('scene') != name:
+            err.append(f'номера: «{sid}» — номер ролика {e.get("scene")}, повтор чужого номера (сделать свой под эту историю)')
+        if not e.get('composition') or not (ROOT / str(e.get('file') or '')).is_file():
+            err.append(f'номера: у «{sid}» нет composition/file в реестре')
+        if len(str(e.get('what') or '').split()) < 5:
+            err.append(f'номера: у «{sid}» в реестре нет описания what (что происходит, ≥ 5 слов)')
+        code = _sp_code(reg, sid)
+        for other, oe in reg.items():
+            if other != sid and oe.get('scene') != name and code and _sp_code(reg, other) == code:
+                err.append(f'номера: код «{sid}» = код «{other}» ролика {oe.get("scene")} — копия чужого номера под новым именем')
+    return err
+
+
 def gate(S, calendar=None, stats=None):
     """Список причин, по которым ролик не может выйти; пусто — можно собирать."""
     if S.get('v2'):
@@ -152,7 +305,8 @@ def gate(S, calendar=None, stats=None):
     rel, fmt, kind, hook = str(m['release']).strip(), str(m['format']).strip(), str(m['hook_type']).strip(), str(m['hook_text']).strip()
     if not (len(fmt) == 2 and vl.fmt_code(fmt) == fmt):
         err.append(f'meta.format «{fmt}» — нужен номер формата 01–10 (content/formats/NN-*.md), две цифры')
-    if kind not in vl.HOOK_TYPES:
+    new_law = hook_law_on(S)
+    if kind not in vl.HOOK_TYPES and not new_law:
         err.append(f'meta.hook_type «{kind}» — не тип из календаря: {" / ".join(vl.HOOK_TYPES)}')
     try:
         cal = vl.read_calendar(calendar)
@@ -161,6 +315,17 @@ def gate(S, calendar=None, stats=None):
     row = cal.get(rel)
     if not row:
         return err + [f'meta.release «{rel}»: строки {rel} в календаре нет (есть: {", ".join(cal) or "ничего"}) — советник дописывает строки по средам']
+    if new_law:   # с r26 — закон начала (крючок), а не «первая секунда = вопрос»
+        past = vl.previous(vl.read_stats(stats), row['date'], rel) if row['date'] else []
+        if fmt != row['format']:
+            err.append(f'формат {fmt} ≠ строке {rel} календаря: там «{row["format_text"]}»')
+        if kind != row['hook_type']:
+            err.append(f'тип крючка «{kind}» ≠ строке {rel} календаря: там «{row["hook_type"]}»')
+        two = [r for r in past[-2:] if r['формат'] == fmt]
+        if two:
+            err.append(f'формат {fmt} уже был в одном из двух прошлых роликов: ' + ', '.join(f'{r["дата"]} {r["файл"]}' for r in two) + ' — правило 1 rotation.md')
+        return (err + law_hook(S, past, kind, hook) + law_silent(S, row) + law_final(S) + law_readable(S) + law_opening(S, past)
+                + law_pictures(S) + law_style(S, past))
     if fmt != row['format']:
         err.append(f'формат {fmt} ≠ строке {rel} календаря: там «{row["format_text"]}» → meta.format = "{row["format"]}" и структура '
                    f'content/formats/{row["format"]}-*.md, а не копия прошлого ролика')
@@ -214,7 +379,10 @@ def gate_v2(S, calendar=None, stats=None):
     rel, fmt, kind, hook = (str(m[k]).strip() for k in ('release', 'format', 'hook_type', 'hook_text'))
     if S.get('v2') not in V2_FORMATS:
         err.append(f'"v2": «{S.get("v2")}» — формат V2 один из {", ".join(V2_FORMATS)} (docs/VIDEO-V2.md §3)')
-    if kind not in vl.HOOK_TYPES + [vl.NO_Q]:
+    new_law = hook_law_on(S)
+    if new_law:
+        pass   # тип крючка проверяет law_hook ниже
+    elif kind not in vl.HOOK_TYPES + [vl.NO_Q]:
         err.append(f'meta.hook_type «{kind}» — тип из календаря ({" / ".join(vl.HOOK_TYPES)}) или «{vl.NO_Q}»')
     try:
         cal = vl.read_calendar(calendar)
@@ -226,24 +394,27 @@ def gate_v2(S, calendar=None, stats=None):
     if fmt != row['format']:
         err.append(f'формат {fmt} ≠ строке {rel} календаря («{row["format_text"]}»)')
     if kind != row['hook_type']:
-        err.append(f'тип вопроса «{kind}» ≠ строке {rel} календаря: там «{row["hook_type"]}»')
+        err.append(f'тип {"крючка" if new_law else "вопроса"} «{kind}» ≠ строке {rel} календаря: там «{row["hook_type"]}»')
     if 'V2' not in row['building']:
         err.append(f'строка {rel} календаря не объявляет V2 (в колонке «Здание» нет «V2-{S.get("v2")}») — формат V2 ставит советник/календарь')
     past = vl.previous(vl.read_stats(stats), row['date'], rel) if row['date'] else []
     two = [r for r in past[-2:] if r['формат'] == fmt]
     if two:
         err.append(f'формат {fmt} уже был в одном из двух прошлых роликов: ' + ', '.join(f'{r["дата"]} {r["файл"]}' for r in two) + ' — правило 1 rotation.md')
-    if past and kind != vl.NO_Q and past[-1]['тип вопроса'] == kind:
-        err.append(f'тип вопроса «{kind}» — как у прошлого ролика {past[-1]["файл"]} — правило 3 календаря')
-    k = vl.hook_kind(hook)
-    if kind != vl.NO_Q and k == vl.NO_Q:
-        err.append(f'hook_text «{hook}» — не вопрос, а meta.hook_type «{kind}»')
     shots = S.get('shots') or []
     if not shots:
         return err + ['V2: в сцене нет "shots"']
-    first = ' '.join(str(shots[0].get(x) or '') for x in ('cap', 'sub', 'year'))
-    if vl.norm(hook) not in vl.norm(first) or float(shots[0].get('cap_at', 0.1)) > HOOK_SEC:
-        err.append(f'крючок «{hook}» не виден в первые {HS} с: строка первого плана «{first.strip()}» (cap_at ≤ {HS})')
+    if new_law:
+        err += law_hook(S, past, kind, hook) + law_setpieces(S)
+    else:
+        if past and kind != vl.NO_Q and past[-1]['тип вопроса'] == kind:
+            err.append(f'тип вопроса «{kind}» — как у прошлого ролика {past[-1]["файл"]} — правило 3 календаря')
+        k = vl.hook_kind(hook)
+        if kind != vl.NO_Q and k == vl.NO_Q:
+            err.append(f'hook_text «{hook}» — не вопрос, а meta.hook_type «{kind}»')
+        first = ' '.join(str(shots[0].get(x) or '') for x in ('cap', 'sub', 'year'))
+        if vl.norm(hook) not in vl.norm(first) or float(shots[0].get('cap_at', 0.1)) > HOOK_SEC:
+            err.append(f'крючок «{hook}» не виден в первые {HS} с: строка первого плана «{first.strip()}» (cap_at ≤ {HS})')
     # голос (решение Нарека 08.12: «без голоса больше не делать», живая подача, не лекция) — запрет 07.12 снят;
     # голос в V2 — только блоком "vo" и настоящим файлом (build_v2.py сводит его, музыка под ним приглушается, −14 LUFS)
     if S.get('vo'):

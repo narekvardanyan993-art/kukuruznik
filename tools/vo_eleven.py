@@ -910,7 +910,8 @@ def main():
         text = (" [pause] " if tag else " ").join(phrases)
         voice, model = a.voice or VOICE_ID, a.model or MODEL
         eff = settings if settings is not None else SETTINGS
-        if scene and len(phrases) != len(vsteps_of(scene["story"]["steps"])):
+        # сцена V2 (shots, без story) — шагов нет, сверять нечего (r26 v2, 10.12: падало KeyError 'story')
+        if scene and scene.get("story") and len(phrases) != len(vsteps_of(scene["story"]["steps"])):
             print(f"предупреждение: фраз {len(phrases)}, голосовых шагов в сценарии {len(vsteps_of(scene['story']['steps']))}", file=sys.stderr)
         if a.dry_run:
             print("DRY-RUN — в API ничего не уходит")

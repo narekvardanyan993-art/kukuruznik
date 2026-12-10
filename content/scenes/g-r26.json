@@ -1,0 +1,280 @@
+{
+ "name": "g-r26",
+ "v2": "C",
+ "fps": 60,
+ "meta": {
+  "release": "r26",
+  "format": "03",
+  "hook_type": "звук эпохи",
+  "hook_text": "Ուշադրություն։ Երևան — Մոսկվա չվերթի ուղևորներին խնդրում ենք գնալ գրանցման",
+  "hook_audio": {
+   "file": "content/vo/g-r26-ann.mp3",
+   "at": 0.75,
+   "what": "объявление диктора зала вылета: синтез ElevenLabs (женский премейд-голос Sarah), фильтр громкоговорителя build_v2 FX pa — не чужая запись"
+  },
+  "series": "Ինչը կքանդեն հաջորդը / Что снесут следующим — №1 (выбор Нарека 10.12 18:57)",
+  "v2_format": "C с голосом, v2 по отзыву Нарека 10.12 21:42–21:46: взрослый документальный рассказ одной линией; пилот НОМЕРОВ (docs/VIDEO-V2.md §10) — табло вылетов, план зала, посадочный талон; фото только между ними. Склейки — по паузам голоса, не по долям.",
+  "rule16": "живых людей и нынешних виновников нет: ни концессионера, ни министерства, ни чиновников — только безличное «որոշել են»; на фото людей крупно нет; Кукурузник — «մնացել է միայն հիշողությունը», безлично",
+  "facts": "content/research/threat-list.md, строка 1 (закрыт 2011, эстакада разобрана 2016, «реконструкция» 2026 без утверждённого проекта; авторы — Тарханян и Хачикян, те же, что у Дворца молодёжи); годы снимков — work/archive-pool/zvartnots.md, kukuruznik.md. Города табло — обычные рейсы советского Еревана 80-х, номер рисованный (не документ).",
+  "voice_text": "content/vo/g-r26.txt (hy — вычитка веб-Gemini j139: report/r26/hy-gemini3.txt); объявление — content/vo/g-r26-ann.txt"
+ },
+ "vo": {
+  "file": "content/vo/g-r26.mp3",
+  "at": 6.0
+ },
+ "audio": {
+  "music": "content/music/zvartnots-hall-70.mp3",
+  "music_from": 0.0,
+  "music_at": 6.0,
+  "music_fade_in": 1.5,
+  "music_db": -9,
+  "layers": [
+   {
+    "file": "content/sfx/amb_hall-1.mp3",
+    "at": 0.0,
+    "until": 22.0,
+    "db": -13,
+    "fade_in": 0.3,
+    "fade_out": 3.0
+   },
+   {
+    "file": "content/vo/g-r26-ann.mp3",
+    "at": 0.75,
+    "db": -1,
+    "fx": "pa"
+   }
+  ],
+  "_about": "0–6 с — только зал: гул, треск табло, сигнал и объявление диктора (крючок «звук эпохи»); с 6 с — голос Roger и музыка zvartnots-hall-70 (Eleven Music, новая); гул зала уходит, когда гаснут сектора плана"
+ },
+ "shots": [
+  {
+   "setpiece": "zvartnots-flapboard",
+   "dur": 5.95,
+   "props": {
+    "checkinAt": 3.0
+   },
+   "sfx": [
+    {
+     "file": "content/sfx/pa_chime-1.mp3",
+     "at": 0.02,
+     "db": -9
+    },
+    {
+     "file": "content/sfx/flap_board-1.mp3",
+     "at": 0.18,
+     "db": 2
+    }
+   ],
+   "_why": "крючок: зритель в зале вылета 80-х — табло перещёлкивается, диктор объявляет Москву, на строке Москвы загорается «ԳՐԱՆՑՈՒՄ»"
+  },
+  {
+   "year": 2007,
+   "dur": 3.15,
+   "src": "work/archive-pool/zvartnots/zvartnots_02_old_terminal_2007.jpg",
+   "focus": [
+    0.42,
+    0.5
+   ],
+   "zoom": [
+    1.0,
+    1.06
+   ],
+   "parallax": [
+    36,
+    0
+   ],
+   "snow": 0,
+   "show_year": false,
+   "cap": "1980",
+   "cap_at": 0.35,
+   "_why": "«Ամբողջ երկիրը թռչում էր այս կլոր շենքից» — терминал ещё работает"
+  },
+  {
+   "year": 2018,
+   "dur": 3.75,
+   "src": "work/archive-pool/zvartnots/zvartnots_07_old_terminal_2018.jpg",
+   "focus": [
+    0.5,
+    0.5
+   ],
+   "zoom": [
+    1.0,
+    1.07
+   ],
+   "parallax": [
+    30,
+    0
+   ],
+   "snow": 0,
+   "show_year": false,
+   "_why": "«Գնում էին սովորելու, ծառայելու, ընդմիշտ» — круглый зал изнутри, уже пустой"
+  },
+  {
+   "year": 2023,
+   "dur": 5.75,
+   "src": "work/archive-pool/zvartnots/zvartnots_01_old_building_2023.jpg",
+   "focus": [
+    0.5,
+    0.3
+   ],
+   "zoom": [
+    1.0,
+    1.06
+   ],
+   "parallax": [
+    30,
+    -10
+   ],
+   "snow": 0,
+   "show_year": false,
+   "_why": "«Երկու ճարտարապետ… և՛ այս շենքը, և՛ «Կուկուռուզնիկը»» — башня вплотную (2023; кадр 2021 с надписью — резкость 24 < 30, небо)"
+  },
+  {
+   "year": 2002,
+   "dur": 3.3,
+   "src": "work/archive-pool/kukuruznik/kukuruznik_20_raffi_kojian_facade_up_2002.jpg",
+   "focus": [
+    0.47,
+    0.5
+   ],
+   "zoom": [
+    1.0,
+    1.06
+   ],
+   "parallax": [
+    -30,
+    0
+   ],
+   "snow": 0,
+   "show_year": false,
+   "_why": "«Կուկուռուզնիկից մնացել է միայն հիշողությունը» — Дворец молодёжи за 4 года до сноса"
+  },
+  {
+   "setpiece": "zvartnots-plan",
+   "dur": 5.4,
+   "props": {
+    "yearAt": 0.35,
+    "darkFrom": 1.95,
+    "darkStep": 0.42,
+    "roadOffAt": 3.6
+   },
+   "sfx": [
+    {
+     "file": "content/sfx/breaker_clunk-1.mp3",
+     "at": 1.95,
+     "db": -5
+    },
+    {
+     "file": "content/sfx/breaker_clunk-1.mp3",
+     "at": 2.37,
+     "db": -6
+    },
+    {
+     "file": "content/sfx/breaker_clunk-1.mp3",
+     "at": 2.79,
+     "db": -7
+    },
+    {
+     "file": "content/sfx/breaker_clunk-1.mp3",
+     "at": 3.21,
+     "db": -8
+    }
+   ],
+   "_why": "«Տասնհինգ տարի այս շենքը փակ է։ Դեպի այն տանող ճանապարհն արդեն քանդել են» — план гаснет четвертями, кольцо эстакады стирается"
+  },
+  {
+   "year": 2021,
+   "dur": 2.4,
+   "src": "work/archive-pool/zvartnots/zvartnots_04_old_terminal_2021.jpg",
+   "focus": [
+    0.5,
+    0.5
+   ],
+   "zoom": [
+    1.0,
+    1.05
+   ],
+   "parallax": [
+    34,
+    0
+   ],
+   "snow": 0,
+   "show_year": false,
+   "_why": "«Հիմա որոշել են «վերակառուցել»» — закрытый терминал за забором"
+  },
+  {
+   "setpiece": "zvartnots-boardingpass",
+   "dur": 3.7,
+   "props": {
+    "printFrom": 0.2,
+    "printTo": 1.9,
+    "tearAt": 2.25
+   },
+   "sfx": [
+    {
+     "file": "content/sfx/print_dot-1.mp3",
+     "at": 0.2,
+     "db": -3
+    },
+    {
+     "file": "content/sfx/paper_tear-1.mp3",
+     "at": 2.2,
+     "db": -9
+    }
+   ],
+   "_why": "«Թե ինչ կմնա կլոր շենքից, ոչ ոք չգիտի» — талон «откуда: Ереван», куда — прочерки; рвётся"
+  },
+  {
+   "year": 2021,
+   "dur": 2.2,
+   "src": "work/archive-pool/zvartnots/zvartnots_06_tower_2021b.jpg",
+   "focus": [
+    0.5,
+    0.45
+   ],
+   "zoom": [
+    1.0,
+    1.04
+   ],
+   "parallax": [
+    22,
+    0
+   ],
+   "snow": 0,
+   "show_year": false,
+   "_why": "«Աշտարակը դեռ կանգուն է» — башня в сумерках"
+  },
+  {
+   "year": 2021,
+   "dur": 2.5,
+   "src": "work/archive-pool/zvartnots/zvartnots_06_tower_2021b.jpg",
+   "focus": [
+    0.5,
+    0.45
+   ],
+   "zoom": [
+    1.04,
+    1.08
+   ],
+   "parallax": [
+    22,
+    0
+   ],
+   "snow": 0,
+   "show_year": false,
+   "cap": "Դեռ կա",
+   "cap_at": 0.2,
+   "sub": "chka.am",
+   "sub_at": 0.7,
+   "sfx": [
+    {
+     "file": "content/sfx/pa_chime-1.mp3",
+     "at": 0.25,
+     "db": -20
+    }
+   ],
+   "_why": "финал серии: тихо, без вопроса; далёкий сигнал зала — рифма с началом"
+  }
+ ],
+ "caption": "Ինչը կքանդեն հաջորդը · №1\n«Զվարթնոցի» հին կլոր շենքից թռչում էր ամբողջ երկիրը։ Նրա ճարտարապետներից երկուսը նախագծել են նաև «Կուկուռուզնիկը», որն այլևս չկա։ 2011-ից շենքը փակ է, 2016-ին քանդեցին էստակադան, հիմա որոշել են «վերակառուցել»․ վերջնական նախագիծը դեռ հաստատված չէ։\nՁեր կարծիքով՝ ի՞նչ պետք է պահել՝ ամբողջ կլոր շենքը, թե՞ միայն աշտարակը։\nԴեռ կա։\nՉկա, բայց կա՝ chka.am\n\nԼուսանկարները՝ Wikimedia Commons — Avitya, հանրային սեփականություն (2007); Hayk Barseghyan, CC BY-SA 4.0 (2018); Narek75, CC BY-SA 4.0 (2021); GeoO, CC BY 4.0 (2023); Raffi Kojian, CC BY 4.0 (2002, Երիտասարդական պալատ)։ Ձայներն ու երաժշտությունը՝ սինթեզ (ElevenLabs)։\n#Երևան #Զվարթնոց #հինԵրևան #chkaam"
+}
