@@ -168,6 +168,48 @@ class Pron(unittest.TestCase):
         self.assertEqual(J["words"][0]["voice"], "Աբովեան")
         self.assertEqual(J["words"][0]["note"], "ударение")
 
+    def test_audio_tags(self):
+        # M2: теги-режиссура v4 — из списка, не на модели без тегов, не произносятся (нет в словах), не латиница для словаря
+        self.assertEqual(V.tag_check("[thoughtful] Բարեւ [long pause] ու [pause]", "eleven_v4"), [])
+        self.assertTrue(V.tag_check("[whsipers] Բարեւ", "eleven_v4"))
+        self.assertTrue(V.tag_check("[calm] Բարեւ", "eleven_multilingual_v2"))
+        self.assertTrue(V.tag_check("[calm Բարեւ", "eleven_v4"))
+        al = {"characters": list("[calm] Ab [long pause] cd"), "character_start_times_seconds": [i * 0.1 for i in range(25)],
+              "character_end_times_seconds": [i * 0.1 + 0.1 for i in range(25)]}
+        self.assertEqual([w["w"] for w in V.align_words(al)], ["Ab", "cd"])
+        self.assertEqual(V.pron_lint(["[slowly] Չկա, բայց կա։"]), [])
+        self.assertEqual(V.strip_tags("[softly] Ա [long pause] Բ"), "Ա Բ")
+        # знак препинания перед паузой не тянет конец слова в тишину
+        al2 = {"characters": list("Ab։ [pause] c"), "character_start_times_seconds": [0, .1, .2, .9, 1, 1, 1, 1, 1, 1, 1, 1, 1.3],
+               "character_end_times_seconds": [.1, .2, .9, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1.4]}
+        self.assertEqual(V.align_words(al2)[0], {"w": "Ab։", "start": 0, "end": 0.2})
+
+    def test_phrases_markup_and_assembly(self):
+        # M2: голос по фразам — разметка «фраза || пауза || интонация», тег интонации после первого слова, паузы точные
+        import vo_phrases as P
+        ph, err = P.parse(["# комментарий", "Ա Բ։ || 0.8 || утверждение", "Ո՞վ էր։ || 1.2 || вопрос", "Գ Դ։ || 0 || тихо"])
+        self.assertEqual(err, [])
+        self.assertEqual([x["pause"] for x in ph], [0.8, 1.2, 0.0])
+        self.assertEqual(P.spoken_text(ph[2], "eleven_v4"), "Գ [softly] Դ։")
+        self.assertEqual(P.spoken_text(ph[2], "eleven_multilingual_v2"), "Գ Դ։")
+        _, e2 = P.parse(["Ով էր։ || 0.5 || вопрос", "Ա։ || 3 || утверждение", "Ա։ || 0.5"])
+        self.assertEqual(len(e2), 3, e2)
+        b = P.body(ph[1], ph[0], ph[2], "eleven_v4", {"stability": 0.3})
+        self.assertEqual((b["previous_text"], b["next_text"]), ("Ա Բ։", "Գ Դ։"))
+        import numpy as np
+        d = tempfile.mkdtemp()
+        fs = []
+        for k in range(2):     # «фраза»: 0,3 с тишины + 0,5 с тона + 0,4 с тишины
+            x = np.concatenate([np.zeros(int(.3 * P.SR)), 0.3 * np.sin(np.arange(int(.5 * P.SR)) * 0.05), np.zeros(int(.4 * P.SR))]).astype(np.float32)
+            raw = os.path.join(d, f"{k}.f32"); x.tofile(raw)
+            f = os.path.join(d, f"{k}.mp3")
+            P.ff(["-f", "f32le", "-ar", str(P.SR), "-ac", "1", "-i", raw, f])
+            fs.append(f)
+        out = os.path.join(d, "j.mp3")
+        marks = P.assemble([(fs[0], 0.9), (fs[1], 0.0)], out, d)
+        self.assertAlmostEqual(marks[1][0] - (marks[0][0] + marks[0][2]), 0.9, delta=0.02)    # пауза ровно 0,9
+        self.assertAlmostEqual(marks[0][1], 0.3 - P.EDGE, delta=0.03)                           # срезана тишина генератора
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

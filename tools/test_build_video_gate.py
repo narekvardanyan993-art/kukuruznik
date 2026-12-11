@@ -1035,10 +1035,35 @@ def t_sound():
     vo = TMP / 'v2-vo-s.mp3'; vo.write_bytes(b'mp3')
     S = _v2_scene(); S['vo'] = {'at': 0.8, 'file': str(vo)}; S['audio'] = {'music': 'content/music/arami-stones-72.mp3', 'music_db': -4}
     has(bv.gate(S), 'при голосе')
+    # M2: атмосфера — файл есть и не громче −24 dB
+    S = _v2_scene(); S['audio'] = {'amb': 'content/sfx/amb_room-1.mp3', 'amb_db': -30}; assert not [e for e in bv.law_sound(S) if 'атмосфер' in e], bv.law_sound(S)
+    S = _v2_scene(); S['audio'] = {'amb': 'content/sfx/amb_room-1.mp3', 'amb_db': -12}; has(bv.gate(S), 'едва слышна')
+    S = _v2_scene(); S['audio'] = {'amb': 'content/sfx/нет-amb.mp3'}; has(bv.gate(S), 'файла нет')
     S = _v2_scene(); S['meta']['release'] = 'r27'
     for d in S['shots']:
         d.pop('sfx', None)
     assert bv.law_sound(S) == [], bv.law_sound(S)
+
+
+def t_text_audit():
+    """M2 (11.12, с r28): покадровая проверка текста по рендеру — у каждого номера и слоя kit отчёт обязателен и зелёный;
+    вылет за рамку / зону / под кнопки / «не уместился» — красный; до r28 правило не действует."""
+    sys.path.insert(0, str(ROOT / 'content/remotion/v2'))
+    import build_v2 as b2
+    S = _v2_scene(); S['name'] = 'g-t-audit'; S['meta']['release'] = 'r40'; S['kit'] = {'subs': []}
+    d = b2.seg_dir(S['name'])
+    for f in d.glob('*.audit.json'):
+        f.rename(d / (f.name + '.old'))
+    has(b2.text_audit_errors(S), 'нет покадровой проверки')
+    ok = {'verdict': 'green', 'groups': [], 'measured': 10, 'frames': 10}
+    for f in ('sp_02.audit.json', 'sp_03.audit.json', 'kit.audit.json'):
+        (d / f).write_text(json.dumps(ok), encoding='utf-8')
+    assert b2.text_audit_errors(S) == [], b2.text_audit_errors(S)
+    bad = {'verdict': 'red', 'groups': [{'k': 'plate', 'what': 'вылезает за свою рамку', 's': 'Արամի', 'from': 1.0, 'to': 1.2, 'over': 7}]}
+    (d / 'kit.audit.json').write_text(json.dumps(bad), encoding='utf-8')
+    has(b2.text_audit_errors(S), 'вылезает за свою рамку')
+    S['meta']['release'] = 'r27'
+    assert b2.text_audit_errors(S) == []
 
 
 def t_v2_publish():

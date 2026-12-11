@@ -6,6 +6,7 @@ import { MidUnfinished, MidVolumes, MidFinishCrumble } from './setpieces/mid';
 import { AramiStones, AramiQuarter, AramiSignDrop } from './setpieces/arami';
 import { KitDemo, KIT_DEMO_FPS, KIT_DEMO_SEC } from './kit/KitDemo';
 import { KitOverlay } from './kit/Overlay';
+import { withKitAudit } from './kit/audit';
 
 const empty: PromoProps = {
   fps: 30, width: 1080, height: 1920, durationInFrames: 30, safe: [250, 600, 160],
@@ -27,15 +28,19 @@ const SETPIECES: [string, React.FC<any>][] = [
   ['sp-arami-signdrop', AramiSignDrop],
 ];
 
+// M2: каждый номер и слой kit проверяется покадрово (props.audit → src/kit/audit.tsx, v2/text_audit.mjs)
+const AUDITED: [string, React.FC<any>][] = SETPIECES.map(([id, C]) => [id, withKitAudit(C)]);
+const KitOverlayA = withKitAudit(KitOverlay as any);
+
 export const Root: React.FC = () => (
   <>
-  {SETPIECES.map(([id, C]) => (
+  {AUDITED.map(([id, C]) => (
     <Composition key={id} id={id} component={C} defaultProps={spDefault as any} fps={60} width={1080} height={1920} durationInFrames={270}
       calculateMetadata={spMeta} />
   ))}
-  <Composition id="kit-overlay" component={KitOverlay as any} defaultProps={{ durationInFrames: 60, fps: 30, words: [], voAt: 0, keywords: [], subs: [], items: [] } as any}
+  <Composition id="kit-overlay" component={KitOverlayA as any} defaultProps={{ durationInFrames: 60, fps: 30, words: [], voAt: 0, keywords: [], subs: [], items: [] } as any}
     fps={30} width={1080} height={1920} durationInFrames={60} calculateMetadata={spMeta} />
-  <Composition id="kit-demo" component={KitDemo as any} defaultProps={{ sound: 'good' }} fps={KIT_DEMO_FPS} width={1080} height={1920} durationInFrames={KIT_DEMO_FPS * KIT_DEMO_SEC} />
+  <Composition id="kit-demo" component={withKitAudit(KitDemo as any) as any} defaultProps={{ sound: 'good' }} fps={KIT_DEMO_FPS} width={1080} height={1920} durationInFrames={KIT_DEMO_FPS * KIT_DEMO_SEC} />
   <Composition
     id="promo"
     component={Promo as any}

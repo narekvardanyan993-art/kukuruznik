@@ -40,6 +40,14 @@ VOICE_NAME = "Roger"
 VOICE_ID = "CwhRBWXzGAHq8TQ4Fs17"
 MODEL = "eleven_v4"    # было eleven_v3 (роботно: [pause] давал тишину до 2,3 с); кастинг 18.11 — content/vo/casting/
 SETTINGS = {"stability": 0.3, "similarity_boost": 0.75, "style": 0.4, "speed": 1.0}  # выбор Нарека 18.11: casting/Roger-eleven_v4-stab0.3-style0.4.mp3 («живее»); speed 1.0 — своя скорость (26.11)
+# M2 (11.12): аудио-теги ElevenLabs (v4, v4 Turbo, v3) — режиссура прямо в тексте: «[thoughtful] … [long pause] …».
+# Теги не произносятся, если модель их понимает и скобки целы; неизвестный тег прочитается вслух — поэтому только из списка.
+# Скорости у v4 нет (ползунок Speed недоступен): медленнее — тегами [slowly]/[thoughtful], паузами по смыслу и «…», «—».
+AUDIO_TAGS = {"pause", "short pause", "long pause", "calm", "softly", "quietly", "thoughtful", "serious", "sad", "slowly", "warmly",
+              "whispers", "sighs", "hesitant", "reflective", "emphasized", "surprised"}
+TAG_MODELS = ("eleven_v4", "eleven_v4_turbo", "eleven_v3")
+SPEED_MODELS = ("eleven_v3", "eleven_multilingual_v2", "eleven_turbo_v2_5", "eleven_flash_v2_5")
+TAG_RE = re.compile(r"\[([a-z][a-z ]*)\]")
 TAG_PAUSE = False      # True: фразы склеены тегом [pause] (как раньше); False: одним куском через пробел (как на сайте)
 MAX_GAP = 0.3          # (26.11: больше НЕ режется — только для старой функции squeeze(), её никто не зовёт)
 LONG_PAUSE = 0.9       # пауза внутри дубля длиннее — робот-пауза: дубль плохой (как R12 в content/remotion/rhythm.mjs)
@@ -247,7 +255,7 @@ def pron_rules(phrases, words=None):
 def pron_lint(phrases):
     """Что в тексте голоса ещё не годится для диктора: цифры, латиница. -> список строк."""
     bad = []
-    for p in phrases:
+    for p in map(strip_tags, phrases):
         if re.search(r"\d", p):
             bad.append(f"цифры в тексте голоса: «{p}»")
         if re.search(r"[A-Za-z]{2,}", p):
@@ -299,6 +307,22 @@ def pron_add(spec, note=None, path=None):
         json.dump(J, f, ensure_ascii=False, indent=2)
         f.write("\n")
     print(f"словарь: «{w}» → «{v}» ({os.path.relpath(p, REPO)})")
+
+
+def strip_tags(s):
+    """текст без аудио-тегов — для сверки слов, словаря и записей (голос их не произносит)."""
+    return re.sub(r"\s{2,}", " ", TAG_RE.sub(" ", s)).strip()
+
+
+def tag_check(text, model):
+    """-> [ошибки]: тег не из AUDIO_TAGS (прочитается вслух) или модель без тегов."""
+    tags = TAG_RE.findall(text)
+    err = [f"тег [{t}] не из списка AUDIO_TAGS — голос прочитает его вслух" for t in tags if t not in AUDIO_TAGS]
+    if [t for t in tags if t != "pause"] and model not in TAG_MODELS:
+        err.append(f"модель {model} не понимает аудио-теги (нужна одна из {', '.join(TAG_MODELS)})")
+    if re.search(r"\[[^\]]*$|^[^\[]*\]", text):
+        err.append("скобка тега не закрыта — тег прочитается вслух")
+    return err
 
 
 def load_text(name, scene):
@@ -729,8 +753,17 @@ def synth_ts(text, key, voice=None, model=None, settings=None):
 
 def align_words(al):
     """alignment (символы) → [{w, start, end}] — секунды файла."""
-    out, cur, a, b = [], "", None, None
+    out, cur, a, b, depth = [], "", None, None, 0
     for c, st, en in zip(al["characters"], al["character_start_times_seconds"], al["character_end_times_seconds"]):
+        # M2: аудио-теги «[thoughtful]» в alignment — не слова: пропускаются целиком
+        if c == "[":
+            depth += 1
+            continue
+        if c == "]":
+            depth = max(0, depth - 1)
+            continue
+        if depth:
+            continue
         if c.isspace():
             if cur:
                 out.append({"w": cur, "start": round(a, 3), "end": round(b, 3)})
@@ -738,7 +771,10 @@ def align_words(al):
         else:
             a = st if a is None else a
             cur += c
-            b = en
+            # конец слова — по последней букве: знак «։» перед тегом-паузой несёт время паузы (M2: 0,7 с тишины на «էին։» —
+            # середина слова падала в тишину, проверка дубля считала его «проглоченным»)
+            if c.isalnum() or b is None:
+                b = en
     if cur:
         out.append({"w": cur, "start": round(a, 3), "end": round(b, 3)})
     return out
@@ -801,6 +837,7 @@ def main():
     ap.add_argument("--model", help=f"model_id (по умолчанию {MODEL})")
     ap.add_argument("--stability", type=float, help="voice_settings.stability 0–1 (нет флага — настройки по умолчанию)")
     ap.add_argument("--style", type=float, help="voice_settings.style 0–1")
+    ap.add_argument("--speed", type=float, help="voice_settings.speed 0,7–1,2 (только модели без тегов-режиссуры, напр. v3; у v4 скорости нет — теги [slowly])")
     ap.add_argument("--joiner", choices=["tag", "plain"], help="склейка фраз: tag = [pause], plain = одним куском через пробел")
     ap.add_argument("--no-squeeze", action="store_true", help="(26.11: паузы и так не режутся — флаг оставлен для старых команд)")
     ap.add_argument("--takes", type=int, default=3, help="сколько дублей пробовать, пока не будет чистого (по умолчанию 3)")
@@ -815,6 +852,8 @@ def main():
     ap.add_argument("--pron-add", metavar="СЛОВО=КАК", help="внести слово в словарь произношения (content/remotion/assets/pronunciation.json); без ключа и сети")
     ap.add_argument("--pron-note", help="для --pron-add: что было не так (какую ошибку слышали)")
     ap.add_argument("--out", help="для --transcribe/--heard: куда записать JSON")
+    ap.add_argument("--phrases", action="store_true", help="M2: голос по фразам (строки «фраза || пауза || интонация» в content/vo/<имя>.txt) — tools/vo_phrases.py")
+    ap.add_argument("--break-test", metavar="OUT.mp3", help="M2: те же фразы одним куском с <break time> (модель с SSML, --model) — для сравнения «до/после»")
     a = ap.parse_args()
 
     if a.pron_add:
@@ -851,9 +890,15 @@ def main():
         sys.exit(code)
 
     settings = None
-    if a.stability is not None or a.style is not None:
-        settings = {k: v for k, v in (("stability", a.stability), ("style", a.style)) if v is not None}
+    if a.stability is not None or a.style is not None or a.speed is not None:
+        settings = {k: v for k, v in (("stability", a.stability), ("style", a.style)) if v is not None} or {k: SETTINGS[k] for k in ("stability", "style")}
         settings["similarity_boost"] = 0.75
+        if a.speed is not None:
+            if not 0.7 <= a.speed <= 1.2:
+                die("--speed: от 0,7 до 1,2")
+            if (a.model or MODEL) not in SPEED_MODELS:
+                die(f"--speed: у модели {a.model or MODEL} скорости нет — замедлять тегами [slowly] / [thoughtful] и паузами по смыслу")
+            settings["speed"] = a.speed
     tag = TAG_PAUSE if not a.joiner else a.joiner == "tag"
 
     if a.list_models or a.find_voices or a.casting:
@@ -893,6 +938,32 @@ def main():
             scene = json.load(f)
     mp3 = os.path.join(REPO, "content", "vo", f"{a.name}.mp3")
 
+    if a.phrases or a.break_test:
+        import vo_phrases as VP
+        phr, perr = VP.load(a.name)
+        if perr:
+            die("разметка фраз: " + "; ".join(perr))
+        model, voice = a.model or MODEL, a.voice or VOICE_ID
+        eff = settings if settings is not None else SETTINGS
+        if a.dry_run:
+            print("DRY-RUN — голос по фразам, в API ничего не уходит")
+            for k, p_ in enumerate(phr):
+                b = VP.body(p_, phr[k - 1] if k else None, phr[k + 1] if k + 1 < len(phr) else None, model, eff)
+                print(f"{k + 1}. [{p_['tone']}] пауза после {p_['pause']} с · тело: {json.dumps(b, ensure_ascii=False)}")
+            return
+        key = read_key()
+        if not key:
+            no_key()
+        try:
+            if a.break_test:
+                print(VP.one_shot_break(a.name, key, model, voice, eff, a.break_test))
+            else:
+                mp3_, ph_ = VP.run(a.name, key, model, voice, eff, a.takes, log=lambda m: print(m, file=sys.stderr))
+                print(f"{os.path.relpath(mp3_, REPO)}: {audio_dur(mp3_):.2f} с, фраз {len(ph_)}, паузы — свои: " + ", ".join(f"{p_['pause']:g}" for p_ in ph_))
+        except RuntimeError as e:
+            die(str(e).replace(key, "***"))
+        return
+
     if a.times:
         # --times только читает лежащий mp3 и words.json: ни ключ, ни API, ни запись файлов (26.11: раньше уходил в синтез и жёг дубли)
         if not os.path.exists(mp3):
@@ -909,6 +980,11 @@ def main():
             print(n_, file=sys.stderr)
         text = (" [pause] " if tag else " ").join(phrases)
         voice, model = a.voice or VOICE_ID, a.model or MODEL
+        te = tag_check(text, model)
+        if te:
+            die("теги: " + "; ".join(te))
+        if TAG_RE.search(text):
+            print(f"аудио-теги: {', '.join(dict.fromkeys('[' + t + ']' for t in TAG_RE.findall(text)))} (модель {model} — не произносятся)", file=sys.stderr)
         eff = settings if settings is not None else SETTINGS
         # сцена V2 (shots, без story) — шагов нет, сверять нечего (r26 v2, 10.12: падало KeyError 'story')
         if scene and scene.get("story") and len(phrases) != len(vsteps_of(scene["story"]["steps"])):
@@ -941,6 +1017,8 @@ def main():
             with open(mp3, "wb") as f:
                 f.write(audio)
             wj = os.path.join(REPO, "content", "vo", f"{a.name}-words.json")
+            if align and os.path.exists(wj):   # M2: старые слова не перезаписываются без копии (words.json v2 Арами потерян 11.12)
+                os.rename(wj, wj.replace("-words.json", f"-words.prev-{time.strftime('%Y%m%d-%H%M%S')}.json"))
             if align:
                 with open(wj, "w", encoding="utf-8") as f:
                     json.dump({"alignment": align, "words": align_words(align), "source": "ElevenLabs with-timestamps", "file": os.path.basename(mp3)}, f, ensure_ascii=False)

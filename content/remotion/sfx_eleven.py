@@ -22,6 +22,16 @@ import vo_eleven as V  # noqa: E402  (read_key, api)
 SFX = os.path.join(REPO, "content", "sfx")
 # имя файла → (описание для генератора, длина, с). Роль по началу имени (plans.mjs SND): paper_ — движение камеры / шторка.
 SOUNDS = {
+    # --- M2 (11.12): мягкая «дорогая» палитра — тихие тактильные капли, щелчки, бумага; без резких ударов (docs/SOUND.md §мягкая палитра)
+    "soft_drop-1.mp3": ("a single soft water droplet falling into a small ceramic bowl of water, gentle muted plip, warm, close, no splash, no hiss, no music", 0.6),
+    "soft_drop-2.mp3": ("a single very gentle felt mallet tap on a low wooden marimba bar, soft round warm plip, short decay, close, no hiss, no music", 0.8),
+    "soft_tick-1.mp3": ("one tiny soft wooden click, a small wooden bead set down on a felt cloth, muted, warm, close, no hiss, no music", 0.5),
+    "soft_paper-1.mp3": ("a thin sheet of paper softly laid down flat on a felt table, barely audible warm muted touch, no crackle, no rustle, no hiss, no music", 0.6),
+    "soft_tap-1.mp3": ("a fingertip gently tapping the cover of a thick cloth hardcover book once, soft muted dull tap, warm, close, no hiss, no music", 0.5),
+    "soft_settle-1.mp3": ("a few small pebbles gently settling inside a thick cloth bag, muted soft low patter, warm, close, no clatter, no hiss, no music", 1.0),
+    "soft_plate-1.mp3": ("a thin metal plate wrapped in cloth gently laid onto stones, dampened soft low clink, no ring, no rattle, warm, close, no hiss, no music", 0.8),
+    "soft_bloom-1.mp3": ("one single soft low felt piano note, very gentle, warm, intimate, slow natural decay, no reverb wash, no hiss", 1.6),
+    "amb_room-1.mp3": ("very quiet room tone of an empty stone museum hall at night, distant soft low air, no voices, no footsteps, no hiss, no music, seamless", 8.0),
     # paper_slide-1 (лист по столу) вышел шипящим (выше 4 кГц 82 %, −42 dB) — в _old/paper_slide-1_hiss.mp3
     "paper_slide-2.mp3": ("soft light rustle of an old paper photograph moved by hand on a table, short, close, quiet, dry, no whoosh, no wind", 0.6),
     "paper_card-1.mp3": ("a thick cardboard photo card softly placed down on a cloth-covered table, muted low soft tap with a tiny paper rustle, close, dry, no whoosh, no hiss", 0.5),

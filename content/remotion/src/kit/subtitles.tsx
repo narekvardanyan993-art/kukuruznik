@@ -1,15 +1,23 @@
-// kit (A6): субтитры в такт голосу. Слова из content/vo/<имя>-words.json ({w, start, end}) — каждое проявляется в момент,
-// когда его произносят; фраза — до ~40 знаков (не больше двух строк), держится до конца последнего слова + 0,25 с.
-// Ключевое слово (keywords — основы слов) — охрой и с подчёркиванием, которое рисуется пером. Шрифт — Noto Serif Armenian.
-// Безопасная зона TikTok: x 110–840 (справа кнопки), y по умолчанию 1180 (над подписью аккаунта).
+// kit (A6, M2): субтитры в такт голосу. Слова — content/vo/<имя>-words.json ({w, start, end}); каждое появляется, когда его произносят.
+// M2 (11.12): вёрстка меряется настоящим шрифтом (fitText): фраза — не больше 2 строк в ширину 700 px, кегль до 75 %;
+// не влезло — data-fit-fail (покадровый аудит → красная сборка: фразу делить короче). Три стиля «интересно, но читаемо»:
+//   'light' — слово проявляется светом: из мягкого размытия и свечения в чёткое (ВЫБРАН: тише всех, «музей света», не спорит с фото);
+//   'pen'   — ключевое слово крупнее, под ним мягко рисуется перо охрой (вариация: для ролика с одним главным словом);
+//   'type'  — строка печатается по буквам с мигающим курсором (вариация: документы, письма, цитаты чиновников).
+// Ключевое слово (keywords — основы слов) во всех стилях — охрой. Подложка — мягкая тень-виньетка, без «таблетки».
+// Безопасная зона TikTok: x 110–840 (справа кнопки), y по умолчанию 1180.
 import React from 'react';
 import { useCurrentFrame, useVideoConfig } from 'remotion';
-import { SERIF, INK_LIGHT, ACCENT, clamp01, easeOut, prog } from './core';
+import { SERIF, ACCENT, LOOK, clamp01, easeOut, prog } from './core';
+import { fitText } from './fit';
 
 export type Word = { w: string; start: number; end: number };
-type Props = { words: Word[]; offset?: number; keywords?: string[]; y?: number; size?: number; color?: string; accent?: string; maxChars?: number; from?: number; to?: number };
+export type SubStyle = 'light' | 'pen' | 'type';
+type Props = { words: Word[]; offset?: number; keywords?: string[]; y?: number; size?: number; color?: string; accent?: string; maxChars?: number;
+  from?: number; to?: number; style?: SubStyle };
 
 const norm = (s: string) => s.toLowerCase().replace(/[։,՝՞՜.!?«»"“”…()\-–—]/g, '');
+export const SUB_X = 110, SUB_W = 730, SUB_MAXW = 700;
 
 // разбить слова на фразы: конец предложения / пауза > 0,35 с / длина строки
 export const phrasesOf = (words: Word[], maxChars = 24): Word[][] => {
@@ -27,7 +35,18 @@ export const phrasesOf = (words: Word[], maxChars = 24): Word[][] => {
   return out;
 };
 
-export const Subtitles: React.FC<Props> = ({ words, offset = 0, keywords = [], y = 1180, size = 54, color = INK_LIGHT, accent = ACCENT, maxChars = 20, from = -1e9, to = 1e9 }) => {
+// строки фразы по замеру шрифта: слова в порядке, по строкам fitText (у слов нет пробелов внутри — разбиение однозначно)
+const layout = (ph: Word[], size: number, keyScale: number, isKey: (w: Word) => boolean) => {
+  // ключевое слово в стиле 'pen' крупнее: меряем с запасом — добавляем к слову ширину, как если бы оно было крупнее
+  const text = ph.map((w) => w.w).join(' ');
+  const r = fitText(text, { family: SERIF, weight: 600, size, minSize: Math.round(size * 0.75), maxW: keyScale > 1 ? SUB_MAXW / (1 + (keyScale - 1) * 0.5) : SUB_MAXW, maxLines: 2 });
+  const lines: Word[][] = [];
+  let k = 0;
+  for (const l of r.lines) { const n = l.split(' ').length; lines.push(ph.slice(k, k + n)); k += n; }
+  return { ...r, lines, isKey };
+};
+
+export const Subtitles: React.FC<Props> = ({ words, offset = 0, keywords = [], y = 1180, size = 54, color = LOOK.white, accent = ACCENT, maxChars = 20, from = -1e9, to = 1e9, style = 'light' }) => {
   const f = useCurrentFrame();
   const { fps } = useVideoConfig();
   const t = f / fps;
@@ -35,30 +54,60 @@ export const Subtitles: React.FC<Props> = ({ words, offset = 0, keywords = [], y
   const cur = ph.find((p) => t >= p[0].start + offset - 0.08 && t <= p[p.length - 1].end + offset + 0.25);
   if (!cur) return null;
   const tEnd = cur[cur.length - 1].end + offset + 0.25;
-  const out = 1 - prog(t, tEnd - 0.12, 0.12);
+  const out = 1 - prog(t, tEnd - 0.14, 0.14);
   const keys = keywords.map(norm);
+  const isKey = (w: Word) => keys.some((k) => k && norm(w.w).includes(k));
+  const KEY = style === 'pen' ? 1.22 : 1;
+  const L = layout(cur, size, cur.some(isKey) ? KEY : 1, isKey);
+  const lh = L.size * 1.24;
+  // курсор стиля 'type': буквы фразы печатаются со скоростью голоса (слово — за своё время)
+  const typed = (w: Word) => clamp01((t - (w.start + offset)) / Math.max(0.12, (w.end - w.start) * 0.9));
+  const lastTyped = cur.filter((w) => t >= w.start + offset).pop();
   return (
-    <div style={{ position: 'absolute', isolation: 'isolate', left: 110, width: 730, top: y, textAlign: 'center', fontFamily: SERIF, fontWeight: 600, fontSize: size,
-      lineHeight: 1.22, color, opacity: out, textShadow: '0 2px 3px rgba(0,0,0,0.6)' }}>
-      {/* размыв туши под строкой: читается и на белом небе, и на тёмной стене */}
-      <div style={{ position: 'absolute', left: 40, right: 40, top: 6, bottom: 4, background: 'rgba(18,12,8,0.55)', borderRadius: 60, boxShadow: '0 0 46px 34px rgba(18,12,8,0.5)' }} />
-      <div style={{ position: 'relative' }}>
-      {cur.map((w, i) => {
-        const a = easeOut(prog(t, w.start + offset - 0.04, 0.16));
-        const isKey = keys.some((k) => k && norm(w.w).includes(k));
-        const ul = easeOut(prog(t, w.start + offset + 0.05, 0.3));
-        return (
-          <span key={i} style={{ position: 'relative', display: 'inline-block', margin: '0 0.14em', opacity: a,
-            transform: `translateY(${(1 - a) * 8}px)`, color: isKey ? accent : color, fontWeight: isKey ? 800 : 600 }}>
-            {w.w}
-            {isKey && (
-              <svg style={{ position: 'absolute', left: '-4%', bottom: -6, width: '108%', height: 12, overflow: 'visible' }} viewBox="0 0 100 12" preserveAspectRatio="none">
-                <path d="M2 7 C 30 3, 60 10, 98 5" fill="none" stroke={accent} strokeWidth={3.2} strokeLinecap="round" pathLength={1} strokeDasharray={`${clamp01(ul)} 1.02`} />
-              </svg>
-            )}
-          </span>
-        );
-      })}
+    <div data-plate="0" data-fit-fail={L.ok ? undefined : cur.map((w) => w.w).join(' ').slice(0, 40)}
+      style={{ position: 'absolute', left: SUB_X, width: SUB_W, top: y - 8, height: L.lines.length * lh * (KEY > 1 ? 1.12 : 1) + 24, opacity: out }}>
+      {/* подложка: мягкая виньетка, без формы — читается на светлом небе и на тёмной стене */}
+      <div style={{ position: 'absolute', left: 30, right: 30, top: 0, bottom: 0, background: 'radial-gradient(closest-side, rgba(10,8,6,0.5), rgba(10,8,6,0.28) 60%, rgba(10,8,6,0) 100%)',
+        transform: 'scale(1.25, 1.6)' }} />
+      <div style={{ position: 'relative', paddingTop: 10, fontFamily: SERIF, fontWeight: 600, fontSize: L.size, lineHeight: 1.24, color, textAlign: 'center',
+        textShadow: LOOK.textShadow }}>
+        {L.lines.map((line, li) => (
+          <div key={li} style={{ whiteSpace: 'nowrap' }}>
+            {line.map((w, i) => {
+              const key = isKey(w);
+              const a = easeOut(prog(t, w.start + offset - 0.05, style === 'light' ? 0.28 : 0.14));
+              const base: React.CSSProperties = { position: 'relative', display: 'inline-block', margin: '0 0.13em', color: key ? accent : color };
+              if (style === 'light') {
+                // свет: слово выходит из размытия и тёплого свечения; свечение гаснет за 0,4 с
+                const glow = 1 - easeOut(prog(t, w.start + offset, 0.45));
+                return <span key={i} style={{ ...base, opacity: a, filter: `blur(${(1 - a) * 6}px)`,
+                  textShadow: `${LOOK.textShadow}, 0 0 ${18 * glow}px rgba(255,226,170,${0.9 * glow * a})` }}>{w.w}</span>;
+              }
+              if (style === 'pen') {
+                const ul = easeOut(prog(t, w.start + offset + 0.08, 0.4));
+                return (
+                  <span key={i} style={{ ...base, opacity: a, transform: `translateY(${(1 - a) * 6}px)`, fontSize: key ? `${KEY}em` : undefined, fontWeight: key ? 700 : 600 }}>
+                    {w.w}
+                    {key && (
+                      <svg style={{ position: 'absolute', left: '-2%', bottom: -4, width: '104%', height: 10, overflow: 'visible' }} viewBox="0 0 100 10" preserveAspectRatio="none">
+                        <path d="M2 6 C 30 3.5, 62 8, 98 4.5" fill="none" stroke={accent} strokeWidth={1.6} strokeLinecap="round" opacity={0.85} pathLength={1} strokeDasharray={`${clamp01(ul)} 1.02`} />
+                      </svg>
+                    )}
+                  </span>
+                );
+              }
+              // 'type': буквы по одной; невидимый остаток держит ширину строки (вёрстка не прыгает)
+              const k = typed(w), chars = [...w.w], n = Math.round(chars.length * k);
+              const cursor = w === lastTyped && Math.floor(t * 2.2) % 2 === 0;
+              return (
+                <span key={i} style={base}>
+                  <span>{chars.slice(0, n).join('')}</span><span style={{ opacity: 0 }}>{chars.slice(n).join('')}</span>
+                  {cursor && <span data-noaudit="" style={{ position: 'absolute', left: `${(n / Math.max(1, chars.length)) * 100}%`, top: '12%', width: 3, height: '76%', background: accent }} />}
+                </span>
+              );
+            })}
+          </div>
+        ))}
       </div>
     </div>
   );

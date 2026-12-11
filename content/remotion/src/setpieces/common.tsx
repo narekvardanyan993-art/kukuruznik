@@ -9,6 +9,9 @@ const FONTS = [
   { family: 'Chka Sans', weight: '500', file: 'NotoSansArmenian-Medium.woff2' },
   { family: 'Chka Sans', weight: '700', file: 'NotoSansArmenian-Bold.woff2' },
   { family: 'Chka Sans', weight: '900', file: 'NotoSansArmenian-Black.woff2' },
+  // M2 (11.12): засечный переменный — заголовки номеров в «чистом» виде (тонкий, светлый)
+  { family: 'Chka Serif', weight: '100 900', file: 'NotoSerifArmenian-var.woff2' },
+  { family: 'Chka Serif', weight: '100 900', file: 'NotoSerif-latin-var.woff2' },
 ];
 
 export const useSPFonts = () => {

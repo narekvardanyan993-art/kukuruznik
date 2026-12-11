@@ -3,8 +3,8 @@
 // Элементы: субтитры в такт голосу (words.json), обвод, стрелка, выноска, иконка, плашка год·место, засвет (burnCut без второго плана).
 import React from 'react';
 import { AbsoluteFill, useCurrentFrame, useVideoConfig } from 'remotion';
-import { useKitFonts, PAPER, prog } from './core';
-import { Subtitles, Word } from './subtitles';
+import { useKitFonts, prog } from './core';
+import { Subtitles, Word, SubStyle } from './subtitles';
 import { InkIcon, IconName } from './icons';
 import { Callout, InkArrow, InkCircle } from './annotate';
 import { LowerThird } from './lowerthird';
@@ -21,7 +21,8 @@ export type KitItem =
 export type KitOverlayProps = {
   durationInFrames: number; fps: number;
   words: Word[]; voAt: number; keywords: string[];
-  subs: { from: number; to: number; y: number }[];
+  subs: { from: number; to: number; y: number; style?: SubStyle }[];
+  subStyle?: SubStyle;
   items: KitItem[];
 };
 
@@ -33,13 +34,13 @@ const Flash: React.FC<{ at: number; dur: number }> = ({ at, dur }) => {
   const fl = Math.sin(k * Math.PI);
   return (
     <AbsoluteFill>
-      <AbsoluteFill style={{ background: PAPER, opacity: 0.85 * fl }} />
-      <AbsoluteFill style={{ background: `radial-gradient(circle at 50% 45%, rgba(255,240,210,${0.6 * fl}), rgba(0,0,0,0) 70%)` }} />
+      {/* M2: мягкий засвет (свет из линзы), без бумаги на весь кадр */}
+      <AbsoluteFill style={{ background: `radial-gradient(circle at 50% 42%, rgba(255,246,228,${0.75 * fl}), rgba(255,236,205,${0.35 * fl}) 45%, rgba(0,0,0,0) 80%)` }} />
     </AbsoluteFill>
   );
 };
 
-export const KitOverlay: React.FC<KitOverlayProps> = ({ words, voAt, keywords, subs, items }) => {
+export const KitOverlay: React.FC<KitOverlayProps> = ({ words, voAt, keywords, subs, items, subStyle = 'light' }) => {
   useKitFonts();
   return (
     <AbsoluteFill style={{ background: 'transparent' }}>
@@ -55,7 +56,7 @@ export const KitOverlay: React.FC<KitOverlayProps> = ({ words, voAt, keywords, s
         }
       })}
       {subs.map((s, i) => (
-        <Subtitles key={`s${i}`} words={words} offset={voAt} keywords={keywords} y={s.y} from={s.from} to={s.to} />
+        <Subtitles key={`s${i}`} words={words} offset={voAt} keywords={keywords} y={s.y} from={s.from} to={s.to} style={s.style ?? subStyle} />
       ))}
     </AbsoluteFill>
   );

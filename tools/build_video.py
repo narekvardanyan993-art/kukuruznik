@@ -349,6 +349,7 @@ SOUND_FROM = 28
 SOUND_BAN = re.compile(r'whoosh|swoosh|swish|whistle|свист', re.I)
 SOUND_HISS, SOUND_HISS_LEN, SOUND_ATTACK, SOUND_BED = 0.5, 0.3, 0.15, 1.0   # пороги — как R23 шаблона (rhythm.mjs): не ослаблять
 SOUND_MAX_DB, SOUND_MUSIC_VO_DB, SOUND_SAME_SHARE = -6.0, -8.0, 0.5
+SOUND_AMB_DB = -24          # M2 (11.12): атмосфера (audio.amb) не громче — фон едва слышен
 _SFX_PROBE = {}
 
 
@@ -404,6 +405,12 @@ def law_sound(S):
             if ev.count(f) > len(ev) * SOUND_SAME_SHARE:
                 err.append(f'звук «{f}» стоит на {ev.count(f)} из {len(ev)} событий — «один звук на всё»')
     a = S.get('audio') or {}
+    # M2 (11.12): атмосфера — едва слышно, под музыкой и событиями; файл есть
+    if a.get('amb'):
+        if not (ROOT / a['amb']).exists():
+            err.append(f'атмосфера «{a["amb"]}» — файла нет')
+        if float(a.get('amb_db', -30)) > SOUND_AMB_DB:
+            err.append(f'атмосфера {a.get("amb_db")} dB — громче {SOUND_AMB_DB:g} dB: должна быть едва слышна')
     if S.get('vo') and a.get('music') and float(a.get('music_db', -6)) > SOUND_MUSIC_VO_DB:
         err.append(f'музыка {a.get("music_db", -6)} dB при голосе — нужно ≤ {SOUND_MUSIC_VO_DB:g} dB (и приглушение под голос)')
     return err

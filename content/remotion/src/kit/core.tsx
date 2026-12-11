@@ -1,5 +1,6 @@
-// kit (A6) — ядро библиотеки моушн-элементов chka.am: шрифты, цвета туши и бумаги, плавности, «рукописный» фильтр.
-// Стиль: тушь, бумага, музейно, не мультяшно. Всё видимое здесь — графика кодом (CLAUDE.md §4, исключение для роликов);
+// kit (A6) — ядро библиотеки моушн-элементов chka.am: шрифты, цвета, плавности, фильтр пера.
+// Стиль с M2 (11.12, отзыв Нарека «текстура древняя»): «дорогой» и чистый — стекло и волосяные линии поверх фото, мягкий свет и тени,
+// много воздуха; тушь и бумага — только акцент (одно слово, одна линия), не фон. Шероховатость пера — LOOK.rough (0 = чистая линия). Всё видимое здесь — графика кодом (CLAUDE.md §4, исключение для роликов);
 // здания и фото кодом не дорисовываются — их показывает PhotoCamera (camera.tsx) как есть.
 import React, { useEffect, useState } from 'react';
 import { continueRender, delayRender, staticFile, Easing } from 'remotion';
@@ -14,6 +15,19 @@ export const PAPER = '#efe5d0';        // музейная бумага
 export const PAPER_DARK = '#d9ccb0';
 export const ACCENT = '#c9973f';       // охра — ключевое слово, акцент (одна на ролик)
 export const RUST = '#9c3b26';         // киноварь — печать, «стоп», тревога
+
+// M2: «чистый» вид. Стекло — тёмная полупрозрачная плашка с размытием фона; волосяная линия по краю; мягкая тень.
+export const LOOK = {
+  rough: 0,                                   // 0 — линия без рваного края (было 1 — «перо по бумаге», вариация 'ink')
+  line: 0.5,                                  // множитель толщины линий пометок (обвод, стрелка, иконки)
+  glass: 'rgba(16,14,12,0.46)',
+  glassBlur: 'blur(18px) saturate(1.1)',
+  hairline: 'rgba(255,250,240,0.28)',
+  shadow: '0 18px 48px rgba(0,0,0,0.28)',
+  textShadow: '0 1px 2px rgba(0,0,0,0.35), 0 6px 24px rgba(0,0,0,0.35)',
+  white: '#f7f3ec',
+  muted: 'rgba(247,243,236,0.72)',
+};
 
 const FONTS = [
   { family: 'Chka Serif', weight: '100 900', file: 'NotoSerifArmenian-var.woff2' },
@@ -54,12 +68,14 @@ export const noise1 = (x: number, seed = 0) => {
 };
 
 // «Перо»: неровный край линии — турбулентность + смещение. Масштаб в пикселях экрана (фильтр ставится на группу на экране).
-export const InkFilter: React.FC<{ id: string; seed?: number; scale?: number; freq?: number }> = ({ id, seed = 3, scale = 2.4, freq = 0.035 }) => (
+export const InkFilter: React.FC<{ id: string; seed?: number; scale?: number; freq?: number }> = ({ id, seed = 3, scale = 2.4, freq = 0.035 }) => (LOOK.rough <= 0 ? (
+  <filter id={id}><feOffset dx={0} dy={0} /></filter>
+) : (
   <filter id={id} x="-10%" y="-10%" width="120%" height="120%">
     <feTurbulence type="fractalNoise" baseFrequency={freq} numOctaves={2} seed={seed} result="n" />
-    <feDisplacementMap in="SourceGraphic" in2="n" scale={scale} xChannelSelector="R" yChannelSelector="G" />
+    <feDisplacementMap in="SourceGraphic" in2="n" scale={scale * LOOK.rough} xChannelSelector="R" yChannelSelector="G" />
   </filter>
-);
+));
 
 // звук-событие элемента (A7 — карта звуков; файлы — content/sfx/, db — относительно голоса 0 dB)
 export type SfxEvent = { event: string; file: string; at: number; db: number };

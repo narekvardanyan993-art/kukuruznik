@@ -4,7 +4,7 @@ import React from 'react';
 import { AbsoluteFill, Sequence, useCurrentFrame, useVideoConfig } from 'remotion';
 import { useKitFonts, PAPER, INK, INK_LIGHT, SERIF, SANS, ACCENT, easeOut, prog, SfxEvent } from './core';
 import { PhotoCamera, Parallax, CamKey, toScreen, cameraSfx } from './camera';
-import { Subtitles, Word } from './subtitles';
+import { Subtitles, Word, SubStyle } from './subtitles';
 import { InkIcon, ICON_NAMES, iconSfx } from './icons';
 import { Callout, InkArrow, InkCircle, calloutSfx, arrowSfx, circleSfx } from './annotate';
 import { KitTransition, transitionSfx } from './transitions';
@@ -94,7 +94,7 @@ const BAD_SFX: SfxEvent[] = KIT_DEMO_SFX.map((e) => ({ ...e, file: 'content/sfx/
 // «голос» демо: отрезки фраз субтитров — под ними музыка уходит на −8 dB (как sidechain в build_v2)
 const VOICE: [number, number][] = [[0.5, 2.9], [4.9, 6.6], [8.7, 10.4]];
 
-export const KitDemo: React.FC<{ sound?: 'good' | 'bad' | 'none' }> = ({ sound = 'good' }) => {
+export const KitDemo: React.FC<{ sound?: 'good' | 'bad' | 'none'; subStyle?: SubStyle }> = ({ sound = 'good', subStyle = 'light' }) => {
   useKitFonts();
   const s = (sec: number) => Math.round(sec * KIT_DEMO_FPS);
   // планы как «слои с временем»: каждый живёт в своём Sequence, переходы склеивают соседей
@@ -111,7 +111,7 @@ export const KitDemo: React.FC<{ sound?: 'good' | 'bad' | 'none' }> = ({ sound =
               b={<Sequence from={s(13.95)} layout="none"><EndCard /></Sequence>} />} />} />} />
       {sound === 'good' && <><SfxTrack events={KIT_DEMO_SFX} /><MusicBed file="content/music/arami-stones-72.mp3" db={-20} voice={VOICE} total={KIT_DEMO_SEC} /></>}
       {sound === 'bad' && <><SfxTrack events={BAD_SFX} /><MusicBed file="content/music/arami-stones-72.mp3" db={-4} duckDb={0} total={KIT_DEMO_SEC} /></>}
-      <Subtitles words={WORDS} keywords={['ստվերում', 'տանիք', 'ծառեր']} y={1150} to={11} />
+      <Subtitles words={WORDS} keywords={['ստվերում', 'տանիք', 'ծառեր']} y={1150} to={11} style={subStyle} />
     </AbsoluteFill>
   );
 };

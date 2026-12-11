@@ -4,7 +4,7 @@
 import React from 'react';
 import { useCurrentFrame, useVideoConfig } from 'remotion';
 import { ICONS } from './icons-data';
-import { INK, RUST, InkFilter, clamp01, easeOut, easeInOut, prog, SfxEvent } from './core';
+import { INK, RUST, LOOK, InkFilter, clamp01, easeOut, easeInOut, prog, SfxEvent } from './core';
 
 export type IconName = keyof typeof ICONS;
 export const ICON_NAMES = Object.keys(ICONS) as IconName[];
@@ -62,7 +62,7 @@ export const InkIcon: React.FC<Props> = ({ name, x, y, size = 160, at = 0, dur =
   const blink = name === 'eye' ? 1 - 0.9 * Math.sin(prog(m, 0.35, 0.3) * Math.PI) : 1;
   const docLines = (i: number) => (name === 'document' && mov.includes(i) ? clamp01((m - (i - 2) * 0.2) / 0.3) : 1);
   return (
-    <svg width={size * 1.6} height={size * 1.6} style={{ position: 'absolute', left: x - size * 0.8, top: y - size * 0.8, overflow: 'visible', opacity: fade, filter: color === INK ? undefined : 'drop-shadow(0 2px 6px rgba(0,0,0,0.7))' }}
+    <svg width={size * 1.6} height={size * 1.6} style={{ position: 'absolute', left: x - size * 0.8, top: y - size * 0.8, overflow: 'visible', opacity: fade, filter: color === INK ? undefined : 'drop-shadow(0 4px 14px rgba(0,0,0,0.45))' }}
       viewBox={`-7.2 -7.2 38.4 38.4`}>
       <defs><InkFilter id={fid} seed={seed} scale={0.9} freq={0.7} /></defs>
       <g filter={`url(#${fid})`} transform={`translate(12 12) scale(1 ${blink}) translate(-12 -12) ${tr}`} fill="none" strokeLinecap="round" strokeLinejoin="round">
@@ -71,9 +71,9 @@ export const InkIcon: React.FC<Props> = ({ name, x, y, size = 160, at = 0, dur =
           const kk = Math.min(k, docLines(i));
           return (
             <g key={i} transform={partTr(i)}>
-              <path d={d} stroke={color} strokeWidth={width} pathLength={1} strokeDasharray={`${kk} 1.02`} />
-              {/* сухой второй проход кисти: тоньше, бледнее, чуть смещён */}
-              <path d={d} stroke={color} strokeWidth={width * 0.45} opacity={0.35} pathLength={1} strokeDasharray={`${kk * 0.97} 1.05`} transform="translate(0.35 -0.25)" />
+              <path d={d} stroke={color} strokeWidth={width * (LOOK.rough > 0 ? 1 : 0.62)} pathLength={1} strokeDasharray={`${kk} 1.02`} />
+              {/* сухой второй проход кисти (только вариация 'ink', LOOK.rough > 0): тоньше, бледнее, чуть смещён */}
+              {LOOK.rough > 0 && <path d={d} stroke={color} strokeWidth={width * 0.45} opacity={0.35} pathLength={1} strokeDasharray={`${kk * 0.97} 1.05`} transform="translate(0.35 -0.25)" />}
             </g>
           );
         })}

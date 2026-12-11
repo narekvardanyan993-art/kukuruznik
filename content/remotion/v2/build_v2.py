@@ -835,6 +835,42 @@ def remotion(args):
         raise SystemExit(f'Remotion упал: {" ".join(args[:3])}')
 
 
+# ---------- M2 (11.12): покадровая проверка текста номеров и слоя kit по настоящему рендеру (v2/text_audit.mjs, src/kit/audit.tsx) ----------
+TEXT_AUDIT_FROM = 28
+
+
+def text_audit(comp, props_path, out):
+    """Каждый кадр композиции: буква вне своей рамки / вне зоны TikTok / под кнопками / текст не уместился — нарушение. → dict отчёта."""
+    r = subprocess.run(['node', str(REMOTION_DIR / 'v2/text_audit.mjs'), comp, str(props_path), '--out', str(out)], cwd=REMOTION_DIR,
+                       capture_output=True, text=True)
+    try:
+        return json.loads(Path(out).read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return {'verdict': 'red', 'composition': comp, 'groups': [{'what': f'проверка текста не запустилась (код {r.returncode})', 's': (r.stderr or '')[-160:],
+                                                                    'from': 0, 'to': 0, 'over': 0}]}
+
+
+def text_audit_errors(S):
+    """Ошибки проверки текста для check(): с r28 — у каждого номера и у слоя kit отчёт обязателен и зелёный."""
+    if bv.release_num(S) < TEXT_AUDIT_FROM:
+        return []
+    d, errs = seg_dir(S['name']), []
+    want = [(f'sp_{i:02d}.audit.json', f'план {i + 1} (номер {x["setpiece"]})') for i, x in enumerate(S['shots']) if x.get('setpiece')]
+    if S.get('kit'):
+        want.append(('kit.audit.json', 'слой kit'))
+    for f, who in want:
+        try:
+            a = json.loads((d / f).read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            errs.append(f'{who}: нет покадровой проверки текста ({f})')
+            continue
+        for g in a.get('groups') or []:
+            errs.append(f'{who}: текст «{g.get("s")}» {g.get("what")} ({g.get("from")}–{g.get("to")} с, {g.get("over")} px)')
+        if a.get('verdict') != 'green' and not a.get('groups'):
+            errs.append(f'{who}: проверка текста красная')
+    return errs
+
+
 def render_setpiece(S, i, seg):
     """Номер рендерит Remotion (моушн-графика кодом) → тот же кодек, что у планов-фото (склейка concat без перекодирования)."""
     d = S['shots'][i]
@@ -850,6 +886,8 @@ def render_setpiece(S, i, seg):
     subprocess.run([FFMPEG, '-y', '-loglevel', 'error', '-i', str(raw), '-frames:v', str(n), '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '17',
                     '-pix_fmt', 'yuv420p', '-r', str(int(S.get('fps', 60))), str(seg)], check=True)
     raw.unlink()
+    if bv.release_num(S) >= TEXT_AUDIT_FROM:
+        text_audit(e['composition'], props, tmpd / f'sp_{i:02d}.audit.json')
     if i == 0:
         frame0(seg).save(OUT / f'{S["name"]}-cover.jpg', quality=93)
     boxes = [list(b) for b in e.get('text_boxes') or []]
@@ -1009,6 +1047,13 @@ def audio(S, total, events):
         flt.append(f'[0:a]volume={a.get("music_db", -6)}dB{mute}{late},afade=t=out:st={total - 1.4:.2f}:d=1.4[m]')
         lab.append('[m]')
         idx = 1
+    amb = a.get('amb')
+    if amb:   # M2 (11.12): слой атмосферы — тон зала по всему ролику, едва слышно (amb_db ≤ −24, law_sound), с мягким входом и выходом
+        ins += ['-stream_loop', '-1', '-i', str(P(amb))]
+        flt.append(f'[{idx}:a]aformat=channel_layouts=stereo,atrim=0:{total:.4f},volume={a.get("amb_db", -30)}dB,'
+                   f'afade=t=in:d=0.8,afade=t=out:st={max(0.0, total - 1.0):.2f}:d=1.0[amb]')
+        lab.append('[amb]')
+        idx += 1
     for j, (t, kind) in enumerate(events):
         if isinstance(kind, dict):          # звук номера/плана: ставится началом файла на своё время
             ins += ['-i', str(P(kind['file']))]
@@ -1109,7 +1154,7 @@ def kit_props(S):
     total = tl[-1][1]
     subs = K.get('subs') or [{'from': 0, 'to': total, 'y': 1180}]
     return {'durationInFrames': int(round(total * fps)), 'fps': fps, 'words': kit_words(S), 'voAt': float((S.get('vo') or {}).get('at', 0)),
-            'keywords': K.get('keywords') or [], 'subs': subs, 'items': items}
+            'keywords': K.get('keywords') or [], 'subs': subs, 'items': items, 'subStyle': K.get('subStyle', 'light')}
 
 
 def kit_overlay(S):
@@ -1122,6 +1167,7 @@ def kit_overlay(S):
     mov = d / 'kit.mov'
     remotion(['render', 'src/index.ts', 'kit-overlay', str(mov), '--props', str(pf), '--codec', 'prores', '--prores-profile', '4444',
               '--pixel-format', 'yuva444p10le', '--image-format', 'png', '--muted', '--concurrency', os.environ.get('SP_CONCURRENCY', '50%')])
+    text_audit('kit-overlay', pf, d / 'kit.audit.json')
     return mov
 
 
@@ -1242,6 +1288,7 @@ def check(S, infos):
         errs.append(f'громкость {lu} LUFS — нужно {tg:g} ± {LUFS_TOL:g} ({"с голосом" if S.get("vo") else "без голоса"})')
     if pk is None or pk > PEAK:
         errs.append(f'пик {pk} dBFS — нужно ≤ {PEAK:g}')
+    errs += text_audit_errors(S)
     tl = timeline(S)
     shots, mids = [], []
     for i, inf in enumerate(infos):

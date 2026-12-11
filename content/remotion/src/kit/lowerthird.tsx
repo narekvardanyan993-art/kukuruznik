@@ -1,30 +1,34 @@
-// kit (A6): нижняя плашка «год · место» — полоска бумаги выезжает слева, линия тушью рисуется под ней, год крупно, место мельче.
-// Безопасная зона TikTok: по умолчанию x 110, y 1320 (над подписью аккаунта; справа не дальше x 840).
+// kit (A6, M2): нижняя плашка «год · место». M2 (11.12): стекло с волосяной линией вместо полоски бумаги; год — светлым засечным
+// с охрой, место — рубленым; ширина места меряется шрифтом (fitText) — перенос на вторую строку, кегль до 70 %, иначе data-fit-fail (красная сборка).
+// Безопасная зона TikTok: по умолчанию x 110, y 1320; правый край плашки не дальше x 840.
 import React from 'react';
 import { useCurrentFrame, useVideoConfig } from 'remotion';
-import { SERIF, SANS, INK, PAPER, RUST, easeOut, prog, SfxEvent } from './core';
+import { SERIF, SANS, ACCENT, LOOK, easeOut, prog, SfxEvent } from './core';
+import { fitText } from './fit';
 
-type Props = { year: string; place: string; placeSize?: number; at?: number; out?: number; x?: number; y?: number; color?: string; paper?: string; accent?: string };
+type Props = { year: string; place: string; placeSize?: number; at?: number; out?: number; x?: number; y?: number; accent?: string };
+const YEAR = 60, PAD_X = 28, PAD_Y = 18, GAP = 24, MAX_W = 840 - 110;
 
-export const LowerThird: React.FC<Props> = ({ year, place, placeSize = 36, at = 0, out, x = 110, y = 1320, color = INK, paper = PAPER, accent = RUST }) => {
+export const LowerThird: React.FC<Props> = ({ year, place, placeSize = 34, at = 0, out, x = 110, y = 1320, accent = ACCENT }) => {
   const f = useCurrentFrame();
   const { fps } = useVideoConfig();
   const t = f / fps;
   if (t < at) return null;
   const fade = out !== undefined ? 1 - prog(t, out, 0.35) : 1;
-  const slide = easeOut(prog(t, at, 0.45));
-  const line = easeOut(prog(t, at + 0.2, 0.45));
-  const txt = easeOut(prog(t, at + 0.3, 0.35));
+  const slide = easeOut(prog(t, at, 0.5));
+  const line = easeOut(prog(t, at + 0.25, 0.5));
+  const txt = easeOut(prog(t, at + 0.2, 0.4));
+  const yw = fitText(year, { family: SERIF, weight: 300, size: YEAR, maxW: 400, maxLines: 1 }).width;
+  const pw = Math.min(MAX_W, 840 - x) - PAD_X * 2 - yw - GAP * 2 - 1 - 4;
+  const r = fitText(place, { family: SANS, weight: 500, size: placeSize, minSize: Math.round(placeSize * 0.7), maxW: pw, maxLines: 2, letterSpacing: 0.5 });
+  const w = PAD_X * 2 + yw + GAP * 2 + 1 + r.width + 4;
   return (
-    <div style={{ position: 'absolute', left: x, top: y, opacity: fade, transform: `translateX(${(1 - slide) * -60}px)` }}>
-      <div style={{ position: 'relative', display: 'inline-flex', alignItems: 'baseline', gap: 22, padding: '14px 30px 18px 26px', background: paper,
-        clipPath: `inset(0 ${100 - slide * 100}% 0 0)`, boxShadow: '0 10px 26px rgba(0,0,0,0.35)', maxWidth: 730 }}>
-        <span style={{ fontFamily: SERIF, fontWeight: 800, fontSize: 64, color: accent, lineHeight: 1, opacity: txt }}>{year}</span>
-        <span style={{ fontFamily: SANS, fontWeight: 500, fontSize: placeSize, color, letterSpacing: 1, opacity: txt }}>{place}</span>
-        <svg style={{ position: 'absolute', left: 18, right: 18, bottom: 8, width: 'calc(100% - 36px)', height: 8, overflow: 'visible' }} viewBox="0 0 100 8" preserveAspectRatio="none">
-          <path d="M0 4 C 25 2, 60 6, 100 3.5" fill="none" stroke={color} strokeWidth={0.9} pathLength={1} strokeDasharray={`${line} 1.02`} />
-        </svg>
-      </div>
+    <div data-plate="10" data-fit-fail={r.ok ? undefined : place.slice(0, 40)} style={{ position: 'absolute', left: x, top: y, width: w, display: 'flex', alignItems: 'center', gap: GAP,
+      padding: `${PAD_Y}px ${PAD_X}px`, boxSizing: 'border-box', background: LOOK.glass, backdropFilter: LOOK.glassBlur, border: `1px solid ${LOOK.hairline}`,
+      borderRadius: 16, boxShadow: LOOK.shadow, opacity: fade * slide, transform: `translateY(${(1 - slide) * 18}px)` }}>
+      <span style={{ fontFamily: SERIF, fontWeight: 300, fontSize: YEAR, color: accent, lineHeight: 1, opacity: txt, whiteSpace: 'pre' }}>{year}</span>
+      <span style={{ width: 1, alignSelf: 'stretch', background: LOOK.hairline, transform: `scaleY(${line})` }} />
+      <span style={{ fontFamily: SANS, fontWeight: 500, fontSize: r.size, color: LOOK.white, letterSpacing: 0.5, lineHeight: 1.18, opacity: txt, whiteSpace: 'pre' }}>{r.lines.join('\n')}</span>
     </div>
   );
 };
