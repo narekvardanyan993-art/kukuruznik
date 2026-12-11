@@ -873,13 +873,13 @@ def _v2_scene():
         'meta': {'release': 'r40', 'format': '01', 'hook_type': 'тишина и слово', 'hook_text': V2HOOK,
                  'rule16': 'живых людей нет, только годы и здание'},
         'shots': [{'year': 2014, 'dur': 2, 'src': 'work/archive-pool/pogos-petros/pogos_20_today_moscow_cinema_facade.jpg', 'cap': V2HOOK, 'cap_at': 0,
-                   'details': [{'kind': 'ring', 'at': 0.3, 'box': [0.4, 0.4, 0.6, 0.6]}]},
+                   'details': [{'kind': 'ring', 'at': 0.3, 'box': [0.4, 0.4, 0.6, 0.6]}], 'sfx': [{'file': 'content/sfx/paper_turn-1.mp3', 'at': 0.3, 'db': -14}]},
                   {'year': 1927, 'dur': 2, 'src': 'work/archive-pool/pogos-petros/pogos_01_west_facade_belltower_1927.jpg',
-                   'details': [{'kind': 'counter', 'at': 0.2, 'from': 1927, 'to': 1931}]},
-                  {'year': 1931, 'dur': 3, 'setpiece': 't-a'},
-                  {'year': 1930, 'dur': 3, 'setpiece': 't-b'},
+                   'details': [{'kind': 'counter', 'at': 0.2, 'from': 1927, 'to': 1931}], 'sfx': [{'file': 'content/sfx/key_turn-1.mp3', 'at': 0.2, 'db': -14}]},
+                  {'year': 1931, 'dur': 3, 'setpiece': 't-a', 'sfx': [{'file': 'content/sfx/impact_soft-1.mp3', 'at': 1, 'db': -10}]},
+                  {'year': 1930, 'dur': 3, 'setpiece': 't-b', 'sfx': [{'file': 'content/sfx/heart_thump-1.mp3', 'at': 1, 'db': -12}]},
                   {'year': 2026, 'dur': 3, 'full': True, 'src': 'tests/pogos-petros/frames/pogos_a.webp', 'cap': 'Չկա, բայց կա', 'sub': 'chka.am',
-                   'details': [{'kind': 'label', 'at': 0.4, 'text': 'այստեղ', 'point': [0.5, 0.6]}]}],
+                   'details': [{'kind': 'label', 'at': 0.4, 'text': 'այստեղ', 'point': [0.5, 0.6]}], 'sfx': [{'file': 'content/sfx/ink_bleed-1.mp3', 'at': 0.4, 'db': -16}]}],
         'caption': 'Չկա, բայց կա՝ chka.am'})
 
 
@@ -1010,6 +1010,28 @@ def t_photo_details():
         d.pop('details', None)
     assert bv.law_details(S) == [], bv.law_details(S)
     assert set(bv.DETAIL_NEED) == set(bv.DETAIL_KINDS)
+
+
+def t_sound():
+    """A7 (11.12, с r28): у каждого плана свой звук события; шипение, свист/whoosh, звук громче −6 dB, один файл на всё,
+    громкая музыка под голосом — красные; до r28 правило не действует."""
+    _v2_setup()
+    S = _v2_scene(); S['shots'][1].pop('sfx'); has(bv.gate(S), 'без звука события')
+    S = _v2_scene(); S['shots'][0]['sfx'][0]['file'] = 'content/sfx/whoosh_thin.mp3'; has(bv.gate(S), 'свист/whoosh')
+    S = _v2_scene(); S['shots'][0]['sfx'][0]['db'] = -2; has(bv.gate(S), 'спорит с голосом')
+    S = _v2_scene(); S['shots'][0]['sfx'][0]['file'] = 'content/sfx/_old/pen_circle-1_hiss.mp3'; has(bv.gate(S), 'шипит')
+    S = _v2_scene(); S['shots'][0]['sfx'][0]['file'] = 'content/sfx/нет.mp3'; has(bv.gate(S), 'нет в content/sfx')
+    S = _v2_scene()
+    for d in S['shots']:
+        d['sfx'] = [{'file': 'content/sfx/key_turn-1.mp3', 'at': 0.2, 'db': -14}]
+    has(bv.gate(S), 'один звук на всё')
+    vo = TMP / 'v2-vo-s.mp3'; vo.write_bytes(b'mp3')
+    S = _v2_scene(); S['vo'] = {'at': 0.8, 'file': str(vo)}; S['audio'] = {'music': 'content/music/arami-stones-72.mp3', 'music_db': -4}
+    has(bv.gate(S), 'при голосе')
+    S = _v2_scene(); S['meta']['release'] = 'r27'
+    for d in S['shots']:
+        d.pop('sfx', None)
+    assert bv.law_sound(S) == [], bv.law_sound(S)
 
 
 def t_v2_publish():

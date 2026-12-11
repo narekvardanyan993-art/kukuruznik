@@ -32,7 +32,7 @@ export const Root: React.FC = () => (
     <Composition key={id} id={id} component={C} defaultProps={spDefault as any} fps={60} width={1080} height={1920} durationInFrames={270}
       calculateMetadata={spMeta} />
   ))}
-  <Composition id="kit-demo" component={KitDemo} fps={KIT_DEMO_FPS} width={1080} height={1920} durationInFrames={KIT_DEMO_FPS * KIT_DEMO_SEC} />
+  <Composition id="kit-demo" component={KitDemo as any} defaultProps={{ sound: 'good' }} fps={KIT_DEMO_FPS} width={1080} height={1920} durationInFrames={KIT_DEMO_FPS * KIT_DEMO_SEC} />
   <Composition
     id="promo"
     component={Promo as any}

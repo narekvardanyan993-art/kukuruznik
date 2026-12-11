@@ -45,6 +45,30 @@ SOUNDS = {
     "stone_crumble-1.mp3": ("an old soft volcanic tuff stone block cracks and a corner crumbles, small pieces and grit trickle down a pile of stone blocks outdoors, close, dry, low and warm, no wind, no hiss, no music", 1.4),
     "stone_lift-1.mp3": ("a heavy stone block lifted off the ground, short low grinding scrape then a soft deep thud, close, dry, warm, no whoosh, no hiss, no music", 0.7),
     "sign_clang-1.mp3": ("a flat enamel metal street sign falls onto a pile of stone blocks, one bright metallic clang with a short rattle and a few small stones sliding, outdoors, dry, no whoosh, no music", 1.2),
+    # 11.12 A6/A7 kit — звук-события элементов (карта звуков docs/VIDEO-V2.md §12)
+    "pen_stroke-1.mp3": ("a soft felt-tip marker drawing one quick line on thick cardboard, low muted dry rub, warm and dull, no scratch, no hiss, no whoosh, no music", 0.5),
+    "pen_dot-1.mp3": ("a dip pen nib taps once on thick paper leaving an ink dot, tiny soft tick, close, dry, no hiss, no music", 0.5),
+    "pen_circle-1.mp3": ("a soft charcoal stick drawing one round circle on thick cardboard, low muted rub, warm and dull, no scratch, no hiss, no whoosh, no music", 0.7),
+    "brush_swipe-1.mp3": ("one slow broad stroke of a soft wet paint roller on a wooden board, low muted smooth drag, warm and dull, no bristle noise, no hiss, no whoosh, no music", 0.6),
+    "paper_turn-1.mp3": ("a single heavy old archive page turned by hand, soft low paper flap, close, dry room, no crackle, no hiss, no music", 0.7),
+    "ink_bleed-1.mp3": ("a soft low muffled drop of ink falling into water, gentle deep bloom, close, warm, no splash, no hiss, no music", 0.8),
+    "impact_soft-1.mp3": ("a low soft cinematic thump like a heavy book closed on a wooden table, deep and short, warm, no boom tail, no whoosh, no hiss, no music", 0.6),
+    "air_move-1.mp3": ("very soft low room tone swell, a quiet warm breath of air in an empty stone room, no wind noise, no hiss, no whoosh, no music", 1.6),
+    "hammer_hit-1.mp3": ("one heavy wooden mallet blow on a large stone block, deep solid low thud, close, warm low end, no ring, no debris, no hiss, no music", 0.6),
+    "crane_chain-1.mp3": ("a construction crane hook chain lowering, a few heavy metal chain links clinking slowly, distant city, dry, no whoosh, no hiss, no music", 1.0),
+    "bulldozer_rumble-1.mp3": ("a distant bulldozer diesel engine low rumble and tracks creaking briefly, outdoors, warm low end, no beeping, no hiss, no music", 1.2),
+    "key_turn-1.mp3": ("an old iron key turned in a heavy door lock, one clear mechanical clack, close, dry, no hiss, no music", 0.5),
+    "banknote-1.mp3": ("a small stack of paper banknotes flicked once by a thumb, soft crisp paper, close, dry, no hiss, no music", 0.5),
+    "heart_thump-1.mp3": ("two soft deep heartbeats, muffled and warm, low frequency, close, no hiss, no music", 0.9),
+    "pin_drop-1.mp3": ("a small brass map pin pressed into a cork board, one soft short tick, close, dry, no hiss, no music", 0.5),
+    "paper_slide-1.mp3": ("a thick cardboard card slid briefly on a felt table cloth, low muted soft rub ending in a gentle tap, warm, no rustle, no hiss, no whoosh, no music", 0.5),
+    # кафе (карта звуков A7, для шаблонов кафе)
+    "cafe_steam-1.mp3": ("espresso machine steam wand frothing milk briefly, soft and warm, close, cafe, no music", 1.5),
+    "cafe_pour-1.mp3": ("hot coffee poured into a ceramic cup, warm liquid pour, close, quiet cafe, no music", 1.4),
+    "cafe_cup-1.mp3": ("a ceramic coffee cup set on a saucer, one gentle clink, close, no music", 0.5),
+    "cafe_knife-1.mp3": ("a knife cutting through a crusty bread loaf on a wooden board, two soft crunchy cuts, close, no music", 1.0),
+    "cafe_sizzle-1.mp3": ("food placed into a hot pan with butter, short warm sizzle, close kitchen, no music", 1.6),
+    "cafe_room-1.mp3": ("quiet cozy cafe room tone, soft distant murmur of a few people without clear words, light cup clinks, no music", 8.0),
 }
 PEAK_DB = -6.0   # файлы выравниваются по пику, как остальные звуки content/sfx/ (−0 … −9 dB): тише делает SND_GAIN
 

@@ -325,6 +325,71 @@ def law_details(S):
     return err
 
 
+# ---------- ЗВУК (A7, 11.12, с r28): свой звук на каждое событие, без шипения и свиста, не один на всё (docs/VIDEO-V2.md §12) ----------
+SOUND_FROM = 28
+SOUND_BAN = re.compile(r'whoosh|swoosh|swish|whistle|свист', re.I)
+SOUND_HISS, SOUND_HISS_LEN, SOUND_ATTACK, SOUND_BED = 0.5, 0.3, 0.15, 1.0   # пороги — как R23 шаблона (rhythm.mjs): не ослаблять
+SOUND_MAX_DB, SOUND_MUSIC_VO_DB, SOUND_SAME_SHARE = -6.0, -8.0, 0.5
+_SFX_PROBE = {}
+
+
+def sfx_probe(files):
+    """Замер content/remotion/sfx_check.py (attack, hiss, loud) с кешем; файл, который не читается — {'error'}."""
+    need = [f for f in files if f not in _SFX_PROBE]
+    if need:
+        r = subprocess.run([sys.executable, str(ROOT / 'content/remotion/sfx_check.py')] + [str(ROOT / f) for f in need],
+                           capture_output=True, text=True, cwd=ROOT)
+        try:
+            got = json.loads(r.stdout or '{}')
+        except ValueError:
+            got = {}
+        for f in need:
+            _SFX_PROBE[f] = got.get(str(ROOT / f)) or {'error': (r.stderr or 'нет ответа')[-120:]}
+    return {f: _SFX_PROBE[f] for f in files}
+
+
+def law_sound(S):
+    """С r28 (V2): у каждого плана (фото и номера) свой звук события "sfx"; звук не шипит и не свистит (R23), не громче голоса,
+    один файл — не больше половины событий («один звук на всё»); с голосом музыка не громче −8 dB до приглушения."""
+    if release_num(S) < SOUND_FROM:
+        return []
+    err, ev = [], []
+    for i, d in enumerate(S.get('shots') or [], 1):
+        xs = d.get('sfx') or []
+        if not xs:
+            err.append(f'план {i}: без звука события "sfx" — у каждого события свой звук (docs/VIDEO-V2.md §12)')
+        dur = float(d.get('dur') or 0)
+        for x in xs:
+            f = str(x.get('file') or '')
+            ev.append(f)
+            if not f or not (ROOT / f).is_file():
+                err.append(f'план {i}: звука «{f}» нет в content/sfx/')
+                continue
+            if SOUND_BAN.search(f):
+                err.append(f'план {i}: «{f}» — свист/whoosh запрещены (R23)')
+            if float(x.get('db', -16)) > SOUND_MAX_DB:
+                err.append(f'план {i}: «{f}» {x.get("db")} dB — громче {SOUND_MAX_DB:g} dB, спорит с голосом')
+            if dur and float(x.get('at', 0)) > dur:
+                err.append(f'план {i}: «{f}» на {x.get("at")} с — после конца плана ({dur:g} с)')
+    files = sorted(set(f for f in ev if f and (ROOT / f).is_file()))
+    for f, pr in sfx_probe(files).items():
+        if 'error' in pr:
+            err.append(f'звук «{f}» не читается: {pr["error"]}')
+            continue
+        if pr['hiss'] > SOUND_HISS and pr['loud'] > SOUND_HISS_LEN:
+            err.append(f'звук «{f}» шипит: {pr["hiss"]:.2f} энергии выше 4 кГц дольше {SOUND_HISS_LEN:g} с (R23)')
+        if pr['attack'] > SOUND_ATTACK and pr['loud'] < SOUND_BED:
+            err.append(f'звук «{f}» нарастает {pr["attack"]:.2f} с до пика — свист/whoosh или опаздывает от события (R23)')
+    if len(ev) >= 4:
+        for f in sorted(set(ev)):
+            if ev.count(f) > len(ev) * SOUND_SAME_SHARE:
+                err.append(f'звук «{f}» стоит на {ev.count(f)} из {len(ev)} событий — «один звук на всё»')
+    a = S.get('audio') or {}
+    if S.get('vo') and a.get('music') and float(a.get('music_db', -6)) > SOUND_MUSIC_VO_DB:
+        err.append(f'музыка {a.get("music_db", -6)} dB при голосе — нужно ≤ {SOUND_MUSIC_VO_DB:g} dB (и приглушение под голос)')
+    return err
+
+
 def gate(S, calendar=None, stats=None):
     """Список причин, по которым ролик не может выйти; пусто — можно собирать."""
     if S.get('v2'):
@@ -440,7 +505,7 @@ def gate_v2(S, calendar=None, stats=None):
     if not shots:
         return err + ['V2: в сцене нет "shots"']
     if new_law:
-        err += law_hook(S, past, kind, hook) + law_setpieces(S) + law_details(S)
+        err += law_hook(S, past, kind, hook) + law_setpieces(S) + law_details(S) + law_sound(S)
     else:
         if past and kind != vl.NO_Q and past[-1]['тип вопроса'] == kind:
             err.append(f'тип вопроса «{kind}» — как у прошлого ролика {past[-1]["файл"]} — правило 3 календаря')

@@ -38,3 +38,9 @@
 # 11.12 r28 «Улица Арами» — ElevenLabs Sound Effects (sfx_eleven.py, тот же тариф), события номеров
 - stone_crumble-1.mp3 — туфовый блок трескается и осыпается крошкой (hiss 0,11); stone_lift-1.mp3 — тяжёлый камень отрывают от земли: скрежет и глухой удар (hiss 0,00)
 - sign_clang-1.mp3 — эмалированная табличка улицы падает на груду камней: металлический удар, дребезг, камешки (hiss 0,08)
+
+# 11.12 A6/A7 kit и кафе — ElevenLabs Sound Effects (sfx_eleven.py, тот же тариф; карта — docs/SOUND.md §7–8)
+- pen_stroke-1, pen_circle-1 — перо/обвод (felt-tip / charcoal on cardboard), начало обрезано до пика и lowpass 2,8 кГц (ffmpeg; исходники — _old/*_prelp.mp3)
+- pen_dot-1, brush_swipe-1, paper_turn-1, ink_bleed-1, impact_soft-1, air_move-1, hammer_hit-1, crane_chain-1, bulldozer_rumble-1, key_turn-1, banknote-1, heart_thump-1, pin_drop-1, paper_slide-1 — события kit (иконки, выноски, переходы, плашка, камера)
+- cafe_steam-1, cafe_pour-1, cafe_cup-1, cafe_knife-1, cafe_sizzle-1 (шипит по природе: hiss 0,94 — в роликах только короткий кусок ≤ 1 с), cafe_room-1 — шаблоны кафе
+- брак (в _old/): pen_stroke-1_hiss, pen_circle-1_hiss, brush_swipe-1_hiss, paper_slide-1_hiss (11.12 — затёр одноимённый брак 18.11, см. lessons), hammer_hit-1_hiss (шипели > 0,5 энергии выше 4 кГц или нарастали > 0,15 с)

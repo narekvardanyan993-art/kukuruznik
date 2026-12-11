@@ -9,6 +9,7 @@ import { InkIcon, ICON_NAMES, iconSfx } from './icons';
 import { Callout, InkArrow, InkCircle, calloutSfx, arrowSfx, circleSfx } from './annotate';
 import { KitTransition, transitionSfx } from './transitions';
 import { LowerThird, lowerThirdSfx } from './lowerthird';
+import { SfxTrack, MusicBed } from './sound';
 
 export const KIT_DEMO_FPS = 30;
 export const KIT_DEMO_SEC = 15;
@@ -88,7 +89,12 @@ const EndCard: React.FC = () => {
   );
 };
 
-export const KitDemo: React.FC = () => {
+// «плохой звук» (A7, учебный пример): один и тот же whoosh на каждое событие, громко; музыка громкая и без приглушения
+const BAD_SFX: SfxEvent[] = KIT_DEMO_SFX.map((e) => ({ ...e, file: 'content/sfx/whoosh_thin.mp3', db: -3 }));
+// «голос» демо: отрезки фраз субтитров — под ними музыка уходит на −8 dB (как sidechain в build_v2)
+const VOICE: [number, number][] = [[0.5, 2.9], [4.9, 6.6], [8.7, 10.4]];
+
+export const KitDemo: React.FC<{ sound?: 'good' | 'bad' | 'none' }> = ({ sound = 'good' }) => {
   useKitFonts();
   const s = (sec: number) => Math.round(sec * KIT_DEMO_FPS);
   // планы как «слои с временем»: каждый живёт в своём Sequence, переходы склеивают соседей
@@ -103,6 +109,8 @@ export const KitDemo: React.FC = () => {
             b={<KitTransition kind="burnCut" at={13.75} dur={0.4}
               a={<Sequence from={s(11.1)} layout="none"><IconSheet /></Sequence>}
               b={<Sequence from={s(13.95)} layout="none"><EndCard /></Sequence>} />} />} />} />
+      {sound === 'good' && <><SfxTrack events={KIT_DEMO_SFX} /><MusicBed file="content/music/arami-stones-72.mp3" db={-20} voice={VOICE} total={KIT_DEMO_SEC} /></>}
+      {sound === 'bad' && <><SfxTrack events={BAD_SFX} /><MusicBed file="content/music/arami-stones-72.mp3" db={-4} duckDb={0} total={KIT_DEMO_SEC} /></>}
       <Subtitles words={WORDS} keywords={['ստվերում', 'տանիք', 'ծառեր']} y={1150} to={11} />
     </AbsoluteFill>
   );
