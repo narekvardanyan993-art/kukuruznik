@@ -294,6 +294,9 @@ def law_setpieces(S, reg=None):
 DETAILS_FROM = 27
 DETAIL_KINDS = ('ring', 'label', 'dim', 'counter', 'type')   # = build_v2.DETAIL_KINDS (что умеет рисовать сборщик)
 DETAIL_NEED = {'ring': ('box',), 'label': ('text', 'point'), 'dim': ('boxes',), 'counter': ('from', 'to'), 'type': ('text',)}
+# слой kit (A6, content/remotion/src/kit/Overlay.tsx) на фото — тоже деталь: обвод, стрелка, выноска, иконка, плашка (засвет — не деталь)
+KIT_NEED = {'circle': ('box',), 'arrow': ('from', 'to'), 'callout': ('point', 'label', 'text'), 'icon': ('name', 'x', 'y'),
+            'lowerthird': ('year', 'place'), 'flash': ()}
 
 
 def law_details(S):
@@ -306,6 +309,22 @@ def law_details(S):
         if d.get('setpiece'):
             continue
         dets = d.get('details') or []
+        kits = d.get('kit') or []
+        for j, x in enumerate(kits, 1):
+            k = x.get('el')
+            if k not in KIT_NEED:
+                err.append(f'план {i}: kit {j} «{k}» — вид один из {", ".join(KIT_NEED)}')
+                continue
+            miss = [f for f in KIT_NEED[k] if x.get(f) in (None, '', [])]
+            if miss:
+                err.append(f'план {i}: kit {j} ({k}) без {", ".join(miss)}')
+        kits = [x for x in kits if x.get('el') in KIT_NEED and x.get('el') != 'flash']
+        if not dets and kits:
+            dur = float(d.get('dur') or 0)
+            first = min(float(x.get('at', 0.2)) for x in kits)
+            if dur and first > dur / 2:
+                err.append(f'план {i}: первый элемент kit на {first} с из {dur} — позже половины плана, его не успеют увидеть')
+            continue
         if not dets:
             err.append(f'план {i}: фото без слоя деталей — «просто картинка» (решение Нарека 11.12): нужен "details" '
                        f'[{{"kind": {"|".join(DETAIL_KINDS)}, "at", …}}] — текст по смыслу, деталь, линия (docs/VIDEO-V2.md §11)')

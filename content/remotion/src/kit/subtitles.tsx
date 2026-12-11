@@ -1,5 +1,5 @@
 // kit (A6): субтитры в такт голосу. Слова из content/vo/<имя>-words.json ({w, start, end}) — каждое проявляется в момент,
-// когда его произносят; фраза — строкой до ~24 знаков (не больше двух строк), держится до конца последнего слова + 0,25 с.
+// когда его произносят; фраза — до ~40 знаков (не больше двух строк), держится до конца последнего слова + 0,25 с.
 // Ключевое слово (keywords — основы слов) — охрой и с подчёркиванием, которое рисуется пером. Шрифт — Noto Serif Armenian.
 // Безопасная зона TikTok: x 110–840 (справа кнопки), y по умолчанию 1180 (над подписью аккаунта).
 import React from 'react';
@@ -27,7 +27,7 @@ export const phrasesOf = (words: Word[], maxChars = 24): Word[][] => {
   return out;
 };
 
-export const Subtitles: React.FC<Props> = ({ words, offset = 0, keywords = [], y = 1180, size = 54, color = INK_LIGHT, accent = ACCENT, maxChars = 24, from = -1e9, to = 1e9 }) => {
+export const Subtitles: React.FC<Props> = ({ words, offset = 0, keywords = [], y = 1180, size = 54, color = INK_LIGHT, accent = ACCENT, maxChars = 20, from = -1e9, to = 1e9 }) => {
   const f = useCurrentFrame();
   const { fps } = useVideoConfig();
   const t = f / fps;

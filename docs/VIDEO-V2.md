@@ -145,3 +145,10 @@
 - Нельзя (красный): имена whoosh/swoosh/swish/whistle; файл шипит (hiss > 0,5 дольше 0,3 с) или нарастает > 0,15 с до пика (кроме фонов ≥ 1 с) — пороги R23, замер `content/remotion/sfx_check.py`; один файл на больше чем половину событий; музыка громче −8 dB при голосе.
 - Музыка под голосом приглушается всегда (sidechain в build_v2; в kit — `MusicBed voice=[…]`); тишина 0,3–0,6 с перед главным фактом и в заморозке; финал — голос, потом музыка уходит за 1,2–1,4 с.
 - Новые звуки — `content/remotion/sfx_eleven.py` (ключ не читать), сразу `sfx_check.py`; брак — `mv` в `content/sfx/_old/<имя>_hiss.mp3`; запись в `content/sfx/SOURCES.md` (источник, лицензия). Звуки kit (A6): `iconSfx`, `calloutSfx`, `transitionSfx`, `lowerThirdSfx`, `cameraSfx` знают свой файл и громкость.
+
+## 13. СЛОЙ KIT поверх ролика (A6 → M1, с r28)
+Библиотека — `content/remotion/src/kit/` (описание, правило частоты, лицензии — `report/kit/README.md`). build_v2 рендерит слой `kit-overlay` с альфой (ProRes 4444) и кладёт поверх склейки (видео перекодируется x264 crf 17).
+- Сцена: `"kit": {"keywords": [...], "subs": [{"from", "to", "y"}]}` — субтитры в такт голосу из `content/vo/<имя>-words.json`; выключать там, где номер сам пишет те же слова; на фото y 1290, в номерах — в свободной полосе.
+- План: `"kit": [{"el": "circle"|"arrow"|"callout"|"icon"|"lowerthird"|"flash", "at", …}]`; на фото `box`/`point`/`to` — доли исходника (build_v2 переводит в экран по камере плана), остальное — пиксели экрана. Без `out` элемент уходит за 0,3 с до конца плана.
+- Элемент kit на фото = деталь §11 (`law_details` проверяет поля и время); `flash` (засвет-переход) деталью не считается. Звук элемента — в `sfx` плана (§12, карта docs/SOUND.md §7).
+- Отладка координат: `python3 content/remotion/v2/build_v2.py --kit-props content/scenes/<имя>.json`.

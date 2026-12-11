@@ -1010,6 +1010,13 @@ def t_photo_details():
         d.pop('details', None)
     assert bv.law_details(S) == [], bv.law_details(S)
     assert set(bv.DETAIL_NEED) == set(bv.DETAIL_KINDS)
+    # слой kit (A6) на фото — тоже деталь; без полей / поздно / только засвет — красный
+    S = _v2_scene(); S['shots'][1].pop('details'); S['shots'][1]['kit'] = [{'el': 'circle', 'at': 0.2, 'box': [0.3, 0.3, 0.6, 0.6]}]
+    assert bv.law_details(S) == [], bv.law_details(S)
+    S['shots'][1]['kit'] = [{'el': 'circle', 'at': 0.2}]; has(bv.law_details(S), 'без box')
+    S['shots'][1]['kit'] = [{'el': 'circle', 'at': 1.5, 'box': [0.3, 0.3, 0.6, 0.6]}]; has(bv.law_details(S), 'позже половины')
+    S['shots'][1]['kit'] = [{'el': 'flash', 'at': 0.2}]; has(bv.law_details(S), 'просто картинка')
+    S['shots'][1]['kit'] = [{'el': 'sparkle', 'at': 0.2}]; has(bv.law_details(S), 'вид один из')
 
 
 def t_sound():

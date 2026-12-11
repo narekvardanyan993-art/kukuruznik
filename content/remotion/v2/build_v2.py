@@ -1064,6 +1064,67 @@ def audio(S, total, events):
     return wav
 
 
+
+# ---------- СЛОЙ KIT (A6/M1, с r28): субтитры в такт голосу, обводы, стрелки, выноски, иконки, плашки поверх всего ролика ----------
+# Сцена: "kit": {"keywords": [...], "subs": [{"from", "to", "y"}], "fps": 30}; у плана "kit": [{"el": circle|arrow|callout|icon|lowerthird|flash, "at" (от начала плана), …}].
+# Координаты на фото (box, point, to) — доли исходника; build_v2 переводит их в экран по камере плана в момент "at". У номера — уже экран.
+KIT_FPS = 30
+
+
+def kit_words(S):
+    vf = vo_file(S)
+    wj = Path(str(vf).replace('.mp3', '-words.json')) if vf else None
+    if not wj or not wj.exists():
+        return []
+    return [{'w': w['w'], 'start': float(w['start']), 'end': float(w['end'])} for w in json.loads(wj.read_text(encoding='utf-8')).get('words') or []]
+
+
+def kit_props(S):
+    tl = timeline(S)
+    K = S.get('kit') or {}
+    fps = int(K.get('fps', KIT_FPS))
+    items = []
+    for i, d in enumerate(S['shots']):
+        xs = d.get('kit') or []
+        if not xs:
+            continue
+        t0 = tl[i][0]
+        sh = None if d.get('setpiece') else (ShotC if S.get('v2') in ('B', 'C') else Shot)(S, i, t0)
+        for x in xs:
+            y = {k: v for k, v in x.items() if not k.startswith('_')}
+            at = float(x.get('at', 0))
+            scr = (lambda u, v, tt=at: [round(c, 1) for c in sh.to_screen(tt, u, v)]) if sh else (lambda u, v: [u, v])
+            if 'box' in y:
+                a, b = scr(y['box'][0], y['box'][1]), scr(y['box'][2], y['box'][3])
+                y['box'] = [a[0], a[1], b[0], b[1]]
+            for k in ('point', 'to'):
+                if k in y:
+                    y[k] = scr(*y[k])
+            for k in ('at', 'out'):
+                if k in y:
+                    y[k] = round(t0 + float(y[k]), 4)
+            if 'out' not in y and y.get('el') != 'flash':     # элемент живёт до конца своего плана (уходит за 0,3 с до склейки)
+                y['out'] = round(max(y['at'] + 0.3, tl[i][1] - 0.3), 4)
+            items.append(y)
+    total = tl[-1][1]
+    subs = K.get('subs') or [{'from': 0, 'to': total, 'y': 1180}]
+    return {'durationInFrames': int(round(total * fps)), 'fps': fps, 'words': kit_words(S), 'voAt': float((S.get('vo') or {}).get('at', 0)),
+            'keywords': K.get('keywords') or [], 'subs': subs, 'items': items}
+
+
+def kit_overlay(S):
+    """Рендер слоя kit с альфой (ProRes 4444) → путь .mov; нет блока "kit" — None."""
+    if not S.get('kit'):
+        return None
+    d = seg_dir(S['name'])
+    pf = d / 'kit.props.json'
+    pf.write_text(json.dumps(kit_props(S), ensure_ascii=False), encoding='utf-8')
+    mov = d / 'kit.mov'
+    remotion(['render', 'src/index.ts', 'kit-overlay', str(mov), '--props', str(pf), '--codec', 'prores', '--prores-profile', '4444',
+              '--pixel-format', 'yuva444p10le', '--image-format', 'png', '--muted', '--concurrency', os.environ.get('SP_CONCURRENCY', '50%')])
+    return mov
+
+
 def assemble(S, infos):
     name = S['name']
     _, total = starts(S)
@@ -1072,8 +1133,16 @@ def assemble(S, infos):
     lst.write_text(''.join(f"file '{seg_dir(name) / f'seg_{i:02d}.mp4'}'\n" for i in range(len(infos))), encoding='utf-8')
     wav = audio(S, total, sound_events(S))
     mp4 = OUT / f'{name}.mp4'
-    subprocess.run([FFMPEG, '-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', str(lst), '-i', str(wav), '-map', '0:v', '-map', '1:a',
-                    '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', '-shortest', str(mp4)], check=True)
+    kit = kit_overlay(S)
+    if kit:   # слой kit поверх склейки: перекодирование видео тем же x264, что у планов (crf 17)
+        fps = int(S.get('fps', 60))
+        subprocess.run([FFMPEG, '-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', str(lst), '-i', str(kit), '-i', str(wav),
+                        '-filter_complex', f'[1:v]fps={fps},format=yuva420p[k];[0:v][k]overlay=0:0:eof_action=pass:format=auto,format=yuv420p[v]',
+                        '-map', '[v]', '-map', '2:a', '-c:v', 'libx264', '-preset', 'medium', '-crf', '17', '-r', str(fps),
+                        '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', '-shortest', str(mp4)], check=True)
+    else:
+        subprocess.run([FFMPEG, '-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', str(lst), '-i', str(wav), '-map', '0:v', '-map', '1:a',
+                        '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', '-shortest', str(mp4)], check=True)
     if S.get('caption'):
         (OUT / f'{name}-caption.txt').write_text(S['caption'].rstrip() + '\n', encoding='utf-8')
     return mp4
@@ -1212,6 +1281,11 @@ def check(S, infos):
 
 
 def main(argv):
+    if '--kit-props' in argv:   # отладка слоя kit: --kit-props <сцена.json> → props в stdout (координаты уже экранные)
+        S = json.loads(Path(next(a for a in argv if a.endswith('.json'))).read_text(encoding='utf-8'))
+        S.setdefault('name', Path(next(a for a in argv if a.endswith('.json'))).stem)
+        print(json.dumps(kit_props(S), ensure_ascii=False, indent=1))
+        return 0
     if '--sp-still' in argv:      # пробный кадр номера: --sp-still <id> <сек> <out.png> [props.json]
         k = argv.index('--sp-still')
         sid, sec, out = argv[k + 1:k + 4]
