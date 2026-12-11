@@ -4,6 +4,7 @@ import { Promo, PromoProps } from './Promo';
 import { ZvartnotsFlapboard, ZvartnotsPlan, ZvartnotsBoardingPass } from './setpieces/zvartnots';
 import { MidUnfinished, MidVolumes, MidFinishCrumble } from './setpieces/mid';
 import { AramiStones, AramiQuarter, AramiSignDrop } from './setpieces/arami';
+import { KitDemo, KIT_DEMO_FPS, KIT_DEMO_SEC } from './kit/KitDemo';
 
 const empty: PromoProps = {
   fps: 30, width: 1080, height: 1920, durationInFrames: 30, safe: [250, 600, 160],
@@ -31,6 +32,7 @@ export const Root: React.FC = () => (
     <Composition key={id} id={id} component={C} defaultProps={spDefault as any} fps={60} width={1080} height={1920} durationInFrames={270}
       calculateMetadata={spMeta} />
   ))}
+  <Composition id="kit-demo" component={KitDemo} fps={KIT_DEMO_FPS} width={1080} height={1920} durationInFrames={KIT_DEMO_FPS * KIT_DEMO_SEC} />
   <Composition
     id="promo"
     component={Promo as any}
