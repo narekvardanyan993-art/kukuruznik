@@ -352,6 +352,24 @@ class Shot:
         im = self.big.resize((round(ow), round(oh)), Image.BICUBIC, box=(x0, y0, x0 + cw, y0 + ch))
         return im
 
+    def geom(self, t):
+        """Окно фото (не full) в момент t: k (экран/big), x0, y0 (левый верх окна в big), ow, oh (видимый размер) — как в photo()."""
+        a = t / max(self.dur, 1e-6)
+        z = self.z0 + (self.z1 - self.z0) * (ease(a) * 0.5 + a * 0.5)
+        k = z / self.z1
+        ow, oh = min(W, self.big.width * k), min(H, self.big.height * k)
+        cw, ch = min(self.big.width, ow / k), min(self.big.height, oh / k)
+        return k, max(0.0, (self.big.width - cw) * self.fx), max(0.0, (self.big.height - ch) * self.fy), round(ow), round(oh)
+
+    def to_screen(self, t, u, v):
+        """Точка исходника (доли 0–1) → экран в момент t: слой деталей (§11) у V2-A стоит на своём месте фото (r28)."""
+        if self.full:
+            a = t / max(self.dur, 1e-6)
+            z = self.z0 + (self.z1 - self.z0) * (ease(a) * 0.5 + a * 0.5)
+            return W / 2 + (u * W - W / 2) * z, H / 2 + (v * H - H / 2) * z
+        k, x0, y0, ow, oh = self.geom(t)
+        return (u * self.big.width - x0) * k + (W - ow) // 2, (v * self.big.height - y0) * k + (H - oh) // 2
+
     def frame(self, k, cache):
         t = k / self.fps
         T = (self.f0 + k) / self.fps
@@ -391,6 +409,7 @@ class Shot:
                 ph.putalpha(m)
             fr.alpha_composite(ph, (x, y))
             draw_clock(fr, theta, clock_over)
+        draw_details(self, fr, t, cache)          # с r28: слой деталей и у V2-A (решение Нарека 11.12 — ни одного плана «просто картинка»)
         yv = int(self.d['year'])
         key = ('y', yv)
         if key not in cache:
@@ -407,8 +426,8 @@ class Shot:
                 self.put(fr, self.sub, CAP_Y + (self.cap.height + 18 if self.cap is not None else 0), fade)
         return fr.convert('RGB')
 
-    def put(self, fr, im, y, alpha=1.0):
-        x = (W - im.width) // 2
+    def put(self, fr, im, y, alpha=1.0, x=None):
+        x = (W - im.width) // 2 if x is None else x
         if alpha < 1:
             im = im.copy()
             im.putalpha(im.getchannel('A').point(lambda v: int(v * alpha)))
@@ -648,7 +667,7 @@ def _fade_img(im, a):
 
 
 def draw_details(sh, fr, t, cache):
-    """Рисует слой деталей плана sh (ShotC) на кадре fr в момент t от начала плана; тексты — в sh.text_boxes (проверка зоны TikTok)."""
+    """Рисует слой деталей плана sh (ShotC или Shot V2-A) на кадре fr в момент t от начала плана; тексты — в sh.text_boxes (проверка зоны TikTok)."""
     dets = sh.d.get('details') or []
     if not dets:
         return

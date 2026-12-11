@@ -49,6 +49,14 @@ TRACKS = {
                   "in the last six seconds it thins to a single held cello note and a soft unresolved final chord.",
         "music_length_ms": 27000,
     },
+    # r28 «Улица Арами» (11.12): камни за городом ждут; ветер поля, туф, тихая тревога без драмы; не виолончель r27 и не зал r26
+    "arami-stones-72": {
+        "prompt": "Instrumental only, no vocals, no choir, no humming. Sparse, open, documentary underscore for a short film about old black and pink tuff stones of demolished houses lying in a field outside the city, 72 BPM, "
+                  "a low warm acoustic bass drone, a slow plucked kanun-like motif of four notes repeating with small changes, soft muted piano harmonics, a breathy blul-like wooden flute far away in the second half; "
+                  "adult, quiet unease, not sentimental, leaves space for a narrator; from the first second, no long intro, no drums, no ticking, no hiss, no drops, "
+                  "in the last five seconds everything stops except one low plucked note and a soft open final chord.",
+        "music_length_ms": 27000,
+    },
 }
 
 

@@ -3,6 +3,7 @@ import { Composition } from 'remotion';
 import { Promo, PromoProps } from './Promo';
 import { ZvartnotsFlapboard, ZvartnotsPlan, ZvartnotsBoardingPass } from './setpieces/zvartnots';
 import { MidUnfinished, MidVolumes, MidFinishCrumble } from './setpieces/mid';
+import { AramiStones, AramiQuarter, AramiSignDrop } from './setpieces/arami';
 
 const empty: PromoProps = {
   fps: 30, width: 1080, height: 1920, durationInFrames: 30, safe: [250, 600, 160],
@@ -19,6 +20,9 @@ const SETPIECES: [string, React.FC<any>][] = [
   ['sp-mid-unfinished', MidUnfinished],
   ['sp-mid-volumes', MidVolumes],
   ['sp-mid-finish-crumble', MidFinishCrumble],
+  ['sp-arami-stones', AramiStones],
+  ['sp-arami-quarter', AramiQuarter],
+  ['sp-arami-signdrop', AramiSignDrop],
 ];
 
 export const Root: React.FC = () => (

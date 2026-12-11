@@ -47,6 +47,12 @@
    "vocals": false, "energy": "low", "moods": ["melancholic", "calm", "documentary"], "verified": false,
    "source": "Eleven Music (music_eleven.py, промпт там же) — r27 «МИД» 11.12: виолончель, рояль, далёкий дудук", "license": "Eleven Music, платный тариф: свои ролики и посты",
    "note": "не прослушан человеком; сетки долей нет (r27 режет по паузам голоса)"
+  },
+  "arami-stones-72": {
+   "file": "content/music/arami-stones-72.mp3", "bpm": 72, "dur": 27,
+   "vocals": false, "energy": "low", "moods": ["documentary", "melancholic", "calm"], "verified": false,
+   "source": "Eleven Music (music_eleven.py, промпт там же) — r28 «Улица Арами» 11.12: бурдон, канон, далёкая флейта", "license": "Eleven Music, платный тариф: свои ролики и посты",
+   "note": "не прослушан человеком; сетки долей нет (r28 режет по паузам голоса)"
   }
  },
  "formats": {

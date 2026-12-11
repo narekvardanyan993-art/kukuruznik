@@ -41,6 +41,10 @@ SOUNDS = {
     "glass_dock-1.mp3": ("a heavy thick glass panel set firmly against a stone wall, low muted glassy thud with a short dull ring, close, no shatter", 0.9),
     # sand_crumble-1 шипел (hiss 0,77) — в _old/sand_crumble-1_hiss.mp3
     "stone_settle-1.mp3": ("small pieces of soft carved stone breaking off and dropping onto a stone floor, low muffled clatter and a soft gravel rumble settling, close, warm, no hiss, no sand pouring, no wind, no whoosh", 2.2),
+    # r28 «Улица Арами» (11.12): туф крошится в поле, участки отрываются от карты, табличка улицы падает на камни
+    "stone_crumble-1.mp3": ("an old soft volcanic tuff stone block cracks and a corner crumbles, small pieces and grit trickle down a pile of stone blocks outdoors, close, dry, low and warm, no wind, no hiss, no music", 1.4),
+    "stone_lift-1.mp3": ("a heavy stone block lifted off the ground, short low grinding scrape then a soft deep thud, close, dry, warm, no whoosh, no hiss, no music", 0.7),
+    "sign_clang-1.mp3": ("a flat enamel metal street sign falls onto a pile of stone blocks, one bright metallic clang with a short rattle and a few small stones sliding, outdoors, dry, no whoosh, no music", 1.2),
 }
 PEAK_DB = -6.0   # файлы выравниваются по пику, как остальные звуки content/sfx/ (−0 … −9 dB): тише делает SND_GAIN
 
