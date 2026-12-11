@@ -2,7 +2,7 @@
 // bgCtx(browser) → контекст, у которого newPage() открывает вкладку через CDP Target.createTarget {background:true}
 //   в уже открытом окне (без нового окна, без активации приложения) и включает эмуляцию фокуса (Emulation.setFocusEmulationEnabled),
 //   чтобы сайты считали вкладку активной и видимой (загрузка файла, таймеры) без настоящего фокуса.
-// bgFinish(browser) → закрывает свои вкладки; в окне остаётся одна about:blank. bringToFront / page.focus / window.focus — запрещены.
+// bgFinish(browser) → закрывает свои вкладки; в окне остаётся одна заставка «Музей сегодня» (IDLE_URL), не about:blank. bringToFront / page.focus / window.focus — запрещены.
 // frontApp() → имя frontmost-приложения (osascript) — для замера «до/после».
 import { spawnSync } from 'node:child_process';
 export const IDLE_URL = 'file:///Users/narekvardanyan/chka-helper/idle/index.html'; // заставка музея вместо about:blank
@@ -45,13 +45,14 @@ export async function bgFinish(browser) {
   try {
     if (!ctx.__create) { await browser.close().catch(() => {}); return; }
     const own = OWN.get(ctx) || new Set();
-    let blank = ctx.pages().find((p) => !own.has(p) && isIdle(p.url()));
-    if (!blank && !ctx.pages().some((p) => !own.has(p))) blank = await ctx.__create(IDLE_URL);
+    const foreign = ctx.pages().filter((p) => !own.has(p));
+    if (!foreign.some((p) => p.url() === IDLE_URL) && !foreign.some((p) => !isIdle(p.url()))) await ctx.__create(IDLE_URL); // заставки нет и других вкладок нет — заводим
     for (const p of [...own]) await p.close({ runBeforeUnload: false }).catch(() => {});
-    // лишние пустые: есть вкладки не-blank — пустые не нужны; иначе остаётся ровно одна about:blank
+    // лишние пустые: есть вкладки не-blank — пустые не нужны; иначе остаётся ровно одна — заставка
     const rest = ctx.pages().filter((p) => !p.isClosed());
     const real = rest.filter((p) => !isIdle(p.url()));
-    for (const p of rest.filter((p) => isIdle(p.url())).slice(real.length ? 0 : 1)) await p.close({ runBeforeUnload: false }).catch(() => {});
+    const blanks = rest.filter((p) => isIdle(p.url())).sort((a, b) => (b.url() === IDLE_URL) - (a.url() === IDLE_URL));
+    for (const p of blanks.slice(real.length ? 0 : 1)) await p.close({ runBeforeUnload: false }).catch(() => {});
   } catch { /* уборка не должна ронять работу */ }
   await browser.close().catch(() => {}); // по CDP это только отключение, Chrome остаётся
 }

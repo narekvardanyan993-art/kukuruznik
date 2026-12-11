@@ -3,6 +3,7 @@
 
 Только чтение уже существующих файлов: без сети, без ИИ, без новых сборщиков цифр.
   python3 tools/idle_board.py --data               # что собрано (JSON в stdout)
+  python3 tools/idle_board.py --build [--shot png]  # боевая страница ~/chka-helper/idle/index.html (launchd am.chka.idleboard, каждые 10 мин)
   python3 tools/idle_board.py --variants           # report/idle/variants/V1..V4.html + .png 1440×900 + compare.jpg
 
 Источники: report/digest/<сегодня>.md, _private/content-stats.json, _private/digest-state.json,
@@ -50,6 +51,8 @@ PLAIN = {
     's5-hy-polish': 'Ответы на комментарии — живым армянским, веткой',
     's0-reply-thread-fix': 'Ответы на комментарии — живым армянским, веткой',
     '92-nikolay-alive': 'Никольский: правки по твоему отзыву',
+    's14-idle-board-build': 'Собираю эту страницу и ставлю её в Chrome',
+    's0d-publish-r26': 'Ролик дня поставлен на выход в 20:00',
     's13-cafe-alive-demo': 'Пример «оживлённых фото» для кафе',
 }
 SKIP = {'stats-collect', 'morning-digest', 'comments-collect', 'replies', 'hypolish', 'chrome-guard', '_runner'}
@@ -137,6 +140,8 @@ def platforms(now, tp):
 
 def site(now):
     f = ROOT / 'report' / 'digest' / (now.date().isoformat() + '.md')
+    if not f.exists():   # сегодняшняя сводка выходит в 10:15 — до неё берём вчерашнюю
+        f = ROOT / 'report' / 'digest' / ((now.date() - dt.timedelta(days=1)).isoformat() + '.md')
     t = rd(f)
     r = {'updated': mtime(f) if t else None}
     m = re.search(r'визитов (\d+), просмотров (\d+); лавка /buy→/pay→/thanks: (\d+)→(\d+)→(\d+)', t)
@@ -152,9 +157,6 @@ def site(now):
     if m: r.update(orders=int(m[1]), sum=m[2].strip())
     m = re.search(r'Новых за сутки: (\d+).*?без ответа (\d+)', t)
     if m: r.update(comments=int(m[1]), unanswered=int(m[2]))
-    prevf = ROOT / 'report' / 'digest' / ((now.date() - dt.timedelta(days=1)).isoformat() + '.md')
-    m = re.search(r'визитов (\d+)', rd(prevf))
-    if m: r['visits_prev'] = int(m[1])
     r['buildings'] = None   # сводка пока не пишет здания по страницам — честно «нет данных»
     return r
 
@@ -171,7 +173,9 @@ def run_info(name):
     elif lim: st = 'limit'
     elif ends and ends[-1][1] == '0': st = 'done'
     when = ends[-1][0][11:16] if ends else (starts[-1][11:16] if starts else '')
-    return {'name': name, 'state': st, 'when': when, 'plain': PLAIN.get(name, re.sub(r'\br\d+\b|e\d\.\d+\.\d+|\?[a-z]+=\S+', '', (rep or [name])[-1])[:70]),
+    plain = PLAIN.get(name) or re.sub(r'\br\d+\b|e\d\.\d+\.\d+|\?[a-z]+=\S+', '', (rep or [''])[-1]).strip()[:70]
+    if not plain or re.fullmatch(r'[\w\-.]+', plain): plain = 'Работает над задачей'   # без кодов и имён файлов
+    return {'name': name, 'state': st, 'when': when, 'plain': plain,
             'mt': mtime(lg) or mtime(tk)}
 
 
@@ -189,7 +193,7 @@ def plan(now):
         if i['state'] == 'idle': continue
         items.append(i)
     for n in queued:
-        if n not in names: items.append({'name': n, 'state': 'queued', 'when': '', 'plain': PLAIN.get(n, n), 'mt': None})
+        if n not in names: items.append({'name': n, 'state': 'queued', 'when': '', 'plain': PLAIN.get(n) or 'Задача в очереди', 'mt': None})
     # одна строка на дело: «Варианты этой страницы» дважды — оставить идущий
     ded = {}
     for i in items:
@@ -266,10 +270,16 @@ def video(now, tp):
                 where.append(pl)
                 if m.groups(): views[pl] = int(m[1])
         tm = re.search(r'(\d\d:\d\d)', re.search(r'(?:опубликован|ВЫШЕЛ).*', best).group(0)) if re.search(r'(?:опубликован|ВЫШЕЛ).*', best) else None
+    sched, sched_at = [], None
+    if best:
+        for m in re.finditer(r'^- (YouTube|TikTok|Instagram|Facebook)[^\n]*?запланирован[^\n]*?(\d\d:\d\d)', best, re.M):
+            nm = {'Instagram': 'Instagram', 'Facebook': 'Facebook'}.get(m[1], m[1])
+            if nm not in where and nm not in sched: sched.append(nm)
+            sched_at = m[2]
     q = [p.stem for p in (P / 'queue').glob('*.task')]
     redo = nxt and any(nxt['id'] in rd(P / 'queue' / (n + '.task'))[:400] for n in q)
     return {'updated': bt, 'today': cur, 'where': where, 'views': views, 'at': '20:00' if where else None,
-            'next': nxt, 'next_redo': bool(redo)}
+            'next': nxt, 'next_redo': bool(redo), 'sched': sched, 'sched_at': sched_at}
 
 
 def for_narek(now):
@@ -306,6 +316,12 @@ ul.plan li{display:grid!important;grid-template-columns:24px minmax(0,1fr) auto!
 ul.plan .tx{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}ul.plan .st{white-space:nowrap;grid-column:auto!important}.st-more .tx{font-style:italic;opacity:.75}html,body{width:1440px;height:900px;overflow:hidden}
 body{font-family:'Chka Serif','Noto Serif',Georgia,serif;-webkit-font-smoothing:antialiased;font-feature-settings:'lnum','tnum'}
 """ % (FONTS, FONTS, FONTS)
+FACE_T = """@font-face{font-family:'Chka Serif';src:url('%sNotoSerif-cyrillic.woff2') format('woff2');font-weight:100 900;unicode-range:U+0400-04FF}
+@font-face{font-family:'Chka Serif';src:url('%sNotoSerif-latin.woff2') format('woff2');font-weight:100 900;unicode-range:U+0000-024F,U+2000-206F,U+20AC,U+2116,U+2212}
+@font-face{font-family:'Chka Serif';src:url('%sNotoSerifArmenian-armenian.woff2') format('woff2');font-weight:100 900;unicode-range:U+0530-058F}
+*{box-sizing:border-box;margin:0;padding:0}html,body{width:100%%;height:100%%;overflow:hidden}
+body{font-family:'Chka Serif','Noto Serif',Georgia,serif;-webkit-font-smoothing:antialiased;font-feature-settings:'lnum','tnum'}
+"""
 MARK = {'done': '✓', 'running': '●', 'limit': '◌', 'queued': '○'}
 STATE = {'done': 'сделано', 'running': 'идёт сейчас', 'limit': 'ждёт лимита', 'queued': 'в очереди'}
 STATE_SHORT = {'done': '', 'running': 'сейчас', 'limit': 'ждёт', 'queued': 'очередь'}
@@ -391,7 +407,18 @@ def bars_html(d, h=150, w=520, dark=False):
 
 def short(t):
     t = re.sub(r'^Погос-Петрос, ', '', t)
-    return (t[:16] + '…') if len(t) > 17 else t
+    for a, b in (('«Մոսկվա» կինոթատրոն', 'Кино «Москва»'), ('Մոսկվա', 'Москва')): t = t.replace(a, b)   # подпись столбика — по-русски
+    t = re.sub(r'^Старый круглый терминал ', 'Терминал ', t)
+    return (t[:30] + '…') if len(t) > 31 else t
+
+
+def wrap2(t, n=13):
+    """Подпись столбика в одну-две строки по словам."""
+    a, b = '', ''
+    for w in t.split():
+        if not b and len((a + ' ' + w).strip()) <= n: a = (a + ' ' + w).strip()
+        else: b = (b + ' ' + w).strip()
+    return [a, (b[:n] + '…') if len(b) > n + 1 else b] if b else [a]
 
 
 def plat_rows(d, cls=''):
@@ -493,53 +520,90 @@ ul{list-style:none}.plan li{display:grid;grid-template-columns:24px 1fr auto;gap
                            T['upd']['c'], '' if d['c']['doing'] else ' off', E(T['c']), E(T['c2']), '' if d['g']['active'] else ' off', E(T['g']), E(T['g2']), T['upd']['narek'], narek_html(T))
 
 
-# ---- V3 «Журнал с графиком»: ролики по дням выхода
-def v3(d, T):
-    s = d['site']; p = d['platforms']; now = d['now']
-    vis = s.get('visits'); vp = s.get('visits_prev')
-    delta = ('%+d к позавчера' % (vis - vp)) if vis is not None and vp is not None else ''
-    pls = ''.join('<div class="pc"><div class="pn">%s</div><div class="pd">+%s</div><div class="pt">всего %s</div><div class="pb">%s</div></div>' % (
-        E(x['name']), num(x['day']), num(x['total']), ('лучший — ' + E(x['best']['topic'])) if x['best'] else '—') for x in p['list'])
-    return """<!doctype html><html lang="ru"><meta charset="utf-8"><title>Չկա — музей сегодня</title><style>%s
-body{background:#fbf6ea;color:#2a2420;padding:48px 64px}
-.top{display:flex;justify-content:space-between;align-items:flex-end;margin-bottom:26px}
-.top .k{font-size:15px;letter-spacing:.2em;text-transform:uppercase;color:#8a2c33;margin-bottom:6px}.top h1{font-size:46px;font-weight:500;letter-spacing:-.02em}
-.top .r{font-size:19px;color:#6f6358;text-align:right;line-height:1.4}
-.row{display:grid;grid-template-columns:1.45fr 1fr;gap:56px}
-.u{font-size:13px;color:#8a7d70;font-weight:400;letter-spacing:.02em;text-transform:none}
-h2{font-size:14px;letter-spacing:.18em;text-transform:uppercase;font-weight:600;color:#55493f;display:flex;justify-content:space-between;border-bottom:1px solid rgba(42,36,32,.2);padding-bottom:8px;margin-bottom:14px}
-.hero{display:flex;gap:40px;align-items:flex-end;margin-bottom:18px}.hero .n{font-size:96px;line-height:.9;letter-spacing:-.04em;font-weight:500}.hero .l{font-size:19px;color:#55493f;line-height:1.4;padding-bottom:6px}
-.pcs{display:grid;grid-template-columns:repeat(3,1fr);gap:0;margin-bottom:26px}.pc{padding:10px 16px 10px 0;border-right:1px solid rgba(42,36,32,.15)}.pc+.pc{padding-left:16px}.pc:last-child{border:0}
-.pn{font-size:16px;color:#6f6358}.pd{font-size:32px;font-weight:600;letter-spacing:-.01em}.pt,.pb{font-size:14px;color:#7a6c60}
-.chart .cap{font-size:15px;color:#6f6358;margin:-6px 0 10px}
-.card{background:#fff;border-radius:3px;box-shadow:0 1px 2px rgba(42,36,32,.12),0 18px 40px -22px rgba(42,36,32,.45);padding:20px 24px;margin-bottom:20px}
-.card .lead{font-size:26px;line-height:1.15;margin-bottom:6px}.card .kick{font-size:16px;color:#55493f;line-height:1.45}
-.duo{display:grid;grid-template-columns:1fr 1fr;gap:20px}.mid{font-size:44px;letter-spacing:-.02em;line-height:1}.mid small{font-size:16px;color:#6f6358;margin-left:6px}
-ul{list-style:none}.plan li{display:grid;grid-template-columns:22px 1fr auto;gap:6px;font-size:16px;padding:5px 0;border-bottom:1px solid rgba(42,36,32,.08)}
-.plan .st{font-size:13px;color:#8a7d70;white-space:nowrap}.mk{color:#8a2c33}.st-running{color:#8a2c33}
-.who{font-size:16px;line-height:1.4}.who b{font-weight:600}.who span{color:#7a6c60;font-size:14px;display:block;margin-bottom:6px}
-.rest{font-size:22px;font-style:italic;color:#8a2c33}
-.hero{margin-bottom:10px}.hero .n{font-size:84px}.pcs{margin-bottom:16px}.card{padding:16px 22px;margin-bottom:16px}
-.top .r .wk{display:block;font-size:13px;letter-spacing:.16em;text-transform:uppercase;color:#8a7d70;margin-bottom:4px}.top .r .rest{font-size:28px}
-.planrow{position:absolute;left:64px;right:64px;bottom:34px}ul.plan.two{columns:2;column-gap:56px}ul.plan.two li{break-inside:avoid}
-</style><body>
-<div class="top"><div><div class="k">Չկա, բայց կա · музей сегодня</div><h1>%s</h1></div><div class="r"><span class="wk">Ждёт тебя · %s</span>%s</div></div>
+# ---- V3 «Журнал с графиком» — простая версия (Нарек 11.12: «чтобы миллион цифр не было»)
+# крупно: просмотры за сутки (одно число) и график роликов недели; площадки — одна строка;
+# сайт — гости и продажи; ролик дня — тема и статус; «C» — одна строка; ждёт тебя. У блоков только «обновлено N назад».
+STAGE_JS = """<script>(function(){
+function fit(){var s=Math.min(innerWidth/1440,innerHeight/900),st=document.getElementById('stage');
+st.style.transform='scale('+s+')';st.style.left=(innerWidth-1440*s)/2+'px';st.style.top=(innerHeight-900*s)/2+'px'}
+function ago(ms){var m=Math.floor((Date.now()-ms)/60000);if(m<1)return'только что';if(m<60)return m+' мин назад';
+var h=Math.floor(m/60);if(h<24)return h+' ч назад';return Math.floor(h/24)+' дн назад'}
+function upd(){var a=document.querySelectorAll('[data-t]');for(var i=0;i<a.length;i++){var t=+a[i].getAttribute('data-t');if(t)a[i].textContent='обновлено '+ago(t)}}
+fit();upd();addEventListener('resize',fit);setInterval(upd,60000)})()</script>"""
+
+
+def upd_tag(t, now):
+    """«обновлено N назад»: текст готов при сборке, на странице его пересчитывает скрипт по метке времени."""
+    stamp = int(t.timestamp() * 1000) if t else 0
+    return '<span class="u" data-t="%d">%s</span>' % (stamp, 'обновлено ' + ago(t, now) if t else 'нет данных')
+
+
+def week_chart(d, w=800, h=210):
+    """Столбики роликов недели, подпись — дата и тема; без цифр."""
+    ch = d['platforms']['chart']
+    if not ch: return '<p class="empty">за неделю роликов нет</p>'
+    mx = max(x['total'] for x in ch) or 1
+    n = len(ch); gap = 22; bw = min(110, (w - gap * (n - 1)) / n)
+    x0 = (w - (bw * n + gap * (n - 1))) / 2
+    ink = '#2a2420'; mute = '#6f6358'
+    parts = ['<svg width="%d" height="%d" viewBox="0 0 %d %d">' % (w, h + 70, w, h + 70)]
+    for i, x in enumerate(ch):
+        bh = max(6, (h - 8) * x['total'] / mx); X = x0 + i * (bw + gap)
+        parts.append('<rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" rx="5" fill="#8a2c33" opacity="%s"/>' % (X, h - bh, bw, bh, '1' if i == n - 1 else '.62'))
+        parts.append('<text x="%.1f" y="%d" text-anchor="middle" font-size="17" fill="%s">%s</text>' % (X + bw / 2, h + 26, ink, E(x['date'])))
+        for j, ln in enumerate(wrap2(short(x['topic']))):
+            parts.append('<text x="%.1f" y="%d" text-anchor="middle" font-size="15" fill="%s">%s</text>' % (X + bw / 2, h + 48 + 18 * j, mute, E(ln)))
+    parts.append('<line x1="0" x2="%d" y1="%d" y2="%d" stroke="%s" stroke-opacity=".5"/></svg>' % (w, h, h, mute))
+    return ''.join(parts)
+
+
+def v3(d, T, base=None):
+    base = base or FONTS
+    face = FACE_T % (base, base, base)
+    s = d['site']; p = d['platforms']; now = d['now']; v = d['video']
+    pls = ' · '.join('%s <b>+%s</b>' % (E(x['name']), num(x['day'])) for x in p['list']) or 'нет данных'
+    if v['where']:
+        vstate = 'Вышел<br>' + E(', '.join(v['where']))
+    elif v['sched']:
+        vstate = 'Выйдет сегодня в %s<br>%s' % (v['sched_at'], E(', '.join(v['sched'])))
+    else:
+        vstate = 'ещё не вышел'
+    cnow = d['c']['doing'] or (('ждёт лимита до ' + d['c']['next']) if d['c']['limit'] and d['c']['next'] else 'свободен')
+    nar = d['narek']['items']
+    nar_html = ('<ul>' + ''.join('<li>%s</li>' % E(x) for x in nar[:2]) + '</ul>') if nar else '<p class="rest">Ничего. Отдыхай.</p>'
+    guests = s.get('visits'); sales = s.get('orders', 0) if guests is not None else None
+    return """<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta http-equiv="refresh" content="300"><title>Չկա — музей сегодня</title><style>%s
+html,body{background:#fbf6ea;color:#2a2420}#stage{position:absolute;width:1440px;height:900px;transform-origin:0 0;padding:52px 72px}
+.top{display:flex;justify-content:space-between;align-items:flex-end;margin-bottom:34px}
+.k{font-size:15px;letter-spacing:.2em;text-transform:uppercase;color:#8a2c33;margin-bottom:8px}h1{font-size:50px;font-weight:500;letter-spacing:-.02em}
+.row{display:grid;grid-template-columns:1.5fr 1fr;gap:64px}
+h2{font-size:15px;letter-spacing:.18em;text-transform:uppercase;font-weight:600;color:#55493f;display:flex;justify-content:space-between;align-items:baseline;border-bottom:1px solid rgba(42,36,32,.2);padding-bottom:9px;margin-bottom:18px}
+.u{font-size:14px;color:#8a7d70;font-weight:400;letter-spacing:.02em;text-transform:none}
+.n{font-size:150px;line-height:.9;letter-spacing:-.045em;font-weight:500}.cap{font-size:24px;color:#55493f;margin:10px 0 18px}
+.pl{font-size:21px;color:#55493f;margin-bottom:38px}.pl b{color:#2a2420;font-weight:600}
+.card{background:#fff;border-radius:3px;box-shadow:0 1px 2px rgba(42,36,32,.12),0 18px 40px -22px rgba(42,36,32,.45);padding:22px 28px;margin-bottom:22px}
+.card h2{margin-bottom:14px}.lead{font-size:30px;line-height:1.15;margin-bottom:8px}.st{font-size:20px;color:#55493f}
+.duo h2{flex-direction:column;gap:5px}.duo{display:grid;grid-template-columns:1fr 1fr;gap:24px}.mid{font-size:58px;letter-spacing:-.03em;line-height:1}.mid small{display:block;font-size:19px;letter-spacing:0;color:#6f6358;margin-top:6px}
+.one{font-size:22px;line-height:1.3}
+.wait ul{list-style:none;font-size:21px;line-height:1.35}.wait li{margin-bottom:4px}.rest{font-size:28px;font-style:italic;color:#8a2c33}
+.empty{font-size:20px;color:#6f6358}
+</style></head><body><div id="stage">
+<div class="top"><div><div class="k">Չկա, բայց կա · музей сегодня</div><h1>%s</h1></div></div>
 <div class="row"><div>
-<h2>Площадки<span class="u">%s</span></h2>
-<div class="hero"><div class="n">+%s</div><div class="l">просмотров за сутки<br>всего у роликов — %s</div></div>
-<div class="pcs">%s</div>
-<div class="chart"><h2>Ролики недели<span class="u">просмотры за всё время, все площадки</span></h2>%s</div>
+<h2>Просмотры роликов %s</h2>
+<div class="n">+%s</div><div class="cap">за сутки</div>
+<div class="pl">%s</div>
+<h2>Ролики недели</h2>%s
 </div><div>
-<div class="card"><h2>Ролик дня<span class="u">%s</span></h2><div class="lead">%s</div><div class="kick">%s<br>%s<br>%s</div></div>
-<div class="duo"><div class="card"><h2>Сайт<span class="u">%s</span></h2><div class="mid">%s<small>гостей</small></div><div class="kick" style="font-size:14px;color:#6f6358;margin-top:8px">%s<br>%s<br>%s</div></div>
-<div class="card"><h2>Сейчас<span class="u">%s</span></h2><div class="who"><b>«C»</b> — %s<span>%s</span><b>«G»</b> — %s<span>%s</span></div></div></div>
-</div></div>
-<div class="planrow"><h2>План на сегодня<span class="u">%s · %s</span></h2><ul class="plan two">%s</ul></div>
-</body></html>""" % (FACE, dateline(now), T['upd']['narek'], narek_html(T), T['upd']['platforms'], num(p['day_total']), num(p['total']), pls, bars_html(d, 120, 760),
-                                  T['upd']['video'], E(T['video_title']), E(T['video_state']), E(T['video_views']), E(T['video_next']),
-                                  T['upd']['site'], s.get('visits', '—'), delta, E(T['src']), shop_line(s),
-                                  T['upd']['c'], E(T['c']), E(T['c2']), E(T['g']), E(T['g2']),
-                                  plan_head(d), T['upd']['plan'], plan_rows(d, 6))
+<div class="card"><h2>Ролик дня %s</h2><div class="lead">%s</div><div class="st">%s</div></div>
+<div class="duo"><div class="card"><h2>Сайт %s</h2><div class="mid">%s<small>гостей</small></div><div class="mid" style="margin-top:14px">%s<small>продаж</small></div></div>
+<div class="card"><h2>«C» сейчас %s</h2><div class="one">%s</div></div></div>
+<div class="card wait"><h2>Ждёт тебя %s</h2>%s</div>
+</div></div></div>%s</body></html>""" % (face, dateline(now), upd_tag(p['updated'], now), num(p['day_total']), pls, week_chart(d),
+                                          upd_tag(v['updated'], now), E(d['video']['today']['topic'] if d['video']['today'] else 'ролика сегодня нет'), vstate,
+                                          upd_tag(s['updated'], now), guests if guests is not None else '—', sales if sales is not None else '—',
+                                          upd_tag(d['c']['updated'], now), E(cnow),
+                                          upd_tag(d['narek']['updated'], now) if nar else '', nar_html, STAGE_JS)
 
 
 # ---- V4 «Луч»: тёмный зал, один луч на рисунок, текст в свете
@@ -640,10 +704,50 @@ def compare():
     im.save(OUT / 'compare.jpg', quality=90)
 
 
+IDLE_DIR = Path.home() / 'chka-helper' / 'idle'
+SHOT_ONE = r"""
+import puppeteer from 'puppeteer';
+const [,, f, out, w, h] = process.argv;
+const opts = { headless: 'new', args: ['--hide-scrollbars', '--allow-file-access-from-files', '--force-device-scale-factor=1'] };
+if (process.env.CHKA_CHROME) opts.executablePath = process.env.CHKA_CHROME;
+const b = await puppeteer.launch(opts);
+const pg = await b.newPage(); await pg.setViewport({ width: +w, height: +h, deviceScaleFactor: 1 });
+await pg.goto('file://' + f, { waitUntil: 'load' }); await pg.evaluate(() => document.fonts.ready); await new Promise(r => setTimeout(r, 400));
+await pg.screenshot({ path: out }); await b.close();
+"""
+
+
+def build(shot=None, size=(1440, 900)):
+    """Боевая страница: ~/chka-helper/idle/index.html (неподвижная, обновляет себя meta refresh 5 мин). Только файлы проекта: без сети и ИИ."""
+    d = collect()
+    IDLE_DIR.mkdir(parents=True, exist_ok=True)
+    f = IDLE_DIR / 'index.html'
+    old = IDLE_DIR / 'index-s10-image.html'
+    if f.exists() and not old.exists() and 'meta http-equiv="refresh"' not in f.read_text(encoding='utf-8', errors='replace'):
+        f.rename(old)   # картинка-заставка s10 — не удаляем, откладываем рядом
+    html_ = v3(d, None, base=(ROOT / 'engine' / 'fonts').as_uri() + '/')
+    tmp = IDLE_DIR / 'index.html.tmp'
+    tmp.write_text(html_, encoding='utf-8'); os.replace(tmp, f)
+    print('собрано', f, dt.datetime.now().strftime('%H:%M:%S'))
+    if shot:
+        out = Path(shot); out.parent.mkdir(parents=True, exist_ok=True)
+        js = out.parent / '_shot_one.mjs'; js.write_text(SHOT_ONE, encoding='utf-8')
+        r = subprocess.run(['node', str(js), str(f), str(out), str(size[0]), str(size[1])], cwd=str(ROOT),
+                           env=dict(os.environ, NODE_PATH=str(ROOT / 'node_modules')), capture_output=True, text=True, timeout=120)
+        if r.returncode: print(r.stderr[-1500:]); return 1
+        print('снимок', out)
+    return 0
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('--data', action='store_true'); ap.add_argument('--variants', action='store_true')
+    ap.add_argument('--build', action='store_true', help='собрать ~/chka-helper/idle/index.html')
+    ap.add_argument('--shot', help='с --build: снимок страницы в этот png')
+    ap.add_argument('--size', default='1440x900', help='размер окна снимка, ШxВ')
     a = ap.parse_args(argv)
+    if a.build:
+        return build(a.shot, tuple(int(x) for x in a.size.split('x')))
     d = collect()
     if a.data or not a.variants:
         print(json.dumps(d, ensure_ascii=False, indent=1, default=lambda o: o.strftime('%Y-%m-%d %H:%M') if isinstance(o, dt.datetime) else str(o)))
