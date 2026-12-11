@@ -725,7 +725,11 @@ def build(shot=None, size=(1440, 900)):
     old = IDLE_DIR / 'index-s10-image.html'
     if f.exists() and not old.exists() and 'meta http-equiv="refresh"' not in f.read_text(encoding='utf-8', errors='replace'):
         f.rename(old)   # картинка-заставка s10 — не удаляем, откладываем рядом
-    html_ = v3(d, None, base=(ROOT / 'engine' / 'fonts').as_uri() + '/')
+    try:
+        sys.path.insert(0, str(Path(__file__).resolve().parent)); import idle_todo
+        html_ = idle_todo.render(d, (ROOT / 'engine' / 'fonts').as_uri() + '/')
+    except Exception as e:   # запасной вид — прежний V3
+        print('idle_todo:', e); html_ = v3(d, None, base=(ROOT / 'engine' / 'fonts').as_uri() + '/')
     tmp = IDLE_DIR / 'index.html.tmp'
     tmp.write_text(html_, encoding='utf-8'); os.replace(tmp, f)
     print('собрано', f, dt.datetime.now().strftime('%H:%M:%S'))
