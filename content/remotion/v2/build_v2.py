@@ -535,9 +535,8 @@ class ShotC:
     def upscale(self):
         return round(self.scale * self.z1, 3)
 
-    def photo(self, t):
-        import numpy as np
-        import cv2
+    def geom(self, t):
+        """Окно фото в момент t: k (экран/big), x0, y0 (левый верх окна в big), ow, oh (видимый размер), bw, bh."""
         a = t / max(self.dur, 1e-6)
         e = ease(a) * 0.5 + a * 0.5
         z = self.z0 + (self.z1 - self.z0) * e
@@ -545,7 +544,19 @@ class ShotC:
         bh, bw = self.big.shape[:2]
         ow, oh = min(W, round(bw * k)), min(H, round(bh * k))
         cw, ch = ow / k, oh / k
-        x0, y0 = (bw - cw) * self.fx, (bh - ch) * self.fy
+        return k, (bw - cw) * self.fx, (bh - ch) * self.fy, ow, oh, bw, bh
+
+    def to_screen(self, t, u, v):
+        """Точка исходника (доли 0–1) → экран 1080×1920 в момент t (без параллакса: у планов с деталями он мал)."""
+        k, x0, y0, ow, oh, bw, bh = self.geom(t)
+        return (u * bw - x0) * k + (W - ow) // 2, (v * bh - y0) * k + (H - oh) // 2
+
+    def photo(self, t):
+        import numpy as np
+        import cv2
+        a = t / max(self.dur, 1e-6)
+        e = ease(a) * 0.5 + a * 0.5
+        k, x0, y0, ow, oh, bw, bh = self.geom(t)
         bx = (x0 + (np.arange(ow, dtype=np.float32) + 0.5) / k - 0.5)[None, :].repeat(oh, 0)
         by = (y0 + (np.arange(oh, dtype=np.float32) + 0.5) / k - 0.5)[:, None].repeat(ow, 1)
         D = cv2.remap(self.dep, bx, by, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
@@ -569,6 +580,7 @@ class ShotC:
             ph.putalpha(m)
         fr.alpha_composite(ph, (x, y))
         draw_snow(fr, self.S, T, float(self.d.get('snow', 1.0)))
+        draw_details(self, fr, t, cache)
         # текст наверху безопасной зоны: метка темы / финальная строка, под ней год; затемнение под ним (моушн-графика)
         top_a, cap_a, yfade = 0.0, 0.0, 0.0
         if self.cap is not None:
@@ -611,6 +623,122 @@ class ShotC:
             im.putalpha(im.getchannel('A').point(lambda v: int(v * alpha)))
         fr.alpha_composite(im, (x, y))
         self.text_boxes.append((x, y, x + im.width, y + im.height))
+
+
+# ---------- СЛОЙ ДЕТАЛЕЙ (решение Нарека 11.12, с r27): ни одного плана «просто картинка» — на каждом фото живёт своё ----------
+# План-фото: "details": [{kind, at, …}] — моушн-графика кодом поверх фото (CLAUDE.md §4 «Ролики»): само здание не дорисовывается,
+# только обвод, линия-выноска, затемнение окна, счётчик, печатная строка. Точки и рамки — в долях исходника (u, v), до crop — нет:
+# доли считаются от уже обрезанного кадра (как focus). Список видов — DETAIL_KINDS (tools/build_video.py law_details их же проверяет).
+DETAIL_INK = (255, 214, 140)
+
+
+def _detail_text(cache, key, text, size, lat=False):
+    k = ('dt', key, text, size, lat)
+    if k not in cache:
+        cache[k] = text_img(text, size, lat=lat)
+    return cache[k]
+
+
+def _fade_img(im, a):
+    if a >= 1:
+        return im
+    im = im.copy()
+    im.putalpha(im.getchannel('A').point(lambda v: int(v * a)))
+    return im
+
+
+def draw_details(sh, fr, t, cache):
+    """Рисует слой деталей плана sh (ShotC) на кадре fr в момент t от начала плана; тексты — в sh.text_boxes (проверка зоны TikTok)."""
+    dets = sh.d.get('details') or []
+    if not dets:
+        return
+    lay = Image.new('RGBA', (W, H), (0, 0, 0, 0))
+    dr = ImageDraw.Draw(lay)
+    texts = []                                     # (картинка, y, alpha, x|None) — кладутся после линий
+    for i, dt in enumerate(dets):
+        kind, at = dt['kind'], float(dt.get('at', 0.2))
+        if t < at:
+            continue
+        if kind == 'ring':                         # обвод детали: рамка рисуется по периметру за `draw` с, потом мягко дышит
+            u0, v0, u1, v1 = dt['box']
+            (x0, y0), (x1, y1) = sh.to_screen(t, u0, v0), sh.to_screen(t, u1, v1)
+            p = ease((t - at) / float(dt.get('draw', 0.6)))
+            pts = [(x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0)]
+            per = [math.dist(pts[j], pts[j + 1]) for j in range(4)]
+            left = p * sum(per)
+            breathe = 0.75 + 0.25 * math.sin((t - at) * 4.2)
+            col = DETAIL_INK + (int(235 * breathe),)
+            for j in range(4):
+                if left <= 0:
+                    break
+                f = min(1.0, left / per[j])
+                (ax, ay), (bx, by) = pts[j], pts[j + 1]
+                dr.line([(ax, ay), (ax + (bx - ax) * f, ay + (by - ay) * f)], fill=col, width=int(dt.get('width', 5)))
+                left -= per[j]
+        elif kind == 'label':                      # подпись по смыслу + тонкая линия-выноска к точке на фото, точка пульсирует
+            px, py = sh.to_screen(t, *dt['point'])
+            im = _detail_text(cache, i, dt['text'], int(dt.get('size', 46)), lat=bool(dt.get('lat')))
+            ty = int(dt.get('y', 330))
+            a = ease((t - at) / 0.3)
+            texts.append((im, ty, a, None))
+            sx, sy = W / 2, ty + im.height + 14
+            p = ease((t - at - 0.15) / 0.55)
+            if p > 0:
+                dr.line([(sx, sy), (sx + (px - sx) * p, sy + (py - sy) * p)], fill=DETAIL_INK + (int(220 * a),), width=3)
+            if p >= 1:
+                r = 9 + 4 * math.sin((t - at) * 5)
+                dr.ellipse([px - r, py - r, px + r, py + r], outline=DETAIL_INK + (240,), width=3)
+                dr.ellipse([px - 4, py - 4, px + 4, py + 4], fill=DETAIL_INK + (255,))
+        elif kind == 'dim':                        # окна гаснут по одному: тёмная заливка рамки окна, шаг `step` с
+            step, alpha = float(dt.get('step', 0.3)), float(dt.get('alpha', 0.86))
+            for j, (u0, v0, u1, v1) in enumerate(dt['boxes']):
+                a = ease((t - at - j * step) / 0.18)
+                if a <= 0:
+                    break
+                (x0, y0), (x1, y1) = sh.to_screen(t, u0, v0), sh.to_screen(t, u1, v1)
+                flash = max(0.0, 1 - (t - at - j * step) / 0.12) if a < 1 else 0.0     # короткая вспышка перед тьмой — щелчок
+                dr.rectangle([x0, y0, x1, y1], fill=(14, 11, 9, int(255 * alpha * a)))
+                if flash > 0:
+                    dr.rectangle([x0, y0, x1, y1], outline=DETAIL_INK + (int(200 * flash),), width=3)
+        elif kind == 'counter':                    # годы/числа бегут от from к to за [at, until]; под числом — тонкая шкала
+            until = float(dt.get('until', at + 1.5))
+            q = ease((t - at) / max(0.05, until - at))
+            n0, n1 = int(dt['from']), int(dt['to'])
+            val = round(n0 + (n1 - n0) * q)
+            im = _detail_text(cache, i, f"{dt.get('prefix', '')}{val}{dt.get('suffix', '')}", int(dt.get('size', 120)), lat=True)
+            ty = int(dt.get('y', 330))
+            texts.append((im, ty, ease((t - at) / 0.25), None))
+            by = ty + im.height + 18
+            dr.line([(300, by), (780, by)], fill=(255, 255, 255, 70), width=3)
+            dr.line([(300, by), (300 + 480 * q, by)], fill=DETAIL_INK + (240,), width=5)
+            if dt.get('note') and q >= 1:
+                nm = _detail_text(cache, f'{i}n', dt['note'], int(dt.get('note_size', 42)))
+                texts.append((nm, by + 22, ease((t - until) / 0.3), None))
+        elif kind == 'type':                       # печатная строка: буквы появляются по одной (`cps` в секунду), мигает курсор
+            s = dt['text']
+            n = min(len(s), int((t - at) * float(dt.get('cps', 22))))
+            if n <= 0:
+                continue
+            cur = '' if n >= len(s) else '|'
+            im = _detail_text(cache, (i, n), s[:n] + cur, int(dt.get('size', 46)), lat=bool(dt.get('lat')))
+            texts.append((im, int(dt.get('y', 330)), 1.0, None))
+        else:
+            raise SystemExit(f'план {sh.i + 1}: деталь «{kind}» неизвестна — виды: {", ".join(DETAIL_KINDS)}')
+    if any(texts):
+        key = ('gtop-d',)
+        if key not in cache:
+            g = Image.linear_gradient('L').rotate(180).resize((W, 760)).point(lambda v: int(v * 0.55))
+            lg = Image.new('RGBA', (W, 760), (12, 9, 6, 0))
+            lg.putalpha(g)
+            cache[key] = lg
+        fr.alpha_composite(_fade_img(cache[key], max(a for _, _, a, _ in texts)), (0, 0))
+    fr.alpha_composite(lay)
+    for im, y, a, x in texts:
+        if a > 0:
+            sh.put(fr, _fade_img(im, a) if a < 1 else im, y, 1.0, x)
+
+
+DETAIL_KINDS = bv.DETAIL_KINDS        # один список с гейтом law_details
 
 
 CAP_C_Y = 330                   # метка темы / финальная строка (верх безопасной зоны); год архивного кадра — под ней
@@ -735,7 +863,8 @@ def render_shot(S, i, t0):
         info = render_setpiece(S, i, seg)
         (seg_dir(name) / f'seg_{i:02d}.json').write_text(json.dumps(info, ensure_ascii=False), encoding='utf-8')
         return info
-    sh = (ShotC if S.get('v2') == 'C' else Shot)(S, i, t0)
+    # V2-B (r27, 11.12): фото без часов перемотки (часы — приём V2-A), как у C: наезд + параллакс + слой деталей
+    sh = (ShotC if S.get('v2') in ('B', 'C') else Shot)(S, i, t0)
     seg = seg_dir(name) / f'seg_{i:02d}.mp4'
     cmd = [FFMPEG, '-y', '-loglevel', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{W}x{H}', '-r', str(sh.fps), '-i', '-',
            '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '17', '-pix_fmt', 'yuv420p', '-r', str(sh.fps), str(seg)]

@@ -872,11 +872,14 @@ def _v2_scene():
         'name': 'g-v2-t', 'v2': 'A', 'fps': 60,
         'meta': {'release': 'r40', 'format': '01', 'hook_type': 'тишина и слово', 'hook_text': V2HOOK,
                  'rule16': 'живых людей нет, только годы и здание'},
-        'shots': [{'year': 2014, 'dur': 2, 'src': 'work/archive-pool/pogos-petros/pogos_20_today_moscow_cinema_facade.jpg', 'cap': V2HOOK, 'cap_at': 0},
-                  {'year': 1927, 'dur': 2, 'src': 'work/archive-pool/pogos-petros/pogos_01_west_facade_belltower_1927.jpg'},
+        'shots': [{'year': 2014, 'dur': 2, 'src': 'work/archive-pool/pogos-petros/pogos_20_today_moscow_cinema_facade.jpg', 'cap': V2HOOK, 'cap_at': 0,
+                   'details': [{'kind': 'ring', 'at': 0.3, 'box': [0.4, 0.4, 0.6, 0.6]}]},
+                  {'year': 1927, 'dur': 2, 'src': 'work/archive-pool/pogos-petros/pogos_01_west_facade_belltower_1927.jpg',
+                   'details': [{'kind': 'counter', 'at': 0.2, 'from': 1927, 'to': 1931}]},
                   {'year': 1931, 'dur': 3, 'setpiece': 't-a'},
                   {'year': 1930, 'dur': 3, 'setpiece': 't-b'},
-                  {'year': 2026, 'dur': 3, 'full': True, 'src': 'tests/pogos-petros/frames/pogos_a.webp', 'cap': 'Չկա, բայց կա', 'sub': 'chka.am'}],
+                  {'year': 2026, 'dur': 3, 'full': True, 'src': 'tests/pogos-petros/frames/pogos_a.webp', 'cap': 'Չկա, բայց կա', 'sub': 'chka.am',
+                   'details': [{'kind': 'label', 'at': 0.4, 'text': 'այստեղ', 'point': [0.5, 0.6]}]}],
         'caption': 'Չկա, բայց կա՝ chka.am'})
 
 
@@ -990,6 +993,23 @@ def t_setpieces():
     assert sum(1 for e in real.values() if e['scene'] == 'g-r26') == 3, real.keys()
     S26 = json.loads((ROOT / 'content/scenes/g-r26.json').read_text(encoding='utf-8'))
     assert bv.law_setpieces(S26, real) == [], bv.law_setpieces(S26, real)
+
+
+def t_photo_details():
+    """Нарек 11.12 (с r27): ни одного плана «просто картинка» — план-фото без слоя деталей, с неизвестной/пустой деталью
+    или с деталью позже половины плана — красный; номерам слой не нужен; до r27 правило не действует (r26 не краснеет)."""
+    _v2_setup()
+    S = _v2_scene(); S['shots'][1].pop('details'); has(bv.gate(S), 'просто картинка')
+    S = _v2_scene(); S['shots'][0]['details'] = [{'kind': 'sparkle', 'at': 0.1}]; has(bv.gate(S), 'вид один из')
+    S = _v2_scene(); S['shots'][0]['details'] = [{'kind': 'label', 'at': 0.1, 'text': 'x'}]; has(bv.gate(S), 'без point')
+    S = _v2_scene(); S['shots'][4]['details'][0]['at'] = 2.5; has(bv.gate(S), 'позже половины')
+    S = _v2_scene(); S['shots'][2].pop('setpiece', None); S['shots'][2]['src'] = S['shots'][1]['src']   # номер стал фото — нужен слой
+    has(bv.law_details(S), 'план 3: фото без слоя')
+    S = _v2_scene(); S['meta']['release'] = 'r26'
+    for d in S['shots']:
+        d.pop('details', None)
+    assert bv.law_details(S) == [], bv.law_details(S)
+    assert set(bv.DETAIL_NEED) == set(bv.DETAIL_KINDS)
 
 
 def t_v2_publish():

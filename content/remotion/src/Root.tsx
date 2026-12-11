@@ -2,6 +2,7 @@ import React from 'react';
 import { Composition } from 'remotion';
 import { Promo, PromoProps } from './Promo';
 import { ZvartnotsFlapboard, ZvartnotsPlan, ZvartnotsBoardingPass } from './setpieces/zvartnots';
+import { MidUnfinished, MidVolumes, MidFinishCrumble } from './setpieces/mid';
 
 const empty: PromoProps = {
   fps: 30, width: 1080, height: 1920, durationInFrames: 30, safe: [250, 600, 160],
@@ -15,6 +16,9 @@ const SETPIECES: [string, React.FC<any>][] = [
   ['sp-zvartnots-flapboard', ZvartnotsFlapboard],
   ['sp-zvartnots-plan', ZvartnotsPlan],
   ['sp-zvartnots-boardingpass', ZvartnotsBoardingPass],
+  ['sp-mid-unfinished', MidUnfinished],
+  ['sp-mid-volumes', MidVolumes],
+  ['sp-mid-finish-crumble', MidFinishCrumble],
 ];
 
 export const Root: React.FC = () => (

@@ -30,10 +30,17 @@ SOUNDS = {
     "amb_hall-1.mp3": ("ambience of a large round 1980s airport departure hall with concrete walls, soft distant indistinct crowd murmur, footsteps, a suitcase rolling, gentle reverb, no music, no announcements, no intelligible words", 22.0),
     "flap_board-1.mp3": ("mechanical split-flap departure board updating, rapid dry clatter of many small plastic flaps flipping then settling row by row, close, no music", 2.2),
     "pa_chime-1.mp3": ("old airport public address two-tone chime before an announcement, soft ding-dong through a loudspeaker in a big hall, slight reverb", 1.6),
-    "pen_draw-1.mp3": ("technical drawing pen drawing long smooth circles on drafting paper, soft dry scratching, close and quiet", 2.0),
+    # pen_draw-1 шипел (r26, 10.12) и лежит в _old — строка закомментирована, иначе генератор делает его заново (11.12, r27)
+    # "pen_draw-1.mp3": ("technical drawing pen drawing long smooth circles on drafting paper, soft dry scratching, close and quiet", 2.0),
     "breaker_clunk-1.mp3": ("one heavy old electrical breaker switched off in an empty hall, deep metallic clunk with a short reverb tail", 0.8),
     "print_dot-1.mp3": ("old dot matrix printer printing a short ticket, buzzing needle head and paper feeding in small jerks, close, dry", 2.0),
     "paper_tear-1.mp3": ("a thick cardboard ticket slowly torn in half by hand, close, dry paper tearing, no whoosh", 1.0),
+    # r27 «МИД» (11.12): резец по туфу, окна гаснут, стеклянные объёмы прилипают, резьба осыпается песком
+    "chisel_tuff-1.mp3": ("a stone carver's steel chisel tapped with a wooden mallet on soft volcanic tuff stone, five slow dry taps then a pause, close, small stone grit, no music", 2.2),
+    "switch_off-1.mp3": ("one old bakelite wall light switch turned off in an empty stone building, single dry click with a tiny room echo", 0.5),
+    "glass_dock-1.mp3": ("a heavy thick glass panel set firmly against a stone wall, low muted glassy thud with a short dull ring, close, no shatter", 0.9),
+    # sand_crumble-1 шипел (hiss 0,77) — в _old/sand_crumble-1_hiss.mp3
+    "stone_settle-1.mp3": ("small pieces of soft carved stone breaking off and dropping onto a stone floor, low muffled clatter and a soft gravel rumble settling, close, warm, no hiss, no sand pouring, no wind, no whoosh", 2.2),
 }
 PEAK_DB = -6.0   # файлы выравниваются по пику, как остальные звуки content/sfx/ (−0 … −9 dB): тише делает SND_GAIN
 

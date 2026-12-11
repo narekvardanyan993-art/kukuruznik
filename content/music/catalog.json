@@ -41,6 +41,12 @@
    "vocals": false, "energy": "low", "moods": ["tense", "documentary", "melancholic"], "verified": false,
    "source": "Eleven Music (music_eleven.py, промпт там же) — r26 v2 10.12", "license": "Eleven Music, платный тариф: свои ролики и посты",
    "note": "не прослушан человеком; сетки долей нет (r26 режет по паузам голоса)"
+  },
+  "mid-unfinished-64": {
+   "file": "content/music/mid-unfinished-64.mp3", "bpm": 64, "dur": 27,
+   "vocals": false, "energy": "low", "moods": ["melancholic", "calm", "documentary"], "verified": false,
+   "source": "Eleven Music (music_eleven.py, промпт там же) — r27 «МИД» 11.12: виолончель, рояль, далёкий дудук", "license": "Eleven Music, платный тариф: свои ролики и посты",
+   "note": "не прослушан человеком; сетки долей нет (r27 режет по паузам голоса)"
   }
  },
  "formats": {

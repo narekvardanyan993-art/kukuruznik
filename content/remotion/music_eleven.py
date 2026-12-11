@@ -41,6 +41,14 @@ TRACKS = {
                   "thins out near the end to a single held piano note and a soft final chord. No drums, no drops, no silence.",
         "music_length_ms": 36000,
     },
+    # r27 «МИД» (11.12): говорит само здание — ожидание длиной в 70 лет; тихо, камень, без драмы и без часов (часы — у r22/r25)
+    "mid-unfinished-64": {
+        "prompt": "Instrumental only, no vocals, no choir, no humming. Quiet, intimate, melancholic chamber underscore for a short film where an old unfinished stone building speaks, 64 BPM, "
+                  "a solo cello with long patient phrases over a soft felt piano playing sparse low notes, a very soft warm string pad, the faint resonance of a duduk-like reed far away; "
+                  "adult, restrained, slightly hopeful in the middle, leaves space for a narrator; from the first second, no long intro, no drums, no ticking, no drops, "
+                  "in the last six seconds it thins to a single held cello note and a soft unresolved final chord.",
+        "music_length_ms": 27000,
+    },
 }
 
 

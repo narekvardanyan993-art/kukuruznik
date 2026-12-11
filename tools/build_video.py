@@ -290,6 +290,41 @@ def law_setpieces(S, reg=None):
     return err
 
 
+# ---------- СЛОЙ ДЕТАЛЕЙ (решение Нарека 11.12, с r27): «ни одного плана „просто картинка“» ----------
+DETAILS_FROM = 27
+DETAIL_KINDS = ('ring', 'label', 'dim', 'counter', 'type')   # = build_v2.DETAIL_KINDS (что умеет рисовать сборщик)
+DETAIL_NEED = {'ring': ('box',), 'label': ('text', 'point'), 'dim': ('boxes',), 'counter': ('from', 'to'), 'type': ('text',)}
+
+
+def law_details(S):
+    """С r27 (V2): у каждого плана-фото (не номера) свой слой деталей "details" — текст по смыслу, обвод, линия, гаснущие окна,
+    счётчик; голое фото с наездом и подписью — красное. Деталь должна появиться в первой половине плана, чтобы её успели увидеть."""
+    if release_num(S) < DETAILS_FROM:
+        return []
+    err = []
+    for i, d in enumerate(S.get('shots') or [], 1):
+        if d.get('setpiece'):
+            continue
+        dets = d.get('details') or []
+        if not dets:
+            err.append(f'план {i}: фото без слоя деталей — «просто картинка» (решение Нарека 11.12): нужен "details" '
+                       f'[{{"kind": {"|".join(DETAIL_KINDS)}, "at", …}}] — текст по смыслу, деталь, линия (docs/VIDEO-V2.md §11)')
+            continue
+        dur = float(d.get('dur') or 0)
+        for j, x in enumerate(dets, 1):
+            k = x.get('kind')
+            if k not in DETAIL_KINDS:
+                err.append(f'план {i}: деталь {j} «{k}» — вид один из {", ".join(DETAIL_KINDS)}')
+                continue
+            miss = [f for f in DETAIL_NEED[k] if x.get(f) in (None, '', [])]
+            if miss:
+                err.append(f'план {i}: деталь {j} ({k}) без {", ".join(miss)}')
+        first = min(float(x.get('at', 0.2)) for x in dets)
+        if dur and first > dur / 2:
+            err.append(f'план {i}: первая деталь на {first} с из {dur} — позже половины плана, её не успеют увидеть')
+    return err
+
+
 def gate(S, calendar=None, stats=None):
     """Список причин, по которым ролик не может выйти; пусто — можно собирать."""
     if S.get('v2'):
@@ -405,7 +440,7 @@ def gate_v2(S, calendar=None, stats=None):
     if not shots:
         return err + ['V2: в сцене нет "shots"']
     if new_law:
-        err += law_hook(S, past, kind, hook) + law_setpieces(S)
+        err += law_hook(S, past, kind, hook) + law_setpieces(S) + law_details(S)
     else:
         if past and kind != vl.NO_Q and past[-1]['тип вопроса'] == kind:
             err.append(f'тип вопроса «{kind}» — как у прошлого ролика {past[-1]["файл"]} — правило 3 календаря')
