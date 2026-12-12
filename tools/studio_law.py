@@ -1,0 +1,525 @@
+#!/usr/bin/env python3
+"""ЗАКОН СТУДИЙНОГО МОНТАЖА (A11, 12.12; «Цель №1» Нарека) — автопроверки того, что меряется числом.
+
+Правила и источники — docs/STUDIO.md (собраны из B9.1–B9.9). Каждый порог ниже взят из источника, номер правила
+STUDIO.md стоит рядом. Закон задаёт качество, а не форму: ни одна проверка не требует определённого приёма —
+только «не ровно», «не одинаково», «успели прочитать», «не похоже на два прошлых».
+
+Действует с ролика STUDIO_FROM (r29): r28 и раньше уже выпущены по старому закону.
+Сцена — tools/build_video.py gate_v2 → law_studio(S, past); готовый mp4 — content/remotion/v2/build_v2.py check → studio_render_errors.
+Тесты: python3 tools/test_studio_law.py
+"""
+import json, math, os, re, subprocess, sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+STUDIO_FROM = 29
+
+# --- ритм и резы (STUDIO.md §2) ---
+RHYTHM_MIN_SHOTS = 4
+SHOT_RATIO_MIN = 3.0        # С4: длинный план / короткий ≥ 3 (B9.4 правило 12)
+SHOT_CV_MIN = 0.30          # С4: стандартное отклонение длин ≥ 30 % средней (B9.1 правило 12, B9.4 правило 12)
+EVENT_GAP_MAX = 4.0         # С3: без нового события на экране не дольше 4 с (B9.1 правило 8: «каждые 2–4 с»)
+FIRST_EVENT_MAX = 0.3       # С1: движение/событие уже идёт к 0,3 с (B9.1 правило 1)
+FINAL_SHOT_MIN = 1.0        # С6: последний план ≥ 1,0 с (B9.1 правило 14)
+BARE_PHOTO_MAX = 2.0        # С7: архивное фото «голым» не дольше 2 с — свой слой раньше (B9.5 правило 8, Meta 03.2026)
+# --- движение (§3) ---
+ZOOM_PER_SEC_MAX = 0.08     # С9: зум ≤ 8 % масштаба в секунду (B9.6 правило 3)
+ZOOM_PER_SHOT_MAX = 0.06    # С9: зум ≤ 6 % за план (B9.8 правило 4; look-C 1,0→1,06)
+HOLD_MIN = 0.6              # С9: после движения камера стоит на детали голоса ≥ 0,6 с — поле плана "hold" (build_v2 cam_a)
+HOLD_CAP = 0.6              #       стоп — не больше 60 % плана (build_v2 cam_a)
+ZOOM_DEFAULT = (1.0, 1.05)  #       без "zoom" build_v2 всё равно ведёт камеру (1,0→1,04…1,05; full 1,03→1,08)
+TRANS_DUR_MAX = 0.8        # С11: переход ≤ 0,8 с, кроме помеченного "breath" (B9.6 правило 8)
+TRANS_KINDS_MAX = 1         # С11: ≤ 1 вида перехода кроме прямого реза (B9.4 правило 22; B9.6 правило 20 — ≤ 2 вместе с резом)
+DARK_MAX = 1                # С12: затемнение — не больше одного на ролик (B9.8 правило 15)
+DARK_KINDS = ('dark', 'darken', 'fade-black', 'dip')
+# --- звук (§4) ---
+IMPACT_RX = re.compile(r'impact|boom|thump|hit|slam|удар', re.I)
+IMPACT_CUT_SHARE = 0.30     # С15: ударов на склейках ≤ 30 % склеек (B9.7 правило 8)
+IMPACT_CUT_WIN = 0.1        # «на склейке» = звук в первые 0,1 с плана
+SAME_SFX_MAX = 2            # С16: один и тот же файл ≤ 2 раз — дальше другие варианты -1/-2/-3 или "rate" 0,94–1,06 (B9.7 правило 16)
+RATE_RANGE = (0.94, 1.06)   #       сдвиг высоты ±1 полутон (B9.7 правило 16, Apple HIG)
+JCUT_MIN = 2                # С14: ≥ 2 склеек, где звук следующего плана входит раньше картинки (B9.7 правило 4)
+JCUT_LEAD = (0.1, 1.0)      #       на 0,1–1,0 с раньше (B9.4 правило 6: 0,3–1,0; B9.7 правило 4: 0,2–0,4)
+LRA_MAX = 8.0               # С19: диапазон громкости ≤ 8 LU (B9.7 правило 11, EBU R128)
+SILENCE_DB = -60.0          # С18: нет цифровой тишины ниже −60 dBFS дольше 2 кадров (B9.7 правило 6)
+SILENCE_FRAMES = 2
+# --- голос (§5) ---
+PAUSE_SPREAD_MIN = 0.5      # С21: разброс пауз (макс − мин) ≥ 0,5 с (B9.9 правило 9)
+PAUSE_TURN_MIN = 1.0        # С21: пауза перед последней фразой ≥ 1,0 с (B9.9 правила 9, 19)
+SHORT_PHRASE, LONG_PHRASE = 4, 7   # С22: есть фраза ≤ 4 слов и фраза ≥ 7 слов (B9.9 правило 11)
+SIMILAR_RUN_MAX, SIMILAR_WORDS = 3, 2   # С22: не больше 3 фраз подряд с разницей длины ≤ 2 слов
+ENDINGS_MIN = 2             # С23: у фраз ≥ 2 разных концов (։ … — ՞ !), не все «։» (B9.9 правило 5)
+CPS_MAX = 17.0              # С25: субтитры/фраза ≤ 17 знаков в секунду (B9.8 правило 19, Netflix — детская норма)
+SUB_MIN, SUB_MAX = 0.8, 7.0 # С25: фраза на экране 0,8–7 с
+# --- не шаблон (§6) ---
+AXES = ('open', 'form', 'look', 'tempo', 'sound', 'length', 'final')
+AXES_DIFF_MIN = 4           # С27: от каждого из двух прошлых — отличие по ≥ 4 осям из 7, обязательно по началу (B9.5)
+
+ARM_LETTER = r'Ա-Ֆա-և'
+
+
+def release_num(S):
+    m = re.search(r'\d+', str((S.get('meta') or {}).get('release') or ''))
+    return int(m.group()) if m else 0
+
+
+def on(S):
+    return release_num(S) >= STUDIO_FROM
+
+
+def _num(v, d=0.0):
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return d
+
+
+def durations(S):
+    """Длины планов: "dur" или (сцены по сетке музыки, V2-A) "beats" × S.beat — как build_v2 timeline(); нет ни того ни другого — 0."""
+    shots = S.get('shots') or []
+    b = S.get('beat') or {}
+    if b and all('beats' in d for d in shots):
+        bt = lambda n: _num(b.get('first')) + n * _num(b.get('period'))
+        out, n = [], 0
+        for i, d in enumerate(shots):
+            t0 = 0.0 if i == 0 else bt(n)
+            n += int(_num(d['beats']))
+            out.append(round(bt(n) - t0, 4))
+        return out
+    return [_num(d.get('dur')) for d in shots]
+
+
+def shot_events(d):
+    """Время событий внутри плана (от его начала): рез (0), детали, слой kit, звуки, ключевые времена номера (props *At / *From),
+    свои времена плана V2-A (then_at, reveal_at, cap_at, sub_at — любой ключ «…_at» с числом)."""
+    ev = [0.0]
+    for key in ('details', 'kit'):
+        for x in d.get(key) or []:
+            if isinstance(x, dict) and 'at' in x:
+                ev.append(_num(x['at']))
+    for x in d.get('sfx') or []:
+        if _num(x.get('at')) >= 0:
+            ev.append(_num(x.get('at')))
+    for k, v in (d.get('props') or {}).items():
+        if re.search(r'(At|From)$', k) and isinstance(v, (int, float)):
+            ev.append(float(v))
+    for v in d.get('events') or []:      # номер объявляет свои внутренние такты (огни, листы), которых нет в props
+        ev.append(_num(v))
+    for k, v in d.items():
+        if k.endswith('_at') and isinstance(v, (int, float)) and not isinstance(v, bool):
+            ev.append(float(v))
+    return sorted(set(e for e in ev if e >= 0))
+
+
+def law_rhythm(S):
+    """С1, С3, С4, С6, С7: первая секунда живая, события не реже 4 с, длины планов неровные, финал держится, фото не голое."""
+    shots = S.get('shots') or []
+    if not shots:
+        return []
+    err = []
+    durs = durations(S)
+    ev0 = [e for e in shot_events(shots[0]) if e > 0]
+    if not ev0 or min(ev0) > FIRST_EVENT_MAX:
+        err.append(f'С1 первая секунда: первое событие плана 1 на {min(ev0) if ev0 else "—"} с — нужно ≤ {FIRST_EVENT_MAX:g} с (кадр 0 — уже событие, не заставка)')
+    for i, (d, dur) in enumerate(zip(shots, durs), 1):
+        ev = [e for e in shot_events(d) if e < dur] + [dur]
+        gaps = [(b - a, a) for a, b in zip(ev, ev[1:])]
+        g, at = max(gaps) if gaps else (0, 0)
+        if g > EVENT_GAP_MAX + 1e-6:
+            err.append(f'С3 план {i}: {g:.1f} с без нового события (с {at:.1f} с) — нужно ≤ {EVENT_GAP_MAX:g} с: деталь, звук, слой или рез')
+        if d.get('src') and not d.get('setpiece') and dur > BARE_PHOTO_MAX:
+            lay = [_num(x.get('at')) for k in ('details', 'kit') for x in d.get(k) or [] if isinstance(x, dict)]
+            if not lay or min(lay) > BARE_PHOTO_MAX:
+                err.append(f'С7 план {i}: архивное фото {dur:g} с без нашего слоя до {BARE_PHOTO_MAX:g} с — «голое» фото = слайд-шоу (YouTube, Meta)')
+    if len(durs) >= RHYTHM_MIN_SHOTS and min(durs) > 0:
+        ratio = max(durs) / min(durs)
+        mean = sum(durs) / len(durs)
+        cv = math.sqrt(sum((x - mean) ** 2 for x in durs) / len(durs)) / mean
+        if ratio < SHOT_RATIO_MIN:
+            err.append(f'С4 ритм: длинный план / короткий = {ratio:.1f} — нужно ≥ {SHOT_RATIO_MIN:g} (ровный темп = метроном)')
+        if cv < SHOT_CV_MIN:
+            err.append(f'С4 ритм: разброс длин планов {cv:.0%} средней — нужно ≥ {SHOT_CV_MIN:.0%} («быстро — медленно — быстро»)')
+    if durs[-1] < FINAL_SHOT_MIN:
+        err.append(f'С6 финал: последний план {durs[-1]:g} с — нужно ≥ {FINAL_SHOT_MIN:g} с (дать дочитать и выдохнуть)')
+    return err
+
+
+def _move(d):
+    z = d.get('zoom')
+    if not d.get('src') or d.get('setpiece') or not isinstance(z, (list, tuple)) or len(z) != 2:
+        return None
+    k = 'in' if z[1] > z[0] + 1e-6 else 'out' if z[1] < z[0] - 1e-6 else 'still'
+    f = d.get('focus') or [0.5, 0.5]
+    pan = d.get('pan') or d.get('focus_to')
+    return (k, tuple(round(_num(x), 2) for x in f), bool(pan))
+
+
+def law_motion(S):
+    """С9 зум медленный, С10 соседние фото не одним движением, С11 переходы короткие и одного семейства, С12 одно затемнение."""
+    shots = S.get('shots') or []
+    err = []
+    for i, (d, dur) in enumerate(zip(shots, durations(S)), 1):
+        z = d.get('zoom')
+        hold = min(_num(d.get('hold')), dur * HOLD_CAP)       # как build_v2 cam_a: стоп не длиннее 60 % плана
+        if d.get('src') and isinstance(z, (list, tuple)) and len(z) == 2 and min(z) > 0 and dur > 0:
+            tot = abs(math.log(z[1] / z[0]))
+            if tot > math.log(1 + ZOOM_PER_SHOT_MAX) + 1e-9:
+                err.append(f'С9 план {i}: зум {z[0]:g}→{z[1]:g} — больше {ZOOM_PER_SHOT_MAX:.0%} за план (камера к детали, не «наплыв»)')
+            if tot / max(dur - hold, 1e-6) > math.log(1 + ZOOM_PER_SEC_MAX) + 1e-9:
+                err.append(f'С9 план {i}: зум {tot / max(dur - hold, 1e-6):.1%}/с — быстрее {ZOOM_PER_SEC_MAX:.0%} в секунду')
+        zz = z if isinstance(z, (list, tuple)) and len(z) == 2 else ZOOM_DEFAULT
+        if d.get('src') and not d.get('setpiece') and dur > 0 and abs(_num(zz[1]) - _num(zz[0])) > 1e-6 and hold < HOLD_MIN - 1e-9:
+            err.append(f'С9 план {i}: камера едет до конца плана — стоп на детали "hold" ≥ {HOLD_MIN:g} с (план ≥ {HOLD_MIN / HOLD_CAP:.1f} с) '
+                       f'или "zoom": [z, z] без движения' + ('' if z else f' (зум по умолчанию {ZOOM_DEFAULT[0]:g}→{ZOOM_DEFAULT[1]:g} тоже движение)'))
+    for i in range(1, len(shots)):
+        a, b = _move(shots[i - 1]), _move(shots[i])
+        if a and b and a == b and a[0] != 'still':
+            err.append(f'С10 планы {i}–{i + 1}: одно и то же движение ({a[0]}, к той же точке) подряд — «Кен Бёрнс из iMovie»')
+    kinds, dark = set(), 0
+    for i, d in enumerate(shots, 1):
+        t = d.get('transition')
+        if not t:
+            continue
+        t = t if isinstance(t, dict) else {'kind': str(t)}
+        k = str(t.get('kind') or 'cut')
+        if k != 'cut':
+            kinds.add(k)
+            if _num(t.get('dur'), 0.6) > TRANS_DUR_MAX and not t.get('breath'):
+                err.append(f'С11 план {i}: переход «{k}» {t.get("dur")} с — дольше {TRANS_DUR_MAX:g} с (или пометить "breath": пауза-дыхание)')
+        if k in DARK_KINDS or d.get('darken'):
+            dark += 1
+    dark += sum(1 for d in shots if d.get('darken') and not d.get('transition'))
+    if len(kinds) > TRANS_KINDS_MAX:
+        err.append(f'С11 переходы: {len(kinds)} вида ({", ".join(sorted(kinds))}) — кроме прямого реза не больше {TRANS_KINDS_MAX}')
+    if dark > DARK_MAX:
+        err.append(f'С12 затемнений {dark} — не больше {DARK_MAX} на ролик (приём на «снесли», не переход по умолчанию)')
+    return err
+
+
+def law_sound_studio(S):
+    """С14 J-cut ≥ 2, С15 удары не на каждой склейке, С16 один файл не больше 2 раз без вариаций."""
+    shots = S.get('shots') or []
+    err, uses = [], {}
+    jcut, impact_cuts = 0, 0
+    for i, d in enumerate(shots, 1):
+        lead = False
+        for x in d.get('sfx') or []:
+            f, at = str(x.get('file') or ''), _num(x.get('at'))
+            if at < 0:
+                if i == 1:
+                    err.append(f'С14 план 1: звук «{Path(f).name}» на {at:g} с — раньше начала ролика')
+                elif JCUT_LEAD[0] <= -at <= JCUT_LEAD[1]:
+                    lead = True
+                else:
+                    err.append(f'С14 план {i}: звук «{Path(f).name}» раньше картинки на {-at:g} с — J-cut {JCUT_LEAD[0]:g}–{JCUT_LEAD[1]:g} с')
+            r = x.get('rate')
+            if r is not None and not RATE_RANGE[0] <= _num(r, 1) <= RATE_RANGE[1]:
+                err.append(f'С16 план {i}: «{Path(f).name}» rate {r} — нужно {RATE_RANGE[0]:g}–{RATE_RANGE[1]:g} (±1 полутон)')
+            uses.setdefault((f, round(_num(r, 1), 3)), []).append(i)
+        jcut += lead
+        if i > 1 and any(IMPACT_RX.search(str(x.get('file') or '')) and abs(_num(x.get('at'))) <= IMPACT_CUT_WIN for x in d.get('sfx') or []):
+            impact_cuts += 1
+    cuts = max(0, len(shots) - 1)
+    if cuts >= 3 and jcut < JCUT_MIN:
+        err.append(f'С14 J-cut: {jcut} — нужно ≥ {JCUT_MIN}: звук следующего плана "at" от −{JCUT_LEAD[1]:g} до −{JCUT_LEAD[0]:g} с (ухо готовит глаз)')
+    if cuts and impact_cuts / cuts > IMPACT_CUT_SHARE:
+        err.append(f'С15 удары на {impact_cuts} из {cuts} склеек — нужно ≤ {IMPACT_CUT_SHARE:.0%} (удар на каждой склейке = дешёвый трейлер)')
+    for (f, r), ps in sorted(uses.items()):
+        if len(ps) > SAME_SFX_MAX:
+            err.append(f'С16 звук «{Path(f).name}»' + (f' (rate {r:g})' if r != 1 else '') + f' {len(ps)} раз (планы {", ".join(map(str, sorted(set(ps))))}) — больше {SAME_SFX_MAX}: другие варианты -1/-2/-3 или "rate" 0,94–1,06 (один щелчок подряд слышен как машина)')
+    return err
+
+
+def _phrases(S):
+    """Фразы голоса [{text, pause, tone}] из content/vo/<имя>.txt (разметка vo_phrases); нет файла или разметки — []."""
+    vo = S.get('vo') or {}
+    p = vo.get('text') or f'content/vo/{S.get("name")}.txt'
+    p = Path(p[5:] if str(p).startswith('repo:') else p)
+    p = p if p.is_absolute() else ROOT / p
+    if not p.exists():
+        return []
+    sys.path.insert(0, str(ROOT / 'tools'))
+    try:
+        import vo_phrases as vp
+        out, _ = vp.parse(p.read_text(encoding='utf-8').splitlines())
+        return out
+    except Exception:
+        return []
+
+
+def _words(t):
+    return [w for w in re.split(r'\s+', re.sub(r'[։՝,.…—\-՞?!«»"]', ' ', t)) if w]
+
+
+def _ending(t):
+    t = t.strip()
+    if '՞' in t or t.endswith('?'):
+        return '?'
+    for e in ('…', '—', '!', '։', '.'):
+        if t.endswith(e):
+            return e
+    return t[-1:] or ''
+
+
+def law_voice_studio(S, phrases=None):
+    """С21 паузы с разбросом и длинная перед последней мыслью, С22 длины фраз чередуются, С23 не все концы «։», С24 «՞» на слове."""
+    ph = _phrases(S) if phrases is None else phrases
+    if len(ph) < 3:
+        return []
+    err = []
+    pauses = [_num(p['pause']) for p in ph[:-1]]
+    if max(pauses) - min(pauses) < PAUSE_SPREAD_MIN - 1e-9:
+        err.append(f'С21 паузы {", ".join(f"{x:g}" for x in pauses)} — разброс {max(pauses) - min(pauses):.1f} с, нужно ≥ {PAUSE_SPREAD_MIN:g} (ровные паузы = робот)')
+    if pauses[-1] < PAUSE_TURN_MIN:
+        err.append(f'С21 пауза перед последней фразой {pauses[-1]:g} с — нужно ≥ {PAUSE_TURN_MIN:g} с (дать повороту/выводу сесть)')
+    eq = [i + 1 for i in range(len(pauses) - 1) if abs(pauses[i] - pauses[i + 1]) < 1e-6]
+    if eq:
+        err.append(f'С21 соседние паузы равны (после фраз {", ".join(f"{i}–{i + 1}" for i in eq)}) — метроном')
+    n = [len(_words(p['text'])) for p in ph]
+    if min(n) > SHORT_PHRASE or max(n) < LONG_PHRASE:
+        err.append(f'С22 длины фраз {n} слов — нужна фраза ≤ {SHORT_PHRASE} и фраза ≥ {LONG_PHRASE} слов (короткая «точка» после длинной)')
+    run = 1
+    for a, b in zip(n, n[1:]):
+        run = run + 1 if abs(a - b) <= SIMILAR_WORDS else 1
+        if run > SIMILAR_RUN_MAX:
+            err.append(f'С22 больше {SIMILAR_RUN_MAX} фраз подряд почти одной длины ({n}) — одинаковая мелодия')
+            break
+    ends = {_ending(p['text']) for p in ph}
+    if len(ends) < ENDINGS_MIN:
+        err.append(f'С23 все фразы кончаются «{next(iter(ends))}» — нужно ≥ {ENDINGS_MIN} разных концов (։ … — ՞): шесть одинаковых мелодий = робот')
+    for i, p in enumerate(ph, 1):
+        for m in re.finditer('՞', p['text']):
+            if not (m.start() and re.match(f'[{ARM_LETTER}]', p['text'][m.start() - 1])):
+                err.append(f'С24 фраза {i}: «՞» не после буквы — ставится над ударной гласной спрашиваемого слова')
+    return err
+
+
+def _words_json(S):
+    vo = S.get('vo') or {}
+    f = vo.get('file') or f'content/vo/{S.get("name")}.mp3'
+    f = Path(str(f)[5:] if str(f).startswith('repo:') else f)
+    f = f if f.is_absolute() else ROOT / f
+    w = f.with_name(f.stem + '-words.json')
+    try:
+        return json.loads(w.read_text(encoding='utf-8')).get('words') or []
+    except (OSError, ValueError):
+        return []
+
+
+def law_reading(S, words=None, phrases=None):
+    """С25: скорость чтения каждой фразы ≤ 17 знаков/с, на экране 0,8–7 с (по разметке слов голоса)."""
+    ws = _words_json(S) if words is None else words
+    ph = _phrases(S) if phrases is None else phrases
+    if not ws or not ph:
+        return []
+    err, k = [], 0
+    for i, p in enumerate(ph, 1):
+        n = len(_words(p['text']))
+        chunk = ws[k:k + n]
+        k += n
+        if len(chunk) < n or not n:
+            break
+        dur = _num(chunk[-1].get('end')) - _num(chunk[0].get('start'))
+        chars = len(p['text'].strip())
+        if dur <= 0:
+            continue
+        if chars / dur > CPS_MAX:
+            err.append(f'С25 фраза {i}: {chars} знаков за {dur:.1f} с = {chars / dur:.0f} зн/с — быстрее {CPS_MAX:g}: не успеют прочитать субтитр')
+        if dur < SUB_MIN or dur > SUB_MAX:
+            err.append(f'С25 фраза {i}: {dur:.1f} с на экране — нужно {SUB_MIN:g}–{SUB_MAX:g} с')
+    return err
+
+
+CUT_WORD_TOL = 0.04          # С5: рез «внутри слова» — дальше 40 мс от его краёв (B9.4 правило 2: рез на конце мысли, не посреди слова)
+CUT_PHRASE_WIN = (0.25, 0.05)  # С5: рез «на начале фразы» — за 0,25 с до первого слова фразы … 0,05 с после
+CUT_PHRASE_SHARE = 0.5       # С5: таких резов ≤ половины (B9.4 правило 8: каждая фраза = рез → слайд-шоу)
+PHRASE_GAP = 0.25            # без разметки фраз — новая фраза после тишины ≥ 0,25 с
+
+
+def _phrase_starts(S, ws):
+    """Начала фраз голоса (с его начала): из words.json "phrases", иначе по паузам между словами ≥ PHRASE_GAP."""
+    vo = S.get('vo') or {}
+    f = str(vo.get('file') or f'content/vo/{S.get("name")}.mp3')
+    f = Path(f[5:] if f.startswith('repo:') else f)
+    f = f if f.is_absolute() else ROOT / f
+    try:
+        ph = json.loads(f.with_name(f.stem + '-words.json').read_text(encoding='utf-8')).get('phrases')
+        if isinstance(ph, list) and ph and all('start' in p for p in ph):
+            return [_num(p['start']) for p in ph]
+    except (OSError, ValueError):
+        pass
+    out = [_num(ws[0].get('start'))] if ws else []
+    out += [_num(b.get('start')) for a, b in zip(ws, ws[1:]) if _num(b.get('start')) - _num(a.get('end')) >= PHRASE_GAP]
+    return out
+
+
+def law_cuts(S, words=None, starts=None):
+    """С5: резы не посреди слова голоса; на начале фразы — не больше половины резов (по words.json и длинам планов)."""
+    ws = _words_json(S) if words is None else words
+    if not ws or not S.get('vo'):
+        return []
+    at = _num((S.get('vo') or {}).get('at'))
+    t, cuts = 0.0, []
+    for d in durations(S)[:-1]:
+        t += d
+        cuts.append(t)
+    if not cuts:
+        return []
+    err = []
+    for i, c in enumerate(cuts, 1):
+        w = next((w for w in ws if at + _num(w.get('start')) + CUT_WORD_TOL < c < at + _num(w.get('end')) - CUT_WORD_TOL), None)
+        if w:
+            err.append(f'С5 рез {i}→{i + 1} на {c:.2f} с — посреди слова «{w.get("w")}» ({at + _num(w.get("start")):.2f}–{at + _num(w.get("end")):.2f} с): резать на конце мысли или в паузе')
+    st = [at + s for s in (_phrase_starts(S, ws) if starts is None else starts)]
+    on_start = [c for c in cuts if any(s - CUT_PHRASE_WIN[0] <= c <= s + CUT_PHRASE_WIN[1] for s in st)]
+    if len(cuts) >= 3 and len(on_start) / len(cuts) > CUT_PHRASE_SHARE:
+        err.append(f'С5 резы: {len(on_start)} из {len(cuts)} ровно на начале фразы голоса — больше половины = слайд-шоу; пусть часть фраз перетекает через рез (J/L)')
+    return err
+
+
+CONTRAST_SUB = 7.0           # §7: субтитры/основной текст — цель 7:1 (B9.8 пр. 22–23)
+CONTRAST_MIN = 4.5           # §7: остальной текст (приглушённый, акцент) ≥ 4,5:1 (WCAG AA)
+LOOKS_DIR = ROOT / 'content/remotion/src/kit/looks'
+
+
+def _rgb(c, under=(255, 255, 255)):
+    """'#RRGGBB' | 'rgba(r,g,b,a)' | [r,g,b] → (r,g,b) поверх under."""
+    if isinstance(c, (list, tuple)):
+        return tuple(int(v) for v in c[:3])
+    c = str(c).strip()
+    if c.startswith('#') and len(c) == 7:
+        return tuple(int(c[i:i + 2], 16) for i in (1, 3, 5))
+    m = re.match(r'rgba?\(([^)]+)\)', c)
+    if m:
+        v = [float(x) for x in m.group(1).split(',')]
+        a = v[3] if len(v) > 3 else 1.0
+        return tuple(round(v[k] * a + under[k] * (1 - a)) for k in range(3))
+    raise ValueError(f'цвет «{c}» не разобрать')
+
+
+def contrast(a, b):
+    """Контраст WCAG 2.x двух цветов (r,g,b)."""
+    def lum(c):
+        ch = [x / 255 for x in c]
+        ch = [x / 12.92 if x <= 0.03928 else ((x + 0.055) / 1.055) ** 2.4 for x in ch]
+        return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2]
+    la, lb = sorted((lum(a), lum(b)), reverse=True)
+    return (la + 0.05) / (lb + 0.05)
+
+
+def look_palette(look, d=None):
+    """Палитра вида из kit/looks/look-<X>.tsx (SPEC): bg, ink, muted, accent + все цвета стены из LOOK.night (градиент)."""
+    t = (Path(d or LOOKS_DIR) / f'look-{look}.tsx').read_text(encoding='utf-8')
+    m = re.search(r'^export const SPEC[^=]*=\s*(\{.*?^\});', t, re.S | re.M)   # с начала строки: в комментарии файла те же слова
+    js = json.loads(m.group(1))
+    walls = [tuple(js['bg']['color'])] if js['bg'].get('mode') == 'wall' and js['bg'].get('color') else []
+    m = re.search(r"night:\s*'([^']+)'", t)
+    if walls and m:
+        walls += [_rgb(h) for h in re.findall(r'#[0-9a-fA-F]{6}', m.group(1))]
+    return {'mode': js['bg'].get('mode'), 'walls': walls, 'ink': js['ink'], 'muted': js['muted'], 'accent': js['accent']}
+
+
+def law_contrast(S, d=None):
+    """§7: текст на стене читается — у вида со светлой стеной (C «Галерея») тушь ≥ 7:1, приглушённый и акцент ≥ 4,5:1
+    к самому тёмному месту стены (градиент LOOK.night). Виды «по фото» (A/B/D) — по кадрам, этого гейт пока не умеет (§9)."""
+    look = str(S.get('look') or 'C')
+    try:
+        p = look_palette(look, d)
+    except (OSError, ValueError, KeyError) as e:
+        return [f'§7 контраст: вид «{look}» не прочитан ({e})']
+    err = []
+    for wall in p['walls']:
+        for k, need in (('ink', CONTRAST_SUB), ('muted', CONTRAST_MIN), ('accent', CONTRAST_MIN)):
+            c = contrast(_rgb(p[k], wall), wall)
+            if c < need - 1e-9:
+                err.append(f'§7 контраст вида {look}: {k} {p[k]} на стене rgb{wall} = {c:.1f}:1 — нужно ≥ {need:g}:1')
+    return list(dict.fromkeys(err))
+
+
+def axes_of(S):
+    a = (S.get('meta') or {}).get('axes')
+    return a if isinstance(a, dict) else None
+
+
+def law_axes(S, past_scenes):
+    """С27: meta.axes — 7 осей ролика; от каждого из двух прошлых отличие по ≥ 4 осям и обязательно по началу (open)."""
+    a = axes_of(S)
+    if not a or any(not str(a.get(k) or '').strip() for k in AXES):
+        miss = [k for k in AXES if not a or not str(a.get(k) or '').strip()]
+        return [f'С27 meta.axes: нет осей {", ".join(miss)} — бриф ролика (docs/STUDIO.md §6): {", ".join(AXES)}']
+    err = []
+    for name, P in past_scenes[-2:]:
+        b = axes_of(P)
+        if not b:
+            continue
+        same = [k for k in AXES if str(a.get(k)).strip().lower() == str(b.get(k) or '').strip().lower()]
+        if 'open' in same:
+            err.append(f'С27 начало «{a["open"]}» — как у {name}: начало меняется первым (оно устаёт быстрее всего)')
+        if len(AXES) - len(same) < AXES_DIFF_MIN:
+            err.append(f'С27 от {name} отличие по {len(AXES) - len(same)} осям из 7 (одинаковы: {", ".join(same)}) — нужно ≥ {AXES_DIFF_MIN}')
+    return err
+
+
+def past_scenes(past, scenes_dir):
+    out = []
+    for r in past[-2:]:
+        sp = Path(scenes_dir) / f'{r["файл"]}.json'
+        try:
+            out.append((f'{r.get("ролик", "")} {r["файл"]}'.strip(), json.loads(sp.read_text(encoding='utf-8'))))
+        except (OSError, ValueError, KeyError):
+            continue
+    return out
+
+
+def law_studio(S, past=(), scenes_dir=None):
+    """Все проверки сцены по закону студии; до r29 — пусто."""
+    if not on(S):
+        return []
+    sd = scenes_dir or os.environ.get('CHKA_SCENES') or ROOT / 'content/scenes'
+    return (law_rhythm(S) + law_motion(S) + law_sound_studio(S) + law_voice_studio(S) + law_reading(S) + law_cuts(S)
+            + law_contrast(S) + law_axes(S, past_scenes(list(past), sd)))
+
+
+# ---------- по готовому mp4 ----------
+def lra(mp4, ffmpeg='ffmpeg'):
+    r = subprocess.run([ffmpeg, '-hide_banner', '-nostats', '-i', str(mp4), '-af', 'ebur128', '-f', 'null', '-'], capture_output=True, text=True)
+    tail = r.stderr[r.stderr.rfind('Summary:'):]
+    m = re.search(r'LRA:\s+(-?[\d.]+) LU', tail)
+    return float(m.group(1)) if m else None
+
+
+def silences(mp4, fps=60, ffmpeg='ffmpeg'):
+    """Куски цифровой тишины ниже −60 dBFS дольше 2 кадров: [(начало, длина)]."""
+    d = SILENCE_FRAMES / fps
+    r = subprocess.run([ffmpeg, '-hide_banner', '-nostats', '-i', str(mp4), '-af', f'silencedetect=noise={SILENCE_DB:g}dB:d={d:.4f}', '-f', 'null', '-'],
+                       capture_output=True, text=True)
+    st = [float(x) for x in re.findall(r'silence_start: (-?[\d.]+)', r.stderr)]
+    du = [float(x) for x in re.findall(r'silence_duration: ([\d.]+)', r.stderr)]
+    return list(zip(st, du + [None] * (len(st) - len(du))))
+
+
+def studio_render_errors(S, mp4, ffmpeg='ffmpeg'):
+    """С18 нет цифровой тишины, С19 диапазон громкости ≤ 8 LU (громкость −14 LUFS и пик уже проверяет build_v2)."""
+    if not on(S):
+        return []
+    err = []
+    allow = [tuple(x) for x in (S.get('audio') or {}).get('silence_ok') or []]   # помеченный «провал» [от, до] (B9.7 правило 7)
+    for t, du in silences(mp4, _num(S.get('fps'), 60) or 60, ffmpeg):
+        if any(a - 0.05 <= t <= b for a, b in allow):
+            continue
+        err.append(f'С18 цифровая тишина ниже {SILENCE_DB:g} dBFS на {t:.2f} с' + (f' ({du:.2f} с)' if du else '') + ' — под всем роликом тон зала, не ноль')
+    v = lra(mp4, ffmpeg)
+    if v is not None and v > LRA_MAX:
+        err.append(f'С19 диапазон громкости {v:g} LU — нужно ≤ {LRA_MAX:g} (тихие куски пропадают на телефоне)')
+    return err
+
+
+if __name__ == '__main__':
+    for f in sys.argv[1:]:
+        S = json.loads(Path(f).read_text(encoding='utf-8'))
+        S.setdefault('meta', {})['release'] = f'r{max(release_num(S), STUDIO_FROM)}'   # примерить закон к любой сцене
+        e = law_rhythm(S) + law_motion(S) + law_sound_studio(S) + law_voice_studio(S) + law_reading(S) + law_cuts(S) + law_axes(S, [])
+        print(f'{Path(f).stem}: ' + ('ЗЕЛЁНЫЙ' if not e else f'КРАСНЫХ {len(e)}'))
+        for x in e:
+            print('  -', x)

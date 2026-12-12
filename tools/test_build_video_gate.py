@@ -871,16 +871,30 @@ def _v2_scene():
     return copy.deepcopy({
         'name': 'g-v2-t', 'v2': 'A', 'fps': 60,
         'meta': {'release': 'r40', 'format': '01', 'hook_type': 'тишина и слово', 'hook_text': V2HOOK,
-                 'rule16': 'живых людей нет, только годы и здание'},
-        'shots': [{'year': 2014, 'dur': 2, 'src': 'work/archive-pool/pogos-petros/pogos_20_today_moscow_cinema_facade.jpg', 'cap': V2HOOK, 'cap_at': 0,
+                 'rule16': 'живых людей нет, только годы и здание',
+                 'axes': {'open': 'тишина и слово', 'form': 'одна точка', 'look': 'C', 'tempo': 'смешанный', 'sound': 'атмосфера',
+                          'length': 'средний', 'final': 'факт'}},   # A11: бриф по 7 осям (docs/STUDIO.md §6)
+        # A11 (закон студии, с r29): длины планов неровные (1,2 … 4 с), два J-cut (звук плана на 0,3 с раньше картинки)
+        # A11 С9: фото-планы со стопом камеры на детали (hold ≥ 0,6 с)
+        'shots': [{'year': 2014, 'dur': 1.2, 'hold': 0.6, 'src': 'work/archive-pool/pogos-petros/pogos_20_today_moscow_cinema_facade.jpg', 'cap': V2HOOK, 'cap_at': 0,
                    'details': [{'kind': 'ring', 'at': 0.3, 'box': [0.4, 0.4, 0.6, 0.6]}], 'sfx': [{'file': 'content/sfx/paper_turn-1.mp3', 'at': 0.3, 'db': -14}]},
-                  {'year': 1927, 'dur': 2, 'src': 'work/archive-pool/pogos-petros/pogos_01_west_facade_belltower_1927.jpg',
-                   'details': [{'kind': 'counter', 'at': 0.2, 'from': 1927, 'to': 1931}], 'sfx': [{'file': 'content/sfx/key_turn-1.mp3', 'at': 0.2, 'db': -14}]},
-                  {'year': 1931, 'dur': 3, 'setpiece': 't-a', 'sfx': [{'file': 'content/sfx/impact_soft-1.mp3', 'at': 1, 'db': -10}]},
-                  {'year': 1930, 'dur': 3, 'setpiece': 't-b', 'sfx': [{'file': 'content/sfx/heart_thump-1.mp3', 'at': 1, 'db': -12}]},
-                  {'year': 2026, 'dur': 3, 'full': True, 'src': 'tests/pogos-petros/frames/pogos_a.webp', 'cap': 'Չկա, բայց կա', 'sub': 'chka.am',
+                  {'year': 1927, 'dur': 2, 'hold': 0.7, 'src': 'work/archive-pool/pogos-petros/pogos_01_west_facade_belltower_1927.jpg',
+                   'details': [{'kind': 'counter', 'at': 0.2, 'from': 1927, 'to': 1931}],
+                   'sfx': [{'file': 'content/sfx/key_turn-1.mp3', 'at': -0.3, 'db': -18}, {'file': 'content/sfx/key_turn-1.mp3', 'at': 0.2, 'db': -14}]},
+                  {'year': 1931, 'dur': 4, 'setpiece': 't-a', 'sfx': [{'file': 'content/sfx/impact_soft-1.mp3', 'at': 1, 'db': -10}]},
+                  {'year': 1930, 'dur': 2.5, 'setpiece': 't-b',
+                   'sfx': [{'file': 'content/sfx/heart_thump-1.mp3', 'at': -0.3, 'db': -18}, {'file': 'content/sfx/heart_thump-1.mp3', 'at': 1, 'db': -12}]},
+                  {'year': 2026, 'dur': 3, 'hold': 1.0, 'full': True, 'src': 'tests/pogos-petros/frames/pogos_a.webp', 'cap': 'Չկա, բայց կա', 'sub': 'chka.am',
                    'details': [{'kind': 'label', 'at': 0.4, 'text': 'այստեղ', 'point': [0.5, 0.6]}], 'sfx': [{'file': 'content/sfx/ink_bleed-1.mp3', 'at': 0.4, 'db': -16}]}],
-        'caption': 'Չկա, բայց կա՝ chka.am'})
+        'caption': 'Չկա, բայց կա՝ chka.am',
+        # A11 (с r29): девиз голосом в каждом ролике — последняя фраза голоса (law_final_v2)
+        'vo': _v2_vo()})
+
+
+def _v2_vo(text='Այստեղ կինո կար։ [pause] Չկա, բայց կա։'):
+    vo, txt = TMP / 'v2-base-vo.mp3', TMP / 'v2-base-vo.txt'
+    vo.write_bytes(b'mp3'); txt.write_text(f'# тест\n{text}\n', encoding='utf-8')
+    return {'at': 0.8, 'file': str(vo), 'text': str(txt)}
 
 
 def _v2_setup(past=PAST, row=V2ROW):
@@ -904,8 +918,42 @@ def t_v2_bans():
     S = _v2_scene(); S['shots'][1]['cap'] = 'Հուշում՝ գմբեթ'; has(bv.gate(S), 'Հուշում')
     S = _v2_scene(); S['vo'] = {'at': 0.05, 'file': 'content/vo/нет-такого-голоса.mp3'}; has(bv.gate(S), 'файла голоса')
     vo = TMP / 'v2-vo.mp3'; vo.write_bytes(b'mp3')
-    S = _v2_scene(); S['vo'] = {'at': 0.8, 'file': str(vo)}; assert bv.gate(S) == [], bv.gate(S)   # крючок «тишина и слово» — голос не раньше 0,6 с
-    S = _v2_scene(); S['voice'] = 'roger'; has(bv.gate(S), 'блоком "vo"')
+    S = _v2_scene(); S['vo'] = dict(_v2_vo(), file=str(vo)); assert bv.gate(S) == [], bv.gate(S)   # крючок «тишина и слово» — голос не раньше 0,6 с
+    S = _v2_scene(); S.pop('vo'); S['voice'] = 'roger'; has(bv.gate(S), 'блоком "vo"')
+
+
+def t_final_v2():
+    """A11 (с r29): в КАЖДОМ ролике — девиз «Չկա, բայց կա» голосом (один раз, последней фразой, в последние ~3 с) и текстом,
+    затем chka.am на экране ≥ 1 с. V2 — law_final_v2; V1 без голоса с r29 — красный; до r29 молчит."""
+    _v2_setup()
+    S = _v2_scene(); assert bv.law_final_v2(S) == [], bv.law_final_v2(S)
+    S = _v2_scene(); S['shots'][-1]['cap'] = 'Դեռ կա'; has(bv.gate(S), 'девиза «Չկա, բայց կա» нет на экране')
+    S = _v2_scene(); S['shots'][-1]['sub'] = ''; has(bv.gate(S), 'нет chka.am')
+    S = _v2_scene(); S['shots'][-1]['sub_at'] = 2.5; has(bv.law_final_v2(S), 'меньше 1 с')
+    S = _v2_scene(); S['shots'][-1]['cap_at'] = 1.0; S['shots'][-1]['sub_at'] = 0.2; has(bv.law_final_v2(S), 'chka.am появляется раньше девиза')
+    S = _v2_scene(); S['shots'][1]['cap'] = 'Չկա, բայց կա'; S['shots'][-1]['cap'] = 'Դեռ կա'; has(bv.law_final_v2(S), 'девиз в последних')
+    S = _v2_scene(); S.pop('vo'); has(bv.law_final_v2(S), 'голоса нет')
+    S = _v2_scene(); S['vo'] = _v2_vo('Այստեղ կինո կար։ [pause] Դեռ կա։'); has(bv.law_final_v2(S), 'не звучит')
+    S = _v2_scene(); S['vo'] = _v2_vo('Չկա, բայց կա։ [pause] Այստեղ կինո կար։'); has(bv.law_final_v2(S), 'не в последней фразе')
+    S = _v2_scene(); S['vo'] = _v2_vo('Չկա, բայց կա։ [pause] Չկա, բայց կա։'); has(bv.law_final_v2(S), '2 раза')
+    # разметка по фразам (vo_phrases «текст || пауза || тон») и время девиза по words.json
+    S = _v2_scene(); S['vo'] = _v2_vo('Այստեղ կինո կար։ || 1.2 || утверждение\nՉկա, բայց կա։ || 0 || утверждение')
+    assert bv.law_final_v2(S) == [], bv.law_final_v2(S)
+    w = Path(S['vo']['file']); w = w.with_name(w.stem + '-words.json')
+    w.write_text(json.dumps({'words': [{'w': 'Այստեղ', 'start': 0.0, 'end': 0.4}, {'w': 'Չկա,', 'start': 1.0, 'end': 1.3},
+                                       {'w': 'բայց', 'start': 1.3, 'end': 1.5}, {'w': 'կա։', 'start': 1.5, 'end': 1.8}]}), encoding='utf-8')
+    has(bv.law_final_v2(S), 'девиз звучит с 1.8 с')
+    w.unlink()
+    # номер сам пишет девиз и chka.am: final_words в реестре + finalAt плана
+    S = _v2_scene(); S['shots'][-1] = {'year': 2026, 'dur': 3, 'setpiece': 't-b', 'props': {'finalAt': 0.5}}
+    has(bv.law_final_v2(S), 'нет на экране')
+    _spreg(dict(SPREG, **{'t-b': dict(SPREG['t-b'], final_words=['Չկա, բայց կա', 'chka.am'])}))
+    assert bv.law_final_v2(S) == [], bv.law_final_v2(S)
+    _spreg()
+    # до r29 — молчит; V1 без голоса с r29 — красный (девиз голосом в каждом ролике)
+    S = _v2_scene(); S['meta']['release'] = 'r28'; S['shots'][-1]['cap'] = 'Դեռ կա'; assert bv.law_final_v2(S) == []
+    V = _silent_scene(); V['meta']['release'] = 'r29'; has(bv.law_final(V), 'с r29 девиз')
+    V['meta']['release'] = 'r28'; assert not [e for e in bv.law_final(V) if 'с r29' in e]
 
 
 def t_comment_q_visible():
@@ -971,7 +1019,7 @@ def t_hook_law():
     txt.write_text('# тест\nԱյստեղ կինո կար։ [pause] Պահե՞լ, թե՞ քանդել։\n', encoding='utf-8')
     S = _v2_scene(); S['vo'] = {'at': 0.8, 'file': str(vo), 'text': str(txt)}; has(bv.gate(S), 'последняя фраза голоса — вопрос')
     txt.write_text('Այստեղ կինո կար։ [pause] Գրիր քոմենթներում։\n', encoding='utf-8'); has(bv.gate(S), 'в голосе')
-    txt.write_text('Այստեղ կինո կար։ [pause] Դեռ կա։\n', encoding='utf-8'); assert bv.gate(S) == [], bv.gate(S)
+    txt.write_text('Այստեղ կինո կար։ [pause] Չկա, բայց կա։\n', encoding='utf-8'); assert bv.gate(S) == [], bv.gate(S)
     S['vo']['at'] = 0.1; has(bv.gate(S), 'тишины нет')
     S = _v2_scene(); S['shots'][-1]['sub'] = 'Գրեք քոմենթներում · chka.am'; has(bv.gate(S), 'на экране')
     # до r26 закон старый (вопрос) — прошлые ролики не краснеют задним числом

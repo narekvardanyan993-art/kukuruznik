@@ -51,6 +51,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
 import video_log as vl
+import studio_law as sl   # A11 (12.12): закон студийного монтажа, docs/STUDIO.md
 
 HOOK_SEC = 1.5
 HS = '1,5'  # для сообщений
@@ -532,6 +533,8 @@ def gate_v2(S, calendar=None, stats=None):
         return err + ['V2: в сцене нет "shots"']
     if new_law:
         err += law_hook(S, past, kind, hook) + law_setpieces(S) + law_details(S) + law_sound(S)
+        err += sl.law_studio(S, past, _scenes_dir())   # A11: с r29 — ритм, движение, звук, голос, чтение, «не как два прошлых»
+        err += law_final_v2(S)                         # A11: с r29 — девиз голосом и текстом + chka.am в каждом ролике V2
     else:
         if past and kind != vl.NO_Q and past[-1]['тип вопроса'] == kind:
             err.append(f'тип вопроса «{kind}» — как у прошлого ролика {past[-1]["файл"]} — правило 3 календаря')
@@ -943,6 +946,8 @@ def law_final(S):
     """Правило 1: последние ~3 с — девиз «Չկա, բայց կա» (голос и текст на экране), затем экран chka.am.
     Загадка без голоса ("voice": "none", law_silent) — law_final_silent: знак «Չկա» и chka.am на последнем экране."""
     if silent(S):
+        if sl.on(S):   # A11 (с r29): девиз голосом и текстом — в КАЖДОМ ролике; без голоса роликов больше нет (Нарек 08.12)
+            return law_final_silent(S) + [f'финал: ролик без голоса ("voice": "none") — с r{sl.STUDIO_FROM} девиз «{MOTTO}» звучит голосом в каждом ролике']
         return law_final_silent(S)
     sc = screens(S)
     if not sc:
@@ -972,6 +977,89 @@ def law_final(S):
         err.append(f'финал: девиз «{MOTTO}» не звучит — ни в одной фразе голоса (vo шага)')
     elif max(float(s.get('at', 0)) for s in say) < total - FINAL_SEC - FINAL_SLACK:
         err.append(f'финал: девиз звучит с {max(float(s.get("at", 0)) for s in say):.1f} с, а ролик {total:.1f} с — голос девиза в последних ~{FINAL_SEC:g} с')
+    return err
+
+
+def _v2_screen_items(S, i, d, t0):
+    """[(время от начала ролика, текст)] — что план i пишет на экране: cap/sub, тексты kit и деталей, final_words номера (реестр)."""
+    out = []
+    for k in ('cap', 'sub'):
+        if d.get(k):
+            out.append((t0 + float(d.get(f'{k}_at', 0) or 0), str(d[k])))
+    for key in ('kit', 'details'):
+        for x in d.get(key) or []:
+            if isinstance(x, dict) and x.get('text'):
+                out.append((t0 + float(x.get('at', 0) or 0), str(x['text'])))
+    sp = SETPIECES().get(d.get('setpiece'), {}) if d.get('setpiece') else {}
+    fw = sp.get('final_words') or []                 # номер сам пишет девиз/chka.am: слова и время от начала плана
+    fat = float((d.get('props') or {}).get('finalAt', sp.get('final_at', 0)) or 0)
+    out += [(t0 + fat, str(w)) for w in fw]
+    return out
+
+
+def _vo_text_lines(S):
+    """Текст голоса V2 построчно без разметки «|| пауза || интонация» (vo_phrases) и без [pause]."""
+    return [re.sub(r'\s*\|\|.*$', '', p).strip() for p in voice_phrases(S)]
+
+
+def _vo_words(S):
+    vo = S.get('vo') or {}
+    f = str(vo.get('file') or f'content/vo/{S.get("name")}.mp3')
+    f = ROOT / (f[5:] if f.startswith('repo:') else f)
+    try:
+        return json.loads(f.with_name(f.stem + '-words.json').read_text(encoding='utf-8')).get('words') or []
+    except (OSError, ValueError):
+        return []
+
+
+def law_final_v2(S):
+    """С r29 (A11, Нарек: девиз — во всех финалах роликов): в КАЖДОМ ролике V2 последние ~3 с — девиз «Չկա, բայց կա»
+    голосом (ровно один раз, в конце) и текстом на экране, а последним — chka.am (≥ 1 с, после девиза)."""
+    if not sl.on(S):
+        return []
+    shots = S.get('shots') or []
+    if not shots:
+        return ['финал: нет планов — нечем проверить девиз и экран chka.am']
+    durs = sl.durations(S)
+    total, t0s, t = sum(durs), [], 0.0
+    for du in durs:
+        t0s.append(t); t += du
+    edge = total - FINAL_SEC - FINAL_SLACK
+    m, err = vl.norm(MOTTO), []
+    items = [x for i, d in enumerate(shots) for x in _v2_screen_items(S, i, d, t0s[i])]
+    mt = [at for at, tx in items if m in vl.norm(tx)]
+    if not mt:
+        err.append(f'финал: девиза «{MOTTO}» нет на экране — последние ~{FINAL_SEC:g} с: девиз текстом (cap/sub, kit или final_words номера) и голосом, затем chka.am')
+    elif max(mt) < edge:
+        err.append(f'финал: девиз на экране с {max(mt):.1f} с, а ролик {total:.1f} с — девиз в последних ~{FINAL_SEC:g} с')
+    last = _v2_screen_items(S, len(shots) - 1, shots[-1], t0s[-1])
+    ca = [at for at, tx in last if 'chka.am' in tx.lower().replace('*', '')]
+    if not ca:
+        err.append('финал: в последнем плане нет chka.am на экране (sub/cap, kit или final_words номера)')
+    else:
+        if total - min(ca) < 1.0:
+            err.append(f'финал: chka.am на экране {total - min(ca):.1f} с — меньше 1 с')
+        if mt and min(ca) + 1e-6 < max(mt):
+            err.append('финал: chka.am появляется раньше девиза — порядок: девиз, затем chka.am')
+    if not S.get('vo'):
+        return err + [f'финал: голоса нет — девиз «{MOTTO}» звучит голосом в каждом ролике (без голоса роликов больше нет, Нарек 08.12)']
+    said = _vo_text_lines(S)
+    n = sum(vl.norm(p).count(m) for p in said)
+    if n == 0:
+        err.append(f'финал: девиз «{MOTTO}» не звучит — его нет в тексте голоса (content/vo/{S.get("name")}.txt)')
+    elif n > 1:
+        err.append(f'финал: девиз «{MOTTO}» в голосе {n} раза — звучит ровно один раз, в конце')
+    elif m not in vl.norm(said[-1]):
+        err.append(f'финал: девиз «{MOTTO}» не в последней фразе голоса — он закрывает ролик')
+    ws = _vo_words(S)
+    if n == 1 and ws:
+        mw = vl.norm(MOTTO).split()
+        nw = [vl.norm(str(w.get('w') or '')) for w in ws]
+        hit = [k for k in range(len(nw) - len(mw) + 1) if nw[k:k + len(mw)] == mw]
+        if hit:
+            at = float((S.get('vo') or {}).get('at', 0) or 0) + float(ws[hit[-1]].get('start') or 0)
+            if at < edge:
+                err.append(f'финал: девиз звучит с {at:.1f} с, а ролик {total:.1f} с — голос девиза в последних ~{FINAL_SEC:g} с')
     return err
 
 

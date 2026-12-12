@@ -946,6 +946,10 @@ def main():
             die("разметка фраз: " + "; ".join(perr))
         model, voice = a.model or MODEL, a.voice or VOICE_ID
         eff = settings if settings is not None else SETTINGS
+        try:   # A11 С26: v4 — без style/speed, stability 0,45–0,55 (по умолчанию 0,5); docs/STUDIO.md §5
+            eff = VP.studio_settings(eff, model, explicit=a.stability is not None, log=lambda m: print(m, file=sys.stderr))
+        except RuntimeError as e:
+            die(str(e))
         if a.dry_run:
             print("DRY-RUN — голос по фразам, в API ничего не уходит")
             for k, p_ in enumerate(phr):

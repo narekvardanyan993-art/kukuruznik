@@ -210,6 +210,43 @@ class Pron(unittest.TestCase):
         self.assertAlmostEqual(marks[1][0] - (marks[0][0] + marks[0][2]), 0.9, delta=0.02)    # пауза ровно 0,9
         self.assertAlmostEqual(marks[0][1], 0.3 - P.EDGE, delta=0.03)                           # срезана тишина генератора
 
+    def test_melody_c26(self):
+        # A11 С26: утверждение падает, вопрос поднимается на слове с «՞»; ровность фраз; выбор дубля кодом; настройки v4
+        import numpy as np
+        import vo_phrases as P
+
+        def glide(f0, f1, dur=1.2, amp=0.3):    # «голос»: 0,2 с тишины + гармонический тон f0→f1 + 0,2 с тишины
+            n = int(dur * P.SR)
+            f = np.linspace(f0, f1, n)
+            ph = 2 * np.pi * np.cumsum(f) / P.SR
+            x = sum(amp / k * np.sin(k * ph) for k in range(1, 6))
+            z = np.zeros(int(.2 * P.SR))
+            return np.concatenate([z, x, z]).astype(np.float32)
+
+        st = {"text": "Ա Բ Գ։", "tone": "утверждение"}
+        fall, rise = P.melody(glide(160, 105), st), P.melody(glide(130, 190), st)
+        self.assertEqual(fall["faults"], [], fall)
+        self.assertTrue(130 <= fall["f0"] <= 140, fall)                      # медиана глиссандо ~ середина
+        self.assertTrue(any("не падает" in e for e in rise["faults"]), rise)
+        q = {"text": "Ով է՞ր։", "tone": "вопрос"}
+        words = [{"w": "Ով", "start": 0.2, "end": 0.8}, {"w": "է՞ր։", "start": 0.9, "end": 1.4}]
+        self.assertEqual(P.melody(glide(130, 190), q, words)["faults"], [])
+        self.assertTrue(any("не поднимается" in e for e in P.melody(glide(170, 110), q, words)["faults"]))
+        self.assertTrue(P.melody(np.zeros(P.SR, np.float32), st)["faults"])  # тишина — «не измерить», не «ок»
+        ev = P.evenness([{"f0": 140, "db": -22}, {"f0": 145, "db": -21}, {"f0": 190, "db": -28}])
+        self.assertEqual(len(ev), 2, ev)                                       # третья фраза: и тон, и громкость
+        a, b = ("a", None, {"faults": ["x"]}), ("b", None, {"faults": []})
+        self.assertEqual(P.pick_take([a, b])[0], "b")
+        self.assertIsNone(P.pick_take([]))
+        # настройки: v4 — без style/speed, stability 0,5 по умолчанию; явная вне 0,45–0,55 — ошибка; v2 не трогаем
+        s = P.studio_settings({"stability": 0.3, "style": 0.4, "speed": 1.0, "similarity_boost": 0.75}, "eleven_v4", log=lambda m: None)
+        self.assertEqual(s, {"stability": 0.5, "similarity_boost": 0.75})
+        self.assertEqual(P.studio_settings({"stability": 0.52}, "eleven_v4", explicit=True, log=lambda m: None)["stability"], 0.52)
+        with self.assertRaises(RuntimeError):
+            P.studio_settings({"stability": 0.3}, "eleven_v4", explicit=True, log=lambda m: None)
+        self.assertEqual(P.studio_settings({"stability": 0.3, "style": 0.4}, "eleven_multilingual_v2"), {"stability": 0.3, "style": 0.4})
+        self.assertEqual(P.body(st, None, None, "eleven_v4", s)["language_code"], "hy")
+
     def test_phrases_reassemble_from_takes(self):
         # M5: убрали фразу и поменяли паузы — склейка из чистых дублей прошлой озвучки, без API; дубль ищется по словам
         import json

@@ -76,6 +76,7 @@ def spoken_text(ph, model):
 
 def body(ph, prev, nxt, model, settings):
     b = V.tts_body(spoken_text(ph, model), model, settings)
+    b["language_code"] = "hy"          # A11 С26: язык армянский явно (модель без поддержки — run() уберёт поле и повторит)
     if prev:
         b["previous_text"] = V.strip_tags(prev["text"])
     if nxt:
@@ -151,15 +152,21 @@ def run(name, key, model, voice, settings, takes=3, log=print):
     stamp = time.strftime("%Y%m%d-%H%M%S")
     pdir = os.path.join(vo, "_parts", f"{name}-{stamp}")
     os.makedirs(pdir, exist_ok=True)
-    parts, aligns = [], []
+    parts, aligns, mels, lang_ok = [], [], [], True
     for i, ph in enumerate(phr):
         prev, nxt = (phr[i - 1] if i else None), (phr[i + 1] if i + 1 < len(phr) else None)
         b = body(ph, prev, nxt, model, settings)
-        good = None
+        if not lang_ok:
+            b.pop("language_code", None)
+        cands = []
         for take in range(1, takes + 1):
             try:
                 J = json.loads(V.api("POST", f"/v1/text-to-speech/{voice}/with-timestamps?output_format={V.FORMAT}", key, b))
             except RuntimeError as e:
+                if "language_code" in b and "language" in str(e):
+                    log(f"фраза {i + 1}: модель {model} не принимает language_code — без него")
+                    b.pop("language_code"); lang_ok = False
+                    continue
                 if "previous_text" in b and ("previous_text" in str(e) or "next_text" in str(e)):
                     log(f"фраза {i + 1}: модель не принимает previous_text/next_text — без них")
                     b.pop("previous_text", None), b.pop("next_text", None)
@@ -175,18 +182,27 @@ def run(name, key, model, voice, settings, takes=3, log=print):
             # у короткой фразы сверка «голос в миксе / темп» (для целого ролика) не набирает кусков — для фразы важны повторы,
             # лишняя речь, проглоченные слова и робот-паузы
             bad = [e for e in V.take_check(f, wj if al else None) if not re.search(r"голос в миксе|темп голоса", e)]
-            log(f"фраза {i + 1} дубль {take}: {V.audio_dur(f):.2f} с" + (" — " + "; ".join(bad) if bad else " — чистая"))
+            mel = melody(pcm(f), ph, V.align_words(al) if al else []) if not bad else None
+            log(f"фраза {i + 1} дубль {take}: {V.audio_dur(f):.2f} с" + (" — " + "; ".join(bad) if bad else " — чистая")
+                + (f"; мелодия: {'; '.join(mel['faults']) or 'ок'}" if mel else ""))
             if not bad:
-                good = (f, al)
-                break
+                cands.append((f, al, mel))
+                if not mel["faults"]:      # С26: чистый дубль с правильной мелодией — дальше не тратим генерации
+                    break
+        good = pick_take(cands)            # С26: 2–3 дубля и выбор кодом — лучший по мелодии среди чистых
         if not good:
             raise RuntimeError(f"фраза {i + 1}: за {takes} дубля чистой нет — {os.path.relpath(pdir, V.REPO)}")
+        if len(cands) > 1:
+            log(f"фраза {i + 1}: выбран дубль {os.path.basename(good[0])} из {len(cands)} чистых (мелодия)")
         parts.append((good[0], ph["pause"] if nxt else 0.0))
         aligns.append(good[1])
-    return finish(name, phr, parts, [V.align_words(al) if al else [] for al in aligns], pdir, stamp, model)
+        mels.append(good[2])
+    for e in evenness(mels):
+        log("С26 ровность: " + e)
+    return finish(name, phr, parts, [V.align_words(al) if al else [] for al in aligns], pdir, stamp, model, mels)
 
 
-def finish(name, phr, parts, wordlists, pdir, stamp, model):
+def finish(name, phr, parts, wordlists, pdir, stamp, model, mels=None):
     """Склейка дублей с точными паузами → content/vo/<имя>.mp3 и <имя>-words.json; старое — в prev."""
     vo = os.path.join(V.REPO, "content", "vo")
     mp3 = os.path.join(vo, f"{name}.mp3")
@@ -203,11 +219,121 @@ def finish(name, phr, parts, wordlists, pdir, stamp, model):
             s_, e_ = max(0.0, w["start"] - cut), max(0.0, w["end"] - cut)
             words.append({"w": w["w"], "start": round(off + min(s_, ln), 3), "end": round(off + min(e_, ln), 3)})
         phrases.append({"text": ph["text"], "tone": ph["tone"], "pause": ph["pause"], "start": round(off, 3), "end": round(off + ln, 3)})
+    rec = {"words": words, "phrases": phrases, "source": "ElevenLabs with-timestamps, по фразам (tools/vo_phrases.py)",
+           "model": model, "file": os.path.basename(mp3), "parts": os.path.relpath(pdir, V.REPO)}
+    if mels and all(mels):   # A11 С26: мелодия выбранных дублей (F0 конца / пик вопроса, ошибки) и ровность фраз — для глаза §8 в. 8
+        rec["melody"] = {"phrases": [{k: (float(v) if isinstance(v, float) else v) for k, v in m.items()} for m in mels],
+                         "even": evenness(mels)}
     with open(wjson, "w", encoding="utf-8") as fh:
-        json.dump({"words": words, "phrases": phrases, "source": "ElevenLabs with-timestamps, по фразам (tools/vo_phrases.py)",
-                   "model": model, "file": os.path.basename(mp3), "parts": os.path.relpath(pdir, V.REPO)}, fh, ensure_ascii=False, indent=1)
+        json.dump(rec, fh, ensure_ascii=False, indent=1)
     V.write_pron_record(name, [V.strip_tags(p_["text"]) for p_ in phr])
     return mp3, phrases
+
+
+# ---------- мелодия голоса (A11 С26, docs/STUDIO.md §5, §9): утверждение падает, вопрос поднимается, тон и громкость ровные ----------
+F0_LO, F0_HI = 70.0, 350.0     # мужской рассказчик (Roger ~110–150 Гц) с запасом
+F0_WIN, F0_HOP = 0.04, 0.01    # окно 40 мс, шаг 10 мс
+F0_VOICED = 0.45               # нормированная автокорреляция: выше — звонкий звук
+TAIL = 0.30                    # «конец фразы» — последние 300 мс речи (B9.9: F0 последних 300 мс)
+FALL_MAX = 0.97                # утверждение: F0 конца ≤ 97 % медианы фразы (падает)
+RISE_MIN = 1.08                # вопрос: пик F0 на слове с «՞» ≥ 108 % медианы фразы (поднимается)
+EVEN_F0 = 0.12                 # медиана F0 каждой фразы — в ±12 % медианы всех фраз
+EVEN_DB = 3.0                  # громкость каждой фразы — в ±3 dB средней
+STAB_RANGE = (0.45, 0.55)      # С26: stability у v4 (B9.9 пр. 16)
+STAB_DEFAULT = 0.5             # r28 v2 (Конд, после отзыва Нарека «стон») — 0,5
+NO_V4 = ("style", "speed")     # у v4 не слать (B9.9: style/speed у v4 искажают мелодию; скорости у v4 нет)
+
+
+def studio_settings(settings, model, explicit=False, log=print):
+    """С26: настройки голоса по закону студии. v4/теги: без style/speed; stability 0,45–0,55 (по умолчанию 0,5).
+    Явный --stability вне диапазона — ошибка (порог не ослабляем)."""
+    s = dict(settings or {})
+    if model in V.TAG_MODELS:
+        gone = [k for k in NO_V4 if k in s]
+        for k in gone:
+            s.pop(k)
+        if gone:
+            log(f"С26: у {model} {', '.join(gone)} не шлём (мелодию задаёт пунктуация)")
+        st = s.get("stability")
+        if not explicit or st is None:
+            s["stability"] = STAB_DEFAULT
+        elif not STAB_RANGE[0] <= st <= STAB_RANGE[1]:
+            raise RuntimeError(f"С26: stability {st:g} — нужно {STAB_RANGE[0]:g}–{STAB_RANGE[1]:g} (docs/STUDIO.md §5)")
+    return s
+
+
+def f0_track(x, sr=SR):
+    """[(время, F0 Гц | None, громкость dB)] — автокорреляция по окнам 40 мс (numpy, без новых пакетов)."""
+    import numpy as np
+    w, h = int(F0_WIN * sr), int(F0_HOP * sr)
+    lo, hi = int(sr / F0_HI), int(sr / F0_LO)
+    out = []
+    for i in range(0, max(0, len(x) - w), h):
+        seg = x[i:i + w].astype(np.float64)
+        seg = seg - seg.mean()
+        e = float(np.sqrt((seg ** 2).mean()) + 1e-9)
+        db = 20 * np.log10(e)
+        f0 = None
+        if db > TRIM_DB + 10:
+            ac = np.correlate(seg, seg, "full")[w - 1:]
+            if ac[0] > 0 and hi < len(ac):
+                r = ac[lo:hi] / ac[0]
+                k = int(np.argmax(r))
+                if r[k] > F0_VOICED:
+                    f0 = sr / (lo + k)
+        out.append((i / sr, f0, db))
+    return out
+
+
+def _median(v):
+    v = sorted(v)
+    return v[len(v) // 2] if v else None
+
+
+def melody(x, ph, words=None, sr=SR):
+    """Мелодия одной фразы (звук только этой фразы) → {f0, db, tail, peak_q, faults}. words — слова дубля с секундами."""
+    tr = f0_track(x, sr)
+    a, b = speech_bounds(x)
+    vo = [(t, f) for t, f, _ in tr if f and a <= t <= b]
+    med = _median([f for _, f in vo])
+    res = {"f0": round(med, 1) if med else None, "db": None, "tail": None, "peak_q": None, "faults": []}
+    loud = [d for t, f, d in tr if a <= t <= b and f]
+    res["db"] = round(float(sum(loud) / len(loud)), 1) if loud else None
+    if not med or len(vo) < 5:
+        res["faults"].append("мелодию не измерить (мало звонких окон)")
+        return res
+    tail = _median([f for t, f in vo if t >= b - TAIL - 0.1])     # последние 300 мс речи (+ запас на срез края)
+    res["tail"] = round(tail, 1) if tail else None
+    q = ph.get("tone") == "вопрос" or "՞" in ph.get("text", "")
+    if q:
+        qw = [w for w in (words or []) if "՞" in str(w.get("w", ""))]
+        span = [(float(w["start"]), float(w["end"])) for w in qw] or [(b - 0.8, b)]
+        pk = max((f for t, f in vo if any(s - 0.05 <= t <= e + 0.05 for s, e in span)), default=None)
+        res["peak_q"] = round(pk, 1) if pk else None
+        if not pk or pk < med * RISE_MIN:
+            res["faults"].append(f"вопрос не поднимается: пик на слове с «՞» {pk and round(pk)} Гц < {RISE_MIN:g} × {med:.0f}")
+    elif tail and tail > med * FALL_MAX:
+        res["faults"].append(f"утверждение не падает: конец {tail:.0f} Гц > {FALL_MAX:g} × {med:.0f}")
+    return res
+
+
+def evenness(mels):
+    """Ровность фраз между собой: медиана F0 ±12 %, громкость ±3 dB → [ошибки]."""
+    f = [m["f0"] for m in mels if m.get("f0")]
+    d = [m["db"] for m in mels if m.get("db") is not None]
+    err = []
+    if f:
+        mf = _median(f)
+        err += [f"фраза {i}: тон {m['f0']:.0f} Гц — дальше ±{EVEN_F0:.0%} от {mf:.0f}" for i, m in enumerate(mels, 1) if m.get("f0") and abs(m["f0"] / mf - 1) > EVEN_F0]
+    if d:
+        md = sum(d) / len(d)
+        err += [f"фраза {i}: громкость {m['db']:+.1f} dB — дальше ±{EVEN_DB:g} dB от {md:+.1f}" for i, m in enumerate(mels, 1) if m.get("db") is not None and abs(m["db"] - md) > EVEN_DB]
+    return err
+
+
+def pick_take(cands):
+    """cands: [(файл, alignment, мелодия)] чистых дублей → лучший: без ошибок мелодии, иначе с меньшим их числом (первый при равенстве)."""
+    return min(cands, key=lambda c: len(c[2]["faults"])) if cands else None
 
 
 def _norm_words(s):

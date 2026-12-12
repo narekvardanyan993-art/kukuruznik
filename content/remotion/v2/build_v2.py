@@ -81,6 +81,16 @@ def ease(x):
     return x * x * (3 - 2 * x)
 
 
+def cam_a(sh, t):
+    """Прогресс камеры плана 0…1 в момент t. A11 С9 (docs/STUDIO.md): "hold" — стоп на детали голоса в конце плана, с:
+    камера доходит до цели за dur − hold и стоит (зум и параллакс). Без hold — как раньше, ровно весь план."""
+    hold = min(float(sh.d.get('hold', 0) or 0), sh.dur * 0.6)
+    if hold <= 0:
+        return t / max(sh.dur, 1e-6)
+    x = min(1.0, max(0.0, t / max(sh.dur - hold, 1e-6)))
+    return 1 - (1 - x) ** 2        # подход к стопу с замедлением: скорость у цели → 0, без рывка (С13)
+
+
 def font_hy(size):
     return bv._font(bv.HY_FONT, size, 700)
 
@@ -417,7 +427,7 @@ class Shot:
 
     def geom(self, t):
         """Окно фото (не full) в момент t: k (экран/big), x0, y0 (левый верх окна в big), ow, oh (видимый размер) — как в photo()."""
-        a = t / max(self.dur, 1e-6)
+        a = cam_a(self, t)
         z = self.z0 + (self.z1 - self.z0) * (ease(a) * 0.5 + a * 0.5)
         k = z / self.z1
         ow, oh = min(W, self.big.width * k), min(H, self.big.height * k)
@@ -427,7 +437,7 @@ class Shot:
     def to_screen(self, t, u, v):
         """Точка исходника (доли 0–1) → экран в момент t: слой деталей (§11) у V2-A стоит на своём месте фото (r28)."""
         if self.full:
-            a = t / max(self.dur, 1e-6)
+            a = cam_a(self, t)
             z = self.z0 + (self.z1 - self.z0) * (ease(a) * 0.5 + a * 0.5)
             return W / 2 + (u * W - W / 2) * z, H / 2 + (v * H - H / 2) * z
         if self.gal:
@@ -438,7 +448,7 @@ class Shot:
 
     def gal_geom(self, t):
         """Галерея: масштаб (экран/исходник) и левый верх окна в исходнике при зуме момента t (окно gw×gh внутри паспарту)."""
-        a = t / max(self.dur, 1e-6)
+        a = cam_a(self, t)
         z = self.z0 + (self.z1 - self.z0) * (ease(a) * 0.5 + a * 0.5)
         sz = self.gs * z
         cw, ch = self.gw / sz, self.gh / sz
@@ -474,7 +484,7 @@ class Shot:
         if getattr(self, 'gal', False):
             return self.frame_gallery(t, cache)
         T = (self.f0 + k) / self.fps
-        a = t / max(self.dur, 1e-6)
+        a = cam_a(self, t)
         z = self.z0 + (self.z1 - self.z0) * (ease(a) * 0.5 + a * 0.5)
         theta = self.theta[min(len(self.theta) - 1, self.f0 + k)]
         clock_bg, clock_over = 1.0, float(self.S.get('clock', {}).get('over', 0.42))
@@ -657,7 +667,7 @@ class ShotC:
 
     def geom(self, t):
         """Окно фото в момент t: k (экран/big), x0, y0 (левый верх окна в big), ow, oh (видимый размер), bw, bh."""
-        a = t / max(self.dur, 1e-6)
+        a = cam_a(self, t)
         e = ease(a) * 0.5 + a * 0.5
         z = self.z0 + (self.z1 - self.z0) * e
         k = z / self.z1
@@ -674,7 +684,7 @@ class ShotC:
     def photo(self, t):
         import numpy as np
         import cv2
-        a = t / max(self.dur, 1e-6)
+        a = cam_a(self, t)
         e = ease(a) * 0.5 + a * 0.5
         k, x0, y0, ow, oh, bw, bh = self.geom(t)
         bx = (x0 + (np.arange(ow, dtype=np.float32) + 0.5) / k - 0.5)[None, :].repeat(oh, 0)
@@ -1106,7 +1116,7 @@ def sound_events(S):
     # звуки номеров и планов: "sfx": [{"file", "at" (от начала плана), "db"}] — каждое событие номера озвучено (щелчок, бумага, рубильник)
     for i, (t0, _) in enumerate(tl):
         for k, x in enumerate(S['shots'][i].get('sfx') or []):
-            ev.append((t0 + float(x.get('at', 0)), {'file': x['file'], 'db': x.get('db', -16), 'n': f'{i}_{k}'}))
+            ev.append((t0 + float(x.get('at', 0)), {'file': x['file'], 'db': x.get('db', -16), 'n': f'{i}_{k}', 'rate': x.get('rate')}))
     return sorted(ev, key=lambda e: e[0])
 
 
@@ -1164,7 +1174,9 @@ def audio(S, total, events):
         if isinstance(kind, dict):          # звук номера/плана: ставится началом файла на своё время
             ins += ['-i', str(P(kind['file']))]
             ms = max(0.0, t * 1000)
-            flt.append(f'[{idx}:a]aformat=channel_layouts=stereo,volume={kind["db"]}dB,adelay={ms:.2f}|{ms:.2f}[s{j}]')
+            rt = float(kind.get('rate') or 1)   # A11 С16: тот же звук с другой высотой (0,94–1,06) — не «машина»
+            pitch = f'aresample=48000,asetrate={48000 * rt:.0f},aresample=48000,' if abs(rt - 1) > 1e-3 else ''
+            flt.append(f'[{idx}:a]aformat=channel_layouts=stereo,{pitch}volume={kind["db"]}dB,adelay={ms:.2f}|{ms:.2f}[s{j}]')
             lab.append(f'[s{j}]')
             idx += 1
             continue
@@ -1395,6 +1407,7 @@ def check(S, infos):
     if pk is None or pk > PEAK:
         errs.append(f'пик {pk} dBFS — нужно ≤ {PEAK:g}')
     errs += text_audit_errors(S)
+    errs += bv.sl.studio_render_errors(S, mp4, FFMPEG)   # A11 (с r29): нет цифровой тишины, диапазон громкости ≤ 8 LU
     tl = timeline(S)
     shots, mids = [], []
     for i, inf in enumerate(infos):

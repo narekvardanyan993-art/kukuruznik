@@ -22,7 +22,7 @@ export const SPEC: LookSpec = {
     ]
   },
   "ink": "#1E1B18",
-  "muted": "#6B645C",
+  "muted": "#655E56",
   "accent": "#8E3B2E",
   "capFont": "serif",
   "capWeight": 600,
@@ -95,7 +95,7 @@ export const LOOK = {
   shadow: '0px 1px 2px rgba(40,30,20,0.28), 0px 12px 22px rgba(40,30,20,0.2), 0px 54px 90px rgba(40,30,20,0.26)',
   textShadow: 'none',
   white: '#1E1B18',
-  muted: '#6B645C',
+  muted: '#655E56',                           // A11 §7: было #6B645C — 4,3:1 в тёмном углу стены #e1ddd4; теперь ≥ 4,7:1 (studio_law law_contrast)
   accent: '#8E3B2E',
   // M5 (решение Нарека 12.12 03:20 — вид C «Галерея» для роликов): поля номеров, которые A9 v2 вынес в LOOK.
   // Номер — та же светлая стена музея: свет сверху, тени по углам; тёплое окно — единственный цветной свет, как подсвеченный экспонат.
