@@ -13,21 +13,15 @@ export const INK = '#1f1813';          // тушь
 export const INK_LIGHT = '#f4ecdc';    // светлая тушь / мел — поверх фото
 export const PAPER = '#efe5d0';        // музейная бумага
 export const PAPER_DARK = '#d9ccb0';
-export const ACCENT = '#c9973f';       // охра — ключевое слово, акцент (одна на ролик)
+export const ACCENT = '#8E3B2E';       // акцент «Галереи» (тёмно-красный, look-C); до M5 — охра #c9973f
 export const RUST = '#9c3b26';         // киноварь — печать, «стоп», тревога
 
 // M2: «чистый» вид. Стекло — тёмная полупрозрачная плашка с размытием фона; волосяная линия по краю; мягкая тень.
-export const LOOK = {
-  rough: 0,                                   // 0 — линия без рваного края (было 1 — «перо по бумаге», вариация 'ink')
-  line: 0.5,                                  // множитель толщины линий пометок (обвод, стрелка, иконки)
-  glass: 'rgba(16,14,12,0.46)',
-  glassBlur: 'blur(18px) saturate(1.1)',
-  hairline: 'rgba(255,250,240,0.28)',
-  shadow: '0 18px 48px rgba(0,0,0,0.28)',
-  textShadow: '0 1px 2px rgba(0,0,0,0.35), 0 6px 24px rgba(0,0,0,0.35)',
-  white: '#f7f3ec',
-  muted: 'rgba(247,243,236,0.72)',
-};
+// M5 (решение Нарека 12.12): вид роликов — C «Галерея» (B8, kit/looks/look-C.tsx). Прежний тёмный вид M2 — в git e0e83e0.
+import { LOOK } from './looks/look-C';
+export { LOOK };
+// rgba из RGB-строки LOOK и прозрачности
+export const la = (rgb: string, a: number) => `rgba(${rgb},${a})`;
 
 const FONTS = [
   { family: 'Chka Serif', weight: '100 900', file: 'NotoSerifArmenian-var.woff2' },

@@ -154,6 +154,14 @@ BG = (22, 16, 11)                         # фон под фото, где фо�
 BRASS = (205, 168, 104)
 CLOCK_C, CLOCK_R = (540, 1090), 410       # часы: центр и радиус
 FEATHER = 150                              # мягкий край фото, если оно ниже экрана
+# M5 (решение Нарека 12.12 03:20): вид C «Галерея» (kit/looks/look-C.tsx) у фото V2-A — сцена "look": "C". Фото — отпечаток в паспарту
+# на светлой стене музея (свет сверху, тени по углам), многослойная мягкая тень, медленный зум внутри рамки; год — музейная этикетка под отпечатком.
+GAL_WALL = (239, 236, 230)
+GAL_MAT_COL = (251, 250, 247)
+GAL_INK = (30, 27, 24)
+GAL_CARD = (110, 170, 860, 960)            # x, y, w, h отпечатка с паспарту (низ 1130: этикетка 1160–1272, субтитры с 1290)
+GAL_MAT = 26
+GAL_SHADOW = ((0, 1, 2, 0.28), (0, 12, 22, 0.20), (0, 54, 90, 0.26))   # = look-C SPEC.shadow (dx, dy, blur, alpha)
 
 
 def beat_time(S, n):
@@ -285,6 +293,51 @@ def draw_clock(fr, theta, alpha):
     fr.alpha_composite(lay)
 
 
+def gallery_wall():
+    """Стена галереи (look-C): ровный тон, свет сверху, мягкие тени по углам + отпечаток в паспарту с многослойной тенью (статично)."""
+    import numpy as np
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    base = np.ones((H, W, 3), np.float32) * np.array(GAL_WALL, np.float32)
+    top = np.clip(1 - (((xx - W * 0.5) / (W * 0.8)) ** 2 + ((yy + H * 0.05) / (H * 0.55)) ** 2), 0, 1)   # свет сверху
+    base += (255 - base) * (top[..., None] * 0.55)
+    r = np.sqrt(((xx - W * 0.5) / (W * 1.2)) ** 2 + ((yy - H * 0.4) / (H * 0.9)) ** 2)
+    vig = np.clip((r - 0.55) / 0.45, 0, 1) * 0.22                                                        # тени по углам
+    base = base * (1 - vig[..., None]) + np.array((40, 30, 20), np.float32) * vig[..., None]
+    fr = Image.fromarray(np.clip(base, 0, 255).astype('uint8')).convert('RGBA')
+    x, y, w, h = GAL_CARD
+    for dx, dy, b, a in GAL_SHADOW:
+        pad = int(b * 2) + 4
+        sh = Image.new('L', (w + 2 * pad, h + 2 * pad), 0)
+        ImageDraw.Draw(sh).rectangle([pad, pad, pad + w, pad + h], fill=int(255 * a))
+        sh = sh.filter(ImageFilter.GaussianBlur(max(1, b / 2)))
+        layer = Image.new('RGBA', sh.size, (40, 30, 20, 0))
+        layer.putalpha(sh)
+        fr.alpha_composite(layer, (x - pad + dx, y - pad + dy))
+    d = ImageDraw.Draw(fr)
+    d.rectangle([x, y, x + w - 1, y + h - 1], fill=GAL_MAT_COL + (255,))
+    d.rectangle([x + GAL_MAT - 1, y + GAL_MAT - 1, x + w - GAL_MAT, y + h - GAL_MAT], outline=(200, 196, 188, 255))
+    return fr
+
+
+def gallery_label(year):
+    """Музейная этикетка под отпечатком: белая карточка, засечный год тушью, волосяная линия, акцент — короткая черта (look-C)."""
+    f = bv._font(bv.LAT_FONT, 46, 600)
+    w, h, pad = 300, 112, 30
+    im = Image.new('RGBA', (w + 2 * pad, h + 2 * pad), (0, 0, 0, 0))
+    sh = Image.new('L', im.size, 0)
+    ImageDraw.Draw(sh).rectangle([pad, pad + 4, pad + w, pad + h + 4], fill=46)
+    sh = sh.filter(ImageFilter.GaussianBlur(8))
+    shadow = Image.new('RGBA', im.size, (40, 30, 20, 0))
+    shadow.putalpha(sh)
+    im.alpha_composite(shadow)
+    d = ImageDraw.Draw(im)
+    d.rectangle([pad, pad, pad + w, pad + h], fill=(255, 255, 255, 255))
+    d.text((pad + 28, pad + 16), year, font=f, fill=GAL_INK + (255,))
+    d.line([pad + 28, pad + 84, pad + w - 28, pad + 84], fill=(222, 219, 213, 255), width=1)
+    d.line([pad + 28, pad + 84, pad + 88, pad + 84], fill=(142, 59, 46, 255), width=3)
+    return im
+
+
 class Shot:
     def __init__(self, S, i, t0):
         self.S, self.i, self.d = S, i, S['shots'][i]
@@ -298,7 +351,17 @@ class Shot:
         z = self.d.get('zoom', [1.0, 1.04])
         self.z0, self.z1 = float(z[0]), float(z[1])
         fx, fy = self.d.get('focus', [0.5, 0.5])
-        if self.full:
+        self.gal = S.get('look') == 'C' and not self.full
+        if self.gal:
+            cx, cy, cw, ch = GAL_CARD
+            self.gw, self.gh = cw - 2 * GAL_MAT, ch - 2 * GAL_MAT
+            self.gs = max(self.gw / src.width, self.gh / src.height)
+            s = self.gs * self.z1
+            self.big = src.resize((round(src.width * s), round(src.height * s)), Image.LANCZOS)
+            self.fx, self.fy = fx, fy
+            self.scale = self.gs
+            self.fit = (round(src.width * self.gs), round(src.height * self.gs))
+        elif self.full:
             self.base = cover_resize(src, W, H, fx, fy)
             self.alt = cover_resize(load_src({'src': self.d['then'], 'crop': self.d.get('crop')}), W, H, fx, fy) if self.d.get('then') else None
             sh_y = int(self.d.get('shift', 0))
@@ -367,11 +430,49 @@ class Shot:
             a = t / max(self.dur, 1e-6)
             z = self.z0 + (self.z1 - self.z0) * (ease(a) * 0.5 + a * 0.5)
             return W / 2 + (u * W - W / 2) * z, H / 2 + (v * H - H / 2) * z
+        if self.gal:
+            sz, x0, y0 = self.gal_geom(t)
+            return GAL_CARD[0] + GAL_MAT + (u * self.src_w - x0) * sz, GAL_CARD[1] + GAL_MAT + (v * self.src_h - y0) * sz
         k, x0, y0, ow, oh = self.geom(t)
         return (u * self.big.width - x0) * k + (W - ow) // 2, (v * self.big.height - y0) * k + (H - oh) // 2
 
+    def gal_geom(self, t):
+        """Галерея: масштаб (экран/исходник) и левый верх окна в исходнике при зуме момента t (окно gw×gh внутри паспарту)."""
+        a = t / max(self.dur, 1e-6)
+        z = self.z0 + (self.z1 - self.z0) * (ease(a) * 0.5 + a * 0.5)
+        sz = self.gs * z
+        cw, ch = self.gw / sz, self.gh / sz
+        return sz, max(0.0, (self.src_w - cw) * self.fx), max(0.0, (self.src_h - ch) * self.fy)
+
+    def frame_gallery(self, t, cache):
+        if 'gal_wall' not in cache:
+            cache['gal_wall'] = gallery_wall()
+        fr = cache['gal_wall'].copy()
+        sz, x0, y0 = self.gal_geom(t)
+        kb = self.gs * self.z1                                # исходник → big
+        bw, bh = self.big.size                                # рамка вырезки не выходит за исходник (округление на краю)
+        ph = self.big.resize((self.gw, self.gh), Image.BICUBIC,
+                             box=(x0 * kb, y0 * kb, min(bw, (x0 + self.gw / sz) * kb), min(bh, (y0 + self.gh / sz) * kb)))
+        fr.alpha_composite(ph.convert('RGBA'), (GAL_CARD[0] + GAL_MAT, GAL_CARD[1] + GAL_MAT))
+        draw_details(self, fr, t, cache)
+        if not any(x.get('el') == 'lowerthird' for x in self.d.get('kit') or []):   # есть этикетка kit — своя не нужна
+            key = ('gal_label', self.d.get('year'))
+            if key not in cache:
+                cache[key] = gallery_label(str(self.d.get('year') or ''))
+            lab = cache[key]
+            a = ease((t - 0.25) / 0.5)
+            if a > 0:
+                im = lab.copy()
+                im.putalpha(im.getchannel('A').point(lambda v: int(v * a)))
+                x, y = GAL_CARD[0] - 30, GAL_CARD[1] + GAL_CARD[3] + round((1 - a) * 8)
+                fr.alpha_composite(im, (x, y))
+                self.text_boxes.append((x + 30, y + 30, x + lab.width - 30, y + lab.height - 30))
+        return fr.convert('RGB')
+
     def frame(self, k, cache):
         t = k / self.fps
+        if getattr(self, 'gal', False):
+            return self.frame_gallery(t, cache)
         T = (self.f0 + k) / self.fps
         a = t / max(self.dur, 1e-6)
         z = self.z0 + (self.z1 - self.z0) * (ease(a) * 0.5 + a * 0.5)
@@ -750,7 +851,12 @@ def draw_details(sh, fr, t, cache):
             lg = Image.new('RGBA', (W, 760), (12, 9, 6, 0))
             lg.putalpha(g)
             cache[key] = lg
-        fr.alpha_composite(_fade_img(cache[key], max(a for _, _, a, _ in texts)), (0, 0))
+        g = _fade_img(cache[key], max(a for _, _, a, _ in texts))
+        if getattr(sh, 'gal', False):   # галерея: тень под подписью — только на самом отпечатке, стена остаётся светлой
+            x0, y0 = GAL_CARD[0] + GAL_MAT, GAL_CARD[1] + GAL_MAT
+            fr.alpha_composite(g.crop((x0, y0, x0 + sh.gw, min(760, y0 + sh.gh))), (x0, y0))
+        else:
+            fr.alpha_composite(g, (0, 0))
     fr.alpha_composite(lay)
     for im, y, a, x in texts:
         if a > 0:

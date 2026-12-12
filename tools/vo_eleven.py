@@ -853,6 +853,7 @@ def main():
     ap.add_argument("--pron-note", help="для --pron-add: что было не так (какую ошибку слышали)")
     ap.add_argument("--out", help="для --transcribe/--heard: куда записать JSON")
     ap.add_argument("--phrases", action="store_true", help="M2: голос по фразам (строки «фраза || пауза || интонация» в content/vo/<имя>.txt) — tools/vo_phrases.py")
+    ap.add_argument("--reassemble", metavar="ПАПКА", help="M5: с --phrases — склеить заново из чистых дублей content/vo/_parts/<имя>-<время> (поменялись паузы / убрана фраза), без API")
     ap.add_argument("--break-test", metavar="OUT.mp3", help="M2: те же фразы одним куском с <break time> (модель с SSML, --model) — для сравнения «до/после»")
     a = ap.parse_args()
 
@@ -950,6 +951,13 @@ def main():
             for k, p_ in enumerate(phr):
                 b = VP.body(p_, phr[k - 1] if k else None, phr[k + 1] if k + 1 < len(phr) else None, model, eff)
                 print(f"{k + 1}. [{p_['tone']}] пауза после {p_['pause']} с · тело: {json.dumps(b, ensure_ascii=False)}")
+            return
+        if a.reassemble:   # без ключа и без API: только склейка готовых дублей
+            try:
+                mp3_, ph_ = VP.reassemble(a.name, a.reassemble, model, log=lambda m: print(m, file=sys.stderr))
+            except RuntimeError as e:
+                die(str(e))
+            print(f"{os.path.relpath(mp3_, REPO)}: {audio_dur(mp3_):.2f} с, фраз {len(ph_)} (из дублей {a.reassemble}), паузы: " + ", ".join(f"{p_['pause']:g}" for p_ in ph_))
             return
         key = read_key()
         if not key:

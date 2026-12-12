@@ -31,7 +31,9 @@ const wrap = (words: string[], o: Required<Omit<FitOpts, 'step'>>, size: number)
 };
 
 export const fitText = (text: string, opts: FitOpts): FitResult => {
-  const o = { weight: 600, minSize: Math.round(opts.size * 0.7), maxLines: 2, letterSpacing: 0, ...opts } as Required<FitOpts>;
+  // M5: поле, переданное как undefined (FitBlock без minSize), не должно затирать умолчание — иначе кегль undefined и текст мелкий (баг M2)
+  const given = Object.fromEntries(Object.entries(opts).filter(([, v]) => v !== undefined)) as FitOpts;
+  const o = { weight: 600, minSize: Math.round(opts.size * 0.7), maxLines: 2, letterSpacing: 0, ...given } as Required<FitOpts>;
   const words = text.split(/\s+/).filter(Boolean);
   for (let size = o.size; size >= o.minSize; size -= o.step || 2) {
     const lines = wrap(words, o, size);

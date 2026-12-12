@@ -23,6 +23,20 @@ SFX = os.path.join(REPO, "content", "sfx")
 # имя файла → (описание для генератора, длина, с). Роль по началу имени (plans.mjs SND): paper_ — движение камеры / шторка.
 SOUNDS = {
     # --- M2 (11.12): мягкая «дорогая» палитра — тихие тактильные капли, щелчки, бумага; без резких ударов (docs/SOUND.md §мягкая палитра)
+    # --- M5 (12.12): звуки вида C «Галерея» (решение Нарека: звуки B8-синтеза — «как 8-бит», не брать) — настоящие тихие касания:
+    # дерево, стекло, бумага о стену; без синтетики, писка и whoosh. По 2 дубля, плохие — в content/sfx/_old/.
+    "gal_card-1.mp3": ("a small framed photograph gently hung on a nail in a quiet museum, soft wooden frame touching a plaster wall once, muted dull knock, warm, close, no ring, no hiss, no music", 0.7),
+    "gal_card-2.mp3": ("a light wooden picture frame softly placed against a painted wall, single muted wooden touch, warm, close, quiet room, no hiss, no music", 0.7),
+    # "gal_out-1.mp3" — шипел (hiss 0,15/0,21), в content/sfx/_old/*_hiss.mp3; gal_out-2 — lowpass 2,6 кГц (исходник _old/gal_out-2_prelowpass.mp3)
+    "gal_out-2.mp3": ("a fingertip lightly brushing once across a thick cotton paper card, very soft dry short touch, muted, close, no whoosh, no hiss, no music", 0.5),
+    "gal_dot-1.mp3": ("one tiny soft tap of a fingertip on a glass display case in a quiet museum, gentle muted glass touch, short, no ring, no hiss, no music", 0.5),
+    "gal_dot-2.mp3": ("a small wooden pencil tip lightly tapping a wooden table once, soft muted click, warm, close, no hiss, no music", 0.5),
+    # "gal_label-1.mp3" — шипел (hiss 0,15/0,21), в content/sfx/_old/*_hiss.mp3; gal_out-2 — lowpass 2,6 кГц (исходник _old/gal_out-2_prelowpass.mp3)
+    "gal_label-2.mp3": ("a thin card slipped gently into a wooden label holder, soft muted short slide and settle, warm, close, no squeak, no hiss, no music", 0.7),
+    "gal_pan-1.mp3": ("slow soft footsteps of one person in soft shoes on a wooden gallery floor, two quiet steps, muted, warm, quiet room, no creak, no whoosh, no hiss, no music", 1.4),
+    "gal_pan-2.mp3": ("a felt-padded wooden picture frame slid a few centimeters along a plaster wall, very soft muted brush, short, warm, close, no whoosh, no squeak, no hiss, no music", 1.0),
+    "gal_accent-1.mp3": ("one single soft low note on a wooden kalimba, plucked very gently, warm, round, natural short decay, intimate, no reverb wash, no hiss", 1.4),
+    "gal_accent-2.mp3": ("one soft felt piano note in a low middle register, very gentle, warm, intimate, natural decay, quiet museum room, no hiss", 1.6),
     "soft_drop-1.mp3": ("a single soft water droplet falling into a small ceramic bowl of water, gentle muted plip, warm, close, no splash, no hiss, no music", 0.6),
     "soft_drop-2.mp3": ("a single very gentle felt mallet tap on a low wooden marimba bar, soft round warm plip, short decay, close, no hiss, no music", 0.8),
     "soft_tick-1.mp3": ("one tiny soft wooden click, a small wooden bead set down on a felt cloth, muted, warm, close, no hiss, no music", 0.5),

@@ -67,7 +67,7 @@ export const Subtitles: React.FC<Props> = ({ words, offset = 0, keywords = [], y
     <div data-plate="0" data-fit-fail={L.ok ? undefined : cur.map((w) => w.w).join(' ').slice(0, 40)}
       style={{ position: 'absolute', left: SUB_X, width: SUB_W, top: y - 8, height: L.lines.length * lh * (KEY > 1 ? 1.12 : 1) + 24, opacity: out }}>
       {/* подложка: мягкая виньетка, без формы — читается на светлом небе и на тёмной стене */}
-      <div style={{ position: 'absolute', left: 30, right: 30, top: 0, bottom: 0, background: 'radial-gradient(closest-side, rgba(10,8,6,0.5), rgba(10,8,6,0.28) 60%, rgba(10,8,6,0) 100%)',
+      <div style={{ position: 'absolute', left: 30, right: 30, top: 0, bottom: 0, background: (LOOK as any).subBacking ?? 'radial-gradient(closest-side, rgba(10,8,6,0.5), rgba(10,8,6,0.28) 60%, rgba(10,8,6,0) 100%)',
         transform: 'scale(1.25, 1.6)' }} />
       <div style={{ position: 'relative', paddingTop: 10, fontFamily: SERIF, fontWeight: 600, fontSize: L.size, lineHeight: 1.24, color, textAlign: 'center',
         textShadow: LOOK.textShadow }}>
@@ -81,7 +81,7 @@ export const Subtitles: React.FC<Props> = ({ words, offset = 0, keywords = [], y
                 // свет: слово выходит из размытия и тёплого свечения; свечение гаснет за 0,4 с
                 const glow = 1 - easeOut(prog(t, w.start + offset, 0.45));
                 return <span key={i} style={{ ...base, opacity: a, filter: `blur(${(1 - a) * 6}px)`,
-                  textShadow: `${LOOK.textShadow}, 0 0 ${18 * glow}px rgba(255,226,170,${0.9 * glow * a})` }}>{w.w}</span>;
+                  textShadow: `${LOOK.textShadow === 'none' ? '' : LOOK.textShadow + ', '}0 0 ${18 * glow}px rgba(${(LOOK as any).subGlow ?? '255,226,170'},${0.9 * glow * a})` }}>{w.w}</span>;
               }
               if (style === 'pen') {
                 const ul = easeOut(prog(t, w.start + offset + 0.08, 0.4));

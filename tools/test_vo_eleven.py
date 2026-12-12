@@ -210,6 +210,36 @@ class Pron(unittest.TestCase):
         self.assertAlmostEqual(marks[1][0] - (marks[0][0] + marks[0][2]), 0.9, delta=0.02)    # пауза ровно 0,9
         self.assertAlmostEqual(marks[0][1], 0.3 - P.EDGE, delta=0.03)                           # срезана тишина генератора
 
+    def test_phrases_reassemble_from_takes(self):
+        # M5: убрали фразу и поменяли паузы — склейка из чистых дублей прошлой озвучки, без API; дубль ищется по словам
+        import json
+        import numpy as np
+        import vo_phrases as P
+        d = tempfile.mkdtemp()
+        os.makedirs(os.path.join(d, "content", "vo", "_parts", "x"))
+        pdir = os.path.join(d, "content", "vo", "_parts", "x")
+        for k, ws in enumerate([["Ա", "Բ։"], ["Գ։"], ["Դ", "Ե։"]]):
+            x = np.concatenate([np.zeros(int(.2 * P.SR)), 0.3 * np.sin(np.arange(int(.5 * P.SR)) * 0.05), np.zeros(int(.3 * P.SR))]).astype(np.float32)
+            raw = os.path.join(pdir, f"{k}.f32"); x.tofile(raw)
+            P.ff(["-f", "f32le", "-ar", str(P.SR), "-ac", "1", "-i", raw, os.path.join(pdir, f"{k + 1:02d}-take1.mp3")])
+            with open(os.path.join(pdir, f"{k + 1:02d}-take1-words.json"), "w", encoding="utf-8") as fh:
+                json.dump({"words": [{"w": w, "start": 0.25 + 0.2 * j, "end": 0.4 + 0.2 * j} for j, w in enumerate(ws)]}, fh, ensure_ascii=False)
+        with open(os.path.join(d, "content", "vo", "t.txt"), "w", encoding="utf-8") as fh:
+            fh.write("Ա Բ։ || 0.6 || утверждение\n# Գ։ — убрана\nԴ Ե։ || 0 || тихо\n")
+        os.symlink(os.path.join(P.V.REPO, "_bin"), os.path.join(d, "_bin"))      # ffmpeg из репозитория
+        old_repo, old_rec = P.V.REPO, P.V.write_pron_record
+        P.V.REPO, P.V.write_pron_record = d, (lambda *a, **k: None)
+        try:
+            mp3, ph = P.reassemble("t", pdir, "eleven_v4", log=lambda m: None)
+            self.assertEqual([x["text"] for x in ph], ["Ա Բ։", "Դ Ե։"])
+            self.assertAlmostEqual(ph[1]["start"] - ph[0]["end"], 0.6, delta=0.02)      # новая пауза — точная
+            with open(os.path.join(d, "content", "vo", "t.txt"), "a", encoding="utf-8") as fh:
+                fh.write("Զ Է։ || 0 || тихо\n")                                        # фраза без дубля — ошибка, не тишина
+            with self.assertRaises(RuntimeError):
+                P.reassemble("t", pdir, "eleven_v4", log=lambda m: None)
+        finally:
+            P.V.REPO, P.V.write_pron_record = old_repo, old_rec
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -4,9 +4,15 @@ import { Promo, PromoProps } from './Promo';
 import { ZvartnotsFlapboard, ZvartnotsPlan, ZvartnotsBoardingPass } from './setpieces/zvartnots';
 import { MidUnfinished, MidVolumes, MidFinishCrumble } from './setpieces/mid';
 import { AramiStones, AramiQuarter, AramiSignDrop } from './setpieces/arami';
+import { KondLight, Kond17, KondSheets } from './setpieces/kond';
 import { KitDemo, KIT_DEMO_FPS, KIT_DEMO_SEC } from './kit/KitDemo';
 import { KitOverlay } from './kit/Overlay';
 import { withKitAudit } from './kit/audit';
+import { LookDemo, LOOK_FPS, LOOK_SEC } from './kit/looks/LookDemo';
+import { SPEC as LOOK_A } from './kit/looks/look-A';
+import { SPEC as LOOK_B } from './kit/looks/look-B';
+import { SPEC as LOOK_C } from './kit/looks/look-C';
+import { SPEC as LOOK_D } from './kit/looks/look-D';
 
 const empty: PromoProps = {
   fps: 30, width: 1080, height: 1920, durationInFrames: 30, safe: [250, 600, 160],
@@ -26,6 +32,9 @@ const SETPIECES: [string, React.FC<any>][] = [
   ['sp-arami-stones', AramiStones],
   ['sp-arami-quarter', AramiQuarter],
   ['sp-arami-signdrop', AramiSignDrop],
+  ['sp-kond-light', KondLight],
+  ['sp-kond-17', Kond17],
+  ['sp-kond-sheets', KondSheets],
 ];
 
 // M2: каждый номер и слой kit проверяется покадрово (props.audit → src/kit/audit.tsx, v2/text_audit.mjs)
@@ -40,6 +49,8 @@ export const Root: React.FC = () => (
   ))}
   <Composition id="kit-overlay" component={KitOverlayA as any} defaultProps={{ durationInFrames: 60, fps: 30, words: [], voAt: 0, keywords: [], subs: [], items: [] } as any}
     fps={30} width={1080} height={1920} durationInFrames={60} calculateMetadata={spMeta} />
+    {/* B8: 4 вида «нового вида» — демо 5,6 с, 60 к/с */}
+    {[LOOK_A, LOOK_B, LOOK_C, LOOK_D].map((L) => <Composition key={L.id} id={`look-${L.id}`} component={LookDemo as any} defaultProps={{ spec: L } as any} fps={LOOK_FPS} width={1080} height={1920} durationInFrames={Math.round(LOOK_FPS * LOOK_SEC)} />)}
   <Composition id="kit-demo" component={withKitAudit(KitDemo as any) as any} defaultProps={{ sound: 'good' }} fps={KIT_DEMO_FPS} width={1080} height={1920} durationInFrames={KIT_DEMO_FPS * KIT_DEMO_SEC} />
   <Composition
     id="promo"

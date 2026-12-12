@@ -183,6 +183,12 @@ def run(name, key, model, voice, settings, takes=3, log=print):
             raise RuntimeError(f"фраза {i + 1}: за {takes} дубля чистой нет — {os.path.relpath(pdir, V.REPO)}")
         parts.append((good[0], ph["pause"] if nxt else 0.0))
         aligns.append(good[1])
+    return finish(name, phr, parts, [V.align_words(al) if al else [] for al in aligns], pdir, stamp, model)
+
+
+def finish(name, phr, parts, wordlists, pdir, stamp, model):
+    """Склейка дублей с точными паузами → content/vo/<имя>.mp3 и <имя>-words.json; старое — в prev."""
+    vo = os.path.join(V.REPO, "content", "vo")
     mp3 = os.path.join(vo, f"{name}.mp3")
     wjson = os.path.join(vo, f"{name}-words.json")
     # старое не теряется: и голос, и его слова уходят в prev (урок M2: words.json v2 перезаписан без копии)
@@ -192,8 +198,7 @@ def run(name, key, model, voice, settings, takes=3, log=print):
         os.rename(wjson, os.path.join(vo, f"{name}-words.prev-{stamp}.json"))
     marks = assemble(parts, mp3, pdir)
     words, phrases = [], []
-    for ph, al, (off, cut, ln) in zip(phr, aligns, marks):
-        ws = [w for w in (V.align_words(al) if al else [])]
+    for ph, ws, (off, cut, ln) in zip(phr, wordlists, marks):
         for w in ws:
             s_, e_ = max(0.0, w["start"] - cut), max(0.0, w["end"] - cut)
             words.append({"w": w["w"], "start": round(off + min(s_, ln), 3), "end": round(off + min(e_, ln), 3)})
@@ -203,6 +208,41 @@ def run(name, key, model, voice, settings, takes=3, log=print):
                    "model": model, "file": os.path.basename(mp3), "parts": os.path.relpath(pdir, V.REPO)}, fh, ensure_ascii=False, indent=1)
     V.write_pron_record(name, [V.strip_tags(p_["text"]) for p_ in phr])
     return mp3, phrases
+
+
+def _norm_words(s):
+    return " ".join(re.sub(r"[^\w\s]", " ", V.strip_tags(s).lower()).split())
+
+
+def reassemble(name, pdir, model, log=print):
+    """M5: поменялись только паузы или часть фраз убрана — склеить заново из ЧИСТЫХ дублей прошлой озвучки (папка _parts), без новой
+    генерации. Дубль фразы находится по её словам (words.json дубля); фразы без дубля — ошибка (их надо озвучить: --phrases)."""
+    import glob
+    import time
+    phr, err = load(name)
+    if err:
+        raise RuntimeError("разметка фраз: " + "; ".join(err))
+    texts, _ = V.voice_rules([p_["text"] for p_ in phr])
+    texts, _ = V.pron_rules(texts)
+    for p_, t_ in zip(phr, texts):
+        p_["text"] = t_
+    takes = {}
+    for wj in sorted(glob.glob(os.path.join(pdir, "*-take*-words.json"))):
+        with open(wj, encoding="utf-8") as fh:
+            ws = json.load(fh).get("words") or []
+        takes.setdefault(_norm_words(" ".join(w["w"] for w in ws)), (wj.replace("-words.json", ".mp3"), ws))
+    parts, wordlists, miss = [], [], []
+    for i, ph in enumerate(phr):
+        hit = takes.get(_norm_words(ph["text"]))
+        if not hit:
+            miss.append(ph["text"])
+            continue
+        parts.append((hit[0], ph["pause"] if i + 1 < len(phr) else 0.0))
+        wordlists.append(hit[1])
+        log(f"фраза {i + 1}: дубль {os.path.basename(hit[0])}, пауза после {ph['pause']:g} с")
+    if miss:
+        raise RuntimeError("нет дубля для фраз (озвучить --phrases): " + " | ".join(miss))
+    return finish(name, phr, parts, wordlists, pdir, time.strftime("%Y%m%d-%H%M%S"), model)
 
 
 def one_shot_break(name, key, model, voice, settings, out):
