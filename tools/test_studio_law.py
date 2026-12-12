@@ -199,6 +199,28 @@ def t_render():
     assert sl.lra(ok, FF) is not None, 'LRA не прочитан из ebur128'
 
 
+def t_reading_spoken_numbers():
+    """A13: «1687-ին» в голосе — 4 слова; С25 берёт длину фразы из "phrases" words.json, а не режет слова по письменному тексту."""
+    ph = [{'text': 'Սա մզկիթն է՝ կառուցված 1687-ին։', 'pause': 0.6}, {'text': 'Չկա, բայց կա։', 'pause': 0}]
+    spoken = 'Սա մզկիթն է՝ կառուցված հազար վեց հարյուր ութսունյոթին։ Չկա, բայց կա։'.split()
+    ws, t = [], 0.0
+    for w in spoken:
+        ws.append({'w': w, 'start': t, 'end': t + 0.4})
+        t += 0.45
+    sp = [{'start': 0.0, 'end': ws[7]['end']}, {'start': ws[8]['start'], 'end': ws[10]['end']}]
+    assert sl.law_reading({}, ws, ph, sp) == [], sl.law_reading({}, ws, ph, sp)
+    fast = [{'start': 0.0, 'end': 0.5}, sp[1]]
+    has(sl.law_reading({}, ws, ph, fast), 'фраза 1')         # рычаг: короткая фраза голоса — красное
+
+
+def t_studio_pilot_flag():
+    """A13: "meta.studio": true включает закон и в слоте до r29 (пилот Конда в r28); без флага r28 — старый закон."""
+    S = {'meta': {'release': 'r28'}, 'shots': [{'dur': 3}]}
+    assert not sl.on(S) and sl.law_studio(S) == []
+    S['meta']['studio'] = True
+    assert sl.on(S) and sl.law_studio(S), 'с флагом studio закон должен проверять сцену'
+
+
 if __name__ == '__main__':
     bad = 0
     for k, f in list(globals().items()):

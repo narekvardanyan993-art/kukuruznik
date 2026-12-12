@@ -46,6 +46,8 @@ SOUNDS = {
     "soft_plate-1.mp3": ("a thin metal plate wrapped in cloth gently laid onto stones, dampened soft low clink, no ring, no rattle, warm, close, no hiss, no music", 0.8),
     "soft_bloom-1.mp3": ("one single soft low felt piano note, very gentle, warm, intimate, slow natural decay, no reverb wash, no hiss", 1.6),
     "amb_room-1.mp3": ("very quiet room tone of an empty stone museum hall at night, distant soft low air, no voices, no footsteps, no hiss, no music, seamless", 8.0),
+    # A13 (12.12) r28 v3 «Конд»: звук места вместо тона зала (запрос из отчёта Duet A13)
+    "amb_kond-1.mp3": ("Quiet courtyard in an old hillside city neighbourhood, late afternoon: distant city hum, a few pigeons cooing and flapping, light wind through a stone archway, no voices, no music, no hiss, loopable", 20.0),
     # paper_slide-1 (лист по столу) вышел шипящим (выше 4 кГц 82 %, −42 dB) — в _old/paper_slide-1_hiss.mp3
     "paper_slide-2.mp3": ("soft light rustle of an old paper photograph moved by hand on a table, short, close, quiet, dry, no whoosh, no wind", 0.6),
     "paper_card-1.mp3": ("a thick cardboard photo card softly placed down on a cloth-covered table, muted low soft tap with a tiny paper rustle, close, dry, no whoosh, no hiss", 0.5),

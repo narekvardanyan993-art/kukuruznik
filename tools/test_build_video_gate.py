@@ -1114,6 +1114,47 @@ def t_text_audit():
     assert b2.text_audit_errors(S) == []
 
 
+def t_v2_gemini_art_src():
+    """A13 (12.12): рисунок Gemini для ролика — только work/<тема>-art/ с запросом и с «Gemini» в подписи; любой другой work/ — красный."""
+    _v2_setup()
+    S = _v2_scene(); S['shots'][0]['src'] = 'work/kond-art/e_domes.jpg'
+    has(bv.gate(S), 'не говорит, что рисунки — Gemini')
+    S['caption'] = 'Նկարները՝ Gemini։ Չկա, բայց կա՝ chka.am'
+    assert not [e for e in bv.gate(S) if 'план 1' in e], bv.gate(S)
+    S['shots'][0]['src'] = 'work/kond-art/prep.py'
+    has(bv.gate(S), 'не из пула архива')
+
+
+def t_v2_subs_written():
+    """A13 (12.12): субтитры kit — письменный текст (.txt), время — от слов голоса; «Քոնդ» и числа словами на экран не идут."""
+    sys.path.insert(0, str(ROOT / 'content/remotion/v2'))
+    import build_v2 as b2
+    txt = TMP / 'subs-w.txt'
+    txt.write_text('Սա Կոնդի մզկիթն է՝ կառուցված 1687-ին։ || 0.6 || утверждение\nՉկա, բայց կա։ || 0 || утверждение\n', encoding='utf-8')
+    S = {'name': 'subs-w', 'vo': {'text': str(txt)}}
+    spoken = 'Սա Քոնդի մզկիթն է՝ կառուցված հազար վեց հարյուր ութսունյոթին։ Չկա, բայց կա։'.split()
+    ws = [{'w': w, 'start': i * 0.5, 'end': i * 0.5 + 0.4} for i, w in enumerate(spoken)]
+    sp = [{'text': ' '.join(spoken[:9]), 'start': 0, 'end': 4.4}, {'text': ' '.join(spoken[9:]), 'start': 4.5, 'end': 5.9}]
+    out = b2.written_words(S, ws, sp)
+    assert [w['w'] for w in out] == 'Սա Կոնդի մզկիթն է՝ կառուցված 1687-ին։ Չկա, բայց կա։'.split(), out
+    assert out[5]['start'] == 2.5 and out[5]['end'] == 4.4, out[5]       # «1687-ին» — от «հազար» до «ութսունյոթին»
+    assert b2.written_words(S, ws[:-1], sp) == []                        # не сошлось — слова голоса как раньше
+
+
+def t_v2_studio_length():
+    """A13 (12.12): длина сцены закона студии — по оси length (STUDIO §6, 10–90 с), у прочих V2 — по формату (A 12–25, C 25–40)."""
+    sys.path.insert(0, str(ROOT / 'content/remotion/v2'))
+    import build_v2 as b2
+    S = _v2_scene(); S['v2'] = 'A'; S['meta']['release'] = 'r27'
+    assert b2.dur_range(S) == (12.0, 25.0), b2.dur_range(S)
+    S['v2'] = 'C'
+    assert b2.dur_range(S) == (25.0, 40.0)
+    S['v2'] = 'A'; S['meta']['studio'] = True
+    assert b2.dur_range(S) == (10.0, 90.0), b2.dur_range(S)
+    S['meta'].pop('studio'); S['meta']['release'] = 'r29'
+    assert b2.dur_range(S) == (10.0, 90.0)
+
+
 def t_v2_publish():
     d = TMP / 'v2'; d.mkdir(exist_ok=True)
     mp4 = d / 'g-v2-t.mp4'; mp4.write_bytes(b'v2-1')

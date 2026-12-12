@@ -27,7 +27,8 @@ import sys
 import vo_eleven as V
 
 PHRASE_RE = re.compile(r"^\s*(?P<text>[^#|][^|]*?)\s*\|\|\s*(?P<pause>[\d.]+)\s*(?:\|\|\s*(?P<tone>[^|#]+?))?\s*$")
-TONES = {"утверждение": None, "вопрос": None, "тихо": "softly", "с нажимом": "emphasized", "удивление": "surprised"}
+# «тепло» (A13, 12.12): без аудио-тега — тон даёт текст и соседние фразы (previous/next_text); теги вроде [softly] давали шёпот/стон (отзыв Нарека на r28 v1)
+TONES = {"утверждение": None, "вопрос": None, "тепло": None, "тихо": "softly", "с нажимом": "emphasized", "удивление": "surprised"}
 BREAK_MODELS = ("eleven_multilingual_v2", "eleven_flash_v2_5", "eleven_turbo_v2_5")
 PAUSE_MIN, PAUSE_MAX = 0.0, 2.0
 SR = 44100

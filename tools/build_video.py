@@ -481,6 +481,9 @@ V2_SRC_OK = ('work/archive-pool/', 'tests/', 'work/today-places/', 'content/remo
 # готовые рисунки Gemini в погоде — мастера станка (stanok intake … snow): в tests/<здание>/frames от них лежит только маска снега,
 # сам рисунок — в work/<здание>/winter/ (lessons.md: «снег» в ролик — рисунком Gemini). Только эти папки, не любой work/.
 V2_SRC_MASTERS = re.compile(r'work/[a-z0-9-]+/winter/[a-e]\.(jpe?g|png|webp)$')
+# рисунки Gemini для ролика (A13, 12.12: Конд v3 — e_domes в фото-плане): только папка work/<тема>-art/, только с запросом рисунка
+# (<имя>.txt рядом или в req/) и только если подпись поста говорит «Gemini» (честность подписей, STUDIO §6)
+V2_SRC_ART = re.compile(r'work/[a-z0-9-]+-art/[a-z0-9_]+\.(jpe?g|png|webp)$')
 # правило 16 календаря (Нарек 05.12): темы, где виновник жив или известен сегодня, — не брать (hy / ru / en)
 RULE16_TOPICS = ('Փակ շուկա', 'Пак Шука', 'Крытый рынок', 'Հյուսիսային պողոտա', 'Северный проспект', 'կրկես', 'цирк',
                  'Ֆիրդուսի', 'Фирдуси', 'Սևան', 'Севан', 'Իսահակյան', 'Исаакян')
@@ -575,6 +578,11 @@ def gate_v2(S, calendar=None, stats=None):
             f = str(f)[5:] if str(f).startswith('repo:') else str(f)
             if not (ROOT / f).exists():
                 err.append(f'план {i}: файла {f} нет')
+            elif V2_SRC_ART.fullmatch(f):
+                if 'Gemini' not in str(S.get('caption') or ''):
+                    err.append(f'план {i}: {f} — рисунок Gemini, а подпись поста (caption) не говорит, что рисунки — Gemini')
+                if not (ROOT / f).with_suffix('.txt').exists() and not (ROOT / Path(f).parent / 'req' / (Path(f).stem + '.txt')).exists():
+                    err.append(f'план {i}: {f} — нет запроса рисунка ({Path(f).stem}.txt рядом или в req/)')
             elif not (f.startswith(V2_SRC_OK) or V2_SRC_MASTERS.fullmatch(f)):
                 err.append(f'план {i}: {f} — не из пула архива / кадров станка ({", ".join(V2_SRC_OK)})')
             elif f.startswith('work/archive-pool/'):

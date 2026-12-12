@@ -5,7 +5,9 @@
 // ночного рисунка по одному, листы проекта (вырезаны из рисунка листов) ложатся на стол со старым фото.
 // Вид — C «Галерея» (kit/looks/look-C): светлая стена, свет сверху, отпечаток в паспарту с многослойной мягкой тенью — та же геометрия,
 // что у фото-планов build_v2 (GAL_CARD 110,170,860,960, паспарту 26), подпись — музейная этикетка под отпечатком (y 1160–1272), субтитры kit — ниже (y 1290).
-// Крючок «тишина и слово»: первые 0,8 с голоса нет, в окне рисунка загорается свет, на этикетке — «Մի պատուհան» (hook_words в реестре).
+// v3 (A13, 12.12, пилот закона студии docs/STUDIO.md): порядок рассказа «три жизни одного здания». Окно со светом — теперь ФИНАЛ
+// (этикетка «Տուն» → «Չկա, բայց կա · chka.am», final_words в реестре); листы проекта — короткий план без окна; огни Конда — по одному на всю фразу,
+// камера к арке медленно и со стопом (С9 по духу: ≤ 8 %/с, стоп ≥ 0,6 с). Крючок теперь — рисунок куполов в фото-плане build_v2 (не номер).
 import React from 'react';
 import { AbsoluteFill, Img, staticFile, useCurrentFrame } from 'remotion';
 import { SPProps, useSPFonts, rnd, clamp01, ease, lerp } from './common';
@@ -68,20 +70,21 @@ const Label: React.FC<{ title: string; sub?: string; a: number; subA?: number; w
   );
 };
 
-// ---------- 1. «Մի պատուհան»: отпечаток рисунка — окно в арке; в окне загорается тёплый свет (маска того же рисунка), камера медленно подходит ----------
+// ---------- финал: «Տուն» → «Չկա, բայց կա»: отпечаток рисунка — окно в арке; в окне загорается тёплый свет (маска того же рисунка), камера подходит и стоит ----------
 export const KondLight: React.FC<SPProps> = (P) => {
   const ok = useSPFonts();
   const f = useCurrentFrame();
   const fps = P.fps || 60;
   const t = f / fps;
-  const T = P.durationInFrames / fps;
-  const lightAt = Number(P.lightAt ?? 0.3), titleAt = Number(P.titleAt ?? 0.5);
+  const lightAt = Number(P.lightAt ?? 0.25), homeAt = Number(P.homeAt ?? 2.4), finalAt = Number(P.finalAt ?? 5.3);
   const A = L.a;
   // свет включается не сразу: короткое неровное «включение», потом ровный
   const flick = t > lightAt && t < lightAt + 0.4 ? (rnd(Math.floor(t * 20)) > 0.5 ? 0.55 : 1) : 1;
   const on = ease((t - lightAt) / 0.8) * flick;
-  const z = 1.0 + 0.07 * ease(t / T * 0.9 + 0.05);
+  const z = 1.0 + 0.06 * ease(t / Math.max(0.5, finalAt));      // к девизу камера доходит и стоит (стоп на главной фразе)
   const g = cam(A, z, A.focus[0], A.focus[1]);
+  const home = lerp(t, homeAt, homeAt + 0.5, 0, 1) * lerp(t, finalAt - 0.25, finalAt + 0.1, 1, 0);
+  const fin = lerp(t, finalAt, finalAt + 0.5, 0, 1);
   if (!ok) return <AbsoluteFill style={{ background: LOOK.nightBase }} />;
   return (
     <AbsoluteFill style={{ overflow: 'hidden' }}>
@@ -92,7 +95,8 @@ export const KondLight: React.FC<SPProps> = (P) => {
           <Img src={staticFile(A.lit!)} style={{ ...full, opacity: on }} />
         </Layer>
       </Print>
-      <Label title="Մի պատուհան" a={lerp(t, titleAt, titleAt + 0.5, 0, 1)} w={560} titleSize={56} />
+      {home > 0 && <Label title="Տուն" a={home} w={560} titleSize={60} />}
+      {fin > 0 && <Label title="Չկա, բայց կա" sub="chka.am" a={fin} subA={lerp(t, finalAt + 0.4, finalAt + 0.8, 0, 1)} w={720} titleSize={56} />}
     </AbsoluteFill>
   );
 };
@@ -109,8 +113,8 @@ export const Kond17: React.FC<SPProps> = (P) => {
   const lights = B.lights || [];
   const lit = lights.filter((_, i) => t >= lightsFrom + i * lightsStep).length;
   const count = Math.min(17, Math.max(1, Math.round(17 * lit / Math.max(1, lights.length))));
-  const go = ease((t - homeAt) / Math.max(0.5, T - homeAt));       // к арке — до конца плана
-  const z = 1.0 + 0.04 * ease(t / homeAt) + 0.32 * go;
+  const go = ease((t - homeAt) / Math.max(0.5, Math.min(1.25, T - homeAt - 0.6)));   // к арке за ≤ 1,25 с, потом стоп ≥ 0,6 с на арке
+  const z = 1.0 + 0.04 * ease(t / homeAt) + 0.09 * go;            // v3: +9 % за ~1,2 с (было +32 % — «наплыв»)
   const [ua, va] = B.arch || [0.5, 0.5];
   const u = B.focus[0] + (ua - B.focus[0]) * go, v = B.focus[1] + (va - B.focus[1]) * go;
   const g = cam(B, z, u, v);
@@ -142,16 +146,18 @@ export const KondSheets: React.FC<SPProps> = (P) => {
   const fps = P.fps || 60;
   const t = f / fps;
   const T = P.durationInFrames / fps;
-  const sheetsAt = Number(P.sheetsAt ?? 0.5), sheetStep = Number(P.sheetStep ?? 0.4), windowAt = Number(P.windowAt ?? 3.0), finalAt = Number(P.finalAt ?? 3.6);
+  // v3: окно и финал — по желанию (props windowAt/finalAt); без них план — только листы на столе (короткий план A13)
+  const sheetsAt = Number(P.sheetsAt ?? 0.5), sheetStep = Number(P.sheetStep ?? 0.4);
+  const windowAt = P.windowAt == null ? Infinity : Number(P.windowAt), finalAt = P.finalAt == null ? Infinity : Number(P.finalAt);
   const C = L.c;
   const W2 = C.window!;
-  const z = 1.06 - 0.06 * ease(t / Math.max(0.5, windowAt));
+  const z = 1.06 - 0.06 * ease(t / Math.max(0.5, Math.min(windowAt, T)));
   const g = cam(C, z, C.focus[0], C.focus[1]);
   const win = ease((t - windowAt) / 0.9);                         // смена отпечатка: стол с листами → окно (растворение)
   const zw = 1.0 + 0.06 * ease((t - windowAt) / Math.max(0.5, T - windowAt));
   const gw = cam(W2, zw, W2.focus[0], W2.focus[1]);
-  const lab1 = lerp(t, sheetsAt + 0.1, sheetsAt + 0.5, 0, 1) * lerp(t, windowAt - 0.1, windowAt + 0.2, 1, 0);
-  const lab2 = lerp(t, finalAt, finalAt + 0.5, 0, 1);
+  const lab1 = lerp(t, sheetsAt + 0.1, sheetsAt + 0.5, 0, 1) * (Number.isFinite(windowAt) ? lerp(t, windowAt - 0.1, windowAt + 0.2, 1, 0) : 1);
+  const lab2 = Number.isFinite(finalAt) ? lerp(t, finalAt, finalAt + 0.5, 0, 1) : 0;   // interpolate не берёт Infinity
   if (!ok) return <AbsoluteFill style={{ background: LOOK.nightBase }} />;
   return (
     <AbsoluteFill style={{ overflow: 'hidden' }}>
@@ -172,7 +178,7 @@ export const KondSheets: React.FC<SPProps> = (P) => {
             );
           })}
         </Layer>
-        {win > 0 && (
+        {Number.isFinite(windowAt) && win > 0 && (
           <div style={{ position: 'absolute', inset: 0, opacity: win }}>
             <Layer a={W2} g={gw}>
               <Img src={staticFile(W2.lit)} style={full} />

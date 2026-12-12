@@ -55,6 +55,8 @@ SUB_MIN, SUB_MAX = 0.8, 7.0 # С25: фраза на экране 0,8–7 с
 # --- не шаблон (§6) ---
 AXES = ('open', 'form', 'look', 'tempo', 'sound', 'length', 'final')
 AXES_DIFF_MIN = 4           # С27: от каждого из двух прошлых — отличие по ≥ 4 осям из 7, обязательно по началу (B9.5)
+STUDIO_LEN = (10.0, 90.0)   # ось length (§6, B9.5): короткий 10–15 · средний 20–30 · длинный 45–90 — длина своя у каждого ролика;
+                            # у сцены закона build_v2 берёт этот предел вместо формата (V2-A 12–25 — из безголосых лидеров, VIDEO-V2 §2–3; A13 12.12)
 
 ARM_LETTER = r'Ա-Ֆա-և'
 
@@ -65,7 +67,8 @@ def release_num(S):
 
 
 def on(S):
-    return release_num(S) >= STUDIO_FROM
+    """Закон студии действует с r29 — или раньше, если сцена объявила "meta.studio": true (пилот закона в чужом слоте, A13: Конд v3 в слоте r28)."""
+    return release_num(S) >= STUDIO_FROM or bool((S.get('meta') or {}).get('studio'))
 
 
 def _num(v, d=0.0):
@@ -307,20 +310,41 @@ def _words_json(S):
         return []
 
 
-def law_reading(S, words=None, phrases=None):
-    """С25: скорость чтения каждой фразы ≤ 17 знаков/с, на экране 0,8–7 с (по разметке слов голоса)."""
+def _spoken_phrases(S):
+    """Фразы ГОЛОСА из <голос>-words.json "phrases" (start/end итогового mp3, их пишет vo_eleven --phrases); нет — []."""
+    vo = S.get('vo') or {}
+    f = vo.get('file') or f'content/vo/{S.get("name")}.mp3'
+    f = Path(str(f)[5:] if str(f).startswith('repo:') else f)
+    f = f if f.is_absolute() else ROOT / f
+    try:
+        ph = json.loads(f.with_name(f.stem + '-words.json').read_text(encoding='utf-8')).get('phrases')
+    except (OSError, ValueError):
+        return []
+    return ph if isinstance(ph, list) and ph and all('start' in p and 'end' in p for p in ph) else []
+
+
+def law_reading(S, words=None, phrases=None, spoken=None):
+    """С25: скорость чтения каждой фразы ≤ 17 знаков/с, на экране 0,8–7 с (по разметке слов голоса).
+    Длина фразы — из "phrases" words.json, если их столько же, сколько фраз .txt (A13, 12.12): в голосе «1687-ին» — четыре слова
+    («հազար վեց հարյուր ութսունյոթին»), и нарезка слов голоса по письменному тексту съезжала к концу ролика на чужие слова.
+    Знаки — письменного текста (его показывает субтитр)."""
     ws = _words_json(S) if words is None else words
     ph = _phrases(S) if phrases is None else phrases
-    if not ws or not ph:
+    sp = (_spoken_phrases(S) if words is None else []) if spoken is None else spoken
+    if not ph or (not ws and not sp):
         return []
+    use_sp = len(sp) == len(ph)
     err, k = [], 0
     for i, p in enumerate(ph, 1):
-        n = len(_words(p['text']))
-        chunk = ws[k:k + n]
-        k += n
-        if len(chunk) < n or not n:
-            break
-        dur = _num(chunk[-1].get('end')) - _num(chunk[0].get('start'))
+        if use_sp:
+            dur = _num(sp[i - 1].get('end')) - _num(sp[i - 1].get('start'))
+        else:
+            n = len(_words(p['text']))
+            chunk = ws[k:k + n]
+            k += n
+            if len(chunk) < n or not n:
+                break
+            dur = _num(chunk[-1].get('end')) - _num(chunk[0].get('start'))
         chars = len(p['text'].strip())
         if dur <= 0:
             continue
@@ -519,7 +543,8 @@ if __name__ == '__main__':
     for f in sys.argv[1:]:
         S = json.loads(Path(f).read_text(encoding='utf-8'))
         S.setdefault('meta', {})['release'] = f'r{max(release_num(S), STUDIO_FROM)}'   # примерить закон к любой сцене
-        e = law_rhythm(S) + law_motion(S) + law_sound_studio(S) + law_voice_studio(S) + law_reading(S) + law_cuts(S) + law_axes(S, [])
+        e = (law_rhythm(S) + law_motion(S) + law_sound_studio(S) + law_voice_studio(S) + law_reading(S) + law_cuts(S)
+             + law_contrast(S) + law_axes(S, []))
         print(f'{Path(f).stem}: ' + ('ЗЕЛЁНЫЙ' if not e else f'КРАСНЫХ {len(e)}'))
         for x in e:
             print('  -', x)

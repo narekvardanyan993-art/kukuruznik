@@ -44,3 +44,5 @@
 - pen_dot-1, brush_swipe-1, paper_turn-1, ink_bleed-1, impact_soft-1, air_move-1, hammer_hit-1, crane_chain-1, bulldozer_rumble-1, key_turn-1, banknote-1, heart_thump-1, pin_drop-1, paper_slide-1 — события kit (иконки, выноски, переходы, плашка, камера)
 - cafe_steam-1, cafe_pour-1, cafe_cup-1, cafe_knife-1, cafe_sizzle-1 (шипит по природе: hiss 0,94 — в роликах только короткий кусок ≤ 1 с), cafe_room-1 — шаблоны кафе
 - брак (в _old/): pen_stroke-1_hiss, pen_circle-1_hiss, brush_swipe-1_hiss, paper_slide-1_hiss (11.12 — затёр одноимённый брак 18.11, см. lessons), hammer_hit-1_hiss (шипели > 0,5 энергии выше 4 кГц или нарастали > 0,15 с)
+# 12.12 A13 r28 v3 «Конд» — ElevenLabs Sound Effects (sfx_eleven.py, тот же тариф), звук места
+- amb_kond-1.mp3 — тихий двор старого квартала на холме: далёкий город, голуби, ветер в арке, без голосов и музыки (20 с, hiss 0,00)

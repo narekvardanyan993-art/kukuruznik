@@ -54,6 +54,10 @@ DUR_RANGE = {'C': (25.0, 40.0)}            # V2-C «живой архив»: 6�
 
 
 def dur_range(S):
+    # A13 (12.12): сцена закона студии (r29+ или "meta.studio") — длина по оси length закона (STUDIO.md §6: 10–90 с), а не по формату:
+    # предел V2-A 12–25 с взят у безголосых лидеров (VIDEO-V2 §2–3), а голос по фразам с паузами С21 его перерастает (Конд v3: голос 33,7 с)
+    if bv.sl.on(S):
+        return bv.sl.STUDIO_LEN
     return DUR_RANGE.get(S.get('v2'), (DUR_MIN, DUR_MAX))
 
 
@@ -1167,7 +1171,9 @@ def audio(S, total, events):
     if amb:   # M2 (11.12): слой атмосферы — тон зала по всему ролику, едва слышно (amb_db ≤ −24, law_sound), с мягким входом и выходом
         ins += ['-stream_loop', '-1', '-i', str(P(amb))]
         flt.append(f'[{idx}:a]aformat=channel_layouts=stereo,atrim=0:{total:.4f},volume={a.get("amb_db", -30)}dB,'
-                   f'afade=t=in:d=0.8,afade=t=out:st={max(0.0, total - 1.0):.2f}:d=1.0[amb]')
+                   f'afade=t=in:d=0.8,afade=t=out:st={max(0.0, total - 1.0):.2f}:d=1.3[amb]')
+        # A13 (12.12): выход 1,3 с при 1,0 с до конца — к последнему кадру тон зала ≈ −13 дБ от своего уровня (0,3/1,3 линейно), а не ноль:
+        # затухание ровно в конец давало последние кадры ниже −60 dBFS (С18 «никогда не цифровая тишина», g-kond v3: 0,04 с)
         lab.append('[amb]')
         idx += 1
     for j, (t, kind) in enumerate(events):
@@ -1239,7 +1245,33 @@ def kit_words(S):
     wj = Path(str(vf).replace('.mp3', '-words.json')) if vf else None
     if not wj or not wj.exists():
         return []
-    return [{'w': w['w'], 'start': float(w['start']), 'end': float(w['end'])} for w in json.loads(wj.read_text(encoding='utf-8')).get('words') or []]
+    J = json.loads(wj.read_text(encoding='utf-8'))
+    ws = [{'w': w['w'], 'start': float(w['start']), 'end': float(w['end'])} for w in J.get('words') or []]
+    return written_words(S, ws, J.get('phrases') or []) or ws
+
+
+def written_words(S, ws, sp):
+    """A13 (12.12): субтитры — ПИСЬМЕННЫЙ текст голоса (content/vo/<имя>.txt), а не текст для диктора: словарь произношения
+    меняет «Կոնդ» → «Քոնդ», числа идут словами («1687-ին» → 4 слова). Каждое письменное слово получает время своих произнесённых слов
+    (те же правила vo_eleven.pron_rules по одному слову). Не сошлось число слов фразы — [] (останутся слова голоса, как раньше)."""
+    wr = bv.sl._phrases(S)
+    if not wr or len(wr) != len(sp):
+        return []
+    import vo_eleven as V
+    out, k = [], 0
+    for p_w, p_s in zip(wr, sp):
+        n_sp = len(str(p_s.get('text') or '').split())
+        chunk = ws[k:k + n_sp]
+        k += n_sp
+        toks = V.strip_tags(p_w['text']).split()
+        sizes = [len(V.pron_rules(V.voice_rules([t])[0] or [t])[0][0].split()) for t in toks]
+        if len(chunk) != n_sp or sum(sizes) != n_sp:
+            return []
+        j = 0
+        for t, n in zip(toks, sizes):
+            out.append({'w': t, 'start': chunk[j]['start'], 'end': chunk[j + n - 1]['end']})
+            j += n
+    return out if k == len(ws) else []
 
 
 def kit_props(S):
