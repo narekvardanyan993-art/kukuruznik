@@ -1,221 +1,187 @@
-// Номера ролика r28 «Мечеть в Конде» (сцена content/scenes/g-kond.json, задача A9 → M3; форма рассказа «через один предмет» — окно в арке).
-// Только моушн-графика кодом (CLAUDE.md §4, исключение для роликов): свет окна, волосяная линия условной арки, огни, листы проекта, текст.
-// Мечеть, окно и Конд показывают настоящие фото между номерами; здесь ничего из них не дорисовано — арка и окно условные
-// («պայմանական պատկեր» в кадре). Вид — M2 (VIDEO-V2 §14): тёмный ровный градиент, один тёплый источник света, волосяные линии,
-// мягкие тени, без травы, пор и зерна; текст — FitBlock (замер шрифта, рамка data-plate), всё в зоне TikTok (x 110–970, y 270–1440).
-// Крючок «тишина и слово»: первые 0,8 с голоса нет, на экране загорается окно и проявляется «Մի պատուհան» (hook_words в реестре).
-// Реестр — content/remotion/setpieces.json.
+// Номера ролика r28 «Мечеть в Конде» (сцена content/scenes/g-kond.json; форма рассказа «через один предмет» — окно в арке).
+// v2 (12.12, отзыв Нарека «графика как в старом Paint»): ничего не нарисовано кодом. Всё видимое в отпечатке — рисунки Gemini
+// в стиле музея (карандаш + тушь + лёгкая акварель): work/kond-art/ → слои в public/kond/ (готовит work/kond-art/prep.py, карта — kond-layers.json).
+// Код только двигает и смешивает: наезд камеры, свет окна — тот же рисунок через маску (тёмный слой → светлый), огни — куски того же
+// ночного рисунка по одному, листы проекта (вырезаны из рисунка листов) ложатся на стол со старым фото.
+// Вид — C «Галерея» (kit/looks/look-C): светлая стена, свет сверху, отпечаток в паспарту с многослойной мягкой тенью — та же геометрия,
+// что у фото-планов build_v2 (GAL_CARD 110,170,860,960, паспарту 26), подпись — музейная этикетка под отпечатком (y 1160–1272), субтитры kit — ниже (y 1290).
+// Крючок «тишина и слово»: первые 0,8 с голоса нет, в окне рисунка загорается свет, на этикетке — «Մի պատուհան» (hook_words в реестре).
 import React from 'react';
-import { AbsoluteFill, useCurrentFrame } from 'remotion';
+import { AbsoluteFill, Img, staticFile, useCurrentFrame } from 'remotion';
 import { SPProps, useSPFonts, rnd, clamp01, ease, lerp } from './common';
 import { FitBlock } from '../kit/fit';
-import { SERIF, SANS, LOOK, ACCENT, la } from '../kit/core';
+import { SERIF, SANS, LOOK, ACCENT } from '../kit/core';
+import LAYERS from './kond-layers.json';
 
-// вид — только из kit LOOK (core.ts): фон, тёплый свет, листы; здесь цветов нет
-const WARM = LOOK.warm;
-const WARM_DEEP = LOOK.warmDeep;
-const NIGHT = LOOK.night;
+type Box = { src: string; x: number; y: number; w: number; h: number };
+type Art = { w: number; h: number; base: string; lit?: string; focus: [number, number]; lights?: Box[]; arch?: [number, number]; archLight?: number;
+  sheets?: (Box & { rot: number })[]; window?: { w: number; h: number; base: string; lit: string; focus: [number, number] } };
+const L = LAYERS as unknown as { a: Art; b: Art; c: Art };
 
-// ---------- общие части номеров Конда ----------
-// окно: прямоугольник света с тёплым краем; занавески — две мягкие вертикальные тени внутри (как на фото 13)
-const WIN = { x: 540, y: 1120, w: 210, h: 290 };
+// ---------- стена и отпечаток (как build_v2.gallery_wall) ----------
+const CARD = { x: 110, y: 170, w: 860, h: 960, mat: 26 };
+const IW = CARD.w - 2 * CARD.mat, IH = CARD.h - 2 * CARD.mat;
+const SHADOW = '0px 1px 2px rgba(40,30,20,0.28), 0px 12px 22px rgba(40,30,20,0.20), 0px 54px 90px rgba(40,30,20,0.26)';
 
-const WindowLight: React.FC<{ k: number; flicker?: number }> = ({ k, flicker = 0 }) => {
-  const a = clamp01(k) * (1 - flicker * 0.18);
-  const { x, y, w, h } = WIN;
+const Wall: React.FC = () => (
+  <AbsoluteFill style={{ background: 'rgb(239,236,230)' }}>
+    <AbsoluteFill style={{ background: 'radial-gradient(ellipse 80% 55% at 50% -5%, rgba(255,255,255,0.55), rgba(255,255,255,0) 70%)' }} />
+    <AbsoluteFill style={{ background: 'radial-gradient(ellipse 120% 90% at 50% 40%, rgba(0,0,0,0) 55%, rgba(40,30,20,0.22) 100%)' }} />
+  </AbsoluteFill>
+);
+
+// камера внутри паспарту: cover + зум z к точке (u, v) рисунка; дети — в пикселях рисунка
+const cam = (a: { w: number; h: number }, z: number, u: number, v: number) => {
+  const s = Math.max(IW / a.w, IH / a.h) * z;
+  const pw = a.w * s, ph = a.h * s;
+  let x = IW / 2 - u * pw, y = IH / 2 - v * ph;
+  x = Math.min(0, Math.max(IW - pw, x)); y = Math.min(0, Math.max(IH - ph, y));
+  return { s, x, y };
+};
+
+const Print: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+  <div style={{ position: 'absolute', left: CARD.x, top: CARD.y, width: CARD.w, height: CARD.h, background: '#FBFAF7', boxShadow: SHADOW }}>
+    <div style={{ position: 'absolute', left: CARD.mat, top: CARD.mat, width: IW, height: IH, overflow: 'hidden', background: '#e9e4da' }}>{children}</div>
+    <div style={{ position: 'absolute', left: CARD.mat - 1, top: CARD.mat - 1, width: IW + 2, height: IH + 2, boxShadow: 'inset 0 0 0 1px rgb(200,196,188)', pointerEvents: 'none' }} />
+    <div style={{ position: 'absolute', inset: 0, boxShadow: 'inset 0 0 0 1px rgba(0,0,0,0.10)', pointerEvents: 'none' }} />
+  </div>
+);
+
+// слой рисунка в координатах камеры
+const Layer: React.FC<{ a: { w: number; h: number }; g: { s: number; x: number; y: number }; children: React.ReactNode }> = ({ a, g, children }) => (
+  <div style={{ position: 'absolute', left: 0, top: 0, width: a.w, height: a.h, transformOrigin: '0 0', transform: `translate(${g.x}px, ${g.y}px) scale(${g.s})` }}>{children}</div>
+);
+const full: React.CSSProperties = { position: 'absolute', left: 0, top: 0, width: '100%', height: '100%', maxWidth: 'none' };
+
+// музейная этикетка под отпечатком: белая карточка, засечный заголовок тушью, волосяная линия с акцентной чертой; вторая строка — рубленым
+const Label: React.FC<{ title: string; sub?: string; a: number; subA?: number; w?: number; titleSize?: number }> = ({ title, sub, a, subA = 1, w = 560, titleSize = 54 }) => {
+  const x = CARD.x, y = CARD.y + CARD.h + 30, h = 112;
   return (
-    <>
-      {/* дальний свет в ночи: мягкое пятно вокруг окна и отблеск на земле */}
-      <div style={{ position: 'absolute', left: x - 520, top: y - 520, width: 1040, height: 1040, borderRadius: '50%',
-        background: `radial-gradient(circle, ${la(LOOK.glow, 0.22 * a)} 0%, ${la(LOOK.glowDeep, 0.08 * a)} 38%, rgba(0,0,0,0) 70%)` }} />
-      <div style={{ position: 'absolute', left: x - 300, top: y + h / 2 + 40, width: 600, height: 120, borderRadius: '50%',
-        background: `radial-gradient(ellipse, ${la(LOOK.glow, 0.16 * a)} 0%, rgba(0,0,0,0) 70%)` }} />
-      {/* само окно */}
-      <div style={{ position: 'absolute', left: x - w / 2, top: y - h / 2, width: w, height: h, borderRadius: 6, overflow: 'hidden',
-        background: `linear-gradient(180deg, ${WARM} 0%, ${WARM_DEEP} 100%)`, opacity: a,
-        boxShadow: `0 0 ${60 * a}px ${la(LOOK.glow, 0.55 * a)}, 0 0 ${160 * a}px ${la(LOOK.glowDeep, 0.25 * a)}` }}>
-        <div style={{ position: 'absolute', left: 0, top: 0, width: '34%', height: '100%', background: `linear-gradient(90deg, ${la(LOOK.shade, 0.35)}, ${la(LOOK.shade, 0)})` }} />
-        <div style={{ position: 'absolute', right: 0, top: 0, width: '34%', height: '100%', background: `linear-gradient(270deg, ${la(LOOK.shade, 0.35)}, ${la(LOOK.shade, 0)})` }} />
-        {/* переплёт рамы — тонкая тёмная линия */}
-        <div style={{ position: 'absolute', left: w / 2 - 2, top: 0, width: 4, height: h, background: LOOK.frame }} />
-        <div style={{ position: 'absolute', left: 0, top: h * 0.42 - 2, width: w, height: 4, background: LOOK.frame }} />
+    <div style={{ opacity: a, transform: `translateY(${(1 - a) * 8}px)` }}>
+      <div style={{ position: 'absolute', left: x, top: y, width: w, height: h, background: '#fff', boxShadow: '0 4px 16px rgba(40,30,20,0.18), 0 1px 2px rgba(40,30,20,0.2)' }}>
+        <div style={{ position: 'absolute', left: 28, right: 28, top: 94, height: 1, background: 'rgb(222,219,213)' }} />
+        <div style={{ position: 'absolute', left: 28, top: 93, width: 60, height: 3, background: LOOK.accent }} />
       </div>
-    </>
+      <FitBlock text={title} x={x + 28} y={y + 12} w={sub ? w * 0.52 - 28 : w - 56} family={SERIF} size={titleSize} weight={600} color={LOOK.white} maxLines={1} align="left" lineHeight={1.1} />
+      {sub ? <FitBlock text={sub} x={x + w * 0.52} y={y + 26} w={w * 0.48 - 28} family={SANS} size={34} weight={500} color={ACCENT} maxLines={1} align="right" style={{ opacity: subA }} /> : null}
+    </div>
   );
 };
 
-// условная стрельчатая арка вокруг окна — одна волосяная линия, рисуется по длине (draw 0…1)
-const ARCH_D = (() => {
-  const { x, y, w, h } = WIN;
-  const l = x - w / 2 - 70, r = x + w / 2 + 70, b = y + h / 2 + 60, s = y - h / 2 - 30, top = s - 210;
-  return `M ${l} ${b} L ${l} ${s} Q ${l} ${top + 60} ${x} ${top} Q ${r} ${top + 60} ${r} ${s} L ${r} ${b}`;
-})();
-
-const ArchLine: React.FC<{ draw: number; alpha?: number; fill?: number }> = ({ draw, alpha = 1, fill = 0 }) => (
-  <svg width={1080} height={1920} style={{ position: 'absolute', inset: 0 }}>
-    <defs>
-      <radialGradient id="kondHome" cx="50%" cy="60%" r="60%">
-        <stop offset="0%" stopColor={`${la(LOOK.glow, 0.55)}`} />
-        <stop offset="100%" stopColor={`${la(LOOK.glowDeep, 0)}`} />
-      </radialGradient>
-    </defs>
-    {fill > 0 && <path d={ARCH_D + ' Z'} fill="url(#kondHome)" opacity={fill} />}
-    <path d={ARCH_D} fill="none" stroke={LOOK.hairline} strokeWidth={2} pathLength={1} strokeDasharray={`${clamp01(draw)} 1`} opacity={alpha} />
-  </svg>
-);
-
-const Conditional: React.FC<{ a: number }> = ({ a }) => (
-  <FitBlock text="պայմանական պատկեր" x={110} y={1372} w={420} family={SANS} size={26} weight={500} align="left" color={LOOK.muted} maxLines={1}
-    style={{ opacity: a }} />
-);
-
-// ---------- 1. «Մի պատուհան»: тьма, тишина, загорается одно тёплое окно; вокруг проступает волосяная линия арки ----------
+// ---------- 1. «Մի պատուհան»: отпечаток рисунка — окно в арке; в окне загорается тёплый свет (маска того же рисунка), камера медленно подходит ----------
 export const KondLight: React.FC<SPProps> = (P) => {
   const ok = useSPFonts();
   const f = useCurrentFrame();
   const fps = P.fps || 60;
   const t = f / fps;
   const T = P.durationInFrames / fps;
-  const lightAt = Number(P.lightAt ?? 0.3), titleAt = Number(P.titleAt ?? 0.5), archAt = Number(P.archAt ?? 1.6);
-  // окно загорается не сразу: короткое неровное «включение», потом ровный свет
-  const on = ease((t - lightAt) / 0.7);
-  const flick = t > lightAt && t < lightAt + 0.45 ? (rnd(Math.floor(t * 24)) > 0.55 ? 1 : 0) : 0;
-  const zoom = lerp(t, 0, T, 1.0, 1.045);
+  const lightAt = Number(P.lightAt ?? 0.3), titleAt = Number(P.titleAt ?? 0.5);
+  const A = L.a;
+  // свет включается не сразу: короткое неровное «включение», потом ровный
+  const flick = t > lightAt && t < lightAt + 0.4 ? (rnd(Math.floor(t * 20)) > 0.5 ? 0.55 : 1) : 1;
+  const on = ease((t - lightAt) / 0.8) * flick;
+  const z = 1.0 + 0.07 * ease(t / T * 0.9 + 0.05);
+  const g = cam(A, z, A.focus[0], A.focus[1]);
   if (!ok) return <AbsoluteFill style={{ background: LOOK.nightBase }} />;
   return (
-    <AbsoluteFill style={{ overflow: 'hidden', background: NIGHT }}>
-      <div style={{ position: 'absolute', inset: 0, transform: `scale(${zoom})`, transformOrigin: `${WIN.x}px ${WIN.y}px` }}>
-        <WindowLight k={on} flicker={flick} />
-        <ArchLine draw={ease((t - archAt) / 1.1)} alpha={0.9} />
-      </div>
-      <FitBlock text="Մի պատուհան" x={110} y={300} w={860} family={SERIF} size={104} weight={300} color={LOOK.white} maxLines={1} letterSpacing={1}
-        style={{ opacity: lerp(t, titleAt, titleAt + 0.5, 0, 1), transform: `translateY(${(1 - lerp(t, titleAt, titleAt + 0.5, 0, 1)) * 10}px)`,
-          textShadow: LOOK.textShadow }} />
-      <Conditional a={lerp(t, archAt, archAt + 0.5, 0, 0.8)} />
+    <AbsoluteFill style={{ overflow: 'hidden' }}>
+      <Wall />
+      <Print>
+        <Layer a={A} g={g}>
+          <Img src={staticFile(A.base)} style={full} />
+          <Img src={staticFile(A.lit!)} style={{ ...full, opacity: on }} />
+        </Layer>
+      </Print>
+      <Label title="Մի պատուհան" a={lerp(t, titleAt, titleAt + 0.5, 0, 1)} w={560} titleSize={56} />
     </AbsoluteFill>
   );
 };
 
-// ---------- 2. «1915 · 17 ընտանիք»: в темноте один за другим загораются 17 огней; на «тուն» они собираются под одну арку, она теплеет ----------
-const LIGHTS = Array.from({ length: 17 }, (_, i) => {
-  // разбросаны по ночи (ниже текста, выше подписи аккаунта); у каждого — своё место «в доме» под аркой
-  const x = 190 + rnd(i * 3.7 + 1) * 700, y = 700 + rnd(i * 5.3 + 2) * 620;
-  const col = i % 4, row = Math.floor(i / 4);
-  const hx = WIN.x - 135 + col * 90 + (row === 4 ? 135 : 0), hy = WIN.y - 150 + row * 78;
-  return { x, y, hx, hy, r: 9 + rnd(i * 2.1) * 6 };
-});
-
+// ---------- 2. «1915 · 17 ընտանիք»: ночной Конд сверху; в окнах по одному загораются огни (куски того же рисунка); на «տուն» камера идёт к арке мечети ----------
 export const Kond17: React.FC<SPProps> = (P) => {
   const ok = useSPFonts();
   const f = useCurrentFrame();
   const fps = P.fps || 60;
   const t = f / fps;
-  const lightsFrom = Number(P.lightsFrom ?? 0.5), lightsStep = Number(P.lightsStep ?? 0.13), homeAt = Number(P.homeAt ?? 3.8);
-  const lit = LIGHTS.filter((_, i) => t >= lightsFrom + i * lightsStep).length;
-  const go = ease((t - homeAt) / 0.9);                 // огни сходятся под арку
-  const home = ease((t - homeAt - 0.4) / 1.0);         // арка наполняется светом
+  const T = P.durationInFrames / fps;
+  const lightsFrom = Number(P.lightsFrom ?? 0.3), lightsStep = Number(P.lightsStep ?? 0.11), homeAt = Number(P.homeAt ?? 2.6);
+  const B = L.b;
+  const lights = B.lights || [];
+  const lit = lights.filter((_, i) => t >= lightsFrom + i * lightsStep).length;
+  const count = Math.min(17, Math.max(1, Math.round(17 * lit / Math.max(1, lights.length))));
+  const go = ease((t - homeAt) / Math.max(0.5, T - homeAt));       // к арке — до конца плана
+  const z = 1.0 + 0.04 * ease(t / homeAt) + 0.32 * go;
+  const [ua, va] = B.arch || [0.5, 0.5];
+  const u = B.focus[0] + (ua - B.focus[0]) * go, v = B.focus[1] + (va - B.focus[1]) * go;
+  const g = cam(B, z, u, v);
   if (!ok) return <AbsoluteFill style={{ background: LOOK.nightBase }} />;
   return (
-    <AbsoluteFill style={{ overflow: 'hidden', background: NIGHT }}>
-      <ArchLine draw={ease((t - 0.1) / 1.2)} alpha={0.35 + 0.55 * home} fill={home} />
-      <svg width={1080} height={1920} style={{ position: 'absolute', inset: 0 }}>
-        <defs>
-          <radialGradient id="kondLamp">
-            <stop offset="0%" stopColor={LOOK.warmCore} />
-            <stop offset="35%" stopColor={WARM} />
-            <stop offset="100%" stopColor={`${la(LOOK.glowDeep, 0)}`} />
-          </radialGradient>
-        </defs>
-        {LIGHTS.map((L, i) => {
-          const t0 = lightsFrom + i * lightsStep;
-          const a = ease((t - t0) / 0.35);
-          if (a <= 0) return null;
-          const x = L.x + (L.hx - L.x) * go, y = L.y + (L.hy - L.y) * go;
-          const breathe = 1 + Math.sin(t * 2.2 + i) * 0.06;
-          return (
-            <g key={i} opacity={a}>
-              <circle cx={x} cy={y} r={L.r * 5 * breathe} fill="url(#kondLamp)" opacity={0.35} />
-              <circle cx={x} cy={y} r={L.r * (0.6 + 0.4 * a)} fill={LOOK.warmDot} />
-            </g>
-          );
-        })}
-      </svg>
-      {/* «1915 · 17 ընտանիք»: год тонким засечным, число огней считается вместе с огнями */}
-      <FitBlock text="1915" x={110} y={292} w={860} family={SERIF} size={92} weight={300} color={LOOK.white} maxLines={1} letterSpacing={2}
-        style={{ opacity: lerp(t, 0.25, 0.6, 0, 1), textShadow: LOOK.textShadow }} />
-      <FitBlock text={`${Math.max(1, lit)} ընտանիք`} x={110} y={416} w={860} family={SANS} size={58} weight={500} color={ACCENT} maxLines={1}
-        style={{ opacity: lerp(t, lightsFrom, lightsFrom + 0.3, 0, 1), textShadow: LOOK.textShadow }} />
-      <Conditional a={lerp(t, 0.6, 1.0, 0, 0.8)} />
+    <AbsoluteFill style={{ overflow: 'hidden' }}>
+      <Wall />
+      <Print>
+        <Layer a={B} g={g}>
+          <Img src={staticFile(B.base)} style={full} />
+          {lights.map((b, i) => {
+            const t0 = lightsFrom + i * lightsStep;
+            let a = ease((t - t0) / 0.3);
+            if (i === B.archLight) a = Math.max(a, 0) * (1 + 0.25 * ease((t - homeAt) / 0.8));   // окно в арке теплеет на «տուն»
+            if (a <= 0) return null;
+            return <Img key={i} src={staticFile(b.src)} style={{ position: 'absolute', left: b.x, top: b.y, width: b.w, height: b.h, maxWidth: 'none', opacity: Math.min(1, a) }} />;
+          })}
+        </Layer>
+      </Print>
+      <Label title="1915" sub={`${count} ընտանիք`} a={lerp(t, 0.15, 0.55, 0, 1)} subA={lerp(t, lightsFrom, lightsFrom + 0.3, 0, 1)} w={600} />
     </AbsoluteFill>
   );
 };
 
-// ---------- 3. «Վերակառուցում»: на окно один за другим ложатся листы проекта; свет окна виден сквозь них; финал тихий — «Դեռ կա» ----------
-const SHEETS = [
-  { x: 500, y: 1090, r: -5, dx: -60 },
-  { x: 585, y: 1150, r: 4, dx: 50 },
-  { x: 530, y: 1060, r: -2, dx: -30 },
-  { x: 560, y: 1120, r: 6, dx: 40 },
-];
-const SW = 520, SH = 660;
-
-const Sheet: React.FC<{ k: number; i: number }> = ({ k, i }) => {
-  const s = SHEETS[i];
-  const y = s.y - (1 - k) * 900, x = s.x + (1 - k) * s.dx;
-  const settle = clamp01((k - 0.85) / 0.15);
-  return (
-    <div style={{ position: 'absolute', left: x - SW / 2, top: y - SH / 2, width: SW, height: SH, transform: `rotate(${s.r * (0.6 + 0.4 * k)}deg)`,
-      opacity: clamp01(k * 1.4), borderRadius: 4, background: LOOK.sheet, backdropFilter: 'blur(2px)',
-      border: `1px solid ${la(LOOK.sheetEdge, 0.35 + 0.1 * settle)}`, boxShadow: `0 ${14 + 30 * (1 - k)}px ${40 + 40 * (1 - k)}px rgba(0,0,0,${0.35 - 0.1 * settle})` }}>
-      <svg width={SW} height={SH} style={{ position: 'absolute', inset: 0 }}>
-        {/* сетка и условные линии плана — без надписей и без настоящих контуров (проект не показан, он условный) */}
-        {Array.from({ length: 12 }, (_, g) => (
-          <line key={'v' + g} x1={(g + 1) * (SW / 13)} y1={0} x2={(g + 1) * (SW / 13)} y2={SH} stroke={`${la(LOOK.sheetLine, 0.10)}`} strokeWidth={1} />
-        ))}
-        {Array.from({ length: 15 }, (_, g) => (
-          <line key={'h' + g} x1={0} y1={(g + 1) * (SH / 16)} x2={SW} y2={(g + 1) * (SH / 16)} stroke={`${la(LOOK.sheetLine, 0.10)}`} strokeWidth={1} />
-        ))}
-        {Array.from({ length: 4 }, (_, q) => {
-          const bx = 40 + rnd(i * 7 + q) * (SW - 220), by = 60 + rnd(i * 11 + q * 3) * (SH - 260);
-          return <rect key={'b' + q} x={bx} y={by} width={120 + rnd(q + i) * 60} height={140 + rnd(q * 2 + i) * 80} fill="none" stroke={`${la(LOOK.sheetLine, 0.32)}`} strokeWidth={1.5} />;
-        })}
-      </svg>
-    </div>
-  );
-};
-
+// ---------- 3. «Վերակառուցում»: на стол со старым фото Конда по одному ложатся листы проекта (вырезаны из рисунка); на «Իսկ պատուհանը դեռ կա» — снова окно со светом ----------
 export const KondSheets: React.FC<SPProps> = (P) => {
   const ok = useSPFonts();
   const f = useCurrentFrame();
   const fps = P.fps || 60;
   const t = f / fps;
   const T = P.durationInFrames / fps;
-  const sheetsAt = Number(P.sheetsAt ?? 1.2), sheetStep = Number(P.sheetStep ?? 0.32), finalAt = Number(P.finalAt ?? 3.3);
-  const glow = 0.85 + 0.15 * ease((t - finalAt) / 1.2);       // в финале свет окна чуть теплеет — сквозь листы
-  const zoom = lerp(t, 0, T, 1.03, 1.0);
-  const fin = lerp(t, finalAt + 0.6, finalAt + 1.1, 0, 1);
+  const sheetsAt = Number(P.sheetsAt ?? 0.5), sheetStep = Number(P.sheetStep ?? 0.4), windowAt = Number(P.windowAt ?? 3.0), finalAt = Number(P.finalAt ?? 3.6);
+  const C = L.c;
+  const W2 = C.window!;
+  const z = 1.06 - 0.06 * ease(t / Math.max(0.5, windowAt));
+  const g = cam(C, z, C.focus[0], C.focus[1]);
+  const win = ease((t - windowAt) / 0.9);                         // смена отпечатка: стол с листами → окно (растворение)
+  const zw = 1.0 + 0.06 * ease((t - windowAt) / Math.max(0.5, T - windowAt));
+  const gw = cam(W2, zw, W2.focus[0], W2.focus[1]);
+  const lab1 = lerp(t, sheetsAt + 0.1, sheetsAt + 0.5, 0, 1) * lerp(t, windowAt - 0.1, windowAt + 0.2, 1, 0);
+  const lab2 = lerp(t, finalAt, finalAt + 0.5, 0, 1);
   if (!ok) return <AbsoluteFill style={{ background: LOOK.nightBase }} />;
   return (
-    <AbsoluteFill style={{ overflow: 'hidden', background: NIGHT }}>
-      <div style={{ position: 'absolute', inset: 0, transform: `scale(${zoom})`, transformOrigin: `${WIN.x}px ${WIN.y}px` }}>
-        <WindowLight k={glow} />
-        <ArchLine draw={1} alpha={0.6} />
-        {SHEETS.map((_, i) => {
-          const k = ease((t - sheetsAt - i * sheetStep) / 0.7);
-          return k > 0 ? <Sheet key={i} k={k} i={i} /> : null;
-        })}
-        {/* свет окна поверх листов — «виден сквозь них» (экран, не ярче самого окна) */}
-        <div style={{ position: 'absolute', left: WIN.x - WIN.w / 2 - 10, top: WIN.y - WIN.h / 2 - 10, width: WIN.w + 20, height: WIN.h + 20, borderRadius: 10,
-          background: `radial-gradient(ellipse, ${la(LOOK.glow, 0.42 * glow)} 0%, ${la(LOOK.glowDeep, 0.18 * glow)} 55%, rgba(0,0,0,0) 100%)`,
-          mixBlendMode: (LOOK.glowBlend || 'screen') as any, opacity: ease((t - sheetsAt) / 0.8) }} />
-      </div>
-      <FitBlock text="Վերակառուցում" x={110} y={300} w={860} family={SANS} size={50} weight={500} color={LOOK.muted} maxLines={1} letterSpacing={3}
-        style={{ opacity: lerp(t, sheetsAt + 0.2, sheetsAt + 0.6, 0, 1) * lerp(t, finalAt + 0.15, finalAt + 0.5, 1, 0), textShadow: LOOK.textShadow }} />  {/* уходит до «Դեռ կա» — не налезают (гейт текста M2) */}
-      <FitBlock text="Դեռ կա" x={110} y={300} w={860} family={SERIF} size={110} weight={300} color={LOOK.white} maxLines={1} letterSpacing={1}
-        style={{ opacity: fin, transform: `translateY(${(1 - fin) * 10}px)`, textShadow: LOOK.textShadow }} />
-      <FitBlock text="chka.am" x={110} y={446} w={860} family={SERIF} size={44} weight={400} color={ACCENT} maxLines={1} letterSpacing={2}
-        style={{ opacity: lerp(t, finalAt + 1.0, finalAt + 1.4, 0, 1), textShadow: LOOK.textShadow }} />
-      <Conditional a={lerp(t, sheetsAt, sheetsAt + 0.5, 0, 0.8)} />
+    <AbsoluteFill style={{ overflow: 'hidden' }}>
+      <Wall />
+      <Print>
+        <Layer a={C} g={g}>
+          <Img src={staticFile(C.base)} style={full} />
+          {(C.sheets || []).map((s, i) => {
+            const k = ease((t - sheetsAt - i * sheetStep) / 0.75);
+            if (k <= 0) return null;
+            const lift = 1 - k;                                     // лист опускается сверху-сбоку и ложится; тень сжимается
+            const dx = (i % 2 ? 1 : -1) * 60 * lift, dy = -140 * lift;
+            const sc = 1 + 0.08 * lift;
+            return (
+              <Img key={i} src={staticFile(s.src)} style={{ position: 'absolute', left: s.x, top: s.y, width: s.w, height: s.h, maxWidth: 'none',
+                opacity: clamp01(k * 2.5), transformOrigin: '50% 50%', transform: `translate(${dx}px, ${dy}px) rotate(${s.rot * (0.5 + 0.5 * k) + 3 * lift}deg) scale(${sc})`,
+                filter: `drop-shadow(0px ${3 + 22 * lift}px ${4 + 26 * lift}px rgba(40,30,20,${0.38 - 0.12 * lift}))` }} />
+            );
+          })}
+        </Layer>
+        {win > 0 && (
+          <div style={{ position: 'absolute', inset: 0, opacity: win }}>
+            <Layer a={W2} g={gw}>
+              <Img src={staticFile(W2.lit)} style={full} />
+            </Layer>
+          </div>
+        )}
+      </Print>
+      {lab1 > 0 && <Label title="Վերակառուցում" a={lab1} w={560} titleSize={50} />}
+      {lab2 > 0 && <Label title="Դեռ կա" sub="chka.am" a={lab2} subA={lerp(t, finalAt + 0.4, finalAt + 0.8, 0, 1)} w={560} titleSize={60} />}
     </AbsoluteFill>
   );
 };
