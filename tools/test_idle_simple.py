@@ -31,16 +31,24 @@ BACKLOG = '''# Дела
 ## СЕЙЧАС
 - [ ] 15.12 | C | День публикации (104): бета → live | Нарек «выкладываем»
 - [ ] 10.12 | C/советник | Microsoft Clarity (тепловые карты сайта) — код готов 10.12, не выложен | забыто
-- [ ] 15.12 | C | Конд v5 (105) | Нарек
-- [ ] 16.12 | C | Библиотека приёмов + гейт новизны (106) | Нарек
-- [ ] 16.12 | C | Разбор эталонов TikTok t1–t3, мягкие SFX (s25) | Нарек
-- [ ] 16.12 | C | шестая строка не показывается | Нарек
+- [~] 15.12 | Агент1 | A20: крючки, 5×3 сценария | советник
+- [ ] 16.12 | G | Вычитка армянского | Нарек
+- [ ] 16.12 | Нарек+советник | Polar: поля обоев | Нарек
+- [ ] 16.12 | советник | Patreon: разобрать отчёт | Нарек
+- [ ] 16.12 | C | Библиотека приёмов (106) | Нарек
+- [ ] 16.12 | C | восьмая строка не показывается | Нарек
 ## ПОТОМ
 - [ ] 01.01 | C | чужое | x
 '''
+DONE = '''# Сделано
+- 16.12 отказались: Codex — мало лимита
+- 15.12 сделано: ролик дня
+- 11.12 сделано: Clarity
+- 09.12 сделано: давно
+'''
 
 
-def make(tmp, runner='', helper='', agents=None, todo=None, backlog=None, digest=DIGEST, day='2026-12-12'):
+def make(tmp, runner='', helper='', agents=None, todo=None, backlog=None, digest=DIGEST, day='2026-12-12', done=None):
     r = Path(tmp)
     (r / 'report' / 'digest').mkdir(parents=True); (r / '_private' / 'runs').mkdir(parents=True)
     if digest is not None: (r / 'report' / 'digest' / (day + '.md')).write_text(digest, encoding='utf-8')
@@ -48,6 +56,7 @@ def make(tmp, runner='', helper='', agents=None, todo=None, backlog=None, digest
     if agents is not None: (r / '_private' / 'agents.json').write_text(json.dumps(agents, ensure_ascii=False), encoding='utf-8')
     if todo is not None: (r / '_private' / 'todo.json').write_text(json.dumps(todo, ensure_ascii=False), encoding='utf-8')
     if backlog is not None: (r / '_private' / 'backlog.md').write_text(backlog, encoding='utf-8')
+    if done is not None: (r / '_private' / 'backlog-done.md').write_text(done, encoding='utf-8')
     h = r / 'helper.log'; h.write_text(helper, encoding='utf-8')
     return r, h
 
@@ -104,12 +113,12 @@ def t_collect_and_render():
         assert [c['id'] for c in cards] == ['c', 'g', 'duet1', 'duet2'], cards
         assert [c['name'] for c in cards] == ['C', 'G', 'Агент 1', 'Агент 2'], cards
         assert [c['working'] for c in cards] == [False, True, False, False], cards   # C: старт 28 мин назад и свежего лога нет → стоит; G: старт 40 мин назад; Duet без файлов — нет данных = красный
-        assert len(d['goals']) == 5, d['goals']
-        assert [g['t'] for g in d['goals']][:2] == ['День публикации: бета → live', 'Microsoft Clarity (тепловые карты сайта)'], d['goals']
+        assert len(d['goals']) == 7, d['goals']   # до 7 строк; «в процессе» — первыми
+        assert [g['t'] for g in d['goals']][:2] == ['A20: крючки, 5×3 сценария', 'День публикации: бета → live'], d['goals']
         page = S.render(d)
         for want in ('+1\u202f524', 'всего 61\u202f261', '214', 'гостей вчера', 'заказов 2 · $18', 'Агент 2', 'Главные цели', 'обновлено'):
             assert want in page, want
-        assert page.count('<svg') == 4 and page.count('class="ic"') == 4   # SVG только в значках агентов
+        assert page.count('class="ic"') == 4 and page.count('class="wi"') == 7 and page.count('<svg') == 4 + 7   # SVG только в значках агентов и исполнителей дел
         for bad in ('<polyline', '<canvas', 'class="tab', 'overflow:auto', 'overflow-y', 'работает над', 'сейчас</span>', 'дальше</span>'):
             assert bad not in page, bad
 
@@ -178,27 +187,27 @@ def t_tiles_one_grid_b16():
     for t in tiles:
         assert re.findall(r'<p class="(\w+)">', t) == ['lab', 'big', 'per', 'sub'], t
     _, r = _css_rules()
-    assert 'grid-template-rows:40px 118px 38px 36px' in r['.tile'] and 'grid-template-columns:1fr 1fr 1.3fr 1fr' in r['.tiles']
+    assert 'grid-template-rows:36px 104px 34px 32px' in r['.tile'] and 'grid-template-columns:1fr 1fr 1.3fr 1fr' in r['.tiles']
     assert 'white-space:nowrap' in r['.tile p']
     empty = S.render({**S.sample(), 'views': [], 'site': {}})
     for t in re.findall(r'<div class="tile[^"]*">(.*?)</div>', empty):
         assert re.findall(r'<p class="(\w+)">', t) == ['lab', 'big', 'per', 'sub'], t
 
 
-def t_done_goals_hidden_b16():
+def t_goals_limit_and_empty():
     d = S.sample()
     page = S.render(d)
-    assert '<li class="g-done"' not in page and page.count('<li class="g-') == S.GOALS_SHOWN
-    d['goals'] = [{'t': 'всё сделано', 's': 'done'}]
+    assert page.count('<li class="g-') == S.GOALS_SHOWN == 7
+    d['goals'] = []
     assert 'class="panel goals"' not in S.render(d)   # нечего показывать — блока нет
 
 
 def t_backlog_parse():
     g = S.parse_backlog(BACKLOG)
-    assert len(g) == 5 and g[0]['s'] == 'now' and all(x['s'] == 'next' for x in g[1:]), g
-    t = [x['t'] for x in g]
-    assert t[2] == 'Конд v5' or t[2].startswith('Конд v5'), t
-    for x in t: assert '|' not in x and '(1' not in x and ' — ' not in x and not x[:2].isdigit() and len(x) <= 70, x
+    assert len(g) == 7 and [x['st'] for x in g] == ['wip'] + ['q'] * 6, g          # в процессе — первым, показываем 7
+    assert [x['who'] for x in g] == ['агент1', 'c', 'c', 'g', 'нарек', 'советник', 'c'], g   # «C/советник» → C, «Нарек+советник» → Нарек
+    for x in g: assert '|' not in x['t'] and '(1' not in x['t'] and ' — ' not in x['t'] and not x['t'][:2].isdigit() and len(x['t']) <= 70, x
+    assert len(S.backlog_all(BACKLOG)) == 8                                         # «всего» считает и непоказанные, ПОТОМ не входит
     assert S.parse_backlog('') == [] and S.parse_backlog('# x\n## ПОТОМ\n- [ ] 1.1 | C | чужое | x\n') == []   # нет раздела — пусто
     assert S.parse_backlog('## СЕЙЧАС\n- [x] 1.1 | C | сделано | x\n- [ ] 1.1 | C | ' + 'слово ' * 30 + '| x\n')[0]['t'].endswith('…')
     with tempfile.TemporaryDirectory() as tmp:       # нет файла — блока нет
@@ -206,8 +215,26 @@ def t_backlog_parse():
         d = S.collect(NOW, r, h)
         assert d['goals'] == [] and 'class="panel goals"' not in S.render(d)
     with tempfile.TemporaryDirectory() as tmp:
-        r, h = make(tmp, backlog=BACKLOG)
-        assert len(S.collect(NOW, r, h)['goals']) == 5 and 'class="panel goals"' in S.render(S.collect(NOW, r, h))
+        r, h = make(tmp, backlog=BACKLOG, done=DONE)
+        d = S.collect(NOW, r, h)
+        assert len(d['goals']) == 7
+        assert d['stats'] == {'total': 8, 'wip': 1, 'week': 2}, d['stats']          # за 7 дней: 15.12 и 11.12; «отказались» и 09.12 не считаются
+        page = S.render(d)
+        assert 'class="panel goals"' in page and 'всего 8 · в работе 1 · сделано за неделю 2' in page
+        assert page.count('в процессе</em>') == 1 and page.count('в очереди</em>') == 6
+
+
+def t_goal_badges():
+    """У каждого дела справа значок исполнителя (Claude / Google / человек) с именем и статус; значок — SVG, не буква."""
+    import re
+    page = S.render(S.sample())
+    rows = re.findall(r'<li class="g-(wip|q)"><span class="gt">([^<]*)</span><span class="who"><span class="wi">(<svg.*?</svg>)</span>([^<]*)</span><em class="stt"><i class="sd"></i>([^<]*)</em></li>', page)
+    assert len(rows) == 7, rows
+    assert [(x[0], x[3], x[4]) for x in rows][:4] == [('wip', 'C', 'в процессе'), ('wip', 'Агент 1', 'в процессе'), ('wip', 'Агент 2', 'в процессе'), ('q', 'G', 'в очереди')], rows
+    assert '#4285F4' in rows[3][2] and '#D97757' in rows[0][2] and '#D97757' not in rows[4][2]   # G — Google, C — Claude, Нарек — свой значок
+    _, r = _css_rules()
+    assert 'row-gap:12px' in r['.goals ul'] and 'padding:14px' in r['.goals li']            # строки не слипаются
+    assert 'animation:soft' in r['.g-wip .sd']
 
 
 def t_three_platform_tiles_meta_together():
@@ -228,17 +255,65 @@ def t_negative_gain_not_shown():
 
 
 def t_agents_state_button():
-    """Агент — имя и кнопка-индикатор с текстом: «Работает» зелёная и пульсирует, «Ждёт» красная без пульса; про дела ничего."""
+    """Агент — значок, имя, кнопка «Работает»/«Ждёт» и строка «чем занят». «Работает»: зелёная кромка + свечение, точка scale 1→1.6 за 1,6 с; «Ждёт»: бледнее (.6), без пульса."""
     import re
     page = S.render(S.sample())
-    ag = re.findall(r'<div class="agent (on|off)"><span class="ic">(<svg.*?</svg>)</span><span class="nm">([^<]*)</span><b class="state"><i class="dot"></i>([^<]*)</b></div>', page)
-    assert [(a, n, w) for a, _, n, w in ag] == [('on', 'C', 'Работает'), ('off', 'G', 'Ждёт'), ('on', 'Агент 1', 'Работает'), ('off', 'Агент 2', 'Ждёт')], ag
-    assert [('#d97757' in svg, '#4285F4' in svg) for _, svg, _, _ in ag] == [(True, False), (False, True), (True, False), (True, False)]   # C и агенты — Claude, G — Google
-    assert 'http' not in ''.join(svg for _, svg, _, _ in ag).replace('http://www.w3.org', '')                                              # значки прямо в странице
+    ag = re.findall(r'<div class="agent (on|off)"><span class="ic">(<svg.*?</svg>)</span><span class="nm">([^<]*)</span><b class="state"><i class="dot"></i>([^<]*)</b><p class="doing">([^<]*)</p></div>', page)
+    assert [(a, n, w) for a, _, n, w, _ in ag] == [('on', 'C', 'Работает'), ('off', 'G', 'Ждёт'), ('on', 'Агент 1', 'Работает'), ('off', 'Агент 2', 'Ждёт')], ag
+    assert all(x[4] for x in ag) and ag[0][4] == 'Заставка «Музей сегодня»', ag
+    google = lambda svg: all(c in svg for c in ('#4285F4', '#EA4335', '#FBBC05', '#34A853'))
+    assert [('#D97757' in svg, google(svg)) for _, svg, _, _, _ in ag] == [(True, False), (False, True), (True, False), (True, False)]   # C и агенты — Claude, G — цветной Google
+    assert 'http' not in ''.join(x[1] for x in ag).replace('http://www.w3.org', '')                                                    # значки прямо в странице
     _, r = _css_rules()
-    _, r2 = _css_rules(); assert 'backdrop-filter:blur(' in r2['.tile,.agent,.goals li'] and 'box-shadow' in r2['.tile,.agent,.goals li']   # стекло как в меню e2
-    assert 'animation:pulse' in r['.agent.on .state'] and 'animation' not in r['.agent.off .state']
-    assert 'ролик' not in page.split('<section class="panel agents">')[1].split('</section>')[0]
+    assert 'backdrop-filter:blur(28px) saturate(140%)' in r['.tile,.agent,.goals li'] and 'box-shadow' in r['.tile,.agent,.goals li']
+    assert 'animation:beat 1.6s' in r['.agent.on .dot'] and 'animation' not in r['.agent.off .dot'] and 'animation' not in r['.agent.off .state']
+    assert 'scale(1.6)' in S.CSS and '--o:.6' in r['.agent.off'] and 'rgba(46,160,90' in r['.agent.on']
+
+
+def t_light_glass_look():
+    """Светлый фон #F1ECE3→#E7DFD3, текст #2A2420, за стеклом размытые пятна; стекло .45 белого, кромка, тень; без тёмных плашек."""
+    css = S.CSS % S.PAL
+    for want in ('#F1ECE3', '#E7DFD3', '#2A2420', 'filter:blur(100px)', 'rgba(255,255,255,.45)', '0 8px 30px rgba(0,0,0,.08)', 'rgba(255,255,255,.7)'):
+        assert want in css, want
+    page = S.render(S.sample())
+    assert page.count('<i class="b') == 4 and 'class="blobs"' in page
+    assert 'rgba(34,28,22' not in css and 'rgba(52,44,36' not in css
+
+
+def t_hover_and_stagger():
+    """Hover: подъём -3px, тень глубже, цифры ×1.03, 220 мс ease-out; появление по очереди с шагом 60 мс; без мигания."""
+    css = S.CSS % S.PAL
+    _, r = _css_rules()
+    assert 'translateY(-3px)' in r['.tile:hover,.agent:hover,.goals li:hover'] and '220ms ease-out' in r['.tile,.agent,.goals li']
+    assert 'scale(1.03)' in r['.tile:hover p.big']
+    st = S.stagger_css()
+    assert '.tile:nth-child(2){--d:60ms}' in st and '.agent:nth-child(1){--d:240ms}' in st and '.goals li:nth-child(7){--d:840ms}' in st
+    assert 'var(--d,0ms)' in css and 'prefers-reduced-motion' in css
+
+
+def t_agent_now_lines():
+    """Строка под именем: C — «ЗАДАЧА:» из .task открытого захода (≤40 знаков), иначе now из agents.json; G — helper/Google-задание; Агент 1/2 — now из agents.json + busy_until."""
+    now = dt.datetime(2026, 12, 15, 23, 40)
+    assert S.short_task('заставка «Музей сегодня» (tools/idle_board.py) — 4-й отзыв Нарека') == 'Заставка «Музей сегодня»'
+    assert len(S.short_task('очень длинная задача ' * 5)) <= 41 and S.short_task('очень длинная задача ' * 5).endswith('…')
+    aj = {'agents': [{'id': 'C', 'now': 'Публикация сайта'}, {'id': 'G', 'now': 'Ждёт лимита'},
+                     {'id': 'D1', 'now': 'Крючки и сценарии', 'busy_until': '2026-12-22'}, {'id': 'D2', 'now': 'Кафе', 'busy_until': '2026-12-14'}]}
+    with tempfile.TemporaryDirectory() as tmp:
+        r, h = make(tmp, runner='23:29 старт s99-x (opus)\n', helper='', agents=aj)
+        (r / '_private' / 'runs' / 's99-x.task').write_text('# шапка\nЗАДАЧА: починить заставку (tools/x.py) — подробности\n', encoding='utf-8')
+        c = S.agents(now, r, h)['cards']
+        assert [x['now'] for x in c] == ['Починить заставку', 'Ждёт лимита', 'Крючки и сценарии', 'Кафе'], c   # C работает → фраза из .task
+        assert [x['working'] for x in c] == [True, False, True, False], c                                   # Агент 1: сегодня ≤ busy_until; Агент 2: срок вышел → «Ждёт»
+    with tempfile.TemporaryDirectory() as tmp:
+        r2, h2 = make(tmp, runner='19:00 старт s99-x (opus)\n19:30 готово s99-x\n', agents=aj)
+        c2 = S.agents(now, r2, h2)['cards']
+        assert c2[0]['now'] == 'Публикация сайта' and c2[0]['working'] is False                             # свободен → now из agents.json
+        jobs = {'jobs': [{'service': 'flow', 'status': 'submitted', 'submittedAt': (dt.datetime.utcnow() - dt.timedelta(minutes=5)).isoformat() + 'Z'}]}
+        (r2 / '_private' / 'google-jobs.json').write_text(json.dumps(jobs))
+        assert S.active_google(r2, dt.datetime.now()) == 'Видео и картинки во Flow'
+    with tempfile.TemporaryDirectory() as tmp:   # нет данных — пустая строка, не падает
+        r, h = make(tmp)
+        assert [x['now'] for x in S.agents(now, r, h)['cards']] == [''] * 4
 
 
 def t_no_scroll_one_screen():
@@ -247,8 +322,8 @@ def t_no_scroll_one_screen():
     _, r = _css_rules()
     assert 'overflow:hidden' in r['html,body']
     h = lambda sel: int(re.search(r'[^-]height:(\d+)px', ' ' + r[sel]).group(1))
-    total = 64 + h('header') + 3 * 24 + h('.tiles') + h('.agents') + (20 + 30 * 1.3 + 14 + 4 * 52 + 3 * 8 + 20)   # панели border-box: padding внутри высоты
-    assert total <= 1080 - 64, total     # снизу остаётся строка «обновлено»
+    total = 36 + h('header') + 3 * 20 + h('.tiles') + h('.agents') + (44 + 7 * 58 + 6 * 12)   # поля панелей 20; цели: заголовок 44 + 7 строк по 58 + 6 отступов по 12
+    assert total <= 1080 - 24, total     # «обновлено» живёт в шапке; снизу запас
 
 
 def t_agent_status():

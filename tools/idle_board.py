@@ -714,7 +714,7 @@ const opts = { headless: 'new', args: ['--hide-scrollbars', '--allow-file-access
 if (process.env.CHKA_CHROME) opts.executablePath = process.env.CHKA_CHROME;
 const b = await puppeteer.launch(opts);
 const pg = await b.newPage(); await pg.setViewport({ width: +w, height: +h, deviceScaleFactor: 1 });
-await pg.goto('file://' + f, { waitUntil: 'load' }); await pg.evaluate(() => document.fonts.ready); await new Promise(r => setTimeout(r, 400));
+await pg.goto('file://' + f, { waitUntil: 'load' }); await pg.evaluate(() => document.fonts.ready); await new Promise(r => setTimeout(r, 2000));
 await pg.screenshot({ path: out }); await b.close();
 """
 

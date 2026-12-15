@@ -31,25 +31,21 @@ LIVE_G_MIN = 90
 CARD_ORDER = ['c', 'g', 'duet1', 'duet2']
 CARD_NAME = {'c': 'C', 'g': 'G', 'duet1': 'Агент 1', 'duet2': 'Агент 2'}      # Агент 1/2 = Duet 1/2 (внутренние id остались)
 
-def _claude_icon():
-    """Значок Claude: 12 лучей-«искр» разной длины из центра, цвет #d97757 (простой SVG, без загрузки)."""
-    import math
-    ln = [19, 13, 17, 12, 19, 13, 17, 12, 18, 13, 17, 12]
-    r = ''.join('<line x1="%.1f" y1="%.1f" x2="%.1f" y2="%.1f"/>' % (24 + 4 * math.cos(a), 24 + 4 * math.sin(a), 24 + L * math.cos(a), 24 + L * math.sin(a))
-                for a, L in ((i * math.pi / 6 - math.pi / 2, ln[i]) for i in range(12)))
-    return '<svg viewBox="0 0 48 48" aria-hidden="true"><g stroke="#d97757" stroke-width="5.2" stroke-linecap="round">%s</g></svg>' % r
-
-
-ICON_CLAUDE = _claude_icon()
+# Логотип Claude — путь из npm-пакета simple-icons (siClaude, #D97757), прямо в странице
+CLAUDE_PATH = 'm4.7144 15.9555 4.7174-2.6471.079-.2307-.079-.1275h-.2307l-.7893-.0486-2.6956-.0729-2.3375-.0971-2.2646-.1214-.5707-.1215-.5343-.7042.0546-.3522.4797-.3218.686.0608 1.5179.1032 2.2767.1578 1.6514.0972 2.4468.255h.3886l.0546-.1579-.1336-.0971-.1032-.0972L6.973 9.8356l-2.55-1.6879-1.3356-.9714-.7225-.4918-.3643-.4614-.1578-1.0078.6557-.7225.8803.0607.2246.0607.8925.686 1.9064 1.4754 2.4893 1.8336.3643.3035.1457-.1032.0182-.0728-.164-.2733-1.3539-2.4467-1.445-2.4893-.6435-1.032-.17-.6194c-.0607-.255-.1032-.4674-.1032-.7285L6.287.1335 6.6997 0l.9957.1336.419.3642.6192 1.4147 1.0018 2.2282 1.5543 3.0296.4553.8985.2429.8318.091.255h.1579v-.1457l.1275-1.706.2368-2.0947.2307-2.6957.0789-.7589.3764-.9107.7468-.4918.5828.2793.4797.686-.0668.4433-.2853 1.8517-.5586 2.9021-.3643 1.9429h.2125l.2429-.2429.9835-1.3053 1.6514-2.0643.7286-.8196.85-.9046.5464-.4311h1.0321l.759 1.1293-.34 1.1657-1.0625 1.3478-.8804 1.1414-1.2628 1.7-.7893 1.36.0729.1093.1882-.0183 2.8535-.607 1.5421-.2794 1.8396-.3157.8318.3886.091.3946-.3278.8075-1.967.4857-2.3072.4614-3.4364.8136-.0425.0304.0486.0607 1.5482.1457.6618.0364h1.621l3.0175.2247.7892.522.4736.6376-.079.4857-1.2142.6193-1.6393-.3886-3.825-.9107-1.3113-.3279h-.1822v.1093l1.0929 1.0686 2.0035 1.8092 2.5075 2.3314.1275.5768-.3218.4554-.34-.0486-2.2039-1.6575-.85-.7468-1.9246-1.621h-.1275v.17l.4432.6496 2.3436 3.5214.1214 1.0807-.17.3521-.6071.2125-.6679-.1214-1.3721-1.9246L14.38 17.959l-1.1414-1.9428-.1397.079-.674 7.2552-.3156.3703-.7286.2793-.6071-.4614-.3218-.7468.3218-1.4753.3886-1.9246.3157-1.53.2853-1.9004.17-.6314-.0121-.0425-.1397.0182-1.4328 1.9672-2.1796 2.9446-1.7243 1.8456-.4128.164-.7164-.3704.0667-.6618.4008-.5889 2.386-3.0357 1.4389-1.882.929-1.0868-.0062-.1579h-.0546l-6.3385 4.1164-1.1293.1457-.4857-.4554.0608-.7467.2307-.2429 1.9064-1.3114Z'
+ICON_CLAUDE = ('<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#D97757" d="%s"/></svg>' % CLAUDE_PATH)
+ICON_PERSON = ('<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4.2" fill="#6f6358"/>'
+               '<path fill="#6f6358" d="M3.6 21c.5-4.6 3.9-7.2 8.4-7.2s7.9 2.6 8.4 7.2z"/></svg>')
 ICON_GOOGLE = ('<svg viewBox="0 0 48 48" aria-hidden="true">'
                '<path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/>'
                '<path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/>'
                '<path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/>'
                '<path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>')
 CARD_ICON = {'c': ICON_CLAUDE, 'g': ICON_GOOGLE, 'duet1': ICON_CLAUDE, 'duet2': ICON_CLAUDE}   # C и оба агента — Claude, G — Google
+WHO = {'c': ('C', ICON_CLAUDE), 'g': ('G', ICON_GOOGLE), 'агент1': ('Агент 1', ICON_CLAUDE), 'агент2': ('Агент 2', ICON_CLAUDE),
+       'нарек': ('Нарек', ICON_PERSON), 'советник': ('советник', ICON_CLAUDE)}   # исполнитель в списке дел → имя и значок
 
-GOAL_ICON = {'now': '●', 'next': '○', 'later': '–', 'done': '✓'}
-GOAL_WORD = {'now': 'сейчас', 'next': 'дальше', 'later': 'потом', 'done': 'сделано'}
+GOAL_WORD = {'wip': 'в процессе', 'q': 'в очереди'}
 MONTHS = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря']
 WEEKDAYS = ['понедельник', 'вторник', 'среда', 'четверг', 'пятница', 'суббота', 'воскресенье']
 
@@ -211,17 +207,65 @@ def duet_working(root, now, which):
     return any(fresh(mtime(f), now, LIVE_MIN * 2) for f in files)
 
 
+GSERV = {'gemini': 'Текст и вычитка в Gemini', 'flow': 'Видео и картинки во Flow', 'notebook': 'Разбор в NotebookLM', 'task': 'Задача Google'}
+AJ_ID = {'c': 'C', 'g': 'G', 'duet1': 'D1', 'duet2': 'D2'}        # id карточки → id в _private/agents.json
+TASK_DIRS = ('runs', 'queue', 'queue-fast', 'g-queue')
+
+
+def short_task(t, n=40):
+    """Фраза для строки под именем: без скобок и хвоста после « — », с заглавной, ≤ n знаков (по слову, с «…»)."""
+    t = re.sub(r'\s*\([^)]*\)', '', t or '')
+    t = re.split(r'\s+[—–-]\s+|[:;]\s', t)[0].strip(' .,')
+    t = t[:1].upper() + t[1:]
+    if len(t) > n: t = t[:n].rsplit(' ', 1)[0].rstrip(' ,:;«') + '…'
+    return t
+
+
+def task_phrase(root, name, n=40):
+    """Первая строка «ЗАДАЧА:» из <имя>.task (runs / queue / queue-fast / g-queue) → короткая фраза; нет файла — None."""
+    for d in TASK_DIRS:
+        m = re.search(r'ЗАДАЧА:\s*(.+)', rd(root / '_private' / d / (name + '.task')))
+        if m: return short_task(m[1], n) or None
+    return None
+
+
+def active_google(root, now):
+    for j in (jload(root / '_private' / 'google-jobs.json', {}) or {}).get('jobs', []):
+        if j.get('status') in ('done', 'failed', 'collected', 'cancelled'): continue
+        try: t = dt.datetime.fromisoformat(str(j.get('submittedAt', '')).replace('Z', '+00:00')).astimezone().replace(tzinfo=None)
+        except Exception: continue
+        if fresh(t, now, LIVE_G_MIN): return GSERV.get(j.get('service'), 'Задача Google')
+    return None
+
+
+def busy_until(a, now):
+    try: return dt.date.fromisoformat(str((a or {}).get('busy_until', ''))[:10]) >= now.date()
+    except Exception: return False
+
+
 def agents(now, root=ROOT, helper_log=HELPER_LOG):
-    """Четыре карточки: имя и working (True — зелёный мигающий кружок; False — красный). Нет данных = False."""
+    """Четыре карточки: имя, working (True — зелёная, «Работает»; False — «Ждёт»; нет данных = «Ждёт») и 'now' — одна строка, чем занят.
+    «C»: имя открытого захода в _runner.out → «ЗАДАЧА:» из .task; «G»: helper.log (g-run/g-plan) → .task, иначе активное задание Google; иначе now из _private/agents.json.
+    Агент 1/2: now из agents.json; «Работает», пока сегодня ≤ busy_until (или в duet-in свежий файл)."""
     work = {'c': False, 'g': False, 'duet1': False, 'duet2': False}
-    try: work['c'] = c_working(root, now, runner_state(tail(root / '_private' / 'runs' / '_runner.out')))
+    aj = {a.get('id'): a for a in (jload(root / '_private' / 'agents.json', {}) or {}).get('agents', [])}
+    jnow = lambda k: short_task((aj.get(AJ_ID[k]) or {}).get('now', ''))
+    now_txt = {k: jnow(k) for k in work}
+    rs = hs = None
+    try: rs = runner_state(tail(root / '_private' / 'runs' / '_runner.out')); work['c'] = c_working(root, now, rs)
     except Exception: pass
-    try: work['g'] = g_working(root, now, helper_state(tail(helper_log, 60000)))
+    try: hs = helper_state(tail(helper_log, 60000)); work['g'] = g_working(root, now, hs)
     except Exception: pass
     for k in ('duet1', 'duet2'):
-        try: work[k] = duet_working(root, now, k)
+        try: work[k] = busy_until(aj.get(AJ_ID[k]), now) or duet_working(root, now, k)
         except Exception: pass
-    return {'cards': [{'id': k, 'name': CARD_NAME[k], 'working': work[k]} for k in CARD_ORDER]}
+    try:
+        if work['c'] and rs and rs.get('open'): now_txt['c'] = task_phrase(root, rs['open'][-1]) or now_txt['c']
+        if work['g']:
+            ph = (task_phrase(root, hs['what']) if hs and hs.get('state') == 'busy' and hs.get('what') else None) or active_google(root, now)
+            now_txt['g'] = ph or now_txt['g']
+    except Exception: pass
+    return {'cards': [{'id': k, 'name': CARD_NAME[k], 'working': work[k], 'now': now_txt[k]} for k in CARD_ORDER]}
 
 
 def short_what(t, n=64):
@@ -231,23 +275,53 @@ def short_what(t, n=64):
     return t
 
 
-def parse_backlog(text, limit=5):
-    """Первые строки «- [ ]» раздела «## СЕЙЧАС» из _private/backlog.md → [{'t': ЧТО, 's': …}]. Формат: ДАТА | КТО | ЧТО | откуда | вернуться к.
-    Нет раздела или строк — пустой список (блок на заставке скрыт). Первое дело — «сейчас», остальные — «дальше»."""
-    sec = section(text, 'СЕЙЧАС')
+def who_key(s):
+    """«C/советник», «Нарек+советник», «Агент1» → ключ из WHO (первый известный исполнитель)."""
+    for tok in re.split(r'[/+,]', s or ''):
+        k = re.sub(r'\s+', '', tok).lower()
+        if k in WHO: return k
+    return None
+
+
+def backlog_all(text):
+    """Все строки «- [ ]» / «- [~]» раздела «## СЕЙЧАС» _private/backlog.md → [{'t': ЧТО, 'who': ключ|None, 'st': 'wip'|'q'}] в порядке файла.
+    Формат: ДАТА | КТО | ЧТО | откуда | вернуться к. «[~]» — в процессе, «[ ]» — в очереди."""
     out = []
-    for ln in sec:
-        m = re.match(r'\s*-\s*\[ \]\s*(.+)$', ln)
+    for ln in section(text, 'СЕЙЧАС'):
+        m = re.match(r'\s*-\s*\[([ ~])\]\s*(.+)$', ln)
         if not m: continue
-        parts = [x.strip() for x in m[1].split('|')]
+        parts = [x.strip() for x in m[2].split('|')]
         what = short_what(parts[2] if len(parts) >= 3 else parts[-1])
-        if what: out.append({'t': what, 's': 'now' if not out else 'next'})
-        if len(out) >= limit: break
+        if what: out.append({'t': what, 'who': who_key(parts[1]) if len(parts) >= 3 else None, 'st': 'wip' if m[1] == '~' else 'q'})
     return out
+
+
+def parse_backlog(text, limit=None):
+    """Дела для показа: сначала «в процессе», потом «в очереди» (порядок файла сохранён), не больше limit (по умолчанию GOALS_SHOWN)."""
+    al = backlog_all(text)
+    return (sorted(al, key=lambda g: g['st'] != 'wip'))[:limit or GOALS_SHOWN]
+
+
+def done_week(text, now):
+    """Сколько строк в backlog-done.md с датой за последние 7 дней («- ДД.ММ …»); «отказались» — не сделано, не считаем."""
+    n = 0
+    for ln in text.splitlines():
+        m = re.match(r'\s*-\s*(\d\d)\.(\d\d)\b(.*)', ln)
+        if not m or 'отказались' in m[3]: continue
+        try: d = dt.date(now.year, int(m[2]), int(m[1]))
+        except ValueError: continue
+        if d > now.date(): d = d.replace(year=d.year - 1)
+        if 0 <= (now.date() - d).days <= 7: n += 1
+    return n
 
 
 def goals(root=ROOT):
     return parse_backlog(rd(root / '_private' / 'backlog.md'))
+
+
+def goal_stats(now, root=ROOT):
+    al = backlog_all(rd(root / '_private' / 'backlog.md'))
+    return {'total': len(al), 'wip': sum(1 for g in al if g['st'] == 'wip'), 'week': done_week(rd(root / '_private' / 'backlog-done.md'), now)}
 
 
 def collect(now=None, root=ROOT, helper_log=HELPER_LOG):
@@ -255,7 +329,7 @@ def collect(now=None, root=ROOT, helper_log=HELPER_LOG):
     f = digest_file(now, root)
     text = rd(f) if f else ''
     return {'now': now, 'digest': f.name if f else None, 'views': parse_views(text), 'site': parse_site(text),
-            'agents': agents(now, root, helper_log), 'goals': goals(root)}
+            'agents': agents(now, root, helper_log), 'goals': goals(root), 'stats': goal_stats(now, root)}
 
 
 def sample(now=None):
@@ -267,14 +341,16 @@ def sample(now=None):
                   {'key': 'youtube', 'name': 'YouTube', 'total': 18930, 'day': 412},
                   {'key': META, 'name': 'Instagram + Facebook', 'total': 10566, 'day': 236}],
         'site': {'day': now.date() - dt.timedelta(days=1), 'guests': 214, 'orders': 2, 'sum': '$18'},
-        'agents': {'cards': [{'id': 'c', 'name': 'C', 'working': True}, {'id': 'g', 'name': 'G', 'working': False},
-                             {'id': 'duet1', 'name': 'Агент 1', 'working': True}, {'id': 'duet2', 'name': 'Агент 2', 'working': False}]},
-        'goals': [{'t': 'Ролик каждый день в 20:00 на всех площадках', 's': 'now'},
-                  {'t': 'Первые деньги: ролики для кафе Еревана', 's': 'now'},
-                  {'t': 'Лавка: три новых цифровых товара', 's': 'next'},
-                  {'t': 'Заявка на грант Гюльбенкяна', 's': 'later'},
-                  {'t': 'Новое здание в бету', 's': 'later'},
-                  {'t': 'Заставка «Музей сегодня» без прокрутки', 's': 'done'}],
+        'agents': {'cards': [{'id': 'c', 'name': 'C', 'working': True, 'now': 'Заставка «Музей сегодня»'}, {'id': 'g', 'name': 'G', 'working': False, 'now': 'Ждёт недельного лимита Google'},
+                             {'id': 'duet1', 'name': 'Агент 1', 'working': True, 'now': 'Крючки и сценарии роликов'}, {'id': 'duet2', 'name': 'Агент 2', 'working': False, 'now': 'Список кафе, тексты, звуки'}]},
+        'goals': [{'t': 'День публикации: бета → live', 'who': 'c', 'st': 'wip'},
+                  {'t': 'Крючки и сценарии «Что снесут следующим»', 'who': 'агент1', 'st': 'wip'},
+                  {'t': 'Список кафе, тексты, звуки', 'who': 'агент2', 'st': 'wip'},
+                  {'t': 'Вычитка армянского для ролика дня', 'who': 'g', 'st': 'q'},
+                  {'t': 'Включить поля Polar для обоев', 'who': 'нарек', 'st': 'q'},
+                  {'t': 'Разобрать отчёт про Patreon', 'who': 'советник', 'st': 'q'},
+                  {'t': 'Библиотека приёмов и гейт новизны', 'who': 'c', 'st': 'q'}],
+        'stats': {'total': 9, 'wip': 3, 'week': 14},
     }
 
 
@@ -329,19 +405,38 @@ def site_tile(s, now):
 
 
 def card(c):
-    """Агент: значок (Claude / Google), имя и кнопка-индикатор с текстом. «Работает» — зелёная, мягко пульсирует; «Ждёт» — красная, без пульса (нет данных = «Ждёт»)."""
+    """Агент: значок (Claude / Google), имя, кнопка «Работает»/«Ждёт» и под ними одна строка — чем занят.
+    «Работает» — зелёная кромка и свечение, точка пульсирует (1→1.6, 1,6 с); «Ждёт» — плитка бледнее, точка без пульса."""
     on = bool(c.get('working'))
-    return ('<div class="agent %s"><span class="ic">%s</span><span class="nm">%s</span><b class="state"><i class="dot"></i>%s</b></div>'
-            % ('on' if on else 'off', CARD_ICON.get(c.get('id'), ICON_CLAUDE), E(c['name']), 'Работает' if on else 'Ждёт'))
+    return ('<div class="agent %s"><span class="ic">%s</span><span class="nm">%s</span><b class="state"><i class="dot"></i>%s</b><p class="doing">%s</p></div>'
+            % ('on' if on else 'off', CARD_ICON.get(c.get('id'), ICON_CLAUDE), E(c['name']), 'Работает' if on else 'Ждёт', E(c.get('now') or '')))
+
+
+def who_html(k):
+    n, ic = WHO.get(k, ('', ''))
+    return '<span class="who"><span class="wi">%s</span>%s</span>' % (ic, E(n)) if n else '<span class="who"></span>'
 
 
 def goals_html(gs):
-    return ''.join('<li class="g-%s"><i>%s</i><span>%s</span><em>%s</em></li>'
-                   % (g['s'], GOAL_ICON[g['s']], E(g['t']), GOAL_WORD[g['s']]) for g in gs)
+    return ''.join('<li class="g-%s"><span class="gt">%s</span>%s<em class="stt"><i class="sd"></i>%s</em></li>'
+                   % (g['st'], E(g['t']), who_html(g.get('who')), GOAL_WORD[g['st']]) for g in gs)
+
+
+def stats_html(st):
+    if not st: return ''
+    return '<p class="cnt">всего %d · в работе %d · сделано за неделю %d</p>' % (st['total'], st['wip'], st['week'])
+
+
+def stagger_css():
+    """Плитки, агенты и дела появляются по очереди: шаг 60 мс (fade + подъём)."""
+    r = []
+    for sel, base, n in ('.tile', 0, 4), ('.agent', 4, 4), ('.goals li', 8, GOALS_SHOWN):
+        r += ['%s:nth-child(%d){--d:%dms}' % (sel, i + 1, (base + i) * 60) for i in range(n)]
+    return '\n'.join(r)
 
 
 def render(d, fonts=None):
-    """HTML одной страницы. Вёрстка на 1920×1080 (вид C «Галерея»: тёплая стена, паспарту, засечный шрифт, тёмно-красный акцент);
+    """HTML одной страницы. Вёрстка на 1920×1080: светлая тёплая стена с размытыми пятнами, за ними — стеклянные плитки;
     на любом экране страница целиком масштабируется от размера окна — по ширине, но не выше высоты, — так что прокрутки нет никогда."""
     now = d['now']
     built = now.strftime('%Y-%m-%dT%H:%M:%S')
@@ -353,92 +448,101 @@ def render(d, fonts=None):
                                     ('NotoSerifArmenian-armenian.woff2', 'U+0530-058F')))
     cards = ''.join(card(c) for c in d['agents']['cards'])
     date = '%s, %d %s' % (WEEKDAYS[now.weekday()], now.day, MONTHS[now.month - 1])
-    goals = [g for g in d['goals'] if g['s'] != 'done'][:GOALS_SHOWN]
-    return PAGE % {'face': face, 'css': CSS % PAL, 'date': E(date), 'tiles': view_tiles(d['views']), 'site': site_tile(d['site'], now),
-                   'cards': cards, 'goals': ('<section class="panel goals"><h2>Главные цели</h2><ul>%s</ul></section>' % goals_html(goals)) if goals else '', 'built': built, 'hm': now.strftime('%H:%M'),
-                   'W': STAGE[0], 'H': STAGE[1]}
+    gs = d['goals'][:GOALS_SHOWN]
+    block = ('<section class="panel goals"><div class="gh"><h2>Главные цели</h2>%s</div><ul>%s</ul></section>' % (stats_html(d.get('stats')), goals_html(gs))) if gs else ''
+    return PAGE % {'face': face, 'css': CSS % PAL + stagger_css(), 'date': E(date), 'tiles': view_tiles(d['views']), 'site': site_tile(d['site'], now),
+                   'cards': cards, 'goals': block, 'built': built, 'hm': now.strftime('%H:%M'), 'W': STAGE[0], 'H': STAGE[1]}
 
 
-# Стиль меню движка e2 (e2/page.html, блок --mf-*): бумага #fffcf6→#f8f2e6→#f2e8d6 под углом 170°, «лотки» rgba(70,52,28,.065) радиуса 16,
-# выбранное — тёмная плашка #2b2620 с тёплым светом #f2d39a, красный #8a2c33, тени --mf-sh / --mf-sh-sel / --mf-sh-btn,
-# шрифт Chka Serif (Noto Serif) 500–700, пружина --mf-kick, ряды проявляются со сдвигом 20 мс (mfRow). Цвета текста проверены на контраст (t_contrast).
+# Светлая тёплая палитра (отзыв Нарека 16.12): фон #F1ECE3→#E7DFD3, текст #2A2420, за стеклом — мягкие размытые пятна (охра и приглушённый синий).
+# Скругления — как в меню e2 (e2/page.html: 28 / 22 / 14). Цвета текста проверены на контраст (t_contrast).
 STAGE = (1920, 1080)
-GOALS_SHOWN = 5          # сделанные цели не показываем: «убрать лишнее, а не уменьшать шрифт»
-PAL = {'page': '#efe3c8', 'page_lo': '#e3d3af', 'paper_hi': '#fffcf6', 'paper': '#e9e1d4', 'paper_lo': '#f2e8d6',
-       'tile': '#e3dacb',     # самое тёмное место стеклянной плитки (стекло .8 поверх тёмного фона) — как непрозрачный цвет для проверки контраста
-       'site': '#2b2620',     # тёмная плашка «выбрано»
-       'ink': '#2b2620',      # основной текст и цифры
-       'ink2': '#5c554c',     # второстепенный (подписи, «всего») — --mf-ink-2 в непрозрачном виде
-       'acc': '#6b5a48',      # --mf-red: «за сутки», значки целей, «ждёт»
-       'sel_ink': '#f8f4ec', 'glow': '#e6d9c2',
-       'ok': '#3f6b52', 'stop': '#8a4f4f',
-       'hd': '#f4efe7', 'hd2': '#d6cec2',   # текст прямо на тёмном фоне: заголовок, «Главные цели», «обновлено»
-       'glass': '255,252,246'}
-TEXT_ON = {'ink': 7, 'ink2': 4.5, 'acc': 4.5}   # цвет текста → минимальный контраст к лотку и бумаге
-TEXT_ON_DARK = {'sel_ink': 7, 'glow': 7}        # цвета на тёмной плашке «Сайт» и на кнопках состояния
+GOALS_SHOWN = 7
+PAL = {'page': '#F1ECE3', 'page_lo': '#E7DFD3', 'paper': '#F1ECE3', 'paper_lo': '#E7DFD3',
+       'tile': '#F4EFE6',     # стекло .45 белого поверх бумаги и пятен — как непрозрачный цвет для проверки контраста
+       'ink': '#2A2420',      # основной текст и цифры
+       'ink2': '#5c554c',     # второстепенный (подписи, «всего»)
+       'acc': '#6b5a48',      # «за сутки», «в очереди»
+       'red': '#8a2c33',
+       'sel_ink': '#f8f4ec',  # текст на зелёной / красной кнопке состояния
+       'ok': '#3f6b52', 'stop': '#8a4f4f', 'okline': '46,160,90',
+       'glass': '255,255,255'}
+TEXT_ON = {'ink': 7, 'ink2': 4.5, 'acc': 4.5}   # цвет текста → минимальный контраст к стеклу и бумаге
+TEXT_ON_DARK = {}                               # тёмных плашек больше нет; кнопки состояния проверяются отдельно (ok / stop)
 
 CSS = """
 *{box-sizing:border-box;margin:0;padding:0}
-html,body{width:100%%;height:100%%;overflow:hidden;background:#4f4841}
+html,body{width:100%%;height:100%%;overflow:hidden;background:%(page)s}
 body{font-family:'Chka Serif','Noto Serif','DejaVu Serif',serif;color:%(ink)s;line-height:1.35;-webkit-font-smoothing:antialiased;
-  --kick:cubic-bezier(0.2,1.35,0.4,1);--back:cubic-bezier(0.3,0.1,0.2,1);
-  --sh:0 26px 54px -20px rgba(20,14,8,.5),0 8px 22px -10px rgba(20,14,8,.26);--sh-sel:0 8px 18px -8px rgba(8,4,0,.7),0 1px 3px rgba(8,4,0,.3);
-  --sh-btn:0 6px 16px -6px rgba(8,4,0,.5),0 1px 3px rgba(8,4,0,.2);
-  --glass:rgba(%(glass)s,.8);--rim:rgba(255,255,255,.6);
-  background:linear-gradient(160deg,#5d554d 0,#463f39 100%%)}
-#stage{position:absolute;left:0;top:0;width:1920px;height:1080px;padding:64px 112px 0;transform-origin:0 0}
-header{display:flex;align-items:baseline;justify-content:space-between;height:72px;padding:0 8px}
-h1{font-size:52px;font-weight:600;line-height:1.3;letter-spacing:.005em;color:%(hd)s}
-h1 b{font-weight:600;color:%(glow)s}
-.date{font-size:30px;color:%(hd2)s;font-weight:500}
-.panel{border-radius:28px;padding:20px 0;margin-top:24px}
-.tiles{display:grid;grid-template-columns:1fr 1fr 1.3fr 1fr;gap:16px;height:308px}
-.tile,.agent,.goals li{background:linear-gradient(170deg,rgba(%(glass)s,.84),rgba(246,240,230,.74));
-  -webkit-backdrop-filter:blur(34px) saturate(1.1) brightness(1.04);backdrop-filter:blur(34px) saturate(1.1) brightness(1.04);
-  border:1px solid var(--rim);box-shadow:var(--sh),inset 0 1px 0 rgba(255,255,255,.85)}
-.tile{display:grid;grid-template-rows:40px 118px 38px 36px;align-content:center;justify-items:start;row-gap:6px;
+  --sh:0 8px 30px rgba(0,0,0,.08);--sh-up:0 18px 44px rgba(0,0,0,.15);--rim:rgba(255,255,255,.7);
+  --glass:rgba(%(glass)s,.45);--glass-up:rgba(%(glass)s,.62);
+  background:linear-gradient(160deg,%(page)s 0,%(page_lo)s 100%%)}
+.blobs{position:fixed;inset:0;overflow:hidden;z-index:0}
+.blobs i{position:absolute;border-radius:50%%;filter:blur(100px)}
+.blobs .b1{left:-6%%;top:-14%%;width:46vw;height:46vw;background:#C98E3A;opacity:.34}
+.blobs .b2{right:-8%%;top:22%%;width:42vw;height:42vw;background:#5F82AE;opacity:.3}
+.blobs .b3{left:26%%;bottom:-26%%;width:40vw;height:40vw;background:#D9A25A;opacity:.3}
+.blobs .b4{right:20%%;top:-20%%;width:24vw;height:24vw;background:#5F82AE;opacity:.26}
+#stage{position:absolute;left:0;top:0;width:1920px;height:1080px;padding:36px 112px 0;transform-origin:0 0;z-index:1}
+header{display:flex;align-items:baseline;justify-content:space-between;height:60px;padding:0 8px}
+h1{font-size:50px;font-weight:600;line-height:1.2;letter-spacing:.005em;color:%(ink)s}
+h1 b{font-weight:600;color:%(red)s}
+.date{font-size:28px;color:%(ink2)s;font-weight:500}
+.date small{font-size:22px;margin-left:18px;color:%(ink2)s}
+.panel{margin-top:20px}
+.tiles{display:grid;grid-template-columns:1fr 1fr 1.3fr 1fr;gap:16px;height:232px}
+.tile,.agent,.goals li{background:var(--glass);
+  -webkit-backdrop-filter:blur(28px) saturate(140%%);backdrop-filter:blur(28px) saturate(140%%);
+  border:1px solid var(--rim);box-shadow:var(--sh);
+  transition:transform 220ms ease-out,box-shadow 220ms ease-out,background-color 220ms ease-out,border-color 220ms ease-out}
+.tile:hover,.agent:hover,.goals li:hover{transform:translateY(-3px);box-shadow:var(--sh-up);background-color:var(--glass-up)}
+.tile{display:grid;grid-template-rows:36px 104px 34px 32px;align-content:center;justify-items:start;row-gap:4px;
   border-radius:28px;padding:0 32px;min-width:0}
 .tile.long .big{font-size:80px}
 .tile.xlong .big{font-size:64px}
-.tile.site,.goals .g-now{background:linear-gradient(170deg,rgba(52,44,36,.84),rgba(34,28,22,.8));border-color:rgba(255,255,255,.26);
-  box-shadow:var(--sh-sel),inset 0 1px 0 rgba(255,255,255,.22)}
-.tile.site{color:%(sel_ink)s}
-.tile.site .big{color:%(glow)s}
-.tile.site .per,.tile.site .sub{color:%(sel_ink)s}
 .tile p{width:100%%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.lab{font-size:30px;font-weight:600;line-height:40px;letter-spacing:.02em}
-.big{font-size:104px;font-weight:700;line-height:118px;letter-spacing:-.01em;font-variant-numeric:lining-nums tabular-nums}
-.per{font-size:28px;line-height:38px;color:%(acc)s;font-weight:600}
-.sub{font-size:28px;line-height:36px;color:%(ink2)s;font-weight:500;font-variant-numeric:lining-nums tabular-nums}
-.agents{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;height:128px}
-.agent{display:flex;align-items:center;gap:12px;padding:0 16px 0 20px;border-radius:28px;min-width:0}
-.agent .ic{flex:0 0 52px;height:52px;display:flex;align-items:center;justify-content:center;border-radius:14px;
-  background:rgba(255,255,255,.7);box-shadow:0 2px 6px -2px rgba(40,26,10,.4),inset 0 1px 0 #fff}
-.agent .ic svg{width:42px;height:42px;display:block}
-.agent .ic svg path{fill:%(ink2)s}.agent .ic svg g{stroke:%(ink2)s}
-.agent .nm{flex:1 1 auto;font-size:32px;font-weight:600;white-space:nowrap}
-.state{position:relative;display:flex;align-items:center;gap:10px;height:60px;padding:0 20px 0 16px;border-radius:14px;color:%(sel_ink)s;
-  font-size:28px;font-weight:600;line-height:1;box-shadow:var(--sh-btn);white-space:nowrap}
-.state .dot{width:14px;height:14px;border-radius:50%%;background:%(sel_ink)s}
-.agent.on .state{background:%(ok)s;animation:pulse 2.6s ease-in-out infinite}
+.tile p.big{overflow:visible;transform-origin:left center;transition:transform 220ms ease-out}
+.tile:hover p.big{transform:scale(1.03)}
+.lab{font-size:30px;font-weight:600;line-height:36px;letter-spacing:.02em}
+.big{font-size:96px;font-weight:700;line-height:104px;letter-spacing:-.01em;font-variant-numeric:lining-nums tabular-nums}
+.per{font-size:28px;line-height:34px;color:%(acc)s;font-weight:600}
+.sub{font-size:28px;line-height:32px;color:%(ink2)s;font-weight:500;font-variant-numeric:lining-nums tabular-nums}
+.agents{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;height:124px}
+.agent{display:grid;grid-template-columns:48px minmax(0,1fr) auto;grid-template-rows:52px auto;align-content:center;column-gap:10px;row-gap:8px;
+  padding:0 16px;border-radius:28px;min-width:0;opacity:var(--o,1)}
+.agent.off{--o:.6}
+.agent.on{border-color:rgba(%(okline)s,.9);box-shadow:var(--sh),0 0 0 1px rgba(%(okline)s,.45),0 0 30px 2px rgba(%(okline)s,.35)}
+.agent.on:hover{box-shadow:var(--sh-up),0 0 0 1px rgba(%(okline)s,.55),0 0 34px 4px rgba(%(okline)s,.42)}
+.agent .ic{width:48px;height:48px;align-self:center;display:flex;align-items:center;justify-content:center;border-radius:14px;
+  background:rgba(255,255,255,.8);box-shadow:0 2px 6px -2px rgba(40,26,10,.3),inset 0 1px 0 #fff}
+.agent .ic svg{width:36px;height:36px;display:block}
+.agent .nm{align-self:center;font-size:30px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.state{display:flex;align-items:center;gap:9px;height:52px;padding:0 14px 0 12px;border-radius:14px;color:%(sel_ink)s;
+  font-size:28px;font-weight:600;line-height:1;white-space:nowrap;box-shadow:0 4px 12px -4px rgba(8,4,0,.4)}
+.state .dot{width:12px;height:12px;border-radius:50%%;background:%(sel_ink)s}
+.agent.on .state{background:%(ok)s}
+.agent.on .dot{animation:beat 1.6s ease-in-out infinite}
 .agent.off .state{background:%(stop)s}
-.agent.on .dot{animation:soft 2.6s ease-in-out infinite}
-@keyframes pulse{0%%,100%%{box-shadow:var(--sh-btn),0 0 0 0 rgba(63,107,82,.45)}55%%{box-shadow:var(--sh-btn),0 0 0 12px rgba(63,107,82,0)}}
-@keyframes soft{0%%,100%%{opacity:1}50%%{opacity:.45}}
-.goals h2{font-size:30px;font-weight:600;line-height:1.3;letter-spacing:.02em;padding:2px 12px 12px;color:%(hd)s}
-.goals ul{list-style:none;display:grid;row-gap:8px}
-.goals li{display:flex;align-items:center;font-size:28px;line-height:1.35;height:52px;padding:0 20px;border-radius:22px;box-shadow:var(--sh-sel),inset 0 1px 0 rgba(255,255,255,.85)}
-.goals i{font-style:normal;flex:0 0 44px;color:%(acc)s}
-.goals span{flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.goals em{font-style:normal;font-size:22px;font-weight:500;color:%(ink2)s;margin-left:16px;white-space:nowrap}
-.goals .g-next i,.goals .g-later i{color:%(ink2)s}
-.goals .g-now{color:%(sel_ink)s}
-.goals .g-now i{color:%(glow)s}.goals .g-now em{color:%(sel_ink)s}
-footer{position:absolute;left:112px;right:112px;bottom:24px;font-size:22px;line-height:1.3;color:%(hd2)s;text-align:right}
-.panel,header,.tile,.agent,.goals li{animation:row 300ms var(--kick) backwards}
-.panel:nth-of-type(1){animation-delay:20ms}.panel:nth-of-type(2){animation-delay:60ms}.panel:nth-of-type(3){animation-delay:100ms}
-@keyframes row{0%%{opacity:0;transform:translate(14px,10px)}30%%{opacity:0}100%%{opacity:1;transform:none}}
-@media (prefers-reduced-motion:reduce){*{animation:none!important}}
+.agent.off .dot{background:#e4c3c0}
+.doing{grid-column:1/-1;font-size:20px;line-height:26px;color:%(ink2)s;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@keyframes beat{0%%,100%%{transform:scale(1);opacity:1}50%%{transform:scale(1.6);opacity:.75}}
+.gh{display:flex;align-items:baseline;justify-content:space-between;padding:0 12px 10px;height:44px}
+.goals h2{font-size:30px;font-weight:600;line-height:1.3;letter-spacing:.02em;color:%(ink)s}
+.cnt{font-size:24px;color:%(ink2)s;font-weight:500;font-variant-numeric:lining-nums tabular-nums}
+.goals ul{list-style:none;display:grid;row-gap:12px}
+.goals li{display:flex;align-items:center;gap:20px;font-size:24px;line-height:30px;min-height:58px;padding:14px 22px;border-radius:22px}
+.goals .gt{flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.who{display:flex;align-items:center;gap:10px;flex:0 0 190px;font-size:22px;font-weight:600;color:%(ink)s;white-space:nowrap}
+.who .wi{width:34px;height:34px;display:flex;align-items:center;justify-content:center;border-radius:10px;background:rgba(255,255,255,.8);box-shadow:0 2px 5px -2px rgba(40,26,10,.3)}
+.who svg{width:24px;height:24px;display:block}
+.stt{font-style:normal;display:flex;align-items:center;gap:10px;flex:0 0 160px;font-size:22px;font-weight:600;color:%(ink2)s;white-space:nowrap}
+.stt .sd{width:12px;height:12px;border-radius:50%%;border:2px solid %(acc)s}
+.g-wip .stt{color:%(ink)s}
+.g-wip .sd{background:%(ok)s;border-color:%(ok)s;animation:soft 2.6s ease-in-out infinite}
+@keyframes soft{0%%,100%%{transform:scale(1);opacity:1}50%%{transform:scale(1.25);opacity:.55}}
+.tile,.agent,.goals li,header{animation:row 520ms ease-out backwards;animation-delay:var(--d,0ms)}
+@keyframes row{0%%{opacity:0;transform:translateY(16px)}100%%{opacity:var(--o,1);transform:none}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 """
 
 PAGE = """<!doctype html>
@@ -447,12 +551,11 @@ PAGE = """<!doctype html>
 <meta name="viewport" content="width=device-width">
 <title>Музей сегодня</title>
 <style>%(face)s%(css)s</style></head>
-<body><div id="stage">
-<header><h1>Музей <b>сегодня</b></h1><p class="date">%(date)s</p></header>
+<body><div class="blobs"><i class="b1"></i><i class="b2"></i><i class="b3"></i><i class="b4"></i></div><div id="stage">
+<header><h1>Музей <b>сегодня</b></h1><p class="date">%(date)s<small id="upd" data-built="%(built)s">обновлено в %(hm)s</small></p></header>
 <section class="panel tiles">%(tiles)s%(site)s</section>
 <section class="panel agents">%(cards)s</section>
 %(goals)s
-<footer id="upd" data-built="%(built)s">обновлено в %(hm)s</footer>
 </div>
 <script>
 (function(){
