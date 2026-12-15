@@ -20,7 +20,7 @@ RUNS = P / 'runs'
 OUT = ROOT / 'report' / 'idle' / 'variants'
 MONTHS = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря']
 WEEKDAYS = ['понедельник', 'вторник', 'среда', 'четверг', 'пятница', 'суббота', 'воскресенье']
-PLAT = {'tiktok': 'TikTok', 'youtube': 'YouTube', 'instagram+facebook': 'Instagram + Facebook'}
+PLAT = {'tiktok': 'TikTok', 'youtube': 'YouTube', 'instagram': 'Instagram', 'facebook': 'Facebook'}
 
 # Простые слова для заходов «C» (черновик: на этапе 2 — правило в шаблоне задачи, а не словарь).
 PLAIN = {
@@ -111,17 +111,19 @@ def platforms(now, tp):
     for r in d.get('rows', []):
         if r.get('missing') or r.get('views') is None: continue
         cur[(r['id'], r['platform'])] = r['views']
-    prev = st[days[-2]] if len(days) >= 2 else {}
+    sys.path.insert(0, str(Path(__file__).resolve().parent)); import morning_digest
+    snaps = [st[k] for k in days[:-1]]   # последний снимок в digest-state — сегодняшний
+    gain, tot, bad = morning_digest.view_gains({'%s|%s' % k: v for k, v in cur.items()}, snaps)
+    if bad: print('idle_board: ошибка сбора просмотров, не учтено:', ', '.join(sorted(bad)))
     out = {}
     for (vid, pl), v in cur.items():
-        key = 'instagram+facebook' if pl in ('instagram+facebook', 'facebook') else pl
+        key = morning_digest.TILE_OF.get(pl, pl)
         a = out.setdefault(key, {'name': PLAT.get(key, key), 'total': 0, 'day': 0, 'best': None})
-        a['total'] += v
         pk = '%s|%s' % (vid, pl)
-        if pk in prev:
-            g = v - prev[pk]; a['day'] += g
-            if g > 0 and (not a['best'] or g > a['best']['gain']):
-                a['best'] = {'id': vid, 'gain': g, 'topic': tp.get(vid, {}).get('topic', vid)}
+        a['total'] += tot.get(pk, v)
+        g = gain.get(pk, 0); a['day'] += g
+        if g > 0 and (not a['best'] or g > a['best']['gain']):
+            a['best'] = {'id': vid, 'gain': g, 'topic': tp.get(vid, {}).get('topic', vid)}
     per_video = {}
     for (vid, pl), v in cur.items():
         per_video.setdefault(vid, {}).setdefault('instagram+facebook' if pl == 'facebook' else pl, 0)
@@ -132,7 +134,7 @@ def platforms(now, tp):
               'total': sum(per_video[k].values()), 'by': per_video[k]} for k in vids]
     coll = d.get('collected')
     t = dt.datetime.fromisoformat(coll.replace('Z', '+00:00')).astimezone().replace(tzinfo=None) if coll else None
-    order = ['tiktok', 'youtube', 'instagram+facebook']
+    order = ['tiktok', 'youtube', 'instagram', 'facebook']
     return {'updated': t, 'list': [out[k] for k in order if k in out],
             'day_total': sum(v['day'] for v in out.values()), 'total': sum(v['total'] for v in out.values()),
             'chart': chart}
@@ -718,18 +720,29 @@ await pg.screenshot({ path: out }); await b.close();
 
 
 def build(shot=None, size=(1440, 900)):
-    """Боевая страница: ~/chka-helper/idle/index.html (неподвижная, обновляет себя meta refresh 5 мин). Только файлы проекта: без сети и ИИ."""
+    """Боевая страница: ~/chka-helper/idle/index.html (неподвижная, обновляет себя meta refresh 5 мин). Только файлы проекта: без сети и ИИ.
+    С B15 — tools/idle_simple.py (один экран без прокрутки); если он упал или CHKA_IDLE_OLD=1 — idle_todo, затем V3."""
     d = collect()
     IDLE_DIR.mkdir(parents=True, exist_ok=True)
     f = IDLE_DIR / 'index.html'
     old = IDLE_DIR / 'index-s10-image.html'
     if f.exists() and not old.exists() and 'meta http-equiv="refresh"' not in f.read_text(encoding='utf-8', errors='replace'):
         f.rename(old)   # картинка-заставка s10 — не удаляем, откладываем рядом
-    try:
-        sys.path.insert(0, str(Path(__file__).resolve().parent)); import idle_todo
-        html_ = idle_todo.render(d, (ROOT / 'engine' / 'fonts').as_uri() + '/')
-    except Exception as e:   # запасной вид — прежний V3
-        print('idle_todo:', e); html_ = v3(d, None, base=(ROOT / 'engine' / 'fonts').as_uri() + '/')
+    fonts = (ROOT / 'engine' / 'fonts').as_uri() + '/'
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    html_ = None
+    if os.environ.get('CHKA_IDLE_OLD') != '1':   # B15: простой вид в один экран; CHKA_IDLE_OLD=1 — прежний
+        try:
+            import idle_simple
+            html_ = idle_simple.render(idle_simple.collect(d['now']), fonts)
+        except Exception as e:
+            print('idle_simple:', e)
+    if html_ is None:
+        try:
+            import idle_todo
+            html_ = idle_todo.render(d, fonts)
+        except Exception as e:   # запасной вид — прежний V3
+            print('idle_todo:', e); html_ = v3(d, None, base=fonts)
     tmp = IDLE_DIR / 'index.html.tmp'
     tmp.write_text(html_, encoding='utf-8'); os.replace(tmp, f)
     print('собрано', f, dt.datetime.now().strftime('%H:%M:%S'))

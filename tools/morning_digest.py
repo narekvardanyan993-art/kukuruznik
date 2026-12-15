@@ -32,6 +32,31 @@ def n(x): return '{:,}'.format(int(x)).replace(',', ' ')
 
 
 # ---------- просмотры роликов ----------
+# Плитки заставки: ровно по одной на платформу. Кросспост Meta отдаёт одно число на Instagram и Facebook вместе —
+# его относим к Instagram (отдельной цифры Facebook у такого ролика нет); «facebook» — только ролики, вышедшие лишь в Facebook.
+TILE_OF = {'tiktok': 'tiktok', 'youtube': 'youtube', 'instagram': 'instagram', 'instagram+facebook': 'instagram', 'facebook': 'facebook'}
+TILE_ORDER = ['tiktok', 'youtube', 'instagram', 'facebook']
+HIST_DAYS = 7
+
+
+def view_gains(cur, snaps):
+    """Прирост за сутки по парам «видео|платформа». cur — сегодняшние просмотры {ключ: число}; snaps — прежние снимки (по порядку дат).
+    Считаем только пары, которые есть и сегодня, и в последнем прежнем снимке. Просмотры не уменьшаются: база пары — максимум
+    по последним снимкам (нулевой «сбойный» снимок её не обнуляет), а число ниже базы — ошибка сбора: прирост 0, пара в bad,
+    «всего» не падает. Возвращает (gain, total, bad): gain и total — {ключ: число}, bad — список ключей-ошибок."""
+    gain, total, bad = {}, {}, []
+    last = snaps[-1] if snaps else None
+    for k, v in cur.items():
+        total[k] = v
+        if last is None or k not in last: continue
+        base = max([sn[k] for sn in snaps[-HIST_DAYS:] if k in sn and sn[k] is not None] or [0])
+        if v < base:
+            bad.append(k); total[k] = base; gain[k] = 0
+        else:
+            gain[k] = v - base
+    return gain, total, bad
+
+
 def views_block(today, notes):
     d = jload(STATS)
     if not d: return ['нет _private/content-stats.json (stats_collect не запускался)'], None
@@ -40,30 +65,36 @@ def views_block(today, notes):
         if r.get('missing') or r.get('views') is None: continue
         cur['%s|%s' % (r['id'], r['platform'])] = r['views']
     st = jload(STATE, {}) or {}
-    prev_days = sorted(k for k in st if k < today.isoformat())
-    prev = st[prev_days[-1]] if prev_days else None
+    snaps = [st[k] for k in sorted(st) if k < today.isoformat()]
+    first = not snaps
     st[today.isoformat()] = cur
     try: STATE.write_text(json.dumps(st, ensure_ascii=False), encoding='utf-8')
     except Exception: pass
     coll = (d.get('collected') or '')[:10]
     if coll and coll < (today - dt.timedelta(days=1)).isoformat():
         notes.append('цифры роликов устарели: сняты %s' % coll)
+    gain, tot, bad = view_gains(cur, snaps)
     lines, plat = [], {}
-    for k, v in cur.items():
-        pl = k.split('|')[1]
-        dv = v - prev.get(k, v) if prev is not None and k in prev else None
-        a = plat.setdefault(pl, [0, 0, 0]); a[0] += v
-        if dv is not None: a[1] += dv; a[2] += 1
-    if prev is None: lines.append('(первый снимок — прироста за сутки пока нет, показаны всего просмотров)')
-    for pl, (tot, dv, k) in sorted(plat.items(), key=lambda kv: -kv[1][0]):
-        lines.append('- %s: всего %s%s' % (pl, n(tot), (', за сутки %+d' % dv) if prev is not None else ''))
-    if prev is not None:
-        gain = sorted(((cur[k] - prev[k], k) for k in cur if k in prev and cur[k] != prev[k]), reverse=True)[:5]
-        if gain: lines.append('Лучшие за сутки: ' + '; '.join('%s %s %+d' % (k.split('|')[0], k.split('|')[1], g) for g, k in gain))
+    for k, v in tot.items():
+        pl = TILE_OF.get(k.split('|')[1], k.split('|')[1])
+        a = plat.setdefault(pl, [0, 0])
+        a[0] += v
+        a[1] += gain.get(k, 0)
+    if first: lines.append('(первый снимок — прироста за сутки пока нет, показаны всего просмотров)')
+    for pl in TILE_ORDER + [p for p in plat if p not in TILE_ORDER]:
+        if pl not in plat: continue
+        t, g = plat[pl]
+        lines.append('- %s: всего %s%s' % (pl, n(t), (', за сутки %+d' % g) if not first else ''))
+    if not first:
+        best = sorted(((g, k) for k, g in gain.items() if g > 0), reverse=True)[:5]
+        if best: lines.append('Лучшие за сутки: ' + '; '.join('%s %s %+d' % (k.split('|')[0], TILE_OF.get(k.split('|')[1], k.split('|')[1]), g) for g, k in best))
+    if bad:
+        notes.append('ошибка сбора просмотров (число упало, не учтено): ' + ', '.join(sorted(bad)[:4]) + ('…' if len(bad) > 4 else ''))
+        lines.append('Не учтено как ошибка сбора (просмотры не уменьшаются): %d — %s' % (len(bad), ', '.join(sorted(bad)[:6])))
     errs = d.get('errors') or []
     if errs: lines.append('Не прочитано: %d площадок/строк' % len(errs))
     total = sum(v[0] for v in plat.values())
-    day_total = sum(v[1] for v in plat.values()) if prev is not None else None
+    day_total = sum(v[1] for v in plat.values()) if not first else None
     return lines, (total, day_total)
 
 
