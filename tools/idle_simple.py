@@ -7,7 +7,7 @@
   3. агенты «C», «G», «Агент 1», «Агент 2» — значок (Claude / Google), имя и кнопка: зелёный мигающий = работает, красный = ждёт/стоит/нет данных.
      «C» — _private/runs/_runner.out (старт без «готово», свежий лог захода); «G» — ~/chka-helper/helper.log («G старт» без «код») и
      _private/google-jobs.json (активное задание); Duet 1/2 — свежий файл в _private/duet-in/ (префикс A… — Duet 1, B… — Duet 2);
-  4. главные цели, 3–5 строк — _private/todo.json, ключ "goals_simple";
+  4. главные дела — _private/backlog.md, «## СЕЙЧАС», первые 5 строк «- [ ]», только «ЧТО» (нет файла/раздела — блок скрыт);
   5. мелко внизу «обновлено N мин назад».
 Только файлы проекта: без сети и без ИИ. Вызывается из tools/idle_board.py build(); прежние idle_todo/V3 — запасной путь.
 
@@ -224,10 +224,30 @@ def agents(now, root=ROOT, helper_log=HELPER_LOG):
     return {'cards': [{'id': k, 'name': CARD_NAME[k], 'working': work[k]} for k in CARD_ORDER]}
 
 
+def short_what(t, n=64):
+    """«ЧТО» коротко: без номеров в скобках «(104)», хвост после « — » отрезан, длинное — по слову с «…»."""
+    t = re.sub(r'\s*\(\d+\)', '', t).split(' — ')[0].strip()
+    if len(t) > n: t = t[:n].rsplit(' ', 1)[0].rstrip(' ,:;') + '…'
+    return t
+
+
+def parse_backlog(text, limit=5):
+    """Первые строки «- [ ]» раздела «## СЕЙЧАС» из _private/backlog.md → [{'t': ЧТО, 's': …}]. Формат: ДАТА | КТО | ЧТО | откуда | вернуться к.
+    Нет раздела или строк — пустой список (блок на заставке скрыт). Первое дело — «сейчас», остальные — «дальше»."""
+    sec = section(text, 'СЕЙЧАС')
+    out = []
+    for ln in sec:
+        m = re.match(r'\s*-\s*\[ \]\s*(.+)$', ln)
+        if not m: continue
+        parts = [x.strip() for x in m[1].split('|')]
+        what = short_what(parts[2] if len(parts) >= 3 else parts[-1])
+        if what: out.append({'t': what, 's': 'now' if not out else 'next'})
+        if len(out) >= limit: break
+    return out
+
+
 def goals(root=ROOT):
-    t = jload(root / '_private' / 'todo.json', {}) or {}
-    g = [x for x in (t.get('goals_simple') or []) if isinstance(x, dict) and x.get('t')]
-    return [{'t': x['t'], 's': x.get('s') if x.get('s') in GOAL_ICON else 'next'} for x in g][:5]
+    return parse_backlog(rd(root / '_private' / 'backlog.md'))
 
 
 def collect(now=None, root=ROOT, helper_log=HELPER_LOG):
@@ -253,6 +273,7 @@ def sample(now=None):
                   {'t': 'Первые деньги: ролики для кафе Еревана', 's': 'now'},
                   {'t': 'Лавка: три новых цифровых товара', 's': 'next'},
                   {'t': 'Заявка на грант Гюльбенкяна', 's': 'later'},
+                  {'t': 'Новое здание в бету', 's': 'later'},
                   {'t': 'Заставка «Музей сегодня» без прокрутки', 's': 'done'}],
     }
 
@@ -315,7 +336,6 @@ def card(c):
 
 
 def goals_html(gs):
-    if not gs: return '<li class="g-next"><i>○</i><span>целей нет в todo.json</span></li>'
     return ''.join('<li class="g-%s"><i>%s</i><span>%s</span><em>%s</em></li>'
                    % (g['s'], GOAL_ICON[g['s']], E(g['t']), GOAL_WORD[g['s']]) for g in gs)
 
@@ -333,9 +353,9 @@ def render(d, fonts=None):
                                     ('NotoSerifArmenian-armenian.woff2', 'U+0530-058F')))
     cards = ''.join(card(c) for c in d['agents']['cards'])
     date = '%s, %d %s' % (WEEKDAYS[now.weekday()], now.day, MONTHS[now.month - 1])
-    goals = [g for g in d['goals'] if g['s'] != 'done'][:GOALS_SHOWN] or d['goals'][:1]
+    goals = [g for g in d['goals'] if g['s'] != 'done'][:GOALS_SHOWN]
     return PAGE % {'face': face, 'css': CSS % PAL, 'date': E(date), 'tiles': view_tiles(d['views']), 'site': site_tile(d['site'], now),
-                   'cards': cards, 'goals': goals_html(goals), 'built': built, 'hm': now.strftime('%H:%M'),
+                   'cards': cards, 'goals': ('<section class="panel goals"><h2>Главные цели</h2><ul>%s</ul></section>' % goals_html(goals)) if goals else '', 'built': built, 'hm': now.strftime('%H:%M'),
                    'W': STAGE[0], 'H': STAGE[1]}
 
 
@@ -343,7 +363,7 @@ def render(d, fonts=None):
 # выбранное — тёмная плашка #2b2620 с тёплым светом #f2d39a, красный #8a2c33, тени --mf-sh / --mf-sh-sel / --mf-sh-btn,
 # шрифт Chka Serif (Noto Serif) 500–700, пружина --mf-kick, ряды проявляются со сдвигом 20 мс (mfRow). Цвета текста проверены на контраст (t_contrast).
 STAGE = (1920, 1080)
-GOALS_SHOWN = 4          # сделанные цели не показываем: «убрать лишнее, а не уменьшать шрифт»
+GOALS_SHOWN = 5          # сделанные цели не показываем: «убрать лишнее, а не уменьшать шрифт»
 PAL = {'page': '#efe3c8', 'page_lo': '#e3d3af', 'paper_hi': '#fffcf6', 'paper': '#e9e1d4', 'paper_lo': '#f2e8d6',
        'tile': '#e3dacb',     # самое тёмное место стеклянной плитки (стекло .8 поверх тёмного фона) — как непрозрачный цвет для проверки контраста
        'site': '#2b2620',     # тёмная плашка «выбрано»
@@ -434,7 +454,7 @@ PAGE = """<!doctype html>
 <header><h1>Музей <b>сегодня</b></h1><p class="date">%(date)s</p></header>
 <section class="panel tiles">%(tiles)s%(site)s</section>
 <section class="panel agents">%(cards)s</section>
-<section class="panel goals"><h2>Главные цели</h2><ul>%(goals)s</ul></section>
+%(goals)s
 <footer id="upd" data-built="%(built)s">обновлено в %(hm)s</footer>
 </div>
 <script>

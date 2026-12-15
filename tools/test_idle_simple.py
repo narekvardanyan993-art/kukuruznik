@@ -27,14 +27,27 @@ DIGEST = """# Утренняя сводка chka.am — 2026-12-12
 - tiktok: всего 5, за сутки +1
 """
 
+BACKLOG = '''# Дела
+## СЕЙЧАС
+- [ ] 15.12 | C | День публикации (104): бета → live | Нарек «выкладываем»
+- [ ] 10.12 | C/советник | Microsoft Clarity (тепловые карты сайта) — код готов 10.12, не выложен | забыто
+- [ ] 15.12 | C | Конд v5 (105) | Нарек
+- [ ] 16.12 | C | Библиотека приёмов + гейт новизны (106) | Нарек
+- [ ] 16.12 | C | Разбор эталонов TikTok t1–t3, мягкие SFX (s25) | Нарек
+- [ ] 16.12 | C | шестая строка не показывается | Нарек
+## ПОТОМ
+- [ ] 01.01 | C | чужое | x
+'''
 
-def make(tmp, runner='', helper='', agents=None, todo=None, digest=DIGEST, day='2026-12-12'):
+
+def make(tmp, runner='', helper='', agents=None, todo=None, backlog=None, digest=DIGEST, day='2026-12-12'):
     r = Path(tmp)
     (r / 'report' / 'digest').mkdir(parents=True); (r / '_private' / 'runs').mkdir(parents=True)
     if digest is not None: (r / 'report' / 'digest' / (day + '.md')).write_text(digest, encoding='utf-8')
     (r / '_private' / 'runs' / '_runner.out').write_text(runner, encoding='utf-8')
     if agents is not None: (r / '_private' / 'agents.json').write_text(json.dumps(agents, ensure_ascii=False), encoding='utf-8')
     if todo is not None: (r / '_private' / 'todo.json').write_text(json.dumps(todo, ensure_ascii=False), encoding='utf-8')
+    if backlog is not None: (r / '_private' / 'backlog.md').write_text(backlog, encoding='utf-8')
     h = r / 'helper.log'; h.write_text(helper, encoding='utf-8')
     return r, h
 
@@ -85,13 +98,14 @@ def t_helper_states():
 def t_collect_and_render():
     with tempfile.TemporaryDirectory() as tmp:
         r, h = make(tmp, runner='19:12 старт s8-r25-video (opus)\n', helper='2026-12-12 19:00:00 x\n  G старт gemini\n',
-                    todo={'goals_simple': [{'t': 'цель %d' % i, 's': 'now'} for i in range(7)] + [{'x': 1}]})
+                    backlog=BACKLOG)
         d = S.collect(NOW, r, h)
         cards = d['agents']['cards']
         assert [c['id'] for c in cards] == ['c', 'g', 'duet1', 'duet2'], cards
         assert [c['name'] for c in cards] == ['C', 'G', 'Агент 1', 'Агент 2'], cards
         assert [c['working'] for c in cards] == [False, True, False, False], cards   # C: старт 28 мин назад и свежего лога нет → стоит; G: старт 40 мин назад; Duet без файлов — нет данных = красный
         assert len(d['goals']) == 5, d['goals']
+        assert [g['t'] for g in d['goals']][:2] == ['День публикации: бета → live', 'Microsoft Clarity (тепловые карты сайта)'], d['goals']
         page = S.render(d)
         for want in ('+1\u202f524', 'всего 61\u202f261', '214', 'гостей вчера', 'заказов 2 · $18', 'Агент 2', 'Главные цели', 'обновлено'):
             assert want in page, want
@@ -104,7 +118,7 @@ def t_empty_sources_render():
     with tempfile.TemporaryDirectory() as tmp:
         r, h = make(tmp, digest=None)
         page = S.render(S.collect(NOW, r, h))
-        assert 'нет в сводке' in page and 'гостей нет в сводке' in page and 'целей нет' in page
+        assert 'нет в сводке' in page and 'гостей нет в сводке' in page and 'целей нет' not in page and 'class="panel goals"' not in page
 
 
 def t_plural():
@@ -176,7 +190,24 @@ def t_done_goals_hidden_b16():
     page = S.render(d)
     assert '<li class="g-done"' not in page and page.count('<li class="g-') == S.GOALS_SHOWN
     d['goals'] = [{'t': 'всё сделано', 's': 'done'}]
-    assert 'всё сделано' in S.render(d)          # если всё сделано — показываем хотя бы одну, а не пусто
+    assert 'class="panel goals"' not in S.render(d)   # нечего показывать — блока нет
+
+
+def t_backlog_parse():
+    g = S.parse_backlog(BACKLOG)
+    assert len(g) == 5 and g[0]['s'] == 'now' and all(x['s'] == 'next' for x in g[1:]), g
+    t = [x['t'] for x in g]
+    assert t[2] == 'Конд v5' or t[2].startswith('Конд v5'), t
+    for x in t: assert '|' not in x and '(1' not in x and ' — ' not in x and not x[:2].isdigit() and len(x) <= 70, x
+    assert S.parse_backlog('') == [] and S.parse_backlog('# x\n## ПОТОМ\n- [ ] 1.1 | C | чужое | x\n') == []   # нет раздела — пусто
+    assert S.parse_backlog('## СЕЙЧАС\n- [x] 1.1 | C | сделано | x\n- [ ] 1.1 | C | ' + 'слово ' * 30 + '| x\n')[0]['t'].endswith('…')
+    with tempfile.TemporaryDirectory() as tmp:       # нет файла — блока нет
+        r, h = make(tmp)
+        d = S.collect(NOW, r, h)
+        assert d['goals'] == [] and 'class="panel goals"' not in S.render(d)
+    with tempfile.TemporaryDirectory() as tmp:
+        r, h = make(tmp, backlog=BACKLOG)
+        assert len(S.collect(NOW, r, h)['goals']) == 5 and 'class="panel goals"' in S.render(S.collect(NOW, r, h))
 
 
 def t_three_platform_tiles_meta_together():
