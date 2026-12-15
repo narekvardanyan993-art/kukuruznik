@@ -4,7 +4,7 @@
 Что на странице и больше ничего:
   1. просмотры за сутки по площадкам (крупно «+N за сутки», мелко «всего N») — report/digest/<день>.md, «## Просмотры роликов»;
   2. гости сайта и продажи — тот же digest, «## Сайт и лавка»;
-  3. агенты «C», «G», Duet 1, Duet 2 — только имя и кружок: зелёный мигающий = работает, красный = ждёт/стоит/нет данных.
+  3. агенты «C», «G», «Агент 1», «Агент 2» — значок (Claude / Google), имя и кнопка: зелёный мигающий = работает, красный = ждёт/стоит/нет данных.
      «C» — _private/runs/_runner.out (старт без «готово», свежий лог захода); «G» — ~/chka-helper/helper.log («G старт» без «код») и
      _private/google-jobs.json (активное задание); Duet 1/2 — свежий файл в _private/duet-in/ (префикс A… — Duet 1, B… — Duet 2);
   4. главные цели, 3–5 строк — _private/todo.json, ключ "goals_simple";
@@ -29,7 +29,25 @@ PLAT_ALIAS = {'instagram': META, 'facebook': META}                 # любые 
 LIVE_MIN = 20                                                      # «работает», если след. работы свежее стольки минут (G — LIVE_G_MIN)
 LIVE_G_MIN = 90
 CARD_ORDER = ['c', 'g', 'duet1', 'duet2']
-CARD_NAME = {'c': 'C', 'g': 'G', 'duet1': 'Duet 1', 'duet2': 'Duet 2'}
+CARD_NAME = {'c': 'C', 'g': 'G', 'duet1': 'Агент 1', 'duet2': 'Агент 2'}      # Агент 1/2 = Duet 1/2 (внутренние id остались)
+
+def _claude_icon():
+    """Значок Claude: 12 лучей-«искр» разной длины из центра, цвет #d97757 (простой SVG, без загрузки)."""
+    import math
+    ln = [19, 13, 17, 12, 19, 13, 17, 12, 18, 13, 17, 12]
+    r = ''.join('<line x1="%.1f" y1="%.1f" x2="%.1f" y2="%.1f"/>' % (24 + 4 * math.cos(a), 24 + 4 * math.sin(a), 24 + L * math.cos(a), 24 + L * math.sin(a))
+                for a, L in ((i * math.pi / 6 - math.pi / 2, ln[i]) for i in range(12)))
+    return '<svg viewBox="0 0 48 48" aria-hidden="true"><g stroke="#d97757" stroke-width="5.2" stroke-linecap="round">%s</g></svg>' % r
+
+
+ICON_CLAUDE = _claude_icon()
+ICON_GOOGLE = ('<svg viewBox="0 0 48 48" aria-hidden="true">'
+               '<path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/>'
+               '<path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/>'
+               '<path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/>'
+               '<path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>')
+CARD_ICON = {'c': ICON_CLAUDE, 'g': ICON_GOOGLE, 'duet1': ICON_CLAUDE, 'duet2': ICON_CLAUDE}   # C и оба агента — Claude, G — Google
+
 GOAL_ICON = {'now': '●', 'next': '○', 'later': '–', 'done': '✓'}
 GOAL_WORD = {'now': 'сейчас', 'next': 'дальше', 'later': 'потом', 'done': 'сделано'}
 MONTHS = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря']
@@ -230,7 +248,7 @@ def sample(now=None):
                   {'key': META, 'name': 'Instagram + Facebook', 'total': 10566, 'day': 236}],
         'site': {'day': now.date() - dt.timedelta(days=1), 'guests': 214, 'orders': 2, 'sum': '$18'},
         'agents': {'cards': [{'id': 'c', 'name': 'C', 'working': True}, {'id': 'g', 'name': 'G', 'working': False},
-                             {'id': 'duet1', 'name': 'Duet 1', 'working': True}, {'id': 'duet2', 'name': 'Duet 2', 'working': False}]},
+                             {'id': 'duet1', 'name': 'Агент 1', 'working': True}, {'id': 'duet2', 'name': 'Агент 2', 'working': False}]},
         'goals': [{'t': 'Ролик каждый день в 20:00 на всех площадках', 's': 'now'},
                   {'t': 'Первые деньги: ролики для кафе Еревана', 's': 'now'},
                   {'t': 'Лавка: три новых цифровых товара', 's': 'next'},
@@ -290,10 +308,10 @@ def site_tile(s, now):
 
 
 def card(c):
-    """Агент: имя и кнопка-индикатор с текстом. «Работает» — зелёная, мягко пульсирует; «Ждёт» — красная, без пульса (нет данных = «Ждёт»)."""
+    """Агент: значок (Claude / Google), имя и кнопка-индикатор с текстом. «Работает» — зелёная, мягко пульсирует; «Ждёт» — красная, без пульса (нет данных = «Ждёт»)."""
     on = bool(c.get('working'))
-    return ('<div class="agent %s"><span class="nm">%s</span><b class="state"><i class="dot"></i>%s</b></div>'
-            % ('on' if on else 'off', E(c['name']), 'Работает' if on else 'Ждёт'))
+    return ('<div class="agent %s"><span class="ic">%s</span><span class="nm">%s</span><b class="state"><i class="dot"></i>%s</b></div>'
+            % ('on' if on else 'off', CARD_ICON.get(c.get('id'), ICON_CLAUDE), E(c['name']), 'Работает' if on else 'Ждёт'))
 
 
 def goals_html(gs):
@@ -326,38 +344,49 @@ def render(d, fonts=None):
 # шрифт Chka Serif (Noto Serif) 500–700, пружина --mf-kick, ряды проявляются со сдвигом 20 мс (mfRow). Цвета текста проверены на контраст (t_contrast).
 STAGE = (1920, 1080)
 GOALS_SHOWN = 4          # сделанные цели не показываем: «убрать лишнее, а не уменьшать шрифт»
-PAL = {'page': '#efe3c8', 'page_lo': '#e3d3af', 'paper_hi': '#fffcf6', 'paper': '#f8f2e6', 'paper_lo': '#f2e8d6',
-       'tile': '#ece6d9',     # лоток rgba(70,52,28,.065) поверх бумаги — как непрозрачный цвет (для проверки контраста)
+PAL = {'page': '#efe3c8', 'page_lo': '#e3d3af', 'paper_hi': '#fffcf6', 'paper': '#e9e1d4', 'paper_lo': '#f2e8d6',
+       'tile': '#e3dacb',     # самое тёмное место стеклянной плитки (стекло .8 поверх тёмного фона) — как непрозрачный цвет для проверки контраста
        'site': '#2b2620',     # тёмная плашка «выбрано»
        'ink': '#2b2620',      # основной текст и цифры
        'ink2': '#5c554c',     # второстепенный (подписи, «всего») — --mf-ink-2 в непрозрачном виде
        'acc': '#8a2c33',      # --mf-red: «за сутки», значки целей, «ждёт»
        'sel_ink': '#f8eedb', 'glow': '#f2d39a',
-       'ok': '#27683f', 'stop': '#8a2c33'}
+       'ok': '#27683f', 'stop': '#8a2c33',
+       'hd': '#f8eedb', 'hd2': '#d9cdb6',   # текст прямо на тёмном фоне: заголовок, «Главные цели», «обновлено»
+       'glass': '255,252,246'}
 TEXT_ON = {'ink': 7, 'ink2': 4.5, 'acc': 4.5}   # цвет текста → минимальный контраст к лотку и бумаге
 TEXT_ON_DARK = {'sel_ink': 7, 'glow': 7}        # цвета на тёмной плашке «Сайт» и на кнопках состояния
 
 CSS = """
 *{box-sizing:border-box;margin:0;padding:0}
-html,body{width:100%%;height:100%%;overflow:hidden;background:%(page_lo)s}
+html,body{width:100%%;height:100%%;overflow:hidden;background:#241a14}
 body{font-family:'Chka Serif','Noto Serif','DejaVu Serif',serif;color:%(ink)s;line-height:1.35;-webkit-font-smoothing:antialiased;
   --kick:cubic-bezier(0.2,1.35,0.4,1);--back:cubic-bezier(0.3,0.1,0.2,1);
-  --sh:0 26px 50px -20px rgba(34,22,8,.5),0 8px 18px -8px rgba(34,22,8,.22);--sh-sel:0 5px 12px -5px rgba(34,22,8,.55),0 1px 2px rgba(34,22,8,.18);
-  --sh-btn:0 6px 16px -6px rgba(36,24,8,.45),0 1px 3px rgba(36,24,8,.16);
-  background:linear-gradient(170deg,%(page)s 0,%(page_lo)s 100%%)}
+  --sh:0 22px 44px -18px rgba(8,4,0,.62),0 6px 16px -6px rgba(8,4,0,.34);--sh-sel:0 8px 18px -8px rgba(8,4,0,.7),0 1px 3px rgba(8,4,0,.3);
+  --sh-btn:0 6px 16px -6px rgba(8,4,0,.5),0 1px 3px rgba(8,4,0,.2);
+  --glass:rgba(%(glass)s,.8);--rim:rgba(255,255,255,.72);
+  background:radial-gradient(1100px 760px at 8%% 62%%,rgba(222,150,66,.92),transparent 70%%),
+    radial-gradient(900px 700px at 94%% 14%%,rgba(150,46,56,.95),transparent 72%%),
+    radial-gradient(1000px 760px at 58%% 108%%,rgba(66,112,140,.95),transparent 72%%),
+    radial-gradient(700px 520px at 46%% 40%%,rgba(120,70,96,.55),transparent 74%%),
+    linear-gradient(170deg,#3a2a21 0,#1d1511 100%%)}
 #stage{position:absolute;left:0;top:0;width:1920px;height:1080px;padding:64px 112px 0;transform-origin:0 0}
 header{display:flex;align-items:baseline;justify-content:space-between;height:72px;padding:0 8px}
-h1{font-size:52px;font-weight:600;line-height:1.3;letter-spacing:.005em}
-h1 b{font-weight:600;color:%(acc)s}
-.date{font-size:30px;color:%(ink2)s;font-weight:500}
-.panel{background:linear-gradient(170deg,%(paper_hi)s 0,%(paper)s 34%%,%(paper_lo)s 100%%);border-radius:28px;padding:20px;box-shadow:var(--sh);margin-top:24px;
-  border:1px solid rgba(255,255,255,.55)}
+h1{font-size:52px;font-weight:600;line-height:1.3;letter-spacing:.005em;color:%(hd)s}
+h1 b{font-weight:600;color:%(glow)s}
+.date{font-size:30px;color:%(hd2)s;font-weight:500}
+.panel{border-radius:28px;padding:20px 0;margin-top:24px}
 .tiles{display:grid;grid-template-columns:1fr 1fr 1.3fr 1fr;gap:16px;height:308px}
+.tile,.agent,.goals li{background:linear-gradient(170deg,rgba(%(glass)s,.84),rgba(246,240,230,.74));
+  -webkit-backdrop-filter:blur(26px) saturate(1.5) brightness(1.08);backdrop-filter:blur(26px) saturate(1.5) brightness(1.08);
+  border:1px solid var(--rim);box-shadow:var(--sh),inset 0 1px 0 rgba(255,255,255,.85)}
 .tile{display:grid;grid-template-rows:40px 118px 38px 36px;align-content:center;justify-items:start;row-gap:6px;
-  background:rgba(70,52,28,.065);border-radius:16px;padding:0 28px;min-width:0}
+  border-radius:22px;padding:0 28px;min-width:0}
 .tile.long .big{font-size:80px}
 .tile.xlong .big{font-size:64px}
-.tile.site{background:%(site)s;color:%(sel_ink)s;box-shadow:var(--sh-sel)}
+.tile.site,.goals .g-now{background:linear-gradient(170deg,rgba(52,44,36,.84),rgba(34,28,22,.8));border-color:rgba(255,255,255,.26);
+  box-shadow:var(--sh-sel),inset 0 1px 0 rgba(255,255,255,.22)}
+.tile.site{color:%(sel_ink)s}
 .tile.site .big{color:%(glow)s}
 .tile.site .per,.tile.site .sub{color:%(sel_ink)s}
 .tile p{width:100%%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -366,26 +395,29 @@ h1 b{font-weight:600;color:%(acc)s}
 .per{font-size:28px;line-height:38px;color:%(acc)s;font-weight:600}
 .sub{font-size:28px;line-height:36px;color:%(ink2)s;font-weight:500;font-variant-numeric:lining-nums tabular-nums}
 .agents{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;height:128px}
-.agent{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:0 20px 0 28px;background:rgba(70,52,28,.065);border-radius:16px;min-width:0}
-.agent .nm{font-size:36px;font-weight:600;white-space:nowrap}
-.state{position:relative;display:flex;align-items:center;gap:12px;height:60px;padding:0 24px 0 20px;border-radius:12px;color:%(sel_ink)s;
+.agent{display:flex;align-items:center;gap:12px;padding:0 16px 0 18px;border-radius:22px;min-width:0}
+.agent .ic{flex:0 0 52px;height:52px;display:flex;align-items:center;justify-content:center;border-radius:14px;
+  background:rgba(255,255,255,.7);box-shadow:0 2px 6px -2px rgba(40,26,10,.4),inset 0 1px 0 #fff}
+.agent .ic svg{width:42px;height:42px;display:block}
+.agent .nm{flex:1 1 auto;font-size:32px;font-weight:600;white-space:nowrap}
+.state{position:relative;display:flex;align-items:center;gap:10px;height:60px;padding:0 20px 0 16px;border-radius:14px;color:%(sel_ink)s;
   font-size:28px;font-weight:600;line-height:1;box-shadow:var(--sh-btn);white-space:nowrap}
 .state .dot{width:14px;height:14px;border-radius:50%%;background:%(sel_ink)s}
 .agent.on .state{background:%(ok)s;animation:pulse 2.6s ease-in-out infinite}
 .agent.off .state{background:%(stop)s}
 .agent.on .dot{animation:soft 2.6s ease-in-out infinite}
-@keyframes pulse{0%%,100%%{box-shadow:var(--sh-btn),0 0 0 0 rgba(39,104,63,.42)}55%%{box-shadow:var(--sh-btn),0 0 0 12px rgba(39,104,63,0)}}
+@keyframes pulse{0%%,100%%{box-shadow:var(--sh-btn),0 0 0 0 rgba(39,104,63,.5)}55%%{box-shadow:var(--sh-btn),0 0 0 12px rgba(39,104,63,0)}}
 @keyframes soft{0%%,100%%{opacity:1}50%%{opacity:.45}}
-.goals h2{font-size:30px;font-weight:600;line-height:1.3;letter-spacing:.02em;padding:2px 12px 12px}
+.goals h2{font-size:30px;font-weight:600;line-height:1.3;letter-spacing:.02em;padding:2px 12px 12px;color:%(hd)s}
 .goals ul{list-style:none;display:grid;row-gap:8px}
-.goals li{display:flex;align-items:center;font-size:28px;line-height:1.35;height:52px;padding:0 20px;background:rgba(70,52,28,.065);border-radius:16px}
+.goals li{display:flex;align-items:center;font-size:28px;line-height:1.35;height:52px;padding:0 20px;border-radius:18px;box-shadow:var(--sh-sel),inset 0 1px 0 rgba(255,255,255,.85)}
 .goals i{font-style:normal;flex:0 0 44px;color:%(acc)s}
 .goals span{flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .goals em{font-style:normal;font-size:22px;font-weight:500;color:%(ink2)s;margin-left:16px;white-space:nowrap}
 .goals .g-next i,.goals .g-later i{color:%(ink2)s}
-.goals .g-now{background:%(site)s;color:%(sel_ink)s;box-shadow:var(--sh-sel)}
+.goals .g-now{color:%(sel_ink)s}
 .goals .g-now i{color:%(glow)s}.goals .g-now em{color:%(sel_ink)s}
-footer{position:absolute;left:112px;right:112px;bottom:24px;font-size:22px;line-height:1.3;color:%(ink2)s;text-align:right}
+footer{position:absolute;left:112px;right:112px;bottom:24px;font-size:22px;line-height:1.3;color:%(hd2)s;text-align:right}
 .panel,header,.tile,.agent,.goals li{animation:row 300ms var(--kick) backwards}
 .panel:nth-of-type(1){animation-delay:20ms}.panel:nth-of-type(2){animation-delay:60ms}.panel:nth-of-type(3){animation-delay:100ms}
 @keyframes row{0%%{opacity:0;transform:translate(14px,10px)}30%%{opacity:0}100%%{opacity:1;transform:none}}

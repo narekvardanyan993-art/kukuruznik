@@ -89,13 +89,14 @@ def t_collect_and_render():
         d = S.collect(NOW, r, h)
         cards = d['agents']['cards']
         assert [c['id'] for c in cards] == ['c', 'g', 'duet1', 'duet2'], cards
-        assert [c['name'] for c in cards] == ['C', 'G', 'Duet 1', 'Duet 2'], cards
+        assert [c['name'] for c in cards] == ['C', 'G', 'Агент 1', 'Агент 2'], cards
         assert [c['working'] for c in cards] == [False, True, False, False], cards   # C: старт 28 мин назад и свежего лога нет → стоит; G: старт 40 мин назад; Duet без файлов — нет данных = красный
         assert len(d['goals']) == 5, d['goals']
         page = S.render(d)
-        for want in ('+1\u202f524', 'всего 61\u202f261', '214', 'гостей вчера', 'заказов 2 · $18', 'Duet 2', 'Главные цели', 'обновлено'):
+        for want in ('+1\u202f524', 'всего 61\u202f261', '214', 'гостей вчера', 'заказов 2 · $18', 'Агент 2', 'Главные цели', 'обновлено'):
             assert want in page, want
-        for bad in ('<svg', 'class="tab', 'overflow:auto', 'overflow-y', 'работает над', 'сейчас</span>', 'дальше</span>'):
+        assert page.count('<svg') == 4 and page.count('class="ic"') == 4   # SVG только в значках агентов
+        for bad in ('<polyline', '<canvas', 'class="tab', 'overflow:auto', 'overflow-y', 'работает над', 'сейчас</span>', 'дальше</span>'):
             assert bad not in page, bad
 
 
@@ -199,9 +200,12 @@ def t_agents_state_button():
     """Агент — имя и кнопка-индикатор с текстом: «Работает» зелёная и пульсирует, «Ждёт» красная без пульса; про дела ничего."""
     import re
     page = S.render(S.sample())
-    ag = re.findall(r'<div class="agent (on|off)"><span class="nm">([^<]*)</span><b class="state"><i class="dot"></i>([^<]*)</b></div>', page)
-    assert ag == [('on', 'C', 'Работает'), ('off', 'G', 'Ждёт'), ('on', 'Duet 1', 'Работает'), ('off', 'Duet 2', 'Ждёт')], ag
+    ag = re.findall(r'<div class="agent (on|off)"><span class="ic">(<svg.*?</svg>)</span><span class="nm">([^<]*)</span><b class="state"><i class="dot"></i>([^<]*)</b></div>', page)
+    assert [(a, n, w) for a, _, n, w in ag] == [('on', 'C', 'Работает'), ('off', 'G', 'Ждёт'), ('on', 'Агент 1', 'Работает'), ('off', 'Агент 2', 'Ждёт')], ag
+    assert [('#d97757' in svg, '#4285F4' in svg) for _, svg, _, _ in ag] == [(True, False), (False, True), (True, False), (True, False)]   # C и агенты — Claude, G — Google
+    assert 'http' not in ''.join(svg for _, svg, _, _ in ag).replace('http://www.w3.org', '')                                              # значки прямо в странице
     _, r = _css_rules()
+    _, r2 = _css_rules(); assert 'backdrop-filter:blur(' in r2['.tile,.agent,.goals li'] and 'box-shadow' in r2['.tile,.agent,.goals li']   # стекло как в меню e2
     assert 'animation:pulse' in r['.agent.on .state'] and 'animation' not in r['.agent.off .state']
     assert 'ролик' not in page.split('<section class="panel agents">')[1].split('</section>')[0]
 
