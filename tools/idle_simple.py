@@ -369,27 +369,23 @@ PAL = {'page': '#efe3c8', 'page_lo': '#e3d3af', 'paper_hi': '#fffcf6', 'paper': 
        'site': '#2b2620',     # тёмная плашка «выбрано»
        'ink': '#2b2620',      # основной текст и цифры
        'ink2': '#5c554c',     # второстепенный (подписи, «всего») — --mf-ink-2 в непрозрачном виде
-       'acc': '#8a2c33',      # --mf-red: «за сутки», значки целей, «ждёт»
-       'sel_ink': '#f8eedb', 'glow': '#f2d39a',
-       'ok': '#27683f', 'stop': '#8a2c33',
-       'hd': '#f8eedb', 'hd2': '#d9cdb6',   # текст прямо на тёмном фоне: заголовок, «Главные цели», «обновлено»
+       'acc': '#6b5a48',      # --mf-red: «за сутки», значки целей, «ждёт»
+       'sel_ink': '#f8f4ec', 'glow': '#e6d9c2',
+       'ok': '#3f6b52', 'stop': '#8a4f4f',
+       'hd': '#f4efe7', 'hd2': '#d6cec2',   # текст прямо на тёмном фоне: заголовок, «Главные цели», «обновлено»
        'glass': '255,252,246'}
 TEXT_ON = {'ink': 7, 'ink2': 4.5, 'acc': 4.5}   # цвет текста → минимальный контраст к лотку и бумаге
 TEXT_ON_DARK = {'sel_ink': 7, 'glow': 7}        # цвета на тёмной плашке «Сайт» и на кнопках состояния
 
 CSS = """
 *{box-sizing:border-box;margin:0;padding:0}
-html,body{width:100%%;height:100%%;overflow:hidden;background:#241a14}
+html,body{width:100%%;height:100%%;overflow:hidden;background:#4f4841}
 body{font-family:'Chka Serif','Noto Serif','DejaVu Serif',serif;color:%(ink)s;line-height:1.35;-webkit-font-smoothing:antialiased;
   --kick:cubic-bezier(0.2,1.35,0.4,1);--back:cubic-bezier(0.3,0.1,0.2,1);
-  --sh:0 22px 44px -18px rgba(8,4,0,.62),0 6px 16px -6px rgba(8,4,0,.34);--sh-sel:0 8px 18px -8px rgba(8,4,0,.7),0 1px 3px rgba(8,4,0,.3);
+  --sh:0 26px 54px -20px rgba(20,14,8,.5),0 8px 22px -10px rgba(20,14,8,.26);--sh-sel:0 8px 18px -8px rgba(8,4,0,.7),0 1px 3px rgba(8,4,0,.3);
   --sh-btn:0 6px 16px -6px rgba(8,4,0,.5),0 1px 3px rgba(8,4,0,.2);
-  --glass:rgba(%(glass)s,.8);--rim:rgba(255,255,255,.72);
-  background:radial-gradient(1100px 760px at 8%% 62%%,rgba(222,150,66,.92),transparent 70%%),
-    radial-gradient(900px 700px at 94%% 14%%,rgba(150,46,56,.95),transparent 72%%),
-    radial-gradient(1000px 760px at 58%% 108%%,rgba(66,112,140,.95),transparent 72%%),
-    radial-gradient(700px 520px at 46%% 40%%,rgba(120,70,96,.55),transparent 74%%),
-    linear-gradient(170deg,#3a2a21 0,#1d1511 100%%)}
+  --glass:rgba(%(glass)s,.8);--rim:rgba(255,255,255,.6);
+  background:linear-gradient(160deg,#5d554d 0,#463f39 100%%)}
 #stage{position:absolute;left:0;top:0;width:1920px;height:1080px;padding:64px 112px 0;transform-origin:0 0}
 header{display:flex;align-items:baseline;justify-content:space-between;height:72px;padding:0 8px}
 h1{font-size:52px;font-weight:600;line-height:1.3;letter-spacing:.005em;color:%(hd)s}
@@ -398,10 +394,10 @@ h1 b{font-weight:600;color:%(glow)s}
 .panel{border-radius:28px;padding:20px 0;margin-top:24px}
 .tiles{display:grid;grid-template-columns:1fr 1fr 1.3fr 1fr;gap:16px;height:308px}
 .tile,.agent,.goals li{background:linear-gradient(170deg,rgba(%(glass)s,.84),rgba(246,240,230,.74));
-  -webkit-backdrop-filter:blur(26px) saturate(1.5) brightness(1.08);backdrop-filter:blur(26px) saturate(1.5) brightness(1.08);
+  -webkit-backdrop-filter:blur(34px) saturate(1.1) brightness(1.04);backdrop-filter:blur(34px) saturate(1.1) brightness(1.04);
   border:1px solid var(--rim);box-shadow:var(--sh),inset 0 1px 0 rgba(255,255,255,.85)}
 .tile{display:grid;grid-template-rows:40px 118px 38px 36px;align-content:center;justify-items:start;row-gap:6px;
-  border-radius:22px;padding:0 28px;min-width:0}
+  border-radius:28px;padding:0 32px;min-width:0}
 .tile.long .big{font-size:80px}
 .tile.xlong .big{font-size:64px}
 .tile.site,.goals .g-now{background:linear-gradient(170deg,rgba(52,44,36,.84),rgba(34,28,22,.8));border-color:rgba(255,255,255,.26);
@@ -415,10 +411,11 @@ h1 b{font-weight:600;color:%(glow)s}
 .per{font-size:28px;line-height:38px;color:%(acc)s;font-weight:600}
 .sub{font-size:28px;line-height:36px;color:%(ink2)s;font-weight:500;font-variant-numeric:lining-nums tabular-nums}
 .agents{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;height:128px}
-.agent{display:flex;align-items:center;gap:12px;padding:0 16px 0 18px;border-radius:22px;min-width:0}
+.agent{display:flex;align-items:center;gap:12px;padding:0 16px 0 20px;border-radius:28px;min-width:0}
 .agent .ic{flex:0 0 52px;height:52px;display:flex;align-items:center;justify-content:center;border-radius:14px;
   background:rgba(255,255,255,.7);box-shadow:0 2px 6px -2px rgba(40,26,10,.4),inset 0 1px 0 #fff}
 .agent .ic svg{width:42px;height:42px;display:block}
+.agent .ic svg path{fill:%(ink2)s}.agent .ic svg g{stroke:%(ink2)s}
 .agent .nm{flex:1 1 auto;font-size:32px;font-weight:600;white-space:nowrap}
 .state{position:relative;display:flex;align-items:center;gap:10px;height:60px;padding:0 20px 0 16px;border-radius:14px;color:%(sel_ink)s;
   font-size:28px;font-weight:600;line-height:1;box-shadow:var(--sh-btn);white-space:nowrap}
@@ -426,11 +423,11 @@ h1 b{font-weight:600;color:%(glow)s}
 .agent.on .state{background:%(ok)s;animation:pulse 2.6s ease-in-out infinite}
 .agent.off .state{background:%(stop)s}
 .agent.on .dot{animation:soft 2.6s ease-in-out infinite}
-@keyframes pulse{0%%,100%%{box-shadow:var(--sh-btn),0 0 0 0 rgba(39,104,63,.5)}55%%{box-shadow:var(--sh-btn),0 0 0 12px rgba(39,104,63,0)}}
+@keyframes pulse{0%%,100%%{box-shadow:var(--sh-btn),0 0 0 0 rgba(63,107,82,.45)}55%%{box-shadow:var(--sh-btn),0 0 0 12px rgba(63,107,82,0)}}
 @keyframes soft{0%%,100%%{opacity:1}50%%{opacity:.45}}
 .goals h2{font-size:30px;font-weight:600;line-height:1.3;letter-spacing:.02em;padding:2px 12px 12px;color:%(hd)s}
 .goals ul{list-style:none;display:grid;row-gap:8px}
-.goals li{display:flex;align-items:center;font-size:28px;line-height:1.35;height:52px;padding:0 20px;border-radius:18px;box-shadow:var(--sh-sel),inset 0 1px 0 rgba(255,255,255,.85)}
+.goals li{display:flex;align-items:center;font-size:28px;line-height:1.35;height:52px;padding:0 20px;border-radius:22px;box-shadow:var(--sh-sel),inset 0 1px 0 rgba(255,255,255,.85)}
 .goals i{font-style:normal;flex:0 0 44px;color:%(acc)s}
 .goals span{flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .goals em{font-style:normal;font-size:22px;font-weight:500;color:%(ink2)s;margin-left:16px;white-space:nowrap}
