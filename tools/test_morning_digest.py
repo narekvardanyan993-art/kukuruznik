@@ -37,7 +37,7 @@ def t_zero_snapshot_does_not_become_baseline():
 
 def t_first_snapshot_and_tiles():
     assert M.view_gains({'r1|tiktok': 5}, []) == ({}, {'r1|tiktok': 5}, [])
-    assert [M.TILE_OF[k] for k in ('tiktok', 'youtube', 'instagram', 'instagram+facebook', 'facebook')] == ['tiktok', 'youtube', 'instagram', 'instagram', 'facebook']
+    assert [M.TILE_OF[k] for k in ('tiktok', 'youtube', 'instagram', 'instagram+facebook', 'facebook')] == ['tiktok', 'youtube'] + [M.META] * 3
 
 
 if __name__ == '__main__':

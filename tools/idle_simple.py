@@ -22,9 +22,10 @@ P = ROOT / '_private'
 HELPER_LOG = Path.home() / 'chka-helper' / 'helper.log'
 E = html.escape
 
-PLAT_ORDER = ['tiktok', 'youtube', 'instagram', 'facebook']      # ровно по плитке на платформу, без сумм-миксов
-PLAT_NAME = {'tiktok': 'TikTok', 'youtube': 'YouTube', 'instagram': 'Instagram', 'facebook': 'Facebook'}
-PLAT_ALIAS = {'instagram+facebook': 'instagram'}                   # старые сводки: кросспост Meta — одно число, считаем как Instagram
+META = 'instagram+facebook'
+PLAT_ORDER = ['tiktok', 'youtube', META]                           # три плитки: Meta в сборе статистики — одна строка «instagram+facebook»
+PLAT_NAME = {'tiktok': 'TikTok', 'youtube': 'YouTube', META: 'Instagram + Facebook'}
+PLAT_ALIAS = {'instagram': META, 'facebook': META}                 # любые ключи Meta сливаются в одну плитку
 LIVE_MIN = 20                                                      # «работает», если след. работы свежее стольки минут (G — LIVE_G_MIN)
 LIVE_G_MIN = 90
 CARD_ORDER = ['c', 'g', 'duet1', 'duet2']
@@ -226,8 +227,7 @@ def sample(now=None):
         'now': now, 'digest': '2026-12-12.md',
         'views': [{'key': 'tiktok', 'name': 'TikTok', 'total': 61261, 'day': 1524},
                   {'key': 'youtube', 'name': 'YouTube', 'total': 18930, 'day': 412},
-                  {'key': 'instagram', 'name': 'Instagram', 'total': 9874, 'day': 236},
-                  {'key': 'facebook', 'name': 'Facebook', 'total': 692, 'day': 0}],
+                  {'key': META, 'name': 'Instagram + Facebook', 'total': 10566, 'day': 236}],
         'site': {'day': now.date() - dt.timedelta(days=1), 'guests': 214, 'orders': 2, 'sum': '$18'},
         'agents': {'cards': [{'id': 'c', 'name': 'C', 'working': True}, {'id': 'g', 'name': 'G', 'working': False},
                              {'id': 'duet1', 'name': 'Duet 1', 'working': True}, {'id': 'duet2', 'name': 'Duet 2', 'working': False}]},
@@ -268,13 +268,14 @@ def view_tile(v):
 
 def tile(name, big, per, small, cls=''):
     """Плитка: четыре строки одной сетки (название, цифра, подпись, «всего»), одинаковые во всех плитках; цифры по левому краю одной линией."""
-    if len(big) > 6: cls += ' long'      # «+11 559» и длиннее — кегль меньше, чтобы цифра не обрезалась
+    if len(big) > 7: cls += ' xlong'      # «+111 559» — кегль меньше, чтобы цифра не обрезалась
+    elif len(big) > 6: cls += ' long'     # «+11 559»
     return ('<div class="tile%s"><p class="lab">%s</p><p class="big">%s</p><p class="per">%s</p><p class="sub">%s</p></div>'
             % (cls, E(name) or '&nbsp;', E(big), E(per), E(small) if small else '&nbsp;'))
 
 
 def view_tiles(views):
-    """Ровно четыре плитки — TikTok, YouTube, Instagram, Facebook; нет платформы в сводке — плитка «нет в сводке»."""
+    """Ровно три плитки — TikTok, YouTube, Instagram + Facebook; нет платформы в сводке — плитка «нет в сводке»."""
     by = {v['key']: v for v in views}
     return ''.join(view_tile(by[k]) if k in by else tile(PLAT_NAME[k], '—', 'нет в сводке', '') for k in PLAT_ORDER)
 
@@ -289,10 +290,10 @@ def site_tile(s, now):
 
 
 def card(c):
-    """Агент: только имя и кружок. Зелёный мигающий — работает; красный — ждёт/стоит/нет данных."""
+    """Агент: имя и кнопка-индикатор с текстом. «Работает» — зелёная, мягко пульсирует; «Ждёт» — красная, без пульса (нет данных = «Ждёт»)."""
     on = bool(c.get('working'))
-    return ('<div class="agent %s" role="img" aria-label="%s: %s"><b class="dot"></b><span>%s</span></div>'
-            % ('on' if on else 'off', E(c['name']), 'работает' if on else 'ждёт', E(c['name'])))
+    return ('<div class="agent %s"><span class="nm">%s</span><b class="state"><i class="dot"></i>%s</b></div>'
+            % ('on' if on else 'off', E(c['name']), 'Работает' if on else 'Ждёт'))
 
 
 def goals_html(gs):
@@ -320,55 +321,75 @@ def render(d, fonts=None):
                    'W': STAGE[0], 'H': STAGE[1]}
 
 
-# Вид C «Галерея» (content/remotion/src/kit/looks/look-C.tsx): стена #EFECE6 со светом сверху, тушь #1E1B18, приглушённый #655E56,
-# акцент #8E3B2E, плашка почти белая, волосяная линия rgba(0,0,0,.12), тени стены. Цвета текста проверены на контраст (t_contrast).
+# Стиль меню движка e2 (e2/page.html, блок --mf-*): бумага #fffcf6→#f8f2e6→#f2e8d6 под углом 170°, «лотки» rgba(70,52,28,.065) радиуса 16,
+# выбранное — тёмная плашка #2b2620 с тёплым светом #f2d39a, красный #8a2c33, тени --mf-sh / --mf-sh-sel / --mf-sh-btn,
+# шрифт Chka Serif (Noto Serif) 500–700, пружина --mf-kick, ряды проявляются со сдвигом 20 мс (mfRow). Цвета текста проверены на контраст (t_contrast).
 STAGE = (1920, 1080)
 GOALS_SHOWN = 4          # сделанные цели не показываем: «убрать лишнее, а не уменьшать шрифт»
-PAL = {'page': '#efece6', 'wall_hi': '#f7f5f0', 'wall_lo': '#e1ddd4', 'tile': '#fffdf9', 'site': '#fbf6ee',
-       'ink': '#1e1b18',      # основной текст и цифры
-       'ink2': '#5a534b',     # второстепенный (подписи, «всего»)
-       'acc': '#8e3b2e',      # «за сутки», значки целей
-       'ok': '#1f8a4c', 'stop': '#c0392b', 'line': 'rgba(0,0,0,.12)'}
-TEXT_ON = {'ink': 7, 'ink2': 4.5, 'acc': 4.5}   # цвет текста → минимальный контраст к фону плиток и стены
+PAL = {'page': '#efe3c8', 'page_lo': '#e3d3af', 'paper_hi': '#fffcf6', 'paper': '#f8f2e6', 'paper_lo': '#f2e8d6',
+       'tile': '#ece6d9',     # лоток rgba(70,52,28,.065) поверх бумаги — как непрозрачный цвет (для проверки контраста)
+       'site': '#2b2620',     # тёмная плашка «выбрано»
+       'ink': '#2b2620',      # основной текст и цифры
+       'ink2': '#5c554c',     # второстепенный (подписи, «всего») — --mf-ink-2 в непрозрачном виде
+       'acc': '#8a2c33',      # --mf-red: «за сутки», значки целей, «ждёт»
+       'sel_ink': '#f8eedb', 'glow': '#f2d39a',
+       'ok': '#27683f', 'stop': '#8a2c33'}
+TEXT_ON = {'ink': 7, 'ink2': 4.5, 'acc': 4.5}   # цвет текста → минимальный контраст к лотку и бумаге
+TEXT_ON_DARK = {'sel_ink': 7, 'glow': 7}        # цвета на тёмной плашке «Сайт» и на кнопках состояния
 
 CSS = """
 *{box-sizing:border-box;margin:0;padding:0}
-html,body{width:100%%;height:100%%;overflow:hidden;background:%(page)s}
+html,body{width:100%%;height:100%%;overflow:hidden;background:%(page_lo)s}
 body{font-family:'Chka Serif','Noto Serif','DejaVu Serif',serif;color:%(ink)s;line-height:1.35;-webkit-font-smoothing:antialiased;
-  background:radial-gradient(ellipse at 50%% 12%%,%(wall_hi)s 0%%,%(page)s 48%%,%(wall_lo)s 100%%)}
-#stage{position:absolute;left:0;top:0;width:1920px;height:1080px;padding:72px 112px 0;transform-origin:0 0}
-header{display:flex;align-items:baseline;justify-content:space-between;height:72px}
+  --kick:cubic-bezier(0.2,1.35,0.4,1);--back:cubic-bezier(0.3,0.1,0.2,1);
+  --sh:0 26px 50px -20px rgba(34,22,8,.5),0 8px 18px -8px rgba(34,22,8,.22);--sh-sel:0 5px 12px -5px rgba(34,22,8,.55),0 1px 2px rgba(34,22,8,.18);
+  --sh-btn:0 6px 16px -6px rgba(36,24,8,.45),0 1px 3px rgba(36,24,8,.16);
+  background:linear-gradient(170deg,%(page)s 0,%(page_lo)s 100%%)}
+#stage{position:absolute;left:0;top:0;width:1920px;height:1080px;padding:64px 112px 0;transform-origin:0 0}
+header{display:flex;align-items:baseline;justify-content:space-between;height:72px;padding:0 8px}
 h1{font-size:52px;font-weight:600;line-height:1.3;letter-spacing:.005em}
 h1 b{font-weight:600;color:%(acc)s}
-.date{font-size:30px;color:%(ink2)s}
-.tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:36px;margin-top:44px;height:300px}
+.date{font-size:30px;color:%(ink2)s;font-weight:500}
+.panel{background:linear-gradient(170deg,%(paper_hi)s 0,%(paper)s 34%%,%(paper_lo)s 100%%);border-radius:28px;padding:20px;box-shadow:var(--sh);margin-top:24px;
+  border:1px solid rgba(255,255,255,.55)}
+.tiles{display:grid;grid-template-columns:1fr 1fr 1.3fr 1fr;gap:16px;height:308px}
 .tile{display:grid;grid-template-rows:40px 118px 38px 36px;align-content:center;justify-items:start;row-gap:6px;
-  background:%(tile)s;border:1px solid %(line)s;border-radius:6px;padding:0 32px;box-shadow:0 1px 2px rgba(40,30,20,.22),0 12px 22px rgba(40,30,20,.12),0 40px 70px rgba(40,30,20,.12);min-width:0}
+  background:rgba(70,52,28,.065);border-radius:16px;padding:0 28px;min-width:0}
 .tile.long .big{font-size:80px}
-.tile.site{background:%(site)s}
+.tile.xlong .big{font-size:64px}
+.tile.site{background:%(site)s;color:%(sel_ink)s;box-shadow:var(--sh-sel)}
+.tile.site .big{color:%(glow)s}
+.tile.site .per,.tile.site .sub{color:%(sel_ink)s}
 .tile p{width:100%%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .lab{font-size:30px;font-weight:600;line-height:40px;letter-spacing:.02em}
 .big{font-size:104px;font-weight:700;line-height:118px;letter-spacing:-.01em;font-variant-numeric:lining-nums tabular-nums}
 .per{font-size:28px;line-height:38px;color:%(acc)s;font-weight:600}
-.sub{font-size:28px;line-height:36px;color:%(ink2)s;font-variant-numeric:lining-nums tabular-nums}
-.agents{display:grid;grid-template-columns:repeat(4,1fr);gap:36px;margin-top:36px;height:96px}
-.agent{display:flex;align-items:center;gap:22px;padding:0 32px;background:%(tile)s;border:1px solid %(line)s;border-radius:6px;
-  box-shadow:0 1px 2px rgba(40,30,20,.22),0 8px 16px rgba(40,30,20,.10);font-size:34px;font-weight:600;min-width:0}
-.dot{flex:0 0 26px;width:26px;height:26px;border-radius:50%%;background:%(stop)s;box-shadow:0 0 0 6px rgba(192,57,43,.16)}
-.agent.on .dot{background:%(ok)s;box-shadow:0 0 0 6px rgba(31,138,76,.18);animation:blink 1.4s ease-in-out infinite}
-@keyframes blink{0%%,100%%{opacity:1}50%%{opacity:.25}}
-.lower{display:grid;grid-template-columns:repeat(4,1fr);gap:36px;margin-top:36px;height:348px}
-.lower .tile{height:348px}
-.goals{grid-column:2 / span 3;background:%(tile)s;border:1px solid %(line)s;border-radius:6px;padding:32px 40px;box-shadow:0 1px 2px rgba(40,30,20,.22),0 12px 22px rgba(40,30,20,.12),0 40px 70px rgba(40,30,20,.12);overflow:hidden;min-width:0}
-.goals h2{font-size:30px;font-weight:600;line-height:1.3;letter-spacing:.02em}
-.goals ul{list-style:none;margin-top:6px}
-.goals li{display:flex;align-items:baseline;font-size:28px;line-height:1.35;padding:12px 0;border-bottom:1px solid %(line)s}
-.goals li:last-child{border-bottom:0}
-.goals i{font-style:normal;flex:0 0 40px;color:%(acc)s}
+.sub{font-size:28px;line-height:36px;color:%(ink2)s;font-weight:500;font-variant-numeric:lining-nums tabular-nums}
+.agents{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;height:128px}
+.agent{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:0 20px 0 28px;background:rgba(70,52,28,.065);border-radius:16px;min-width:0}
+.agent .nm{font-size:36px;font-weight:600;white-space:nowrap}
+.state{position:relative;display:flex;align-items:center;gap:12px;height:60px;padding:0 24px 0 20px;border-radius:12px;color:%(sel_ink)s;
+  font-size:28px;font-weight:600;line-height:1;box-shadow:var(--sh-btn);white-space:nowrap}
+.state .dot{width:14px;height:14px;border-radius:50%%;background:%(sel_ink)s}
+.agent.on .state{background:%(ok)s;animation:pulse 2.6s ease-in-out infinite}
+.agent.off .state{background:%(stop)s}
+.agent.on .dot{animation:soft 2.6s ease-in-out infinite}
+@keyframes pulse{0%%,100%%{box-shadow:var(--sh-btn),0 0 0 0 rgba(39,104,63,.42)}55%%{box-shadow:var(--sh-btn),0 0 0 12px rgba(39,104,63,0)}}
+@keyframes soft{0%%,100%%{opacity:1}50%%{opacity:.45}}
+.goals h2{font-size:30px;font-weight:600;line-height:1.3;letter-spacing:.02em;padding:2px 12px 12px}
+.goals ul{list-style:none;display:grid;row-gap:8px}
+.goals li{display:flex;align-items:center;font-size:28px;line-height:1.35;height:52px;padding:0 20px;background:rgba(70,52,28,.065);border-radius:16px}
+.goals i{font-style:normal;flex:0 0 44px;color:%(acc)s}
 .goals span{flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.goals em{font-style:normal;font-size:22px;color:%(ink2)s;margin-left:16px;white-space:nowrap}
+.goals em{font-style:normal;font-size:22px;font-weight:500;color:%(ink2)s;margin-left:16px;white-space:nowrap}
 .goals .g-next i,.goals .g-later i{color:%(ink2)s}
-footer{position:absolute;left:112px;right:112px;bottom:28px;font-size:22px;line-height:1.3;color:%(ink2)s;text-align:right}
+.goals .g-now{background:%(site)s;color:%(sel_ink)s;box-shadow:var(--sh-sel)}
+.goals .g-now i{color:%(glow)s}.goals .g-now em{color:%(sel_ink)s}
+footer{position:absolute;left:112px;right:112px;bottom:24px;font-size:22px;line-height:1.3;color:%(ink2)s;text-align:right}
+.panel,header,.tile,.agent,.goals li{animation:row 300ms var(--kick) backwards}
+.panel:nth-of-type(1){animation-delay:20ms}.panel:nth-of-type(2){animation-delay:60ms}.panel:nth-of-type(3){animation-delay:100ms}
+@keyframes row{0%%{opacity:0;transform:translate(14px,10px)}30%%{opacity:0}100%%{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}
 """
 
 PAGE = """<!doctype html>
@@ -379,12 +400,9 @@ PAGE = """<!doctype html>
 <style>%(face)s%(css)s</style></head>
 <body><div id="stage">
 <header><h1>Музей <b>сегодня</b></h1><p class="date">%(date)s</p></header>
-<section class="tiles">%(tiles)s</section>
-<section class="agents">%(cards)s</section>
-<section class="lower">
-%(site)s
-<div class="goals"><h2>Главные цели</h2><ul>%(goals)s</ul></div>
-</section>
+<section class="panel tiles">%(tiles)s%(site)s</section>
+<section class="panel agents">%(cards)s</section>
+<section class="panel goals"><h2>Главные цели</h2><ul>%(goals)s</ul></section>
 <footer id="upd" data-built="%(built)s">обновлено в %(hm)s</footer>
 </div>
 <script>

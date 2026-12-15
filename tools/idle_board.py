@@ -20,7 +20,7 @@ RUNS = P / 'runs'
 OUT = ROOT / 'report' / 'idle' / 'variants'
 MONTHS = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря']
 WEEKDAYS = ['понедельник', 'вторник', 'среда', 'четверг', 'пятница', 'суббота', 'воскресенье']
-PLAT = {'tiktok': 'TikTok', 'youtube': 'YouTube', 'instagram': 'Instagram', 'facebook': 'Facebook'}
+PLAT = {'tiktok': 'TikTok', 'youtube': 'YouTube', 'instagram+facebook': 'Instagram + Facebook'}
 
 # Простые слова для заходов «C» (черновик: на этапе 2 — правило в шаблоне задачи, а не словарь).
 PLAIN = {
@@ -126,15 +126,15 @@ def platforms(now, tp):
             a['best'] = {'id': vid, 'gain': g, 'topic': tp.get(vid, {}).get('topic', vid)}
     per_video = {}
     for (vid, pl), v in cur.items():
-        per_video.setdefault(vid, {}).setdefault('instagram+facebook' if pl == 'facebook' else pl, 0)
-        per_video[vid]['instagram+facebook' if pl == 'facebook' else pl] += v
+        per_video.setdefault(vid, {}).setdefault(morning_digest.TILE_OF.get(pl, pl), 0)
+        per_video[vid][morning_digest.TILE_OF.get(pl, pl)] += v
     week = {(now.date() - dt.timedelta(days=i)).strftime('%d.%m') for i in range(7)}
     vids = sorted((k for k in per_video if tp.get(k, {}).get('date') in week), key=lambda k: tp.get(k, {}).get('date', '').split('.')[::-1])
     chart = [{'id': k, 'topic': tp.get(k, {}).get('topic', k), 'date': tp.get(k, {}).get('date', ''),
               'total': sum(per_video[k].values()), 'by': per_video[k]} for k in vids]
     coll = d.get('collected')
     t = dt.datetime.fromisoformat(coll.replace('Z', '+00:00')).astimezone().replace(tzinfo=None) if coll else None
-    order = ['tiktok', 'youtube', 'instagram', 'facebook']
+    order = ['tiktok', 'youtube', 'instagram+facebook']
     return {'updated': t, 'list': [out[k] for k in order if k in out],
             'day_total': sum(v['day'] for v in out.values()), 'total': sum(v['total'] for v in out.values()),
             'chart': chart}

@@ -44,17 +44,17 @@ NOW = dt.datetime(2026, 12, 12, 19, 40)
 
 def t_views_per_platform():
     v = S.parse_views(DIGEST)
-    assert [x['name'] for x in v] == ['TikTok', 'YouTube', 'Instagram', 'Facebook'], v
+    assert [x['name'] for x in v] == ['TikTok', 'YouTube', 'Instagram + Facebook'], v   # Meta — одна плитка (в content-stats одна строка)
     assert v[0]['total'] == 61261 and v[0]['day'] == 1524, v
-    assert v[2]['total'] == 9874 and v[2]['day'] == 236, v   # «Комментарии» с тем же видом строк не попали
+    assert v[2]['total'] == 9874 + 692 and v[2]['day'] == 236, v   # «Комментарии» с тем же видом строк не попали
     old = S.parse_views('## Просмотры роликов\n- instagram+facebook: всего 100, за сутки +5\n- facebook: всего 7, за сутки +0\n')
-    assert [(x['key'], x['total'], x['day']) for x in old] == [('instagram', 100, 5), ('facebook', 7, 0)], old   # старый ключ — в Instagram
+    assert [(x['key'], x['total'], x['day']) for x in old] == [('instagram+facebook', 107, 5)], old   # все ключи Meta — одна плитка
 
 
 def t_views_first_day_and_split():
     v = S.parse_views('## Просмотры роликов\n- instagram: всего 100\n- facebook: всего 7\n- tiktok: всего 1 000, за сутки -3\n')
-    assert [x['key'] for x in v] == ['tiktok', 'instagram', 'facebook'], v
-    assert v[0]['day'] == -3 and v[1]['day'] is None, v
+    assert [x['key'] for x in v] == ['tiktok', 'instagram+facebook'], v
+    assert v[0]['day'] == -3 and v[1]['day'] is None and v[1]['total'] == 107, v
 
 
 def t_site():
@@ -130,13 +130,14 @@ def t_font_sizes_b16():
     assert S.STAGE == (1920, 1080)
     assert px('.big') >= 96 and re.search(r'font-weight:(6|7)00', r['.big']), r['.big']
     for sel in ('.lab', '.per', '.sub'): assert px(sel) >= 28, sel
+    assert px('.state') >= 28 and px('.agent .nm') >= 28
     sizes = [int(x) for x in re.findall(r'font-size:(\d+)px', css)]
     assert min(sizes) >= 20, sizes
     assert 'line-height:1.35' in r['body']
 
 
 def t_contrast_b16():
-    """B16: основной текст к фону ≥ 7:1, второстепенный ≥ 4,5:1 — на всех трёх фонах."""
+    """B16: основной текст к фону ≥ 7:1, второстепенный ≥ 4,5:1 — на бумаге и лотке; светлый текст на тёмной плашке и на кнопках состояния ≥ 4,5:1."""
     def lum(h):
         c = [int(h[i:i + 2], 16) / 255 for i in (1, 3, 5)]
         c = [x / 12.92 if x <= 0.03928 else ((x + 0.055) / 1.055) ** 2.4 for x in c]
@@ -144,8 +145,12 @@ def t_contrast_b16():
     def ratio(a, b):
         x, y = sorted((lum(a), lum(b))); return (y + .05) / (x + .05)
     for fg, need in S.TEXT_ON.items():
-        for bg in ('page', 'tile', 'site'):
+        for bg in ('paper', 'tile'):
             assert ratio(S.PAL[fg], S.PAL[bg]) >= need, (fg, bg, round(ratio(S.PAL[fg], S.PAL[bg]), 2))
+    for fg, need in S.TEXT_ON_DARK.items():
+        assert ratio(S.PAL[fg], S.PAL['site']) >= need, (fg, round(ratio(S.PAL[fg], S.PAL['site']), 2))
+    for bg in ('ok', 'stop'):    # текст кнопки «Работает» / «Ждёт»
+        assert ratio(S.PAL['sel_ink'], S.PAL[bg]) >= 4.5, (bg, round(ratio(S.PAL['sel_ink'], S.PAL[bg]), 2))
     assert S.TEXT_ON['ink'] >= 7
 
 
@@ -154,11 +159,11 @@ def t_tiles_one_grid_b16():
     import re
     page = S.render(S.sample())
     tiles = re.findall(r'<div class="tile[^"]*">(.*?)</div>', page)
-    assert len(tiles) == 5, tiles   # четыре платформы + сайт
+    assert len(tiles) == 4, tiles   # три платформы + сайт
     for t in tiles:
         assert re.findall(r'<p class="(\w+)">', t) == ['lab', 'big', 'per', 'sub'], t
     _, r = _css_rules()
-    assert 'grid-template-rows:40px 118px 38px 36px' in r['.tile'] and 'repeat(4,1fr)' in r['.tiles']
+    assert 'grid-template-rows:40px 118px 38px 36px' in r['.tile'] and 'grid-template-columns:1fr 1fr 1.3fr 1fr' in r['.tiles']
     assert 'white-space:nowrap' in r['.tile p']
     empty = S.render({**S.sample(), 'views': [], 'site': {}})
     for t in re.findall(r'<div class="tile[^"]*">(.*?)</div>', empty):
@@ -173,32 +178,42 @@ def t_done_goals_hidden_b16():
     assert 'всё сделано' in S.render(d)          # если всё сделано — показываем хотя бы одну, а не пусто
 
 
-def t_four_platform_tiles_no_mixes():
-    """Ровно по плитке на платформу, без «Instagram + Facebook»; нет платформы в сводке — плитка «нет в сводке»."""
+def t_three_platform_tiles_meta_together():
+    """Плиток платформ три: TikTok, YouTube, «Instagram + Facebook» (Meta в статистике — одна строка); отдельных Instagram/Facebook нет."""
     import re
     page = S.render(S.sample())
-    assert re.findall(r'<p class="lab">([^<]*)</p>', page) == ['TikTok', 'YouTube', 'Instagram', 'Facebook', 'Сайт'], page
-    assert '+ Facebook' not in page
-    d = S.sample(); d['views'] = [v for v in d['views'] if v['key'] != 'facebook']
+    labs = re.findall(r'<p class="lab">([^<]*)</p>', page)
+    assert labs == ['TikTok', 'YouTube', 'Instagram + Facebook', 'Сайт'], labs
+    d = S.sample(); d['views'] = [v for v in d['views'] if v['key'] != S.META]
     p2 = S.render(d)
-    assert re.findall(r'<p class="lab">([^<]*)</p>', p2)[:4] == ['TikTok', 'YouTube', 'Instagram', 'Facebook'] and 'нет в сводке' in p2
+    assert re.findall(r'<p class="lab">([^<]*)</p>', p2)[:3] == ['TikTok', 'YouTube', 'Instagram + Facebook'] and 'нет в сводке' in p2
 
 
 def t_negative_gain_not_shown():
     """Минус в сводке (старый сбой сбора) на плитку не попадает: «—» и подпись про сбор, а не «−10 338»."""
-    page = S.render({**S.sample(), 'views': [{'key': 'instagram', 'name': 'Instagram', 'total': 5211, 'day': -10338}]})
+    page = S.render({**S.sample(), 'views': [{'key': S.META, 'name': 'Instagram + Facebook', 'total': 5211, 'day': -10338}]})
     assert '10\u202f338' not in page and '−' not in page.split('<body>')[1] and 'сбор цифр не сошёлся' in page
 
 
-def t_agents_dot_only():
-    """Агент — имя и кружок, ничего про дела: зелёный мигающий = работает, красный = ждёт."""
+def t_agents_state_button():
+    """Агент — имя и кнопка-индикатор с текстом: «Работает» зелёная и пульсирует, «Ждёт» красная без пульса; про дела ничего."""
     import re
     page = S.render(S.sample())
-    ag = re.findall(r'<div class="agent (on|off)"[^>]*><b class="dot"></b><span>([^<]*)</span></div>', page)
-    assert ag == [('on', 'C'), ('off', 'G'), ('on', 'Duet 1'), ('off', 'Duet 2')], ag
+    ag = re.findall(r'<div class="agent (on|off)"><span class="nm">([^<]*)</span><b class="state"><i class="dot"></i>([^<]*)</b></div>', page)
+    assert ag == [('on', 'C', 'Работает'), ('off', 'G', 'Ждёт'), ('on', 'Duet 1', 'Работает'), ('off', 'Duet 2', 'Ждёт')], ag
     _, r = _css_rules()
-    assert 'animation:blink' in r['.agent.on .dot'] and 'stop' not in page.lower().split('<body>')[1]
-    assert 'ролик' not in page.split('<section class="agents">')[1].split('</section>')[0]
+    assert 'animation:pulse' in r['.agent.on .state'] and 'animation' not in r['.agent.off .state']
+    assert 'ролик' not in page.split('<section class="panel agents">')[1].split('</section>')[0]
+
+
+def t_no_scroll_one_screen():
+    """Один экран: ни прокрутки, ни вертикального переполнения в вёрстке; блоки уложены в 1080 px по высоте."""
+    import re
+    _, r = _css_rules()
+    assert 'overflow:hidden' in r['html,body']
+    h = lambda sel: int(re.search(r'[^-]height:(\d+)px', ' ' + r[sel]).group(1))
+    total = 64 + h('header') + 3 * 24 + h('.tiles') + h('.agents') + (20 + 30 * 1.3 + 14 + 4 * 52 + 3 * 8 + 20)   # панели border-box: padding внутри высоты
+    assert total <= 1080 - 64, total     # снизу остаётся строка «обновлено»
 
 
 def t_agent_status():

@@ -32,10 +32,11 @@ def n(x): return '{:,}'.format(int(x)).replace(',', ' ')
 
 
 # ---------- просмотры роликов ----------
-# Плитки заставки: ровно по одной на платформу. Кросспост Meta отдаёт одно число на Instagram и Facebook вместе —
-# его относим к Instagram (отдельной цифры Facebook у такого ролика нет); «facebook» — только ролики, вышедшие лишь в Facebook.
-TILE_OF = {'tiktok': 'tiktok', 'youtube': 'youtube', 'instagram': 'instagram', 'instagram+facebook': 'instagram', 'facebook': 'facebook'}
-TILE_ORDER = ['tiktok', 'youtube', 'instagram', 'facebook']
+# Плитки заставки: три — TikTok, YouTube, «Instagram + Facebook». Meta в content-stats отдаёт кросспост одной строкой
+# «instagram+facebook» (отдельный facebook — одна строка), поэтому все три ключа Meta считаются одной плиткой.
+META = 'instagram+facebook'
+TILE_OF = {'tiktok': 'tiktok', 'youtube': 'youtube', 'instagram': META, 'instagram+facebook': META, 'facebook': META}
+TILE_ORDER = ['tiktok', 'youtube', META]
 HIST_DAYS = 7
 
 
