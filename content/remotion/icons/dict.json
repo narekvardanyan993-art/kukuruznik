@@ -18,5 +18,19 @@
   { "id": "arch",     "ru": "след / арка",           "lucide": null,                  "phosphor": null,           "tabler": "building-arch",  "lottie": "gen:building-arch","old": null },
   { "id": "arrow",    "ru": "стрелка / переход",     "lucide": "arrow-right",         "phosphor": "arrow-right",  "tabler": "arrow-right",    "lottie": "ua:arrowRight",    "old": "arrow" },
   { "id": "shock",    "ru": "внимание / шок",        "lucide": "triangle-alert",      "phosphor": "warning",      "tabler": "alert-triangle", "lottie": "ua:alertTriangle", "old": null }
+ ],
+ "_alias": "Конд v7 (16.12): старые имена значков → смысл словаря. kit — слой kit роликов V2 (el: icon, бывший InkIcon «тушью»); items — старый шаблон (parts/Items.tsx, props.json). Имени нет ни в словаре, ни здесь (money, stone) — сборка V2 краснеет: смысла в словаре нет, подобрать другой.",
+ "kit_alias": { "pin": "place", "clock": "time", "document": "photo", "crane": "build", "hammer": "build", "bulldozer": "build", "key": "house", "eye": "shock", "heart": "family", "stamp": "year" },
+ "items_alias": { "flake": "snow", "pin": "place", "people": "family", "calendar": "year", "cross": "shock", "check": "kept", "doc": "photo", "hourglass": "time", "bulb": "question" },
+ "_extra":"Конд v7 (16.12): значки старого шаблона (parts/Items.tsx, бумажные кружки) без смысла в словаре — та же линия Lucide (стиль A), без Lottie; появление и движение задаёт Items.tsx. В лист превью не идут.",
+ "extra": [
+  { "id": "moon",   "ru": "ночь",              "lucide": "moon",         "phosphor": "moon",          "tabler": "moon",          "lottie": null, "old": "moon" },
+  { "id": "snow",   "ru": "снег",              "lucide": "snowflake",    "phosphor": "snowflake",     "tabler": "snowflake",     "lottie": null, "old": "flake" },
+  { "id": "sun",    "ru": "день",              "lucide": "sun",          "phosphor": "sun",           "tabler": "sun",           "lottie": null, "old": "sun" },
+  { "id": "sunset", "ru": "закат",             "lucide": "sunset",       "phosphor": "sun-horizon",   "tabler": "sunset",        "lottie": null, "old": "sunset" },
+  { "id": "tilt",   "ru": "наклон телефона",   "lucide": "smartphone",   "phosphor": "device-mobile", "tabler": "device-mobile", "lottie": null, "old": "tilt" },
+  { "id": "pen",    "ru": "подпись / письмо",  "lucide": "pen-line",     "phosphor": "pen-nib",       "tabler": "pencil",        "lottie": null, "old": "pen" },
+  { "id": "kept",   "ru": "осталось / спасли", "lucide": "circle-check", "phosphor": "check-circle",  "tabler": "circle-check",  "lottie": null, "old": "check" },
+  { "id": "film",   "ru": "кино / зал",        "lucide": "film",         "phosphor": "film-strip",    "tabler": "movie",         "lottie": null, "old": "film" }
  ]
 }

@@ -2,9 +2,10 @@
 """Голос ОДНИМ КУСКОМ (A16, 12.12 — решение Нарека 15:21–15:23): режим по умолчанию для роликов V2.
 
 Почему: склейка фраз (tools/vo_phrases.py, M2) давала «как сонный человек»; генерации целиком интонация связная.
-  голос   Hamurabi (ElevenLabs ULlyiBIVySRj9BO5Aiue), модель eleven_v3, language_code "hy"
-  настройки stability 0,45 · similarity_boost 0,75 · speed 1,06 · style НЕ шлём («слишком активно — роботски»)
-  допустимо: stability 0,40–0,55, speed 1,00–1,10 (Нарек: ~1,05–1,08) — вне диапазона ошибка, порог не ослабляем
+  голос   с 16.12 (Конд v7, выбор Нарека 18:40) — George (ElevenLabs JBFqnCBsd6RMkjVDRZzb, «Warm, Captivating Storyteller»),
+          модель eleven_v3, language_code "hy"; настройки stability 0,30 (0,25–0,40) · similarity_boost 0,75 · speed 1,06
+          запасной — Hamurabi (ULlyiBIVySRj9BO5Aiue, `--voice hamurabi`): stability 0,45 (0,40–0,55), speed 1,06
+  style НЕ шлём («слишком активно — роботски»); speed 1,00–1,10 (Нарек: ~1,05–1,08) — вне диапазона ошибка, порог не ослабляем
   дубли   2–3 (по умолчанию 3): каждый проверяется take_check (повторы, лишняя речь, робот-паузы), чистые — по мелодии
           (утверждение падает, вопрос поднимается — vo_phrases.melody по фразам внутри дубля), выбирается лучший
 
@@ -30,11 +31,22 @@ import time
 import vo_eleven as V
 import vo_phrases as VP
 
-VOICE_NAME = "Hamurabi"
-VOICE_ID = "ULlyiBIVySRj9BO5Aiue"
+# Kond v7 (выбор Нарека 16.12 18:40, report/voice-trial-1612 «2»): по умолчанию George — Warm, Captivating Storyteller,
+# премейд ElevenLabs, eleven_v3, hy, stability 0,30, speed 1,06. Hamurabi (12.12–16.12) — запасной: `--voice hamurabi`.
+# У каждого голоса свои умолчания и свой диапазон stability (С26 в docs/STUDIO.md); speed — общий 1,00–1,10.
+PROFILES = {
+    "george": {"name": "George", "id": "JBFqnCBsd6RMkjVDRZzb",
+               "settings": {"stability": 0.30, "similarity_boost": 0.75, "speed": 1.06}, "stab_range": (0.25, 0.40),
+               "trim_pauses": True},   # между предложениями держит 1,0–1,4 с тишины (все 3 дубля Конда v7) → trim_long_pauses
+    "hamurabi": {"name": "Hamurabi", "id": "ULlyiBIVySRj9BO5Aiue",
+                 "settings": {"stability": 0.45, "similarity_boost": 0.75, "speed": 1.06}, "stab_range": (0.40, 0.55)},
+}
+DEFAULT_PROFILE, BACKUP_PROFILE = "george", "hamurabi"
+VOICE_NAME = PROFILES[DEFAULT_PROFILE]["name"]
+VOICE_ID = PROFILES[DEFAULT_PROFILE]["id"]
 MODEL = "eleven_v3"
-SETTINGS = {"stability": 0.45, "similarity_boost": 0.75, "speed": 1.06}
-STAB_RANGE = (0.40, 0.55)
+SETTINGS = PROFILES[DEFAULT_PROFILE]["settings"]
+STAB_RANGE = PROFILES[DEFAULT_PROFILE]["stab_range"]
 SPEED_RANGE = (1.00, 1.10)
 TAKES = 3
 NARRATOR = {"stability": 0.30, "similarity_boost": 0.75, "speed": 1.08}
@@ -42,17 +54,36 @@ NARR_STAB_RANGE = (0.25, 0.40)
 TONE_TAGS = {"вопрос": "curious", "тепло": "warmly", "удивление": "surprised", "поворот": "surprised"}
 HOOK_TAG = "excited"
 NO_SEND = ("style", "use_speaker_boost")   # «слишком активно — роботски»: стиль не гнём
-V.KNOWN_VOICES.setdefault(VOICE_ID, VOICE_NAME)
+for _p in PROFILES.values():
+    V.KNOWN_VOICES.setdefault(_p["id"], _p["name"])
 
 
-def whole_settings(stability=None, speed=None, log=print, narrator=False):
-    """Настройки режима целиком: умолчания Нарека + явные --stability/--speed в своих диапазонах (иначе RuntimeError).
+def resolve_voice(voice):
+    """--voice: имя профиля (george / hamurabi, без регистра) → voice_id; voice_id — как есть; None → по умолчанию."""
+    if not voice:
+        return VOICE_ID
+    p = PROFILES.get(str(voice).strip().lower())
+    return p["id"] if p else voice
+
+
+def profile_of(voice):
+    """Профиль голоса по voice_id/имени; чужой голос (проба) — умолчания George."""
+    vid = resolve_voice(voice)
+    for p in PROFILES.values():
+        if p["id"] == vid:
+            return p
+    return PROFILES[DEFAULT_PROFILE]
+
+
+def whole_settings(stability=None, speed=None, log=print, narrator=False, voice=None):
+    """Настройки режима целиком: умолчания голоса (PROFILES) + явные --stability/--speed в своих диапазонах (иначе RuntimeError).
     narrator=True — «живой рассказчик»: свои умолчания NARRATOR и свой диапазон stability NARR_STAB_RANGE."""
-    s = dict(NARRATOR if narrator else SETTINGS)
-    lo, hi = NARR_STAB_RANGE if narrator else STAB_RANGE
+    prof = profile_of(voice)
+    s = dict(NARRATOR if narrator else prof["settings"])
+    lo, hi = NARR_STAB_RANGE if narrator else prof["stab_range"]
     if stability is not None:
         if not lo <= stability <= hi:
-            raise RuntimeError(f"stability {stability:g} — для голоса целиком{' (живой рассказчик)' if narrator else ''} нужно {lo:g}–{hi:g}")
+            raise RuntimeError(f"stability {stability:g} — для голоса целиком ({prof['name']}{', живой рассказчик' if narrator else ''}) нужно {lo:g}–{hi:g}")
         s["stability"] = stability
     if speed is not None:
         if not SPEED_RANGE[0] <= speed <= SPEED_RANGE[1]:
@@ -126,6 +157,105 @@ def split_phrases(words, phr):
     return out
 
 
+TRIM_NOISE_DB = -35        # тишина — как у робот-паузы в take_check (longest_silence(mp3, -35))
+TRIM_FADE = 0.012          # стык после выреза тишины — короткий наплыв, без щелчка
+
+
+def pause_target(markup_pause):
+    """Сколько тишины оставить между фразами: пауза разметки + 0,15 с воздуха, в пределах 0,45–0,80 с (ниже робот-паузы 0,9)."""
+    return round(min(0.80, max(0.45, float(markup_pause or 0) + 0.15)), 3)
+
+
+def trim_long_pauses(mp3, words, phr, log=print):
+    """Конд v7 (George): генератор держит между предложениями 1,0–1,4 с тишины — take_check краснеет «робот-пауза» на всех дублях.
+    Причина — в дубле, а не в пороге: тишина МЕЖДУ ФРАЗАМИ длиннее V.LONG_PAUSE − 0,1 укорачивается до pause_target(пауза разметки)
+    вырезом из середины тихого участка (речь и вдох по краям не трогаются), слова после выреза сдвигаются. Только укорачивание.
+    mp3 перезаписывается (исходник — рядом, -raw.mp3). → (слова, [(где, сколько вырезано)])."""
+    import shutil
+    import subprocess
+    import numpy as np
+    spans = split_phrases(words, phr)
+    if not spans:
+        return words, []
+    x = VP.pcm(mp3).astype(np.float64)
+    sr, win = VP.SR, int(VP.SR * 0.01)
+    n = len(x) // win
+    rms = np.sqrt(np.mean(x[:n * win].reshape(n, win) ** 2, axis=1) + 1e-12)
+    quiet = 20 * np.log10(rms) < TRIM_NOISE_DB
+    # тихие участки по самому звуку (метки слов «прихватывают» тишину после «…» и чисел — по ним искать нельзя)
+    lo, hi = int(spans[0]["start"] * 100) + 1, min(n, int(spans[-1]["end"] * 100))
+    runs, run0 = [], None
+    for k in range(lo, hi + 1):
+        q = k < hi and quiet[k]
+        if q and run0 is None:
+            run0 = k
+        if not q and run0 is not None:
+            runs.append((run0 / 100, k / 100))
+            run0 = None
+    cuts = []
+    for r0, r1 in runs:
+        run = r1 - r0
+        if run <= V.LONG_PAUSE - 0.1:
+            continue
+        mid = (r0 + r1) / 2
+        # между фразами (граница фраз дубля внутри участка или рядом) — пауза разметки; внутри фразы — 0,6 с
+        j = next((j for j, (a, b) in enumerate(zip(spans, spans[1:])) if r0 - 0.3 <= a["end"] <= r1 + 0.3 or r0 - 0.3 <= b["start"] <= r1 + 0.3), None)
+        tgt = pause_target(phr[j].get("pause")) if j is not None else 0.6
+        if run <= tgt:
+            continue
+        cut = run - tgt
+        cuts.append((round(mid - cut / 2, 3), round(cut, 3)))
+    if not cuts:
+        return words, []
+    y, prev, f = [], 0, int(TRIM_FADE * sr)
+    for at, cut in cuts:
+        s, e = int(at * sr), int((at + cut) * sr)
+        seg = x[prev:s].copy()
+        if y and f:
+            seg[:f] *= np.linspace(0, 1, f)
+        if f:
+            seg[-f:] *= np.linspace(1, 0, f)
+        y.append(seg)
+        prev = e
+    tail = x[prev:].copy()
+    if f:
+        tail[:f] *= np.linspace(0, 1, f)
+    y.append(tail)
+    out = np.concatenate(y).astype(np.float32)
+    raw = mp3.replace(".mp3", "-raw.mp3")
+    shutil.copyfile(mp3, raw)
+    ff = os.path.join(V.REPO, "_bin", "ffmpeg")
+    subprocess.run([ff, "-v", "error", "-y", "-f", "f32le", "-ar", str(sr), "-ac", "1", "-i", "-", "-b:a", "128k", mp3],
+                   input=out.tobytes(), check=True)
+    def shift(t):          # время внутри выреза прижимается к его началу
+        return round(t - sum(min(c, max(0.0, t - at)) for at, c in cuts), 3)
+    w2 = [dict(w, start=shift(float(w["start"])), end=shift(float(w["end"]))) for w in words]
+    log("паузы между фразами укорочены: " + ", ".join(f"{at:.2f} с −{c:.2f}" for at, c in cuts) + f" (исходник {os.path.basename(raw)})")
+    return w2, cuts
+
+
+def read_faults(spans, written):
+    """С25 уже на дубле (Конд v7): письменная фраза (её показывает субтитр) ≤ 17 зн/с и 0,8–7 с — по границам фраз дубля.
+    Пороги — studio_law.CPS_MAX / SUB_MIN / SUB_MAX (один источник). → [ошибки]."""
+    import studio_law as L
+    out = []
+    if len(written) != len(spans):
+        return out
+    for i, (t, s) in enumerate(zip(written, spans), 1):
+        dur, n = s["end"] - s["start"], len(str(t).strip())
+        if dur > 0 and n / dur > L.CPS_MAX:
+            out.append(f"С25 фраза {i}: {n / dur:.1f} зн/с > {L.CPS_MAX:g}")
+        if dur > 0 and not L.SUB_MIN <= dur <= L.SUB_MAX:
+            out.append(f"С25 фраза {i}: {dur:.2f} с вне {L.SUB_MIN:g}–{L.SUB_MAX:g}")
+    return out
+
+
+def written_of(name):
+    """Письменный текст фраз (до правил голоса): разметка content/vo/<имя>.txt; нет — []."""
+    phr, err = VP.load(name)
+    return [] if err or not phr else [V.strip_tags(p["text"]).strip() for p in phr]
+
+
 def take_melody(mp3, spans):
     """Мелодия каждой фразы внутри дубля (VP.melody по куску звука) → ([мелодии], число ошибок)."""
     x = VP.pcm(mp3)
@@ -146,7 +276,7 @@ def pick(cands):
 
 def dry_run(name, scene=None, voice=None, model=None, settings=None, narrator=False):
     phr, notes = phrases_of(name, scene)
-    voice, model = voice or VOICE_ID, model or MODEL
+    voice, model = resolve_voice(voice), model or MODEL
     lines = ["DRY-RUN — голос одним куском (A16), в API ничего не уходит"]
     lines += [f"заметка: {n}" for n in notes]
     lines.append(f"POST {V.API}/v1/text-to-speech/{voice}/with-timestamps?output_format={V.FORMAT}")
@@ -162,9 +292,10 @@ def run(name, key, scene=None, voice=None, model=None, settings=None, takes=TAKE
     """Голос целиком → content/vo/<имя>.mp3 и <имя>-words.json (out_name — под другим именем); → (mp3, фразы со start/end)."""
     import base64
     phr, notes = phrases_of(name, scene)
+    written = written_of(name)
     for n in notes:
         log(n)
-    voice, model = voice or VOICE_ID, model or MODEL
+    voice, model = resolve_voice(voice), model or MODEL
     b = body(text_of(phr, narrator), model, settings)
     vo = os.path.join(V.REPO, "content", "vo")
     stamp = time.strftime("%Y%m%d-%H%M%S")
@@ -186,6 +317,8 @@ def run(name, key, scene=None, voice=None, model=None, settings=None, takes=TAKE
             fh.write(base64.b64decode(J["audio_base64"]))
         al = J.get("alignment") or J.get("normalized_alignment")
         words = drop_tag_words(V.align_words(al)) if al else []
+        if words and profile_of(voice).get("trim_pauses"):
+            words, _cuts = trim_long_pauses(f, words, phr, log=lambda m, t=take: log(f"дубль {t}: {m}"))
         wj = f.replace(".mp3", "-words.json")
         with open(wj, "w", encoding="utf-8") as fh:
             json.dump({"words": words}, fh, ensure_ascii=False)
@@ -193,6 +326,8 @@ def run(name, key, scene=None, voice=None, model=None, settings=None, takes=TAKE
         spans = split_phrases(words, phr) if words else []
         if not spans:
             bad.append("слова дубля не делятся на фразы (число слов не сошлось) — мелодию не проверить")
+        else:
+            bad += read_faults(spans, written)
         if bad:
             log(f"дубль {take}: {V.audio_dur(f):.2f} с — " + "; ".join(bad))
             continue

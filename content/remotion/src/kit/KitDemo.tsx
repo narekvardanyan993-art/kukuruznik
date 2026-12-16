@@ -5,7 +5,9 @@ import { AbsoluteFill, Sequence, useCurrentFrame, useVideoConfig } from 'remotio
 import { useKitFonts, PAPER, INK, INK_LIGHT, SERIF, SANS, ACCENT, easeOut, prog, SfxEvent } from './core';
 import { PhotoCamera, Parallax, CamKey, toScreen, cameraSfx } from './camera';
 import { Subtitles, Word, SubStyle } from './subtitles';
-import { InkIcon, ICON_NAMES, iconSfx } from './icons';
+import { ICON_NAMES, iconSfx } from './icons';
+import { LineIcon } from './lineicon';      // Конд v7: стиль A вместо InkIcon
+import { MEANINGS } from '../../icons/static';
 import { Callout, InkArrow, InkCircle, calloutSfx, arrowSfx, circleSfx } from './annotate';
 import { KitTransition, transitionSfx } from './transitions';
 import { LowerThird, lowerThirdSfx } from './lowerthird';
@@ -42,7 +44,7 @@ const ShotA: React.FC = () => {
   const ruin = toScreen(KA, 2.4, A.w, A.h, 0.35, 0.63);
   return (
     <PhotoCamera src={A.src} w={A.w} h={A.h} keys={KA}>
-      <InkIcon name="crane" x={860} y={360} size={150} at={1.5} dur={1.1} color={INK_LIGHT} />
+      <LineIcon name="build" x={860} y={360} size={150} at={1.5} dur={1.1} color={INK_LIGHT} />
       <Callout point={ruin} label={[470, 760]} text="Հին տուն · XIX դ." at={2.4} out={3.9} />
       <LowerThird year="2017" place="Բյուզանդի փողոց" at={0.3} out={3.8} />
     </PhotoCamera>
@@ -56,24 +58,24 @@ const ShotB: React.FC<{ t0: number }> = ({ t0 }) => {
     <PhotoCamera src={B.src} w={B.w} h={B.h} keys={keys}>
       <InkCircle box={[p0[0], p0[1], p1[0], p1[1]]} at={5.4} dur={0.65} />
       <InkArrow from={[300, 280]} to={[sky[0] - 20, sky[1] - 40]} at={6.6} dur={0.55} bend={-70} />
-      <InkIcon name="hammer" x={790} y={1060} size={140} at={6.9} dur={1.0} color={INK_LIGHT} />
+      <LineIcon name="build" x={790} y={1060} size={140} at={6.9} dur={1.0} color={INK_LIGHT} />
     </PhotoCamera>
   );
 };
 const ShotC: React.FC = () => (
   <AbsoluteFill>
     <Parallax back={C.src} w={C.w} h={C.h} dur={3.4} dx={50} />
-    <InkIcon name="eye" x={250} y={470} size={130} at={1.3} dur={0.9} color={INK_LIGHT} />
+    <LineIcon name="shock" x={250} y={470} size={130} at={1.3} dur={0.9} color={INK_LIGHT} />
     <LowerThird year="2015" place="Արամի 9" at={0.5} />
   </AbsoluteFill>
 );
 const IconSheet: React.FC = () => (
   <AbsoluteFill style={{ background: PAPER }}>
     <div style={{ position: 'absolute', top: 300, width: '100%', textAlign: 'center', fontFamily: SERIF, fontWeight: 700, fontSize: 56, color: INK }}>
-      12 նշան · թանաքով
+      11 նշան
     </div>
-    {ICON_NAMES.slice(0, 12).map((n, i) => (
-      <InkIcon key={n} name={n} x={250 + (i % 3) * 290} y={560 + Math.floor(i / 3) * 230} size={150} at={0.3 + i * 0.12} dur={1.0} seed={i + 2} />
+    {MEANINGS.map((m, i) => (
+      <LineIcon key={m.id} name={m.id} x={250 + (i % 3) * 290} y={560 + Math.floor(i / 3) * 230} size={130} at={0.3 + i * 0.12} dur={1.0} color={INK} />
     ))}
   </AbsoluteFill>
 );

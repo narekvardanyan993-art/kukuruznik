@@ -28,7 +28,8 @@ const body = (svg) => svg.replace(/<!--[\s\S]*?-->/g, '').replace(/^[\s\S]*?<svg
 // ---------- статичные: 4 стиля ----------
 const STATIC = {};
 const used = new Set();
-for (const m of DICT.meanings) {
+const ALL = [...DICT.meanings, ...(DICT.extra || [])];     // extra — значки старого шаблона без Lottie (Конд v7)
+for (const m of ALL) {
   STATIC[m.id] = {};
   for (const [sid, st] of Object.entries(DICT.styles)) {
     const own = st.set.startsWith('phosphor') ? m.phosphor : m[st.set];
@@ -176,6 +177,7 @@ fs.writeFileSync(path.join(HERE, 'static.ts'), head +
   'export type StaticIconData = { src: string; fill: boolean; mode: \'stroke\' | \'fill\'; vb: string; body: string };\n' +
   `export const STYLES = ${JSON.stringify(DICT.styles, null, 1)} as const;\n` +
   `export const MEANINGS = ${JSON.stringify(DICT.meanings.map((m) => ({ id: m.id, ru: m.ru, old: m.old })), null, 1)} as const;\n` +
+  `export const EXTRA = ${JSON.stringify((DICT.extra || []).map((m) => ({ id: m.id, ru: m.ru, old: m.old })), null, 1)} as const;\n` +
   `export const STATIC: Record<string, Record<IconStyle, StaticIconData>> = ${JSON.stringify(STATIC, null, 1)};\n`);
 fs.writeFileSync(path.join(HERE, 'lottie.ts'), head +
   DICT.meanings.map((m) => `import ${m.id} from './lottie/${m.id}.json';`).join('\n') + '\n' +
@@ -189,4 +191,4 @@ for (const [to, from] of Object.entries(LIC)) {
   if (!fs.existsSync(f)) throw new Error(`нет лицензии ${f}`);
   fs.copyFileSync(f, path.join(HERE, 'licenses', to));
 }
-console.log(JSON.stringify({ meanings: DICT.meanings.length, styles: Object.keys(DICT.styles).length, lottie: LOTTIE }, null, 1));
+console.log(JSON.stringify({ meanings: DICT.meanings.length, extra: (DICT.extra || []).length, styles: Object.keys(DICT.styles).length, lottie: LOTTIE }, null, 1));

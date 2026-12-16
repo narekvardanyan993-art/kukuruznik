@@ -1,6 +1,7 @@
 import React, { useContext, useMemo } from 'react';
 import { AbsoluteFill, Img, staticFile } from 'remotion';
 import { ACCENT, DROP_OUT, IN, INDIGO, INK, INOUT, IOS, OUT, SURFACE, clamp01, drop, lerp, mix, seg, sh, soft, softDrop, softText, spr } from './ease';
+import { DrawnIcon, iconId, LOOK_DEFAULT } from '../../icons/ChkaIcon';   // Конд v7: значки — стиль A (Lucide-линия)
 
 // Всё ниже — графика интерфейса (бирки, значки, штамп) в стиле сайта: бумага, тень, карандашный контур.
 // Значки луны и снежинки — те же контуры, что на кнопках просмотрщика (engine/page.html),
@@ -272,7 +273,34 @@ const ICONS: Record<string, (k: number) => React.ReactNode> = {
   ),
 };
 
+// Конд v7 (выбор Нарека 16.12 18:40): значок — стиль A (Lucide-линия) из content/remotion/icons/, рисуется штрихом на светлой
+// плашке-круге без карандашной обводки и без ореола. Старое имя (props.json) → смысл словаря — icons/dict.json items_alias.
+// Бумажные значки ICONS выше и IconOld ниже — лежат, но не используются.
 export const Icon: React.FC<{ it: ItemP; T: number; fps: number }> = ({ it, T, fps }) => {
+  const { t, D, p, alive } = env(it, T, fps);
+  if (!alive) return null;
+  const d = it.size;
+  const id = iconId(it.name ?? 'moon', 'items');
+  if (!id) return <IconOld it={it} T={T} fps={fps} />;
+  const k = OUT(clamp01((t - 0.05) / 0.55));                          // штрих 0,55 с после появления
+  const rock = it.name === 'tilt' ? Math.sin(t * 3.4) * 10 * k : 0;  // наклон телефона — единственное движение по смыслу
+  return (
+    <div style={{
+      position: 'absolute', left: it.x - d / 2, top: it.y - d / 2, width: d, height: d,
+      transform: dropTf(D, lerp(it.rot - 8, it.rot, OUT(p))),
+      opacity: D.o,
+    }}>
+      <div style={{ position: 'absolute', inset: 0, borderRadius: '50%', background: 'rgba(251, 249, 244, 0.94)',
+        boxShadow: '0 1px 2px rgba(30,27,24,0.18), 0 10px 26px rgba(30,27,24,0.14)' }} />
+      <div style={{ position: 'absolute', left: d * 0.2, top: d * 0.2, width: d * 0.6, height: d * 0.6, transform: `rotate(${rock}deg)` }}>
+        <DrawnIcon id={id} k={k} look={LOOK_DEFAULT} size={d * 0.6} color={INK} />
+      </div>
+    </div>
+  );
+};
+
+// до Конда v7: значок в бумажном кружке (карандашные фильтры, ореол, качание) — не используется
+export const IconOld: React.FC<{ it: ItemP; T: number; fps: number }> = ({ it, T, fps }) => {
   const { t, D, p, alive } = env(it, T, fps);
   if (!alive) return null;
   const d = it.size;

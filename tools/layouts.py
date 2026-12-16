@@ -48,7 +48,22 @@ KIT_SOUND = {
     'lowerthird': (['paper_slide-2'], -20),
     'flash': (['soft/soft_glow-1'], -20),
 }
-RATES = (1.0, 0.97, 1.03, 0.95, 1.05)                 # ±1 полутон (studio_law RATE_RANGE 0,94–1,06): один щелчок подряд не слышен машиной
+ICON_DICT = ROOT / 'content/remotion/icons/dict.json'
+
+
+def kit_icon_id(name):
+    """Конд v7 (стиль A, выбор Нарека 16.12): имя значка kit → смысл словаря content/remotion/icons/dict.json
+    (смысл или старое имя из kit_alias, как iconId() в icons/ChkaIcon.tsx); смысла нет — None (сборка краснеет)."""
+    import json
+    D = json.loads(ICON_DICT.read_text(encoding='utf-8'))
+    ids = {m['id'] for m in D['meanings']} | {m['id'] for m in D.get('extra') or []}
+    if name in ids:
+        return name
+    a = (D.get('kit_alias') or {}).get(name)
+    return a if a in ids else None
+
+
+RATES = (1.0, 0.97, 1.03, 0.95, 1.05)                # ±1 полутон (studio_law RATE_RANGE 0,94–1,06): один щелчок подряд не слышен машиной
 COVER_WIN = 0.15                                      # С31: звук «на событии» — в пределах 0,15 с
 
 

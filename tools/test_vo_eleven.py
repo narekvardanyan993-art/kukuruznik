@@ -144,6 +144,12 @@ class Pron(unittest.TestCase):
             self.assertEqual(V.spell_numbers(src)[0], want)
         self.assertEqual(V.spell_numbers("չկա")[0], "չկա")
 
+    def test_ordinals(self):
+        # 16.12 Конд v6: «19-րդ դարի» читалось «տասնինը-րդ»
+        for src, want in [("19-րդ դարի", "տասնիններորդ դարի"), ("10-րդ", "տասներորդ"), ("2-րդ", "երկրորդ"),
+                          ("20-րդ", "քսաներորդ"), ("5-րդ", "հինգերորդ")]:
+            self.assertEqual(V.spell_numbers(src)[0], want)
+
     def test_dictionary_apply_and_watch(self):
         W = [{"written": "ԽՍՀՄ", "voice": "Խորհրդային Միություն", "status": "ok"},
              {"written": "ԽՍՀՄ-ում", "voice": "Խորհրդային Միությունում", "status": "ok"},

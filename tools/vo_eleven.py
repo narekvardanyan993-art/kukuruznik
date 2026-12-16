@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Голос для роликов через ElevenLabs.
 
-РОЛИКИ V2 (A16, 12.12, решение Нарека): по умолчанию голос ОДНИМ КУСКОМ — Hamurabi, eleven_v3, language_code hy,
-stability 0,45, speed 1,06, без style; 2–3 дубля, выбор по мелодии (tools/vo_whole.py). Ролик V2 = в сцене "shots"/"plans"
+РОЛИКИ V2 (A16, 12.12, решение Нарека): по умолчанию голос ОДНИМ КУСКОМ — с 16.12 (Конд v7) George (JBFqnCBsd6RMkjVDRZzb),
+eleven_v3, language_code hy, stability 0,30, speed 1,06, без style; запасной Hamurabi — `--voice hamurabi` (stability 0,45); 2–3 дубля, выбор по мелодии (tools/vo_whole.py). Ролик V2 = в сцене "shots"/"plans"
 или в content/vo/<имя>.txt разметка «фраза || пауза || интонация». Старый режим по фразам — только явно: --phrases.
   python3 tools/vo_eleven.py <имя>                 V2: голос целиком -> content/vo/<имя>.mp3 + <имя>-words.json (фразы со start/end)
   python3 tools/vo_eleven.py <имя> --whole         то же явно (и для старых роликов)
@@ -191,7 +191,20 @@ def with_suffix(words, suf):
     return words + suf
 
 
-_NUM = re.compile(r"(?<![\d.])(\d{1,3}(?:[  ]\d{3})+|\d{1,6})(?:[-–](ին|ի|ը|ն|ից|ում|ով))?(?![\d])")
+_ORD = {1: "առաջին", 2: "երկրորդ", 3: "երրորդ", 4: "չորրորդ"}
+
+
+def ordinal_words(n):
+    """Порядковое: 19-րդ → «տասնիններորդ», 10-րդ → «տասներորդ», 2-րդ → «երկրորդ» (16.12, Конд v6: было «տասնինը-րդ»)."""
+    if n in _ORD:
+        return _ORD[n]
+    w = num_words(n)
+    if w.endswith("ը"):
+        w = w[:-1] + "ն"                   # ինը → իններորդ, տասը → տասներորդ
+    return w + "երորդ"
+
+
+_NUM = re.compile(r"(?<![\d.])(\d{1,3}(?:[  ]\d{3})+|\d{1,6})(?:[-–](րդ|ին|ի|ը|ն|ից|ում|ով))?(?![\d])")
 
 
 def spell_numbers(text):
@@ -203,11 +216,11 @@ def spell_numbers(text):
         n = int(re.sub(r"\D", "", raw))
         if n <= 0 or n >= 1000000:
             return m.group(0)
-        w = num_words(n)
         suf = m.group(2)
+        w = ordinal_words(n) if suf == "րդ" else num_words(n)
         if suf in ("ին", "ի"):
             w = with_suffix(w, suf)
-        elif suf:
+        elif suf and suf != "րդ":
             w = w + suf
         seen.append((m.group(0), w))
         return w
@@ -859,7 +872,7 @@ def main():
     ap.add_argument("--fit-only", action="store_true")
     ap.add_argument("--no-fit", action="store_true")
     ap.add_argument("--scene")
-    ap.add_argument("--voice", help=f"voice_id (по умолчанию {VOICE_NAME})")
+    ap.add_argument("--voice", help=f"voice_id или профиль голоса целиком george|hamurabi (V2 по умолчанию George; старые ролики — {VOICE_NAME})")
     ap.add_argument("--model", help=f"model_id (по умолчанию {MODEL})")
     ap.add_argument("--stability", type=float, help="voice_settings.stability 0–1 (нет флага — настройки по умолчанию)")
     ap.add_argument("--style", type=float, help="voice_settings.style 0–1")
@@ -878,7 +891,7 @@ def main():
     ap.add_argument("--pron-add", metavar="СЛОВО=КАК", help="внести слово в словарь произношения (content/remotion/assets/pronunciation.json); без ключа и сети")
     ap.add_argument("--pron-note", help="для --pron-add: что было не так (какую ошибку слышали)")
     ap.add_argument("--out", help="для --transcribe/--heard: куда записать JSON")
-    ap.add_argument("--whole", action="store_true", help="A16: голос одним куском (Hamurabi v3) — для роликов V2 и так по умолчанию")
+    ap.add_argument("--whole", action="store_true", help="A16: голос одним куском (George v3, запасной --voice hamurabi) — для роликов V2 и так по умолчанию")
     ap.add_argument("--phrases", action="store_true", help="M2 (не по умолчанию): голос по фразам (строки «фраза || пауза || интонация» в content/vo/<имя>.txt) — tools/vo_phrases.py")
     ap.add_argument("--reassemble", metavar="ПАПКА", help="M5: с --phrases — склеить заново из чистых дублей content/vo/_parts/<имя>-<время> (поменялись паузы / убрана фраза), без API")
     ap.add_argument("--break-test", metavar="OUT.mp3", help="M2: те же фразы одним куском с <break time> (модель с SSML, --model) — для сравнения «до/после»")
@@ -973,11 +986,11 @@ def main():
 
     import vo_whole as VW
     if whole_mode(a, scene):
-        # A16: V2 — голос целиком (Hamurabi v3); настройки — свои (VW.SETTINGS), --style не шлём
+        # A16: V2 — голос целиком (George v3 с 16.12, запасной Hamurabi); настройки — профиль голоса (VW.PROFILES), --style не шлём
         if a.style is not None:
             print("голос целиком: style не шлём (решение Нарека 12.12: «слишком активно — роботски»)", file=sys.stderr)
         try:
-            ws = VW.whole_settings(a.stability, a.speed, narrator=a.narrator)
+            ws = VW.whole_settings(a.stability, a.speed, narrator=a.narrator, voice=a.voice)
             if a.dry_run:
                 print(VW.dry_run(a.name, scene, a.voice, a.model, ws, narrator=a.narrator))
                 return

@@ -159,7 +159,7 @@ def t_narrator_mode():
     import vo_eleven as V
     assert all(t in V.AUDIO_TAGS for t in ('excited', 'curious', 'warmly'))
     assert VW.whole_settings(narrator=True)['stability'] == 0.30
-    for bad in ((0.30, False), (0.45, True)):
+    for bad in ((0.45, False), (0.45, True)):          # с 16.12 обычный режим — George 0,25–0,40; рассказчик 0,25–0,40
         try:
             VW.whole_settings(bad[0], narrator=bad[1])
             raise AssertionError(f'stability {bad} должен быть отказ')

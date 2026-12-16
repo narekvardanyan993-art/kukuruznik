@@ -5,7 +5,7 @@ import React from 'react';
 import { AbsoluteFill, useCurrentFrame, useVideoConfig } from 'remotion';
 import { useKitFonts, prog } from './core';
 import { Subtitles, Word, SubStyle } from './subtitles';
-import { InkIcon, IconName } from './icons';
+import { LineIcon } from './lineicon';     // Конд v7: стиль A (Lucide-линия + Lottie); InkIcon (icons.tsx, тушь) больше не используется
 import { Callout, InkArrow, InkCircle } from './annotate';
 import { LowerThird } from './lowerthird';
 
@@ -14,7 +14,7 @@ export type KitItem =
   | { el: 'circle'; box: [number, number, number, number]; at: number; dur?: number; out?: number; color?: string }
   | { el: 'arrow'; from: Pt; to: Pt; at: number; dur?: number; bend?: number; out?: number; color?: string }
   | { el: 'callout'; point: Pt; label: Pt; text: string; at: number; out?: number; size?: number }
-  | { el: 'icon'; name: IconName; x: number; y: number; size?: number; at: number; dur?: number; out?: number; color?: string }
+  | { el: 'icon'; name: string; x: number; y: number; size?: number; at: number; dur?: number; out?: number; color?: string }
   | { el: 'lowerthird'; year: string; place: string; placeSize?: number; at: number; out?: number; y?: number }
   | { el: 'flash'; at: number; dur?: number };
 
@@ -49,7 +49,7 @@ export const KitOverlay: React.FC<KitOverlayProps> = ({ words, voAt, keywords, s
           case 'circle': return <InkCircle key={i} box={x.box} at={x.at} dur={x.dur ?? 0.55} out={x.out} color={x.color} seed={i + 3} />;
           case 'arrow': return <InkArrow key={i} from={x.from} to={x.to} at={x.at} dur={x.dur ?? 0.5} bend={x.bend ?? 60} out={x.out} color={x.color} seed={i + 3} />;
           case 'callout': return <Callout key={i} point={x.point} label={x.label} text={x.text} at={x.at} out={x.out} size={x.size} seed={i + 3} />;
-          case 'icon': return <InkIcon key={i} name={x.name} x={x.x} y={x.y} size={x.size ?? 150} at={x.at} dur={x.dur ?? 1.0} out={x.out} color={x.color ?? '#f4ecdc'} seed={i + 3} />;
+          case 'icon': return <LineIcon key={i} name={x.name} x={x.x} y={x.y} size={x.size ?? 150} at={x.at} dur={x.dur ?? 1.0} out={x.out} color={x.color ?? '#f4ecdc'} />;
           case 'lowerthird': return <LowerThird key={i} year={x.year} place={x.place} placeSize={x.placeSize} at={x.at} out={x.out} y={x.y} />;
           case 'flash': return <Flash key={i} at={x.at} dur={x.dur ?? 0.4} />;
           default: return null;

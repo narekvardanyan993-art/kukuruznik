@@ -3,7 +3,7 @@
 
 Что проверяется: props раскладок (tools/layouts.py), звук на каждом событии (auto_sfx, С31), закон раскладки (С29 рамка запрещена,
 С30 раскладка — ось, не повтор двух прошлых), подключение к сборщику и гейту (build_v2 / build_video), композиции в Root.tsx,
-голос целиком (tools/vo_whole.py: Hamurabi v3, hy, настройки и их диапазоны, деление слов на фразы, выбор дубля),
+голос целиком (tools/vo_whole.py: George v3 по умолчанию, запасной Hamurabi, hy, настройки и их диапазоны, деление слов на фразы, выбор дубля),
 словарь без «Կոնդ→Քոնդ». Ни Remotion, ни ключ ElevenLabs, ни звуки не нужны."""
 import copy, json, os, re, shutil, subprocess, sys, tempfile
 from pathlib import Path
@@ -180,17 +180,22 @@ def t_build_v2_props_staging():
 # ---------- голос одним куском ----------
 def t_vo_whole_defaults():
     import vo_whole as VW
-    assert (VW.VOICE_NAME, VW.VOICE_ID, VW.MODEL) == ('Hamurabi', 'ULlyiBIVySRj9BO5Aiue', 'eleven_v3')
+    # Конд v7 (выбор Нарека 16.12 18:40): по умолчанию George, stab 0,30 (0,25–0,40); Hamurabi — запасной со старыми 0,45 (0,40–0,55)
+    assert (VW.VOICE_NAME, VW.VOICE_ID, VW.MODEL) == ('George', 'JBFqnCBsd6RMkjVDRZzb', 'eleven_v3')
     s = VW.whole_settings()
-    assert s == {'stability': 0.45, 'similarity_boost': 0.75, 'speed': 1.06}, s
+    assert s == {'stability': 0.30, 'similarity_boost': 0.75, 'speed': 1.06}, s
     assert 'style' not in s
-    assert VW.whole_settings(0.5, 1.08)['speed'] == 1.08
-    for st, sp in ((0.3, None), (0.6, None), (None, 1.2), (None, 0.95)):
+    assert VW.whole_settings(0.35, 1.08)['speed'] == 1.08
+    h = VW.whole_settings(voice='hamurabi')
+    assert h == {'stability': 0.45, 'similarity_boost': 0.75, 'speed': 1.06}, h
+    assert VW.whole_settings(voice='ULlyiBIVySRj9BO5Aiue') == h and VW.resolve_voice('Hamurabi') == 'ULlyiBIVySRj9BO5Aiue'
+    assert VW.resolve_voice(None) == 'JBFqnCBsd6RMkjVDRZzb'
+    for st, sp, v in ((0.2, None, None), (0.45, None, None), (None, 1.2, None), (None, 0.95, None), (0.3, None, 'hamurabi'), (0.6, None, 'hamurabi')):
         try:
-            VW.whole_settings(st, sp)
+            VW.whole_settings(st, sp, voice=v)
         except RuntimeError:
             continue
-        raise AssertionError(f'вне диапазона пропущено: {st} {sp}')
+        raise AssertionError(f'вне диапазона пропущено: {st} {sp} {v}')
     b = VW.body('Չկա, բայց կա։')
     assert b['language_code'] == 'hy' and b['model_id'] == 'eleven_v3' and 'style' not in b['voice_settings']
 
@@ -206,10 +211,41 @@ def t_vo_whole_split():
     assert VW.pick([{'faults': 2, 'take': 1}, {'faults': 0, 'take': 2}, {'faults': 0, 'take': 3}])['take'] == 2
 
 
+def t_vo_trim_pauses():
+    """Конд v7 (George): тишина > 0,8 с между фразами укорачивается до паузы разметки + 0,15 (по звуку), слова сдвигаются; С25 на дубле."""
+    import tempfile
+    import numpy as np
+    import vo_whole as VW
+    import vo_phrases as VP
+    sr = VP.SR
+    tone = lambda s: (0.3 * np.sin(2 * np.pi * 220 * np.arange(int(s * sr)) / sr)).astype(np.float32)
+    quiet = lambda s: np.zeros(int(s * sr), np.float32)
+    x = np.concatenate([tone(1.0), quiet(1.4), tone(1.0), quiet(0.3)])
+    d = tempfile.mkdtemp()
+    f = os.path.join(d, 't.mp3')
+    subprocess.run([str(ROOT / '_bin/ffmpeg'), '-v', 'error', '-y', '-f', 'f32le', '-ar', str(sr), '-ac', '1', '-i', '-', '-b:a', '128k', f],
+                   input=x.tobytes(), check=True)
+    phr = [{'text': 'Ա Բ։', 'pause': 0.4}, {'text': 'Գ Դ։', 'pause': 0.0}]
+    ws = [{'w': 'Ա', 'start': 0.0, 'end': 0.5}, {'w': 'Բ։', 'start': 0.5, 'end': 1.0},
+          {'w': 'Գ', 'start': 2.4, 'end': 2.9}, {'w': 'Դ։', 'start': 2.9, 'end': 3.4}]
+    w2, cuts = VW.trim_long_pauses(f, ws, phr, log=lambda m: None)
+    assert len(cuts) == 1 and abs(cuts[0][1] - (1.4 - VW.pause_target(0.4))) < 0.06, cuts
+    assert abs(w2[2]['start'] - (2.4 - cuts[0][1])) < 0.01 and w2[1]['end'] == 1.0, w2
+    assert os.path.exists(os.path.join(d, 't-raw.mp3'))
+    import vo_eleven as V
+    assert V.longest_silence(f, -35) <= V.LONG_PAUSE, V.longest_silence(f, -35)
+    # пауза короче порога — не трогается
+    assert VW.trim_long_pauses(f, w2, phr, log=lambda m: None)[1] == []
+    assert VW.pause_target(0.4) == 0.55 and VW.pause_target(1.1) == 0.8 and VW.pause_target(0) == 0.45
+    sp = [{'start': 0.0, 'end': 1.0}, {'start': 1.5, 'end': 3.0}]
+    assert VW.read_faults(sp, ['x' * 18, 'y' * 10]) == ['С25 фраза 1: 18.0 зн/с > 17'], VW.read_faults(sp, ['x' * 18, 'y' * 10])
+    shutil.rmtree(d, ignore_errors=True)
+
+
 def t_vo_default_mode_v2():
     """vo_eleven: ролик V2 (разметка «||» / планы) — по умолчанию голос целиком; --phrases — старый режим."""
     r = subprocess.run([sys.executable, str(ROOT / 'tools/vo_eleven.py'), 'g-kond', '--dry-run'], capture_output=True, text=True)
-    assert r.returncode == 0 and 'одним куском' in r.stdout and 'ULlyiBIVySRj9BO5Aiue' in r.stdout, r.stdout + r.stderr
+    assert r.returncode == 0 and 'одним куском' in r.stdout and 'JBFqnCBsd6RMkjVDRZzb' in r.stdout and '"stability": 0.3' in r.stdout, r.stdout + r.stderr
     assert '"language_code": "hy"' in r.stdout and '"speed": 1.06' in r.stdout and '"style"' not in r.stdout
     assert 'Կոնդը' in r.stdout and 'Քոնդ' not in r.stdout                  # «Կոնդ» — как написано (v4: «Հիմա Կոնդը…»)
     r = subprocess.run([sys.executable, str(ROOT / 'tools/vo_eleven.py'), 'g-kond', '--dry-run', '--phrases'], capture_output=True, text=True)
@@ -236,6 +272,17 @@ def t_kit_sfx():
     k = {'layout': 'kinetic', 'props': {'words': [{'text': 'ԱԲ', 'at': 0, 'fill': 'ink'}]}, 'kit': [{'el': 'circle', 'box': [0, 0, 1, 1], 'at': 0.7}]}
     assert {round(x['at'], 2) for x in lay.sfx_of(k)} == {0.0, 0.7}, lay.sfx_of(k)
     assert lay.sfx_of({'kit': [{'el': 'icon', 'name': 'pin', 'at': 1.0, 'sfx': False}]}) == []
+
+
+def t_kit_icon_dict():
+    """Конд v7 (стиль A, 16.12): значок kit — смысл словаря icons/dict.json или старое имя (kit_alias); без смысла — None (сборка краснеет)."""
+    assert lay.kit_icon_id('place') == 'place' and lay.kit_icon_id('arch') == 'arch'
+    assert lay.kit_icon_id('pin') == 'place' and lay.kit_icon_id('crane') == 'build' and lay.kit_icon_id('eye') == 'shock'
+    assert lay.kit_icon_id('money') is None and lay.kit_icon_id('stone') is None and lay.kit_icon_id('xyz') is None
+    src = (ROOT / 'content/remotion/src/kit/Overlay.tsx').read_text(encoding='utf-8')
+    assert '<LineIcon' in src and '<InkIcon' not in src, 'слой kit должен рисовать значки стилем A (LineIcon), не InkIcon'
+    it = (ROOT / 'content/remotion/src/parts/Items.tsx').read_text(encoding='utf-8')
+    assert 'DrawnIcon' in it and "iconId(it.name ?? 'moon', 'items')" in it
 
 
 def t_split_one_mark():

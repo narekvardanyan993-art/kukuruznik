@@ -1394,6 +1394,9 @@ def kit_props(S):
         sh = None if d.get('setpiece') or lay.name_of(d) else (ShotC if S.get('v2') in ('B', 'C') else Shot)(S, i, t0)
         for x in xs:
             y = {k: v for k, v in x.items() if not k.startswith('_')}
+            if y.get('el') == 'icon' and not lay.kit_icon_id(str(y.get('name'))):
+                raise SystemExit(f'план {i + 1}: значок «{y.get("name")}» — смысла нет в content/remotion/icons/dict.json '
+                                 '(смыслы: place, year, family, house, build, question, time, photo, arch, arrow, shock)')
             at = float(x.get('at', 0))
             scr = (lambda u, v, tt=at: [round(c, 1) for c in sh.to_screen(tt, u, v)]) if sh else (lambda u, v: [u, v])
             if 'box' in y:
