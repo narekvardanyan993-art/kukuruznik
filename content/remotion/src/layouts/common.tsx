@@ -112,13 +112,12 @@ export const Photo: React.FC<{ src: string; focus?: [number, number]; style?: Re
     objectPosition: `${(focus[0] * 100).toFixed(1)}% ${(focus[1] * 100).toFixed(1)}%`, filter: grade, ...style }} />
 );
 
-// полоса под субтитры kit (y по умолчанию 1150–1420): светлое стекло стены поверх картинки, чтобы тушь субтитров читалась
+// полоса под субтитры kit (y по умолчанию 1150–1420): светлая подложка БЕЗ размытия (16.12, отзыв Нарека: размытие поверх фото закрывало кадр), чтобы тушь субтитров читалась
 export const SubBand: React.FC<{ band?: [number, number] | false; a?: number }> = ({ band, a = 1 }) => {
   if (band === false) return null;
   const [y0, y1] = band || [1150, 1420];
   return (
     <div style={{ position: 'absolute', left: 0, top: y0, width: W, height: y1 - y0, opacity: a,
-      background: `linear-gradient(rgba(${WALL_RGB},0) 0%, rgba(${WALL_RGB},0.84) 22%, rgba(${WALL_RGB},0.84) 78%, rgba(${WALL_RGB},0) 100%)`,
-      backdropFilter: 'blur(10px)' }} />
+      background: `linear-gradient(rgba(${WALL_RGB},0) 0%, rgba(${WALL_RGB},0.84) 22%, rgba(${WALL_RGB},0.84) 78%, rgba(${WALL_RGB},0) 100%)` }} />
   );
 };

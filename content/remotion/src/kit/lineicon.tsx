@@ -26,12 +26,12 @@ export const LineIcon: React.FC<Props> = ({ name, x, y, size = 150, at = 0, dur 
   const fade = out !== undefined ? 1 - prog(t, out, 0.3) : 1;
   if (!id || t < at || fade <= 0) return null;
   const D = Math.max(0.6, Math.min(1.2, dur));
-  const pop = easeOut(prog(t, at, 0.26));                       // мягкое проявление: 0,26 с, без пружины
+  const pop = easeOut(prog(t, at, 0.32));                       // заметное проявление: масштаб 0,6→1 за 0,32 с, без пружины (16.12, отзыв Нарека: иконки были почти не видны)
   const box = size * 32 / 24;                                   // холст Lottie 32 с полем 4 — линия того же размера, что сетка 24
   const shadow = isLight(color) ? 'drop-shadow(0 3px 10px rgba(0,0,0,0.45))' : undefined;
   const wrap: React.CSSProperties = {
     position: 'absolute', left: x - box / 2, top: y - box / 2, width: box, height: box, opacity: fade * pop,
-    transform: `scale(${0.88 + 0.12 * pop})`, transformOrigin: '50% 50%', filter: shadow,
+    transform: `scale(${(0.6 + 0.4 * pop) * (0.94 + 0.06 * fade)})`, transformOrigin: '50% 50%', filter: shadow,
   };
   if (hasLottie(id)) {
     return (
