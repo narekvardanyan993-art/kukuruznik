@@ -581,6 +581,13 @@ def law_layout(S, past_scenes_=()):
     return err
 
 
+def law_novelty(S):
+    """С33 (16.12, «библиотека приёмов вместо шаблонов»): ≥ 2 новых приёма против последних 5 роликов, крючок и структура не как у последних 3,
+    ≤ 40 % приёмов из одного эталона; красный называет приёмы-замены. Всё — tools/moves.py, библиотека content/moves.json, docs/MOVES.md."""
+    import moves
+    return moves.law_novelty(S)
+
+
 def law_studio(S, past=(), scenes_dir=None):
     """Все проверки сцены по закону студии; до r29 — пусто."""
     if not on(S):
@@ -588,7 +595,7 @@ def law_studio(S, past=(), scenes_dir=None):
     sd = scenes_dir or os.environ.get('CHKA_SCENES') or ROOT / 'content/scenes'
     ps = past_scenes(list(past), sd)
     return (law_rhythm(S) + law_pace(S) + law_motion(S) + law_sound_studio(S) + law_voice_studio(S) + law_reading(S) + law_cuts(S)
-            + law_contrast(S) + law_axes(S, ps) + law_layout(S, ps))
+            + law_contrast(S) + law_axes(S, ps) + law_layout(S, ps) + law_novelty(S))
 
 
 # ---------- по готовому mp4 ----------
@@ -630,7 +637,7 @@ if __name__ == '__main__':
         S = json.loads(Path(f).read_text(encoding='utf-8'))
         S.setdefault('meta', {})['release'] = f'r{max(release_num(S), STUDIO_FROM)}'   # примерить закон к любой сцене
         e = (law_rhythm(S) + law_pace(S) + law_motion(S) + law_sound_studio(S) + law_voice_studio(S) + law_reading(S) + law_cuts(S)
-             + law_contrast(S) + law_axes(S, []) + law_layout(S, []))
+             + law_contrast(S) + law_axes(S, []) + law_layout(S, []) + (law_novelty(S) if (S.get('meta') or {}).get('moves') else []))
         print(f'{Path(f).stem}: ' + ('ЗЕЛЁНЫЙ' if not e else f'КРАСНЫХ {len(e)}'))
         for x in e:
             print('  -', x)

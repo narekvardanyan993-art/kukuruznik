@@ -1,0 +1,300 @@
+{
+ "_about": "Какие приёмы, какой крючок и какая структура были в каждом ролике (восстановлено по content/scenes/*.json и журналу _private/content-stats.md, 16.12.2026). Порядок — по выходу. released:false (отклонён Нареком 07.12 или черновик) гейт новизны и score не считают. Новый ролик дописывает строку: python3 tools/moves.py record content/scenes/<имя>.json. Схема: release · scene · date · released · hook (тип крючка) · structure (форма рассказа) · format · moves (id из content/moves.json) · basis · confidence.",
+ "releases": [
+  {
+   "release": "r12",
+   "scene": "g-r12",
+   "date": "2026-12-02",
+   "released": true,
+   "hook": "знаешь, что стояло?",
+   "structure": "V3: split → push → loupe → stack → compare → iris → push → tilt3d → iris → push → screen",
+   "format": "02",
+   "moves": [
+    "h-question-place",
+    "r-split-pair-vertical",
+    "c-v1-push",
+    "c-v1-loupe",
+    "c-v1-stack",
+    "c-v1-compare",
+    "c-v1-iris",
+    "c-v1-tilt3d",
+    "c-v1-screen",
+    "f-motto"
+   ],
+   "basis": "сцена: plans[].key",
+   "confidence": "высокая: сцена (plans) + журнал"
+  },
+  {
+   "release": "r13",
+   "scene": "g-r13",
+   "date": "2026-12-03",
+   "released": true,
+   "hook": "проходишь мимо?",
+   "structure": "V3: screen → iris → push → count → stack → loupe → compare → iris → screen",
+   "format": "08",
+   "moves": [
+    "h-question-place",
+    "c-v1-screen",
+    "c-v1-iris",
+    "c-v1-push",
+    "r-counter",
+    "c-v1-stack",
+    "c-v1-loupe",
+    "c-v1-compare",
+    "f-motto"
+   ],
+   "basis": "сцена: plans[].key",
+   "confidence": "высокая: сцена (plans) + журнал"
+  },
+  {
+   "release": "r14",
+   "scene": "g-r14",
+   "date": "2026-12-04",
+   "released": true,
+   "hook": "кто?",
+   "structure": "V3: tilt3d → compare → iris → stack → count → loupe → push → iris → push → iris → screen",
+   "format": "06",
+   "moves": [
+    "h-question-place",
+    "c-v1-tilt3d",
+    "c-v1-compare",
+    "c-v1-iris",
+    "c-v1-stack",
+    "r-counter",
+    "c-v1-loupe",
+    "c-v1-push",
+    "c-v1-screen",
+    "f-motto"
+   ],
+   "basis": "сцена: plans[].key",
+   "confidence": "высокая: сцена (plans) + журнал"
+  },
+  {
+   "release": "r17",
+   "scene": "g-r17",
+   "date": "2026-12-05",
+   "released": true,
+   "hook": "угадаешь?",
+   "structure": "V3: open → count → push → loupe → push → iris → compare → push → iris → screen",
+   "format": "06",
+   "moves": [
+    "h-question-place",
+    "r-counter",
+    "c-v1-push",
+    "c-v1-loupe",
+    "c-v1-iris",
+    "c-v1-compare",
+    "c-v1-screen",
+    "f-motto"
+   ],
+   "basis": "сцена: plans[].key",
+   "confidence": "высокая: сцена (plans) + журнал"
+  },
+  {
+   "release": "r16",
+   "scene": "g-r16",
+   "date": "2026-12-06",
+   "released": true,
+   "hook": "помнишь?",
+   "structure": "V3: open → push → iris → tilt3d → loupe → stack → push → compare → push → iris → screen",
+   "format": "02",
+   "moves": [
+    "h-question-place",
+    "c-v1-push",
+    "c-v1-iris",
+    "c-v1-tilt3d",
+    "c-v1-loupe",
+    "c-v1-stack",
+    "c-v1-compare",
+    "c-v1-screen",
+    "f-motto"
+   ],
+   "basis": "сцена: plans[].key",
+   "confidence": "высокая: сцена (plans) + журнал"
+  },
+  {
+   "release": "r18",
+   "scene": "g-r18",
+   "date": "2026-12-07",
+   "released": false,
+   "hook": "знаешь, что стояло?",
+   "structure": "V3: split → stack → iris → loupe → gather",
+   "format": "06",
+   "moves": [
+    "h-question-place",
+    "r-split-pair-vertical",
+    "c-v1-stack",
+    "c-v1-iris",
+    "c-v1-loupe",
+    "c-v1-slam-gather"
+   ],
+   "basis": "сцена: plans[].key",
+   "confidence": "высокая: сцена (plans) + журнал"
+  },
+  {
+   "release": "r22",
+   "scene": "g-v2-01",
+   "date": "2026-12-08",
+   "released": true,
+   "hook": "нет вопроса",
+   "structure": "V2-A: одна точка, сто лет — фото-отпечатки одной линией, до/после раскрытием",
+   "format": "01",
+   "moves": [
+    "c-gallery-photo",
+    "c-year-label",
+    "c-v1-compare",
+    "r-counter"
+   ],
+   "basis": "сцена: shots (year, cap, then/reveal), голос",
+   "confidence": "средняя: приёмы по полям shots, без крючка-текста"
+  },
+  {
+   "release": "r23",
+   "scene": "g-v2-02",
+   "date": "2026-12-08",
+   "released": true,
+   "hook": "нет вопроса",
+   "structure": "V2-C: «Ձմեռ. Հին Երևան» — серия зимних снимков с параллаксом",
+   "format": "03",
+   "moves": [
+    "c-gallery-photo",
+    "c-year-label"
+   ],
+   "basis": "сцена: shots (year, parallax, cap)",
+   "confidence": "средняя"
+  },
+  {
+   "release": "r24",
+   "scene": "g-r24",
+   "date": "2026-12-09",
+   "released": true,
+   "hook": "знаешь, что стояло?",
+   "structure": "V3: open → push → iris → loupe → tilt3d → push → match → loupe → stack → match → iris → screen",
+   "format": "09",
+   "moves": [
+    "h-question-place",
+    "c-v1-push",
+    "c-v1-iris",
+    "c-v1-loupe",
+    "c-v1-tilt3d",
+    "c-v1-match",
+    "c-v1-stack",
+    "c-v1-screen",
+    "f-motto"
+   ],
+   "basis": "сцена: plans[].key",
+   "confidence": "высокая"
+  },
+  {
+   "release": "r25",
+   "scene": "g-r25",
+   "date": "2026-12-10",
+   "released": true,
+   "hook": "проходишь мимо?",
+   "structure": "V2-A: одна точка, сто лет — вопрос про площадь, фото-отпечатки, раскрытие до/после",
+   "format": "01",
+   "moves": [
+    "h-question-place",
+    "c-gallery-photo",
+    "c-year-label",
+    "c-v1-compare",
+    "r-counter"
+   ],
+   "basis": "сцена: shots (year, cap, then/reveal), голос",
+   "confidence": "средняя"
+  },
+  {
+   "release": "r26",
+   "scene": "g-r26",
+   "date": "2026-12-11",
+   "released": true,
+   "hook": "звук эпохи",
+   "structure": "документ: табло → план → талон (V2-C, номера между фото)",
+   "format": "03",
+   "moves": [
+    "h-epoch-sound",
+    "r-set-number",
+    "c-gallery-photo",
+    "c-year-label",
+    "r-sfx-every-event"
+   ],
+   "basis": "сцена: setpiece zvartnots-*, hook_audio",
+   "confidence": "высокая"
+  },
+  {
+   "release": "r27",
+   "scene": "g-r27",
+   "date": "2026-12-12",
+   "released": true,
+   "hook": "от лица места",
+   "structure": "от лица места: резец встал на узоре → узор досказан и осыпается (V2-B)",
+   "format": "07",
+   "moves": [
+    "h-place-voice",
+    "r-set-number",
+    "c-gallery-photo",
+    "r-detail-ring",
+    "r-counter",
+    "r-typing-engine",
+    "f-return-first-frame",
+    "f-crumble"
+   ],
+   "basis": "сцена: setpiece mid-*, details ring/counter/type",
+   "confidence": "высокая"
+  },
+  {
+   "release": "r28",
+   "scene": "g-kond",
+   "date": "2026-12-13",
+   "released": true,
+   "hook": "фраза посреди события",
+   "structure": "вопрос-ставка → линия по времени: «это мечеть в Конде» → «перестроят — останется?» (Конд v5)",
+   "format": "01",
+   "moves": [
+    "h-mid-event-phrase",
+    "c-kinetic-words",
+    "r-key-word-serif",
+    "c-table-prints",
+    "r-polarity-flip",
+    "r-split-pair-vertical",
+    "r-ruler-years",
+    "r-counter",
+    "r-callout-l",
+    "r-detail-ring",
+    "r-flash-light",
+    "r-lowerthird",
+    "r-icon-drop",
+    "r-sfx-every-event",
+    "r-word-blur-in",
+    "f-question-stays",
+    "f-motto"
+   ],
+   "basis": "сцена: shots (layouts kinetic/table/split, kit icon/circle/arrow/callout/lowerthird/flash)",
+   "confidence": "высокая; ролик v5 ждёт отзыва Нарека — цифр нет"
+  },
+  {
+   "release": "r28b",
+   "scene": "g-r28",
+   "date": null,
+   "released": false,
+   "hook": "конец в начале",
+   "structure": "конец в начале: камни Дзорахбюра → линия по времени → те же камни, падает табличка «Արամի փող.» (Арами, черновик)",
+   "format": "01",
+   "moves": [
+    "h-end-first",
+    "r-set-number",
+    "c-gallery-photo",
+    "r-detail-ring",
+    "r-callout-l",
+    "r-flash-light",
+    "r-lowerthird",
+    "r-counter",
+    "r-icon-drop",
+    "f-return-first-frame",
+    "f-crumble"
+   ],
+   "basis": "сцена: setpiece arami-*, kit",
+   "confidence": "высокая; в журнале выхода нет (черновик в слоте r28)"
+  }
+ ]
+}

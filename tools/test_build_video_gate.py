@@ -19,6 +19,11 @@ CAL = """# КАЛЕНДАРЬ РОЛИКОВ (решение Нарека 25.11.
 HOOK = 'Լենինի արձանը հիշո՞ւմ ես'
 PAST = [('2026-11-24', 'r4', 'g-r4', '02', 'нет вопроса'), ('2026-11-25', 'r5', 'g-r5', '02', 'нет вопроса')]
 TMP = Path(tempfile.mkdtemp(prefix='chka-gate-'))
+# С33 (гейт новизны, с r29): тест не зависит от настоящей истории выходов — своя папка: настоящая библиотека + пустой журнал приёмов
+(TMP / 'moves').mkdir()
+shutil.copy(ROOT / 'content/moves.json', TMP / 'moves/moves.json')
+(TMP / 'moves/moves-used.json').write_text('{"releases": []}', encoding='utf-8')
+os.environ['CHKA_MOVES_DIR'] = str(TMP / 'moves')
 
 
 def setup(past=PAST):
@@ -872,6 +877,7 @@ def _v2_scene():
         'name': 'g-v2-t', 'v2': 'A', 'fps': 60,
         'meta': {'release': 'r40', 'format': '01', 'hook_type': 'тишина и слово', 'hook_text': V2HOOK,
                  'rule16': 'живых людей нет, только годы и здание',
+                 'moves': ['r-slot-icon', 'r-dots-erase', 'r-section-arrows', 'r-metaphor-lid', 'c-gallery-photo'],   # С33: приёмы из библиотеки
                  'axes': {'open': 'тишина и слово', 'form': 'одна точка', 'look': 'C', 'tempo': 'смешанный', 'sound': 'атмосфера',
                           'length': 'средний', 'final': 'факт'}},   # A11: бриф по 7 осям (docs/STUDIO.md §6)
         # A11 (закон студии, с r29): длины планов неровные (1,2 … 4 с), два J-cut (звук плана на 0,3 с раньше картинки)

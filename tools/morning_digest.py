@@ -204,6 +204,22 @@ def disk_block(notes):
     return ['Диск: свободно %.0f ГБ из %.0f (занято %.0f %%)' % (free, u.total / 1e9, pct)]
 
 
+# ---------- приёмы (самообучающаяся библиотека, tools/moves_score.py; без ИИ) ----------
+def moves_block(today, notes, res=None, picks=None):
+    """Пересчёт score приёмов из _private/content-stats.json + content/moves-used.json (пишет _private/moves-score.json) и набор 70/30
+    на следующий ролик. Ошибка пересчёта не валит сводку: строка в notes."""
+    try:
+        import moves, moves_score
+        if res is None:
+            res = moves_score.compute()
+            moves_score.write(res)
+            picks = moves.pick(6, score=res, seed=today.toordinal())
+        return moves_score.summary_lines(res, picks=picks)
+    except Exception as e:
+        notes.append('приёмы: %s' % str(e)[:60])
+        return ['Не посчитано: %s' % str(e)[:80]]
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('--date'); ap.add_argument('--offline', action='store_true')
@@ -216,6 +232,7 @@ def main(argv=None):
     f_lines = fleet_block()
     r = runs_block(today, notes); r_lines, r_done, r_fail = r
     d_lines = disk_block(notes)
+    m_lines = moves_block(today, notes)
 
     main_ = []
     if v_tot and v_tot[1] is not None: main_.append('Ролики: +%s просмотров за сутки (всего %s)' % (n(v_tot[1]), n(v_tot[0])))
@@ -226,7 +243,7 @@ def main(argv=None):
     if notes: main_[-1] += ' | ⚠ ' + '; '.join(notes[:2])
 
     out = ['# Утренняя сводка chka.am — %s' % today.isoformat(), '', '## Главное'] + ['- ' + m for m in main_[:3]]
-    for title, ls in (('Просмотры роликов', v_lines), ('Сайт и лавка', s_lines), ('Комментарии', c_lines),
+    for title, ls in (('Просмотры роликов', v_lines), ('Приёмы роликов', m_lines), ('Сайт и лавка', s_lines), ('Комментарии', c_lines),
                       ('Флот Google', f_lines), ('Очередь «C»', r_lines), ('Диск', d_lines)):
         out += ['', '## ' + title] + ls
     if len(out) > MAX_LINES:
