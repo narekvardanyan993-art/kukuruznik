@@ -260,10 +260,11 @@ def t_agents_state_button():
     page = S.render(S.sample())
     ag = re.findall(r'<div class="agent (on|off)"><span class="ic">(<svg.*?</svg>)</span><span class="nm">([^<]*)<small class="role">([^<]*)</small></span><p class="doing">([^<]*)</p><b class="state"><i class="dot"></i>([^<]*)</b></div>', page)
     assert [(a, n, r, w) for a, _, n, r, _, w in ag] == [('on', 'Claude 2', 'сборка · ролики и сайт', 'Работает'), ('off', 'Google', 'Google-агент · рисунки, разборы', 'Ждёт'),
-        ('on', 'Агент 1', 'исследования', 'Работает'), ('off', 'Агент 2', 'продажи и звук', 'Ждёт')], ag   # роль — мелкая строка под именем
+        ('on', 'Агент 1', 'исследования', 'Работает'), ('off', 'Агент 2', 'продажи и звук', 'Ждёт'), ('on', 'Gemini Web', 'черновики', 'Работает')], ag   # роль — мелкая строка под именем
     assert all(x[4] for x in ag) and ag[0][4] == 'Заставка «Музей сегодня»', ag
     google = lambda svg: all(c in svg for c in ('#4285F4', '#EA4335', '#FBBC05', '#34A853'))
-    assert [('#D97757' in svg, google(svg)) for _, svg, _, _, _, _ in ag] == [(True, False), (False, True), (True, False), (True, False)]   # C и агенты — Claude, G — цветной Google
+    assert [('#D97757' in svg, google(svg)) for _, svg, _, _, _, _ in ag] == [(True, False), (False, True), (True, False), (True, False), (False, False)]   # C и агенты — Claude, G — цветной Google; Gemini — свой значок (градиент)
+    assert 'url(#gmg)' in ag[4][1] and ag[4][4] == 'в очереди 3 · за сутки 12'
     assert 'http' not in ''.join(x[1] for x in ag).replace('http://www.w3.org', '')                                                    # значки прямо в странице
     _, r = _css_rules()
     assert 'backdrop-filter:blur(28px) saturate(140%)' in r['.tile,.agent,.goals li'] and 'box-shadow' in r['.tile,.agent,.goals li']
@@ -329,6 +330,28 @@ def t_gemini_card_only_with_data():
     with tempfile.TemporaryDirectory() as tmp:
         r, h = make(tmp)
         assert len(S.agents(NOW, r, h)['cards']) == 4
+
+
+def t_gemini_pump_card():
+    """Насос веб-Gemini: есть _private/gemini-in → пятая карточка «Gemini Web» с цветным значком; «Работает» = очередь > 0 и нет gemini-pump.off / паузы; строка «в очереди N · за сутки M»."""
+    NOW = dt.datetime.now()   # mtime файлов реальный
+    with tempfile.TemporaryDirectory() as tmp:
+        r, h = make(tmp)
+        g = r / '_private' / 'gemini-in'; (g / 'done').mkdir(parents=True)
+        c = S.agents(NOW, r, h)['cards']
+        assert c[-1]['id'] == 'gemini' and c[-1]['name'] == 'Gemini Web' and not c[-1]['working'] and c[-1]['now'] == 'в очереди 0 · за сутки 0', c[-1]   # пусто — «Ждёт»
+        (g / 'a.md').write_text('x'); (g / 'b.md').write_text('y'); (g / 'done' / 'old.md').write_text('z')
+        c = S.agents(NOW, r, h)['cards'][-1]
+        assert c['working'] and c['now'] == 'в очереди 2 · за сутки 1', c                                                     # done/ свежий (mtime = сейчас)
+        c = S.agents(NOW + dt.timedelta(days=2), r, h)['cards'][-1]
+        assert c['now'] == 'в очереди 2 · за сутки 0', c                                                                      # через двое суток done/ уже не «за сутки»
+        (r / '_private' / 'gemini-pump.off').write_text('')
+        assert not S.agents(NOW, r, h)['cards'][-1]['working']                                                                # выключатель → «Ждёт», даже с очередью
+        (r / '_private' / 'gemini-pump.off').unlink()
+        (r / '_private' / 'gemini-pump.stop-until').write_text(str(int((NOW.timestamp() + 3600) * 1000)))
+        assert not S.agents(NOW, r, h)['cards'][-1]['working']                                                                # пауза после капчи → «Ждёт»
+        html = S.render({**S.sample(), 'agents': {'cards': S.agents(NOW, r, h)['cards']}})
+        assert 'Gemini Web' in html and 'url(#gmg)' in html and 'в очереди 2' in html
 
 
 def t_no_scroll_one_screen():

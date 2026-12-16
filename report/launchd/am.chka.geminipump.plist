@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>am.chka.geminipump</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/bin/zsh</string>
+		<string>-lc</string>
+		<string>mkdir -p /Users/narekvardanyan/chka.am/_private/runs &amp;&amp; /bin/zsh /Users/narekvardanyan/chka.am/tools/gemini_pump.sh</string>
+	</array>
+	<key>StandardErrorPath</key>
+	<string>/tmp/am.chka.geminipump.err</string>
+	<key>StartInterval</key>
+	<integer>600</integer>
+</dict>
+</plist>

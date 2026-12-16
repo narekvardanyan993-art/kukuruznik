@@ -43,7 +43,11 @@ ICON_GOOGLE = ('<svg viewBox="0 0 48 48" aria-hidden="true">'
                '<path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/>'
                '<path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/>'
                '<path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>')
-CARD_ICON = {'c': ICON_CLAUDE, 'g': ICON_GOOGLE, 'duet1': ICON_CLAUDE, 'duet2': ICON_CLAUDE, 'gemini': ICON_GOOGLE}   # C и оба агента — Claude, G — Google
+# Значок Gemini — четырёхлучевая искра с градиентом синий → сиреневый → розовый, прямо в странице
+ICON_GEMINI = ('<svg viewBox="0 0 24 24" aria-hidden="true"><defs><linearGradient id="gmg" x1="3" y1="21" x2="21" y2="3" gradientUnits="userSpaceOnUse">'
+               '<stop offset="0" stop-color="#4285F4"/><stop offset=".55" stop-color="#9B72CB"/><stop offset="1" stop-color="#D96570"/></linearGradient></defs>'
+               '<path fill="url(#gmg)" d="M12 0C12.7 6.6 17.4 11.3 24 12 17.4 12.7 12.7 17.4 12 24 11.3 17.4 6.6 12.7 0 12 6.6 11.3 11.3 6.6 12 0z"/></svg>')
+CARD_ICON = {'c': ICON_CLAUDE, 'g': ICON_GOOGLE, 'duet1': ICON_CLAUDE, 'duet2': ICON_CLAUDE, 'gemini': ICON_GEMINI}   # C и оба агента — Claude, G — Google
 WHO = {'c': ('Claude 2', ICON_CLAUDE), 'g': ('Google', ICON_GOOGLE), 'агент1': ('Агент 1', ICON_CLAUDE), 'агент2': ('Агент 2', ICON_CLAUDE),
        'нарек': ('Нарек', ICON_PERSON), 'советник': ('советник', ICON_CLAUDE)}   # исполнитель в списке дел → имя и значок
 
@@ -245,6 +249,22 @@ def busy_until(a, now):
     except Exception: return False
 
 
+def pump_state(root, now):
+    """Насос веб-Gemini (tools/gemini_pump.mjs), без ИИ — только по папкам: в очереди N (gemini-in/*.md), за сутки M (done/ за 24 ч).
+    «Работает» = в очереди есть запросы, насос не выключен (_private/gemini-pump.off) и не на паузе после капчи (gemini-pump.stop-until)."""
+    base = root / '_private' / 'gemini-in'
+    if not base.is_dir(): return None
+    def md(d):
+        try: return [f for f in d.iterdir() if f.suffix == '.md' and f.is_file()]
+        except Exception: return []
+    queue = len(md(base))
+    day = sum(1 for f in md(base / 'done') if (mtime(f) or dt.datetime.min) >= now - dt.timedelta(hours=24))
+    off = (root / '_private' / 'gemini-pump.off').exists()
+    try: paused = float(rd(root / '_private' / 'gemini-pump.stop-until').strip() or 0) / 1000 > now.timestamp()
+    except Exception: paused = False
+    return {'queue': queue, 'day': day, 'working': queue > 0 and not off and not paused}
+
+
 def agents(now, root=ROOT, helper_log=HELPER_LOG):
     """Четыре карточки: имя, working (True — зелёная, «Работает»; False — «Ждёт»; нет данных = «Ждёт») и 'now' — одна строка, чем занят.
     «C»: имя открытого захода в _runner.out → «ЗАДАЧА:» из .task; «G»: helper.log (g-run/g-plan) → .task, иначе активное задание Google; иначе now из _private/agents.json.
@@ -268,8 +288,11 @@ def agents(now, root=ROOT, helper_log=HELPER_LOG):
             now_txt['g'] = ph or now_txt['g']
     except Exception: pass
     cards = [{'id': k, 'name': CARD_NAME[k], 'working': work[k], 'now': now_txt[k]} for k in CARD_ORDER]
-    gem = next((aj[i] for i in GEMINI_IDS if i in aj), None)   # есть данные насоса — показать, нет — не показывать
-    if gem and (gem.get('now') or gem.get('busy_until')):
+    gem = next((aj[i] for i in GEMINI_IDS if i in aj), None)
+    ps = pump_state(root, now)   # насос заведён (есть _private/gemini-in) — карточка всегда, данные из папок; иначе — только если пишет себя в agents.json
+    if ps:
+        cards.append({'id': 'gemini', 'name': CARD_NAME['gemini'], 'working': ps['working'], 'now': 'в очереди %d · за сутки %d' % (ps['queue'], ps['day'])})
+    elif gem and (gem.get('now') or gem.get('busy_until')):
         cards.append({'id': 'gemini', 'name': CARD_NAME['gemini'], 'working': busy_until(gem, now), 'now': short_task(gem.get('now', ''))})
     return {'cards': cards}
 
@@ -348,7 +371,8 @@ def sample(now=None):
                   {'key': META, 'name': 'Instagram + Facebook', 'total': 10566, 'day': 236}],
         'site': {'day': now.date() - dt.timedelta(days=1), 'guests': 214, 'orders': 2, 'sum': '$18'},
         'agents': {'cards': [{'id': 'c', 'name': 'Claude 2', 'working': True, 'now': 'Заставка «Музей сегодня»'}, {'id': 'g', 'name': 'Google', 'working': False, 'now': 'Ждёт недельного лимита Google'},
-                             {'id': 'duet1', 'name': 'Агент 1', 'working': True, 'now': 'Крючки и сценарии роликов'}, {'id': 'duet2', 'name': 'Агент 2', 'working': False, 'now': 'Список кафе, тексты, звуки'}]},
+                             {'id': 'duet1', 'name': 'Агент 1', 'working': True, 'now': 'Крючки и сценарии роликов'}, {'id': 'duet2', 'name': 'Агент 2', 'working': False, 'now': 'Список кафе, тексты, звуки'},
+                             {'id': 'gemini', 'name': 'Gemini Web', 'working': True, 'now': 'в очереди 3 · за сутки 12'}]},
         'goals': [{'t': 'День публикации: бета → live', 'who': 'c', 'st': 'wip'},
                   {'t': 'Крючки и сценарии «Что снесут следующим»', 'who': 'агент1', 'st': 'wip'},
                   {'t': 'Список кафе, тексты, звуки', 'who': 'агент2', 'st': 'wip'},
