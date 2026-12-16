@@ -723,9 +723,50 @@ def law_music_vocals(S, catalog=None):
     return [] if t.get('vocals') is False else [f'С40 в треке «{f}» вокал не исключён (vocals ≠ false) — музыка только без голоса']
 
 
+SPLIT_LABEL_LAG = 0.1   # Split.tsx Label: подпись фазы проявляется ramp(tl, at + 0,1, 0,3) — в кадре 0 её нет
+
+
+def first_texts(S):
+    """С41б: [(с какой секунды текст плана 1 на экране, текст)] — подписи сплита, слова кинетики, текст kit."""
+    if not S.get('shots'):
+        return []
+    d = S['shots'][0]
+    p = d.get('props') or {}
+    out = []
+    if d.get('cap'):                     # build_v2: подпись плана — cap_at по умолчанию 0,1 с; ≤ 0 — сразу полностью
+        out.append((max(0.0, _num(d.get('cap_at'), 0.1)), str(d['cap'])))
+    if lay.name_of(d) == 'split':
+        for ph in p.get('phases') or []:
+            for side in ('a', 'b'):
+                pic = ph.get(side) or {}
+                for k in ('label', 'sub'):
+                    if pic.get(k):
+                        out.append((_num(ph.get('at')) + SPLIT_LABEL_LAG, str(pic[k])))
+    if lay.name_of(d) == 'kinetic':
+        out += [(_num(w.get('at')), str(w.get('text', ''))) for w in p.get('words') or [] if w.get('text')]
+    out += [(_num(x.get('at')), str(x.get('text', ''))) for x in d.get('kit') or [] if isinstance(x, dict) and x.get('el') == 'text' and x.get('text')]
+    return sorted(out)
+
+
+def law_hook_frame0(S):
+    """С41б (Нарек 17.12, «Крытый рынок»: «первый кадр — пустая картинка»): крючок-текст (meta.hook_text) уже в кадре 0 —
+    не проявляется после. g-market: фасад есть, а «ԽԱԲՈՒՄ Է» сплита проявлялся 0,1–0,4 с — обложка вышла голым фото."""
+    if not lessons_on(S):
+        return []
+    if not str((S.get('meta') or {}).get('hook_text') or '').strip():
+        return ['С41 нет meta.hook_text: крючок-текст первого кадра (он же обложка) — впиши его и покажи с кадра 0']
+    tx = first_texts(S)
+    if not tx:
+        return ['С41 в плане 1 нет текста на экране: крючок-текст должен стоять в кадре 0 вместе с главным объектом']
+    if tx[0][0] > 1e-6:
+        return [f'С41 крючок-текст «{tx[0][1][:30]}» появляется на {tx[0][0]:.2f} с — нужен в кадре 0 (обложка = кадр 0; '
+                'проявление текста — со второго плана или `"at": 0` у слова/текста kit)']
+    return []
+
+
 def law_lessons(S):
-    """Все правила из уроков: С35 крючок/ставка, С36 развязка, С37 паузы, С38 акцент, С39 разгон, С40 музыка."""
-    return law_hook5(S) + law_payoff(S) + law_phrase_gap(S) + law_accent(S) + law_enter(S) + law_music_vocals(S)
+    """Все правила из уроков: С35 крючок/ставка, С36 развязка, С37 паузы, С38 акцент, С39 разгон, С40 музыка, С41б крючок в кадре 0."""
+    return law_hook5(S) + law_payoff(S) + law_phrase_gap(S) + law_accent(S) + law_enter(S) + law_music_vocals(S) + law_hook_frame0(S)
 
 
 def law_studio(S, past=(), scenes_dir=None):
@@ -781,11 +822,59 @@ def law_quiet_motion(S, mp4):
     return err
 
 
+FRAME0_W, FRAME0_H = 72, 128   # С41: кадр 0 уменьшается до 72×128 (9:16) — мерим «что видно с ленты», не детали
+FRAME0_STD_MIN = 30.0          # С41: разброс яркости кадра 0 ≥ 30 из 255 (лист/градиент с мелкой подписью ≈ 5–20, фото и крупный объект ≥ 40)
+FRAME0_FLAT_MAX = 0.62         # С41: один цвет (корзина 32 на канал) — не больше 62 % кадра: «однотонный фон с точкой посередине» — красный
+FRAME0_FILL_MIN = 0.30         # С41: «заполнено» (≥ 40 по RGB от цвета фона) — не меньше 30 % кадра: главный объект уже в кадре
+
+
+def frame0_stats(mp4, ffmpeg='ffmpeg', at=0.0):
+    """С41: заполненность кадра 0 (Нарек 17.12: «первый кадр — пустая картинка»). Возвращает
+    {'std': разброс яркости, 'flat': доля самого частого цвета, 'fill': доля пикселей, далёких от этого цвета} или {'error'}."""
+    r = subprocess.run([ffmpeg, '-hide_banner', '-loglevel', 'error', '-ss', f'{at:.3f}', '-i', str(mp4), '-frames:v', '1',
+                        '-vf', f'scale={FRAME0_W}:{FRAME0_H}:flags=area,format=rgb24', '-f', 'rawvideo', '-'], capture_output=True)
+    px = r.stdout
+    n = FRAME0_W * FRAME0_H
+    if r.returncode or len(px) < n * 3:
+        return {'error': (r.stderr.decode('utf-8', 'replace').strip() or 'кадр 0 не прочитан')[:200]}
+    rgb = [(px[i], px[i + 1], px[i + 2]) for i in range(0, n * 3, 3)]
+    lum = [0.299 * a + 0.587 * b + 0.114 * c for a, b, c in rgb]
+    mu = sum(lum) / n
+    std = math.sqrt(sum((v - mu) ** 2 for v in lum) / n)
+    bins = {}
+    for c in rgb:
+        k = (c[0] >> 5, c[1] >> 5, c[2] >> 5)
+        bins[k] = bins.get(k, 0) + 1
+    top, cnt = max(bins.items(), key=lambda kv: kv[1])
+    ref = [sum(c[j] for c in rgb if (c[0] >> 5, c[1] >> 5, c[2] >> 5) == top) / cnt for j in range(3)]
+    fill = sum(1 for c in rgb if math.dist(c, ref) >= 40) / n
+    return {'std': round(std, 1), 'flat': round(cnt / n, 3), 'fill': round(fill, 3)}
+
+
+def law_frame0(mp4, ffmpeg='ffmpeg'):
+    """С41 (Нарек 17.12, «Крытый рынок»): первый кадр ролика никогда не пустой — главный объект и крючок уже в кадре 0
+    (он же обложка и превью в ленте). Красный: однотонный фон, мало заполнено или нет контраста."""
+    s = frame0_stats(mp4, ffmpeg)
+    if s.get('error'):
+        return [f'С41 кадр 0 не прочитан: {s["error"]}']
+    err = []
+    if s['flat'] > FRAME0_FLAT_MAX:
+        err.append(f'С41 кадр 0 однотонный: один цвет на {s["flat"]:.0%} кадра — нужно ≤ {FRAME0_FLAT_MAX:.0%}')
+    if s['fill'] < FRAME0_FILL_MIN:
+        err.append(f'С41 кадр 0 пустой: главного объекта {s["fill"]:.0%} кадра — нужно ≥ {FRAME0_FILL_MIN:.0%}')
+    if s['std'] < FRAME0_STD_MIN:
+        err.append(f'С41 кадр 0 без контраста: разброс яркости {s["std"]:g} — нужно ≥ {FRAME0_STD_MIN:g}')
+    if err:
+        err[-1] += ' (кадр 0 = обложка в ленте: сразу главный объект крупно + крючок-текст, без проявления из фона)'
+    return err
+
+
 def studio_render_errors(S, mp4, ffmpeg='ffmpeg'):
-    """С18 нет цифровой тишины, С19 диапазон громкости ≤ 8 LU, С34 не тихо под движением (громкость −14 LUFS и пик уже проверяет build_v2)."""
+    """С18 нет цифровой тишины, С19 диапазон громкости ≤ 8 LU, С34 не тихо под движением, С41 кадр 0 не пустой
+    (громкость −14 LUFS и пик уже проверяет build_v2)."""
     if not on(S):
         return []
-    err = law_quiet_motion(S, mp4)
+    err = law_frame0(mp4, ffmpeg) + law_quiet_motion(S, mp4)
     allow = [tuple(x) for x in (S.get('audio') or {}).get('silence_ok') or []]   # помеченный «провал» [от, до] (B9.7 правило 7)
     for t, du in silences(mp4, _num(S.get('fps'), 60) or 60, ffmpeg):
         if any(a - 0.05 <= t <= b for a, b in allow):

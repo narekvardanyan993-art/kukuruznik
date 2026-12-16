@@ -199,6 +199,51 @@ def t_render():
     assert sl.lra(ok, FF) is not None, 'LRA не прочитан из ebur128'
 
 
+def t_frame0():
+    """С41 (Нарек 17.12): кадр 0 не пустой. Однотонный лист, лист с точкой посередине и бледный градиент — красные; кадр с крупным
+    объектом во весь кадр — зелёный; до r29 молчит; С41 входит в studio_render_errors."""
+    if not FF:
+        print('  (нет ffmpeg — С41 по mp4 пропущен)'); return
+    mk = lambda name, *src: (subprocess.run([FF, '-y', '-loglevel', 'error', '-f', 'lavfi', '-i', ','.join(src), '-frames:v', '2', '-pix_fmt', 'yuv420p',
+                                             str(TMP / name)], check=True), TMP / name)[1]
+    flat = mk('flat.mp4', 'color=c=0xF1ECE2:s=1080x1920:r=30:d=1')
+    dot = mk('dot.mp4', 'color=c=0xF1ECE2:s=1080x1920:r=30:d=1', 'drawbox=x=480:y=900:w=120:h=120:color=0x1E1B18:t=fill',
+             'drawbox=x=460:y=1500:w=160:h=36:color=0x8A8279:t=fill')   # «подпись» мелко внизу
+    pale = mk('pale.mp4', 'gradients=s=1080x1920:r=30:d=1:c0=0xEDE7DC:c1=0xE2DBCF:x0=0:y0=0:x1=1080:y1=1920')
+    full = mk('full.mp4', 'testsrc2=s=1080x1920:r=30:d=1')
+    big = mk('big.mp4', 'color=c=0xF1ECE2:s=1080x1920:r=30:d=1', 'drawbox=x=140:y=420:w=800:h=1000:color=0x8E3B2E:t=fill',
+             'drawbox=x=300:y=600:w=480:h=300:color=0x1E1B18:t=fill')
+    has(sl.law_frame0(flat, FF), 'С41 кадр 0 однотонный')
+    e = sl.law_frame0(dot, FF); has(e, 'С41 кадр 0 однотонный'); has(e, 'С41 кадр 0 пустой')
+    has(sl.law_frame0(pale, FF), 'без контраста')
+    assert sl.law_frame0(full, FF) == [], (sl.frame0_stats(full, FF), sl.law_frame0(full, FF))
+    assert sl.law_frame0(big, FF) == [], (sl.frame0_stats(big, FF), sl.law_frame0(big, FF))
+    has(sl.law_frame0(TMP / 'нет.mp4', FF), 'не прочитан')
+    has(sl.studio_render_errors(scene(), flat, FF), 'С41')
+    S = scene(); S['meta']['release'] = 'r28'
+    assert sl.studio_render_errors(S, flat, FF) == []
+
+
+def t_hook_frame0():
+    """С41б: крючок-текст в кадре 0. Сплит «Крытого рынка» (подпись с 0,1 с) — красный; слово кинетики с 0 — зелёный; нет hook_text — красный."""
+    split = lambda at: {'layout': 'split', 'dur': 2.1, 'props': {'phases': [{'at': at, 'kind': 'one', 'a': {'src': 'a.jpg', 'label': 'ԽԱԲՈՒՄ Է'}}]}}
+    S = L(hook_text='Այս շենքը քեզ խաբում է'); S['shots'][0] = split(0.0)
+    has(sl.law_hook_frame0(S), 'появляется на 0.10 с')
+    S['shots'][0]['kit'] = [{'el': 'text', 'text': 'ԽԱԲՈՒՄ Է', 'at': 0}]
+    assert sl.law_hook_frame0(S) == [], sl.law_hook_frame0(S)
+    S['shots'][0] = {'layout': 'kinetic', 'dur': 2, 'props': {'words': [{'at': 0, 'text': 'ԽԱԲՈՒՄ'}, {'at': 0.8, 'text': 'Է'}]}}
+    assert sl.law_hook_frame0(S) == [], sl.law_hook_frame0(S)
+    S['shots'][0]['props']['words'][0]['at'] = 0.4; has(sl.law_hook_frame0(S), 'нужен в кадре 0')
+    has(sl.law_hook_frame0(L()), 'нет meta.hook_text')
+    T = L(hook_text='x'); T['shots'][0] = {'src': 'a.jpg', 'dur': 2}; has(sl.law_hook_frame0(T), 'нет текста')
+    T['shots'][0]['cap'] = 'Այստեղ'; has(sl.law_hook_frame0(T), 'появляется на 0.10 с')      # build_v2: cap_at по умолчанию 0,1
+    T['shots'][0]['cap_at'] = 0; assert sl.law_hook_frame0(T) == [], sl.law_hook_frame0(T)
+    assert sl.law_hook_frame0(L(release='r29')) == []
+    assert 'law_hook_frame0' in sl.law_lessons.__code__.co_names
+    m = json.loads((ROOT / 'content/scenes/g-market.json').read_text(encoding='utf-8'))
+    has(sl.law_hook_frame0(m), 'появляется на 0.10 с')        # настоящий случай отзыва Нарека 17.12 02:28
+
+
 def t_reading_spoken_numbers():
     """A13: «1687-ին» в голосе — 4 слова; С25 берёт длину фразы из "phrases" words.json, а не режет слова по письменному тексту."""
     ph = [{'text': 'Սա մզկիթն է՝ կառուցված 1687-ին։', 'pause': 0.6}, {'text': 'Չկա, բայց կա։', 'pause': 0}]
