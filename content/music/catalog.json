@@ -48,6 +48,12 @@
    "source": "Eleven Music (music_eleven.py, промпт там же) — r27 «МИД» 11.12: виолончель, рояль, далёкий дудук", "license": "Eleven Music, платный тариф: свои ролики и посты",
    "note": "не прослушан человеком; сетки долей нет (r27 режет по паузам голоса)"
   },
+  "kond-bed-88": {
+   "file": "content/music/kond-bed-88.mp3", "bpm": 88, "dur": 31,
+   "vocals": false, "energy": "mid", "moods": ["warm", "curious", "documentary"], "verified": false,
+   "source": "Eleven Music (music_eleven.py, промпт там же) — r28 «Конд» v5b 16.12, подложка «звука как системы»", "license": "Eleven Music, платный тариф: свои ролики и посты",
+   "note": "не прослушан человеком; сетки долей нет"
+  },
   "arami-stones-72": {
    "file": "content/music/arami-stones-72.mp3", "bpm": 72, "dur": 27,
    "vocals": false, "energy": "low", "moods": ["documentary", "melancholic", "calm"], "verified": false,

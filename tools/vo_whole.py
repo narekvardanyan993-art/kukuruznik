@@ -13,6 +13,13 @@
 обычный текст ролика (vo_eleven.load_text). Правила голоса и словарь произношения — как всегда (vo_eleven.voice_rules /
 pron_rules); «Կոնդ» читается как написано (замену Կոնդ→Քոնդ убрали 12.12).
 
+«ЖИВОЙ РАССКАЗЧИК» (16.12, `vo_eleven <имя> --narrator`; разбор Конда v5 Gemini: «голос монотонный, засыпает»). Ответа Агента 1 A20.4
+в репозитории нет — настройки по документации ElevenLabs v3: stability ниже (v3: 0 Creative · 0,5 Natural · 1 Robust — ниже = шире
+эмоции, но больше разброс; берём 0,30, диапазон 0,25–0,40), speed 1,08, теги эмоций v3 перед фразой по её интонации из разметки
+(вопрос → [curious], тепло → [warmly], удивление → [surprised], первая фраза-крючок → [excited]); теги в словах дубля выкидываются.
+Режим НЕ по умолчанию (С26 — решение Нарека 12.12: 0,40–0,55): пробы слушает Нарек. `--as <имя2>` — записать дубль под другим
+именем (content/vo/<имя2>.mp3), не трогая голос ролика.
+
 Результат: content/vo/<имя>.mp3 и <имя>-words.json {"words", "phrases": [{text, tone, start, end, pause}], "takes", "melody"} —
 "phrases" со start/end нужны закону студии (studio_law С25) и сборщику субтитров. Все дубли — content/vo/_whole/<имя>-<время>/ (вне git).
 """
@@ -30,16 +37,22 @@ SETTINGS = {"stability": 0.45, "similarity_boost": 0.75, "speed": 1.06}
 STAB_RANGE = (0.40, 0.55)
 SPEED_RANGE = (1.00, 1.10)
 TAKES = 3
+NARRATOR = {"stability": 0.30, "similarity_boost": 0.75, "speed": 1.08}
+NARR_STAB_RANGE = (0.25, 0.40)
+TONE_TAGS = {"вопрос": "curious", "тепло": "warmly", "удивление": "surprised", "поворот": "surprised"}
+HOOK_TAG = "excited"
 NO_SEND = ("style", "use_speaker_boost")   # «слишком активно — роботски»: стиль не гнём
 V.KNOWN_VOICES.setdefault(VOICE_ID, VOICE_NAME)
 
 
-def whole_settings(stability=None, speed=None, log=print):
-    """Настройки режима целиком: умолчания Нарека + явные --stability/--speed в своих диапазонах (иначе RuntimeError)."""
-    s = dict(SETTINGS)
+def whole_settings(stability=None, speed=None, log=print, narrator=False):
+    """Настройки режима целиком: умолчания Нарека + явные --stability/--speed в своих диапазонах (иначе RuntimeError).
+    narrator=True — «живой рассказчик»: свои умолчания NARRATOR и свой диапазон stability NARR_STAB_RANGE."""
+    s = dict(NARRATOR if narrator else SETTINGS)
+    lo, hi = NARR_STAB_RANGE if narrator else STAB_RANGE
     if stability is not None:
-        if not STAB_RANGE[0] <= stability <= STAB_RANGE[1]:
-            raise RuntimeError(f"stability {stability:g} — для голоса целиком нужно {STAB_RANGE[0]:g}–{STAB_RANGE[1]:g}")
+        if not lo <= stability <= hi:
+            raise RuntimeError(f"stability {stability:g} — для голоса целиком{' (живой рассказчик)' if narrator else ''} нужно {lo:g}–{hi:g}")
         s["stability"] = stability
     if speed is not None:
         if not SPEED_RANGE[0] <= speed <= SPEED_RANGE[1]:
@@ -66,9 +79,21 @@ def phrases_of(name, scene=None):
     return out, list(dict.fromkeys(notes + pn + V.pron_lint(texts)))
 
 
-def text_of(phr):
-    """Одним куском: фразы через пробел, без тегов-пауз (паузы и мелодию даёт пунктуация)."""
-    return " ".join(p["text"] for p in phr)
+def text_of(phr, narrator=False):
+    """Одним куском: фразы через пробел, без тегов-пауз (паузы и мелодию даёт пунктуация).
+    narrator — перед фразой тег эмоции v3 по её интонации (TONE_TAGS), первая — HOOK_TAG."""
+    if not narrator:
+        return " ".join(p["text"] for p in phr)
+    out = []
+    for i, p in enumerate(phr):
+        t = TONE_TAGS.get(str(p.get("tone") or "").strip()) or (HOOK_TAG if i == 0 else None)
+        out.append(f"[{t}] {p['text']}" if t else p["text"])
+    return " ".join(out)
+
+
+def drop_tag_words(words):
+    """Слова дубля без тегов «[curious]» (v3 может вернуть их в разметке времени)."""
+    return [w for w in words if not V.TAG_RE.fullmatch(str(w.get("w", "")).strip())]
 
 
 def body(text, model=MODEL, settings=None):
@@ -119,29 +144,31 @@ def pick(cands):
     return min(cands, key=lambda c: c["faults"]) if cands else None
 
 
-def dry_run(name, scene=None, voice=None, model=None, settings=None):
+def dry_run(name, scene=None, voice=None, model=None, settings=None, narrator=False):
     phr, notes = phrases_of(name, scene)
     voice, model = voice or VOICE_ID, model or MODEL
     lines = ["DRY-RUN — голос одним куском (A16), в API ничего не уходит"]
     lines += [f"заметка: {n}" for n in notes]
     lines.append(f"POST {V.API}/v1/text-to-speech/{voice}/with-timestamps?output_format={V.FORMAT}")
     lines.append(f"голос: {V.KNOWN_VOICES.get(voice, '?')} ({voice}) · модель: {model} · фраз: {len(phr)} · дублей до {TAKES}, выбор по мелодии")
-    lines.append("тело: " + json.dumps(body(text_of(phr), model, settings), ensure_ascii=False))
+    if narrator:
+        lines.append("режим: живой рассказчик (stability ниже, теги эмоций v3 по интонации фраз)")
+    lines.append("тело: " + json.dumps(body(text_of(phr, narrator), model, settings), ensure_ascii=False))
     lines.append("ключ: " + ("файл есть" if os.path.exists(V.KEY_FILE) else "файла нет (без него настоящий запуск выйдет с кодом 2)"))
     return "\n".join(lines)
 
 
-def run(name, key, scene=None, voice=None, model=None, settings=None, takes=TAKES, log=print):
-    """Голос целиком → content/vo/<имя>.mp3 и <имя>-words.json; → (mp3, фразы со start/end)."""
+def run(name, key, scene=None, voice=None, model=None, settings=None, takes=TAKES, log=print, narrator=False, out_name=None):
+    """Голос целиком → content/vo/<имя>.mp3 и <имя>-words.json (out_name — под другим именем); → (mp3, фразы со start/end)."""
     import base64
     phr, notes = phrases_of(name, scene)
     for n in notes:
         log(n)
     voice, model = voice or VOICE_ID, model or MODEL
-    b = body(text_of(phr), model, settings)
+    b = body(text_of(phr, narrator), model, settings)
     vo = os.path.join(V.REPO, "content", "vo")
     stamp = time.strftime("%Y%m%d-%H%M%S")
-    tdir = os.path.join(vo, "_whole", f"{name}-{stamp}")
+    tdir = os.path.join(vo, "_whole", f"{out_name or name}-{stamp}")
     os.makedirs(tdir, exist_ok=True)
     cands, take = [], 0
     while take < takes:
@@ -158,7 +185,7 @@ def run(name, key, scene=None, voice=None, model=None, settings=None, takes=TAKE
         with open(f, "wb") as fh:
             fh.write(base64.b64decode(J["audio_base64"]))
         al = J.get("alignment") or J.get("normalized_alignment")
-        words = V.align_words(al) if al else []
+        words = drop_tag_words(V.align_words(al)) if al else []
         wj = f.replace(".mp3", "-words.json")
         with open(wj, "w", encoding="utf-8") as fh:
             json.dump({"words": words}, fh, ensure_ascii=False)
@@ -178,7 +205,7 @@ def run(name, key, scene=None, voice=None, model=None, settings=None, takes=TAKE
     if not best:
         raise RuntimeError(f"за {takes} дубля(ей) чистого голоса нет — {os.path.relpath(tdir, V.REPO)}")
     log(f"выбран дубль {best['take']} из {len(cands)} чистых (ошибок мелодии {best['faults']})")
-    return finish(name, best, cands, model, voice, b, tdir, stamp)
+    return finish(out_name or name, best, cands, model, voice, b, tdir, stamp)
 
 
 def finish(name, best, cands, model, voice, b, tdir, stamp):

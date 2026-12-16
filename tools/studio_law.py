@@ -616,11 +616,36 @@ def silences(mp4, fps=60, ffmpeg='ffmpeg'):
     return list(zip(st, du + [None] * (len(st) - len(du))))
 
 
+QUIET_MOTION_MIN = 2.0      # С34 (16.12, «звук как система»): движение кадра ≥ 2 (замер watch_video: средняя разница кадров) …
+QUIET_GAP = 12.0            # … а громкость на 12 LU ниже медианы ролика …
+QUIET_FLOOR = -23.0         # … или ниже −23 LUFS momentary (самый тихий кусок эталона t2) = «тихо под движением», красный
+
+
+def law_quiet_motion(S, mp4):
+    """С34: «тихо под движением» по готовому mp4 — тот же замер, что tools/watch_video.py (движение по секундам, momentary по 0,5 с)
+    + пол −23 LUFS. Помеченный «провал» audio.silence_ok [[от, до]] (С18) не считается."""
+    import watch_video as wv
+    info = wv.probe(str(mp4))
+    if not info.get('audio'):
+        return ['С34 нет звука — тихо под всем движением']
+    v, a = wv.measure_video(str(mp4)), wv.measure_audio(str(mp4))
+    if v.get('error') or a.get('error'):
+        return [f'С34 замер не удался: {(v.get("error") or a.get("error"))[:160]}']
+    allow = [tuple(x) for x in (S.get('audio') or {}).get('silence_ok') or []]
+    err = []
+    for s, mv, lo, med in wv.quiet_under_motion(v['motion'], a['loud'], info['duration'], QUIET_MOTION_MIN, QUIET_GAP, QUIET_FLOOR):
+        if any(x - 0.05 <= s and s + 1 <= y + 0.05 for x, y in allow):
+            continue
+        err.append(f'С34 тихо под движением {s}–{s + 1} с: движение {mv:g}, громкость {lo:g} LUFS (медиана {med:g}, пол {QUIET_FLOOR:g}) — '
+                   'звук события или подложка (tools/sound_system.py)')
+    return err
+
+
 def studio_render_errors(S, mp4, ffmpeg='ffmpeg'):
-    """С18 нет цифровой тишины, С19 диапазон громкости ≤ 8 LU (громкость −14 LUFS и пик уже проверяет build_v2)."""
+    """С18 нет цифровой тишины, С19 диапазон громкости ≤ 8 LU, С34 не тихо под движением (громкость −14 LUFS и пик уже проверяет build_v2)."""
     if not on(S):
         return []
-    err = []
+    err = law_quiet_motion(S, mp4)
     allow = [tuple(x) for x in (S.get('audio') or {}).get('silence_ok') or []]   # помеченный «провал» [от, до] (B9.7 правило 7)
     for t, du in silences(mp4, _num(S.get('fps'), 60) or 60, ffmpeg):
         if any(a - 0.05 <= t <= b for a, b in allow):

@@ -33,6 +33,14 @@ TRACKS = {
                   "the melody rises slightly in the second half and ends with a soft resolved final chord.",
         "music_length_ms": 38000,
     },
+    # r28 «Конд» v5b (16.12, «звук как система»): подложка под весь ролик — не сонно (разбор Gemini «засыпает»), но под голос; в паузах её поднимает tools/sound_system.py
+    "kond-bed-88": {
+        "prompt": "Instrumental only, no vocals, no choir, no humming. Warm, curious, gently moving documentary underscore for a short video about an old mosque in a hillside neighbourhood of Yerevan, 88 BPM, "
+                  "soft plucked kanun and pizzicato strings in a light ostinato, a soft hand-drum pulse on every beat, felt piano chords, a warm low cello line; "
+                  "hopeful and alive, not sad, not sleepy, leaves space for a narrator; steady from the first second, no long intro, no silence, no drops, "
+                  "a small lift in the second half, ends with a soft resolved final chord.",
+        "music_length_ms": 31000,
+    },
     # r26 «Звартноц» v2 (10.12, отзыв Нарека «слушать не интересно»): документальное напряжение под голос, входит после объявления
     "zvartnots-hall-70": {
         "prompt": "Instrumental only, no vocals, no choir, no humming. Restrained documentary underscore with quiet tension, 70 BPM, "

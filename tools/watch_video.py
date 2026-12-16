@@ -34,7 +34,7 @@ warnings.filterwarnings("ignore")   # шум google-auth/urllib3 про Python 3
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BIN = os.path.join(REPO, "_bin")
 KEY_FILE = os.path.join(REPO, "_private", "gemini-api.key")
-DEFAULT_MODELS = ["gemini-2.5-pro", "gemini-2.5-flash"]   # первая доступная; --model ставит свою первой
+DEFAULT_MODELS = ["gemini-3.5-flash"]   # первая доступная; --model ставит свою первой (16.12: gemini-2.5-* для нового ключа — 404)
 MAX_UPLOAD_MB = 1900                                       # Files API: до 2 ГБ на файл
 
 REVIEW_PROMPT = """Ты — строгий зритель TikTok/Reels и монтажёр. Посмотри ролик ЦЕЛИКОМ СО ЗВУКОМ (голос, музыка, эффекты).
@@ -147,8 +147,9 @@ def measure_audio(path, silence_db=-40, silence_min=0.3):
     return {"silences": silences, "loud": loud, "integrated": integrated}
 
 
-def quiet_under_motion(motion, loud, dur, motion_min=2.0, loud_gap=12.0):
-    """Секунды, где кадр движется заметно, а громкость на loud_gap LU ниже медианы ролика."""
+def quiet_under_motion(motion, loud, dur, motion_min=2.0, loud_gap=12.0, floor=None):
+    """Секунды, где кадр движется заметно, а громкость на loud_gap LU ниже медианы ролика
+    (floor — ещё и абсолютный пол, LUFS: тише него под движением тоже «тихо»; гейт studio_law берёт −23)."""
     if not motion or not loud:
         return []
     vals = sorted(loud.values())
@@ -160,7 +161,7 @@ def quiet_under_motion(motion, loud, dur, motion_min=2.0, loud_gap=12.0):
         if not lv:
             continue
         lo = min(lv)
-        if mv >= motion_min and lo <= med - loud_gap:
+        if mv >= motion_min and (lo <= med - loud_gap or (floor is not None and lo < floor)):
             out.append((s, mv, round(lo, 1), round(med, 1)))
     return out
 
@@ -242,18 +243,26 @@ def gemini_review(paths, prompt, models, key, max_tokens=8192):
             uploaded.append(f)
         last = None
         for model in models:
-            try:
-                r = client.models.generate_content(
-                    model=model,
-                    contents=uploaded + [prompt],
-                    config=types.GenerateContentConfig(temperature=0.3, max_output_tokens=max_tokens),
-                )
-                return model, (r.text or "").strip()
-            except Exception as e:          # модель недоступна → следующая
-                last = e
-                msg = str(e)
-                if not re.search(r"404|not found|not supported|PERMISSION|403", msg, re.I):
-                    raise
+            for wait in (30, 90, 180, None):    # 16.12: 503 «high demand» — повтор с паузой, потом следующая модель
+                try:
+                    r = client.models.generate_content(
+                        model=model,
+                        contents=uploaded + [prompt],
+                        config=types.GenerateContentConfig(temperature=0.3, max_output_tokens=max_tokens),
+                    )
+                    return model, (r.text or "").strip()
+                except Exception as e:          # модель недоступна → следующая
+                    last = e
+                    msg = str(e)
+                    if re.search(r"503|UNAVAILABLE|429|RESOURCE_EXHAUSTED|overloaded", msg, re.I):
+                        if wait is None:
+                            break
+                        print(f"watch_video: {model} занят ({msg[:60]}…) — повтор через {wait} с", file=sys.stderr)
+                        time.sleep(wait)
+                        continue
+                    if not re.search(r"404|not found|not supported|PERMISSION|403", msg, re.I):
+                        raise
+                    break
         raise RuntimeError(f"ни одна модель не ответила: {last}")
     finally:
         for f in uploaded:

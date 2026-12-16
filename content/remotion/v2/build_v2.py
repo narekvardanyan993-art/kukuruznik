@@ -20,6 +20,7 @@ ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / 'tools'))
 import build_video as bv   # шрифты и смешанный армянский/латинский текст обложки
 import layouts as lay      # A16 (12.12): раскладки кадра table / kinetic / split (content/remotion/src/layouts/)
+import sound_system as ss  # 16.12 «звук как система»: авто-SFX, подложка вверх в паузах, пол −23 LUFS, финальный аккорд, обработка голоса
 
 from PIL import Image, ImageDraw, ImageFilter
 
@@ -1220,7 +1221,11 @@ def layer_inputs(S, total, idx):
         if L.get('fade_in'):
             chain.append(f'afade=t=in:st=0:d={L["fade_in"]}')
         if L.get('fade_out'):
-            chain.append(f'afade=t=out:st={max(0.0, until - at - float(L["fade_out"])):.4f}:d={L["fade_out"]}')
+            fo = float(L['fade_out'])
+            if until >= total - 0.01:   # 16.12: слой до конца ролика затухает только до половины (−6 dB), а не в ноль — конец не в тишину
+                chain.append(f'afade=t=out:st={max(0.0, until - at - fo):.4f}:d={2 * fo:.4f}')
+            else:
+                chain.append(f'afade=t=out:st={max(0.0, until - at - fo):.4f}:d={fo}')
         ms = at * 1000
         chain.append(f'adelay={ms:.2f}|{ms:.2f}')
         flt.append(f'[{idx}:a]aformat=channel_layouts=stereo,' + ','.join(chain) + f'[L{j}]')
@@ -1230,9 +1235,15 @@ def layer_inputs(S, total, idx):
 
 
 def audio(S, total, events):
+    """Звук ролика — «звук как система» (tools/sound_system.py): три стема одной командой ffmpeg — подложка (музыка, атмосфера,
+    слои), события (sfx сцены + авто-SFX + финальный аккорд), голос (обработка VOICE_CHAIN) → сведение в numpy (подложка вниз
+    под голосом и вверх в паузах, пол −23 LUFS, фразы голоса ровно) → loudnorm и ровная поправка, как раньше."""
     name = S['name']
     a = S.get('audio') or {}
+    events, added = ss.fill(S, events, starts(S)[0], total)
+    (seg_dir(name) / 'sound.auto.json').write_text(json.dumps(added, ensure_ascii=False, indent=0), encoding='utf-8')
     ins, flt, lab = [], [], []
+    bed_lab, sfx_lab = [], []
     idx = 0
     mus = a.get('music')
     fz = (S.get('clock') or {}).get('freeze')
@@ -1241,14 +1252,18 @@ def audio(S, total, events):
         mute = f",volume=enable='between(t,{fz[0]:.4f},{fz[2]:.4f})':volume=0" if fz else ''
         mat = float(a.get('music_at', 0))     # музыка может войти позже (r26: сначала только зал и объявление)
         late = f',afade=t=in:st=0:d={a.get("music_fade_in", 1.2)},adelay={mat * 1000:.2f}|{mat * 1000:.2f}' if mat else ''
-        flt.append(f'[0:a]volume={a.get("music_db", -6)}dB{mute}{late},afade=t=out:st={total - 1.4:.2f}:d=1.4[m]')
+        # конец (16.12, «без провала в тишину»): музыка не уходит в ноль — к последнему кадру −6 dB от своего уровня (0,7/1,4), финальный аккорд поверх
+        mdb = float(a.get('music_db', -6)) + ss.music_fix_db(P(mus), FFMPEG)   # 16.12: music_db — от дорожки −14 LUFS (тихая тонула)
+        flt.append(f'[0:a]aformat=channel_layouts=stereo,volume={mdb:.2f}dB{mute}{late},'
+                   f'afade=t=out:st={max(0.0, total - 0.7):.2f}:d=1.4[m]')
         lab.append('[m]')
         idx = 1
     amb = a.get('amb')
     if amb:   # M2 (11.12): слой атмосферы — тон зала по всему ролику, едва слышно (amb_db ≤ −24, law_sound), с мягким входом и выходом
         ins += ['-stream_loop', '-1', '-i', str(P(amb))]
         flt.append(f'[{idx}:a]aformat=channel_layouts=stereo,atrim=0:{total:.4f},volume={a.get("amb_db", -30)}dB,'
-                   f'afade=t=in:d=0.8,afade=t=out:st={max(0.0, total - 1.0):.2f}:d=1.3[amb]')
+                   f'afade=t=in:d=0.8,afade=t=out:st={max(0.0, total - 0.7):.2f}:d=1.4[amb]')
+        # 16.12: выход 1,4 с при 0,7 с до конца — к последнему кадру −6 dB от своего уровня («конец не в глухую тишину», Gemini о Конде v5).
         # A13 (12.12): выход 1,3 с при 1,0 с до конца — к последнему кадру тон зала ≈ −13 дБ от своего уровня (0,3/1,3 линейно), а не ноль:
         # затухание ровно в конец давало последние кадры ниже −60 dBFS (С18 «никогда не цифровая тишина», g-kond v3: 0,04 с)
         lab.append('[amb]')
@@ -1256,11 +1271,12 @@ def audio(S, total, events):
     for j, (t, kind) in enumerate(events):
         if isinstance(kind, dict):          # звук номера/плана: ставится началом файла на своё время
             ins += ['-i', str(P(kind['file']))]
-            ms = max(0.0, t * 1000)
+            ms = max(0.0, (t - (onset(kind['file']) if kind.get('onset') else 0.0)) * 1000)   # финальный аккорд — ударом на время
             rt = float(kind.get('rate') or 1)   # A11 С16: тот же звук с другой высотой (0,94–1,06) — не «машина»
             pitch = f'aresample=48000,asetrate={48000 * rt:.0f},aresample=48000,' if abs(rt - 1) > 1e-3 else ''
-            flt.append(f'[{idx}:a]aformat=channel_layouts=stereo,{pitch}volume={kind["db"]}dB,adelay={ms:.2f}|{ms:.2f}[s{j}]')
-            lab.append(f'[s{j}]')
+            gdb = ss.sfx_gain_db(P(kind['file']), kind['db'], FFMPEG)   # db звука — относительно голоса (sound_system.VOICE_REF)
+            flt.append(f'[{idx}:a]aformat=channel_layouts=stereo,{pitch}{ss.SFX_CHAIN},volume={gdb:.2f}dB,adelay={ms:.2f}|{ms:.2f}[s{j}]')
+            sfx_lab.append(f'[s{j}]')
             idx += 1
             continue
         f = a.get(kind)
@@ -1270,34 +1286,48 @@ def audio(S, total, events):
         db = a.get(kind + '_db', -16)
         ms = max(0.0, (t - onset(f)) * 1000)
         extra = ',lowpass=f=320' if kind == 'thud' else ''
-        flt.append(f'[{idx}:a]volume={db}dB{extra},adelay={ms:.2f}|{ms:.2f}[s{j}]')
-        lab.append(f'[s{j}]')
+        flt.append(f'[{idx}:a]aformat=channel_layouts=stereo,volume={db}dB{extra},adelay={ms:.2f}|{ms:.2f}[s{j}]')
+        sfx_lab.append(f'[s{j}]')
         idx += 1
     li, lf, ll, idx = layer_inputs(S, total, idx)
     ins += li
     flt += lf
-    lab += ll
+    bed_lab = lab + ll                     # подложка: музыка, атмосфера, слои эпох — их ведёт огибающая голоса
     vf = vo_file(S)
     if S.get('vo') and not vf:
         raise SystemExit(f'V2: в сцене блок "vo", а файла голоса нет (python3 tools/vo_eleven.py {name})')
-    if vf:   # голос поверх: музыка под ним приглушается сама (как duck в шаблоне), голос не трогаем по темпу
+    d = seg_dir(name)
+    stems = {'bed': d / 'stem_bed.wav', 'sfx': d / 'stem_sfx.wav', 'vo': d / 'stem_vo.wav'}
+    end = f'atrim=0:{total:.4f},apad=whole_dur={total:.4f},aresample=48000'
+    if vf:   # голос: обработка в сборке (срез низа, presence, компрессия — ss.VOICE_CHAIN); выравнивание фраз и подложка — ss.mix
         v = S['vo']
         ins += ['-i', str(vf)]
         ms = max(0.0, float(v.get('at', 0.05)) * 1000)
-        # apad до конца ролика: sidechaincompress кончается вместе с боковым входом — без этого музыка (и ролик) обрывались,
-        # когда голос кончался раньше последнего плана (r26, 10.12: 28,9 с вместо 30,0)
-        flt.append(f'[{idx}:a]volume={v.get("db", 0)}dB,adelay={ms:.2f}|{ms:.2f},apad=whole_dur={total:.4f},asplit=2[vo][vk]')
-        if '[m]' in lab:
-            flt.append(f'[m][vk]sidechaincompress=threshold={v.get("duck_threshold", 0.05)}:ratio={v.get("duck_ratio", 4)}:attack=20:release=350[md]')
-            lab[lab.index('[m]')] = '[md]'
-        else:
-            flt.append('[vk]anullsink')
-        lab.append('[vo]')
+        chain = '' if v.get('raw') else ss.VOICE_CHAIN + ','
+        flt.append(f'[{idx}:a]aformat=channel_layouts=stereo,{chain}volume={v.get("db", 0)}dB,adelay={ms:.2f}|{ms:.2f},{end}[V]')
         idx += 1
-    flt.append(f'{"".join(lab)}amix=inputs={len(lab)}:normalize=0:dropout_transition=0,atrim=0:{total:.4f},'
-               f'loudnorm=I={lufs_target(S)}:TP=-2.2:LRA=11,aresample=48000[a]')
-    wav = seg_dir(name) / 'mix.wav'
-    subprocess.run([FFMPEG, '-y', '-loglevel', 'error'] + ins + ['-filter_complex', ';'.join(flt), '-map', '[a]', '-ac', '2', str(wav)], check=True)
+    else:
+        flt.append(f'anullsrc=r=48000:cl=stereo,{end}[V]')
+    for labs, out in ((bed_lab, 'B'), (sfx_lab, 'X')):
+        if labs:
+            flt.append(f'{"".join(labs)}amix=inputs={len(labs)}:normalize=0:dropout_transition=0,{end}[{out}]')
+        else:
+            flt.append(f'anullsrc=r=48000:cl=stereo,{end}[{out}]')
+    cmd = [FFMPEG, '-y', '-loglevel', 'error'] + ins + ['-filter_complex', ';'.join(flt)]
+    for lb, k in (('B', 'bed'), ('X', 'sfx'), ('V', 'vo')):
+        cmd += ['-map', f'[{lb}]', '-ac', '2', '-ar', '48000', '-c:a', 'pcm_s16le', str(stems[k])]
+    subprocess.run(cmd, check=True)
+    n = int(round(total * ss.SR))
+    duck = float(a.get('duck_db', ss.DUCK_DB if mus else ss.DUCK_DB_AMB))
+    allow = [tuple(x) for x in a.get('silence_ok') or []]
+    x, rep = ss.mix(ss.read_wav(stems['bed'], n), ss.read_wav(stems['sfx'], n), ss.read_wav(stems['vo'], n),
+                    lufs_target(S), duck, allow, log=print)
+    (d / 'sound.mix.json').write_text(json.dumps(rep, ensure_ascii=False, indent=0), encoding='utf-8')
+    pre = d / 'mix_sum.wav'
+    ss.write_wav(pre, x * min(0.5, 0.9 / max(1e-6, float(abs(x).max()))))   # запас по пику до loudnorm, громкость вернёт loudnorm
+    wav = d / 'mix.wav'
+    subprocess.run([FFMPEG, '-y', '-loglevel', 'error', '-i', str(pre), '-af',
+                    f'loudnorm=I={lufs_target(S)}:TP=-2.2:LRA=11,aresample=48000', '-ac', '2', str(wav)], check=True)
     # второй проход (r26, 10.12): однопроходный loudnorm в динамическом режиме недобирает до цели (−15,5 при −14) —
     # ровная поправка громкости по замеру, пик не выше PEAK − 0,4 dB (проверка в check() та же, порог не меняется)
     lu, pk = loudness(wav)

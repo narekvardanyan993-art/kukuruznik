@@ -100,6 +100,9 @@ SOUNDS = {
     "light_click-1.mp3": ("one old bakelite rotary light switch turned on, a single soft muted mechanical click with a faint warm low hum after it, close, no buzz, no hiss, no music", 0.7),
     "split_slide-1.mp3": ("a wooden ruler slid along a felt-covered table and stopping with a soft tap, low muted smooth rub, warm, close, no squeak, no whoosh, no hiss, no music", 0.6),
     "mark_snap-1.mp3": ("two tiny soft muted plastic clicks like a camera focus ring locking, very short, close, dry, no beep, no hiss, no music", 0.5),
+    # «звук как система» (16.12, tools/sound_system.py): финальный аккорд под «Չկա, բայց կա» — удар без нарастания (R23), долгий хвост до конца ролика
+    "final_chord-1.mp3": ("one warm resolved major chord struck gently on a soft felt piano with a low cello note underneath, immediate soft attack, long natural decay, intimate quiet museum room, no swell, no reverb wash, no hiss, no whoosh", 3.0),
+    "final_chord-2.mp3": ("one soft open fifth chord plucked on a warm kanun with a low felt piano note together, immediate gentle attack, long natural ringing decay, intimate, no swell, no hiss, no whoosh, no music after", 3.0),
     # final_bell-1 нарастает 0,26 с (R23) — в _old/final_bell-1_slow.mp3; counter_roll-1 и mark_snap-1 шипели → lowpass (SOURCES.md, 16.12)
     # "final_bell-1.mp3": ("one small brass singing bowl touched very gently with a felt mallet, soft low warm tone, natural slow decay, intimate, no reverb wash, no hiss, no music", 2.0),
     # кафе (карта звуков A7, для шаблонов кафе)

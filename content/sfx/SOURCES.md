@@ -57,3 +57,6 @@
 - num_fly-1.mp3 — карточка щелчком на сукно (влёт слова/цифры; hiss 0,01) · light_click-1.mp3 — бакелитовый выключатель, тёплый щелчок (свет окна; hiss 0,07) · split_slide-1.mp3 — линейка по сукну (сплит; hiss 0,00)
 - counter_roll-1.mp3, mark_snap-1.mp3 — колёсико счётчика и щелчок фокуса: сырые шипели (hiss 0,89) → lowpass 2,6 кГц ×2 + подъём до пика −8,5/−13 dB (hiss 0,00/0,02); исходники — _old/*_prelowpass.mp3
 - final_bell-1.mp3 — поющая чаша: нарастание 0,26 с > 0,15 (R23) → _old/final_bell-1_slow.mp3; финал — soft/soft_glow-1
+# 16.12 «звук как система» (tools/sound_system.py) — ElevenLabs Sound Effects (sfx_eleven.py, тот же тариф): финальный аккорд под «Չկա, բայց կա»
+- final_chord-1.mp3 — аккорд мягкого фортепиано с виолончелью (attack 0,02, hiss 0,00) · final_chord-2.mp3 — квинта канона с фортепиано (attack 0,00, hiss 0,00); сырые — _old/raw-final_chord-*.mp3
+- музыка content/music/kond-bed-88.mp3 — Eleven Music (music_eleven.py, промпт там же), подложка r28 v5b; не прослушана человеком

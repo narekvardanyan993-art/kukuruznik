@@ -52,7 +52,8 @@ SETTINGS = {"stability": 0.3, "similarity_boost": 0.75, "style": 0.4, "speed": 1
 # Теги не произносятся, если модель их понимает и скобки целы; неизвестный тег прочитается вслух — поэтому только из списка.
 # Скорости у v4 нет (ползунок Speed недоступен): медленнее — тегами [slowly]/[thoughtful], паузами по смыслу и «…», «—».
 AUDIO_TAGS = {"pause", "short pause", "long pause", "calm", "softly", "quietly", "thoughtful", "serious", "sad", "slowly", "warmly",
-              "whispers", "sighs", "hesitant", "reflective", "emphasized", "surprised"}
+              "whispers", "sighs", "hesitant", "reflective", "emphasized", "surprised",
+              "curious", "excited"}   # 16.12: эмоции v3 для «живого рассказчика» (vo_whole --narrator)
 TAG_MODELS = ("eleven_v4", "eleven_v4_turbo", "eleven_v3")
 SPEED_MODELS = ("eleven_v3", "eleven_multilingual_v2", "eleven_turbo_v2_5", "eleven_flash_v2_5")
 TAG_RE = re.compile(r"\[([a-z][a-z ]*)\]")
@@ -881,6 +882,8 @@ def main():
     ap.add_argument("--phrases", action="store_true", help="M2 (не по умолчанию): голос по фразам (строки «фраза || пауза || интонация» в content/vo/<имя>.txt) — tools/vo_phrases.py")
     ap.add_argument("--reassemble", metavar="ПАПКА", help="M5: с --phrases — склеить заново из чистых дублей content/vo/_parts/<имя>-<время> (поменялись паузы / убрана фраза), без API")
     ap.add_argument("--break-test", metavar="OUT.mp3", help="M2: те же фразы одним куском с <break time> (модель с SSML, --model) — для сравнения «до/после»")
+    ap.add_argument("--narrator", action="store_true", help="16.12: голос целиком «живой рассказчик» — stability 0,30 (0,25–0,40), speed 1,08, теги эмоций v3 по интонации фраз (vo_whole.NARRATOR); не по умолчанию")
+    ap.add_argument("--as", dest="as_name", metavar="ИМЯ2", help="голос целиком: записать под другим именем content/vo/<ИМЯ2>.mp3 (проба, голос ролика не трогается)")
     ap.add_argument("--lang", help="language_code для TTS (hy), только флаг: ставит VO_LANG")
     a = ap.parse_args()
     if a.lang:
@@ -974,9 +977,9 @@ def main():
         if a.style is not None:
             print("голос целиком: style не шлём (решение Нарека 12.12: «слишком активно — роботски»)", file=sys.stderr)
         try:
-            ws = VW.whole_settings(a.stability, a.speed)
+            ws = VW.whole_settings(a.stability, a.speed, narrator=a.narrator)
             if a.dry_run:
-                print(VW.dry_run(a.name, scene, a.voice, a.model, ws))
+                print(VW.dry_run(a.name, scene, a.voice, a.model, ws, narrator=a.narrator))
                 return
         except RuntimeError as e:
             die(str(e))
@@ -984,7 +987,8 @@ def main():
         if not key:
             no_key()
         try:
-            mp3_, ph_ = VW.run(a.name, key, scene, a.voice, a.model, ws, a.takes, log=lambda m: print(m, file=sys.stderr))
+            mp3_, ph_ = VW.run(a.name, key, scene, a.voice, a.model, ws, a.takes, log=lambda m: print(m, file=sys.stderr),
+                               narrator=a.narrator, out_name=a.as_name)
         except RuntimeError as e:
             die(str(e).replace(key, "***"))
         print(f"{os.path.relpath(mp3_, REPO)}: {audio_dur(mp3_):.2f} с, фраз {len(ph_)}, одним куском; паузы между фразами: "
