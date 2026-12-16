@@ -1,0 +1,22 @@
+{
+ "_about": "Словарь «смысл → иконка» роликов chka.am (icons-1612, Нарек 16.12). Стили: A Lucide-линия, B Phosphor Light, C Tabler 1.5, D Phosphor Duotone. lottie: useAnimations (MIT) или gen — своя анимация «рисуется штрихом» из пути Tabler (MIT). Пробел набора заполняется Tabler той же сетки 24 — поле fill_from. Собирает: node content/remotion/icons/build_icons.mjs",
+ "styles": {
+  "A": { "name": "Линия (Lucide)", "set": "lucide", "stroke": 1.75 },
+  "B": { "name": "Тонкая (Phosphor Light)", "set": "phosphor-light", "stroke": 1.25 },
+  "C": { "name": "Tabler 1,5", "set": "tabler", "stroke": 1.5 },
+  "D": { "name": "Двухтон (Phosphor Duotone)", "set": "phosphor-duotone", "stroke": 1.5 }
+ },
+ "meanings": [
+  { "id": "place",    "ru": "место / булавка",       "lucide": "map-pin",             "phosphor": "map-pin",      "tabler": "map-pin",        "lottie": "ua:mapPin",        "old": "pin" },
+  { "id": "year",     "ru": "год / календарь",       "lucide": "calendar-days",       "phosphor": "calendar-dots","tabler": "calendar-event", "lottie": "ua:calendar",      "old": null },
+  { "id": "family",   "ru": "семья / люди",          "lucide": "users",               "phosphor": "users-three",  "tabler": "users-group",    "lottie": "ua:users",         "old": null },
+  { "id": "house",    "ru": "дом",                   "lucide": "house",               "phosphor": "house-line",   "tabler": "home",           "lottie": "ua:home",          "old": null },
+  { "id": "build",    "ru": "стройка / кран",        "lucide": null,                  "phosphor": "crane",        "tabler": "crane",          "lottie": "gen:crane",        "old": "crane" },
+  { "id": "question", "ru": "вопрос",                "lucide": "circle-question-mark","phosphor": "question",     "tabler": "help-circle",    "lottie": "ua:help",          "old": null },
+  { "id": "time",     "ru": "время / часы",          "lucide": "clock",               "phosphor": "clock",        "tabler": "clock",          "lottie": "ua:clock",         "old": "clock" },
+  { "id": "photo",    "ru": "фото / архив",          "lucide": "image",               "phosphor": "image",        "tabler": "photo",          "lottie": "ua:image",         "old": "document" },
+  { "id": "arch",     "ru": "след / арка",           "lucide": null,                  "phosphor": null,           "tabler": "building-arch",  "lottie": "gen:building-arch","old": null },
+  { "id": "arrow",    "ru": "стрелка / переход",     "lucide": "arrow-right",         "phosphor": "arrow-right",  "tabler": "arrow-right",    "lottie": "ua:arrowRight",    "old": "arrow" },
+  { "id": "shock",    "ru": "внимание / шок",        "lucide": "triangle-alert",      "phosphor": "warning",      "tabler": "alert-triangle", "lottie": "ua:alertTriangle", "old": null }
+ ]
+}
