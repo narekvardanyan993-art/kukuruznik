@@ -482,7 +482,7 @@ html,body{width:100%%;height:100%%;overflow:hidden;background:%(page)s}
 *,*::before,*::after{cursor:default!important;-webkit-user-select:none;user-select:none}
 body{font-family:'Chka Serif','Noto Serif','DejaVu Serif',serif;color:%(ink)s;line-height:1.35;-webkit-font-smoothing:antialiased;
   --sh:0 8px 30px rgba(0,0,0,.08);--sh-up:0 18px 44px rgba(0,0,0,.15);--rim:rgba(255,255,255,.7);
-  --glass:rgba(%(glass)s,.45);--glass-up:rgba(235,228,218,.65);--rim-up:rgba(205,195,180,.75);
+  --glass:rgba(%(glass)s,.45);--glass-up:rgba(255,255,255,.72);--rim-up:rgba(255,255,255,.95);--glow-up:0 8px 30px rgba(0,0,0,.08),0 0 26px rgba(255,255,255,.55);
   background:linear-gradient(160deg,%(page)s 0,%(page_lo)s 100%%)}
 .blobs{position:fixed;inset:0;overflow:hidden;z-index:0}
 .blobs i{position:absolute;border-radius:50%%;filter:blur(100px)}
@@ -501,8 +501,8 @@ h1 b{font-weight:600;color:%(red)s}
 .tile,.agent,.goals li{background:var(--glass);
   -webkit-backdrop-filter:blur(28px) saturate(140%%);backdrop-filter:blur(28px) saturate(140%%);
   border:1px solid var(--rim);box-shadow:var(--sh);
-  transition:background-color 250ms ease,border-color 250ms ease}
-.tile:hover,.agent:hover,.goals li:hover{background-color:var(--glass-up);border-color:var(--rim-up)}
+  transition:background-color 250ms ease,border-color 250ms ease,box-shadow 250ms ease}
+.tile:hover,.agent:hover,.goals li:hover{background-color:var(--glass-up);border-color:var(--rim-up);box-shadow:var(--glow-up)}
 .tile{display:grid;grid-template-rows:36px 104px 34px 32px;align-content:center;justify-items:start;row-gap:4px;
   border-radius:28px;padding:28px 32px;min-width:0}
 .tile.long .big{font-size:80px}
