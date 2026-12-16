@@ -111,7 +111,7 @@ def t_collect_and_render():
         d = S.collect(NOW, r, h)
         cards = d['agents']['cards']
         assert [c['id'] for c in cards] == ['c', 'g', 'duet1', 'duet2'], cards
-        assert [c['name'] for c in cards] == ['C', 'G', 'Агент 1', 'Агент 2'], cards
+        assert [c['name'] for c in cards] == ['Claude 2', 'Google', 'Агент 1', 'Агент 2'], cards
         assert [c['working'] for c in cards] == [False, True, False, False], cards   # C: старт 28 мин назад и свежего лога нет → стоит; G: старт 40 мин назад; Duet без файлов — нет данных = красный
         assert len(d['goals']) == 5, d['goals']   # до 5 строк; «в процессе» — первыми
         assert [g['t'] for g in d['goals']][:2] == ['A20: крючки, 5×3 сценария', 'День публикации: бета → live'], d['goals']
@@ -230,7 +230,7 @@ def t_goal_badges():
     page = S.render(S.sample())
     rows = re.findall(r'<li class="g-(wip|q)"><span class="gt">([^<]*)</span><span class="who"><span class="wi">(<svg.*?</svg>)</span>([^<]*)</span><em class="stt"><i class="sd"></i>([^<]*)</em></li>', page)
     assert len(rows) == 5, rows
-    assert [(x[0], x[3], x[4]) for x in rows][:4] == [('wip', 'C', 'в процессе'), ('wip', 'Агент 1', 'в процессе'), ('wip', 'Агент 2', 'в процессе'), ('q', 'G', 'в очереди')], rows
+    assert [(x[0], x[3], x[4]) for x in rows][:4] == [('wip', 'Claude 2', 'в процессе'), ('wip', 'Агент 1', 'в процессе'), ('wip', 'Агент 2', 'в процессе'), ('q', 'Google', 'в очереди')], rows
     assert '#4285F4' in rows[3][2] and '#D97757' in rows[0][2] and '#D97757' not in rows[4][2]   # G — Google, C — Claude, Нарек — свой значок
     _, r = _css_rules()
     assert 'row-gap:10px' in r['.goals ul'] and 'padding:10px 22px' in r['.goals li']            # строки не слипаются
@@ -259,7 +259,7 @@ def t_agents_state_button():
     import re
     page = S.render(S.sample())
     ag = re.findall(r'<div class="agent (on|off)"><span class="ic">(<svg.*?</svg>)</span><span class="nm">([^<]*)<small class="role">([^<]*)</small></span><p class="doing">([^<]*)</p><b class="state"><i class="dot"></i>([^<]*)</b></div>', page)
-    assert [(a, n, r, w) for a, _, n, r, _, w in ag] == [('on', 'C', 'сборка · ролики и сайт', 'Работает'), ('off', 'G', 'Google-агент · рисунки, разборы', 'Ждёт'),
+    assert [(a, n, r, w) for a, _, n, r, _, w in ag] == [('on', 'Claude 2', 'сборка · ролики и сайт', 'Работает'), ('off', 'Google', 'Google-агент · рисунки, разборы', 'Ждёт'),
         ('on', 'Агент 1', 'исследования', 'Работает'), ('off', 'Агент 2', 'продажи и звук', 'Ждёт')], ag   # роль — мелкая строка под именем
     assert all(x[4] for x in ag) and ag[0][4] == 'Заставка «Музей сегодня»', ag
     google = lambda svg: all(c in svg for c in ('#4285F4', '#EA4335', '#FBBC05', '#34A853'))
