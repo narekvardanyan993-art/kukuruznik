@@ -112,6 +112,10 @@ SOUNDS = {
     "cafe_knife-1.mp3": ("a knife cutting through a crusty bread loaf on a wooden board, two soft crunchy cuts, close, no music", 1.0),
     "cafe_sizzle-1.mp3": ("food placed into a hot pan with butter, short warm sizzle, close kitchen, no music", 1.6),
     "cafe_room-1.mp3": ("quiet cozy cafe room tone, soft distant murmur of a few people without clear words, light cup clinks, no music", 8.0),
+    # g-market (17.12): номер market-break — зал трескается; market-letter — подписи под письмом; рынок — гул зала под старыми фото
+    "wall_crack-1.mp3": ("a dry plaster wall cracking once, a short low crunchy crack with a few small debris bits falling after it, close, muffled, no ring, no whoosh, no hiss, no music", 1.0),
+    "pen_sign-1.mp3": ("one quick fountain pen signature scribble on thick paper, soft dry scratch, close, quiet, no hiss, no music", 0.6),
+    "amb_market-1.mp3": ("a large old covered market hall in the morning, soft distant murmur of vendors without clear words, light rustle of paper bags, a few far clinks of scales, high ceiling, calm, no music, no hiss, loopable", 20.0),
 }
 # --soft (16.12, s23-refs): СВОИ аналоги звуков эталона t3 (report/refs/t3-sfx.md) → content/sfx/soft/. Чужие звуки в ролики не вставляем.
 SOFT = {

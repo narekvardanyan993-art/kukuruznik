@@ -60,3 +60,5 @@
 # 16.12 «звук как система» (tools/sound_system.py) — ElevenLabs Sound Effects (sfx_eleven.py, тот же тариф): финальный аккорд под «Չկա, բայց կա»
 - final_chord-1.mp3 — аккорд мягкого фортепиано с виолончелью (attack 0,02, hiss 0,00) · final_chord-2.mp3 — квинта канона с фортепиано (attack 0,00, hiss 0,00); сырые — _old/raw-final_chord-*.mp3
 - музыка content/music/kond-bed-88.mp3 — Eleven Music (music_eleven.py, промпт там же), подложка r28 v5b; не прослушана человеком
+# 17.12 g-market (r31) — ElevenLabs Sound Effects (sfx_eleven.py, тот же тариф)
+- wall_crack-1.mp3 — сухой треск штукатурки (номер market-break): сырой шипел (hiss 0,17) → lowpass 2,6 кГц ×2 +6 dB (hiss 0,00); исходник — _old/wall_crack-1_prelowpass.mp3 · pen_sign-1.mp3 — росчерк пера (подписи market-letter; hiss 0,08) · amb_market-1.mp3 — гул крытого рынка: сырой шипел (hiss 0,50) → lowpass 2,6 кГц ×2 +4 dB (hiss 0,00); исходник — _old/amb_market-1_prelowpass.mp3

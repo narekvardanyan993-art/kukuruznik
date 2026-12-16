@@ -5,6 +5,7 @@ import { ZvartnotsFlapboard, ZvartnotsPlan, ZvartnotsBoardingPass } from './setp
 import { MidUnfinished, MidVolumes, MidFinishCrumble } from './setpieces/mid';
 import { AramiStones, AramiQuarter, AramiSignDrop } from './setpieces/arami';
 import { KondLight, Kond17, KondSheets, KondNight, KondHome } from './setpieces/kond';
+import { MarketBreak, MarketLetter } from './setpieces/market';
 import { KitDemo, KIT_DEMO_FPS, KIT_DEMO_SEC } from './kit/KitDemo';
 import { KitOverlay } from './kit/Overlay';
 import { withKitAudit } from './kit/audit';
@@ -38,6 +39,8 @@ const SETPIECES: [string, React.FC<any>][] = [
   ['sp-kond-sheets', KondSheets],
   ['sp-kond-night', KondNight],
   ['sp-kond-home', KondHome],
+  ['sp-market-break', MarketBreak],
+  ['sp-market-letter', MarketLetter],
 ];
 
 // M2: каждый номер и слой kit проверяется покадрово (props.audit → src/kit/audit.tsx, v2/text_audit.mjs)
