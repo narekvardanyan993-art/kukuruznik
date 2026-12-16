@@ -73,9 +73,11 @@ def on(S):
     return rel_num(m.get('release')) >= NOVELTY_FROM or bool(m.get('novelty'))
 
 
-def past_releases(used, cur_num, cur_rel=None):
-    """Вышедшие ролики до текущего (сам ролик и его пересборки не в счёт), старые → новые."""
-    return [e for e in used.get('releases', []) if e.get('released', True) and rel_num(e.get('release')) < cur_num and e.get('release') != cur_rel]
+def past_releases(used, cur_num, cur_rel=None, scene=None):
+    """Вышедшие ролики до текущего (сам ролик и его пересборки не в счёт — ни по номеру выпуска, ни по имени сцены), старые → новые.
+    Имя сцены нужно, когда закон «примеряют» к уже вышедшему ролику под другим номером (studio_law.py <сцена> ставит r29): запись самого ролика не прошлое."""
+    return [e for e in used.get('releases', []) if e.get('released', True) and rel_num(e.get('release')) < cur_num and e.get('release') != cur_rel
+            and not (scene and e.get('scene') == scene)]
 
 
 # ---------- сходство формулировок ----------
@@ -129,7 +131,7 @@ def law_novelty(S, used=None, lib=None, score=None):
     unknown = [x for x in mv if x not in ids]
     if unknown:
         return [f'С33 meta.moves: нет в content/moves.json: {", ".join(unknown)} — заведи приём в библиотеке (id, ref, effect, does…) или возьми существующий: ' + '; '.join(suggest(lib, set(mv), 3, score=score))]
-    past = past_releases(used, rel_num(meta.get('release')), meta.get('release'))
+    past = past_releases(used, rel_num(meta.get('release')), meta.get('release'), S.get('name'))
     err = []
     # (а) ≥ 2 приёма не из последних 5
     win = past[-LAST_MOVES:]

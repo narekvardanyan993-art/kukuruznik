@@ -234,6 +234,79 @@ def t_studio_pilot_flag():
     assert sl.on(S) and sl.law_studio(S), 'с флагом studio закон должен проверять сцену'
 
 
+def L(**meta):
+    m = {'release': 'r30'}
+    m.update(meta)
+    return {'name': 'g-lessons-t', 'meta': m, 'shots': [{'dur': 10}, {'dur': 10}, {'dur': 10}]}
+
+
+def t_lessons_silent_before_r30():
+    """С35–С40 с r30 или с meta.lessons; r29 и Конд (r28) задним числом не краснеют."""
+    S = L(release='r29')
+    S['shots'][0]['kit'] = [{'el': 'arrow', 'dur': 2.0, 'color': '#ff0000'}, {'el': 'box', 'dur': 0.05, 'color': '#00ff00'}]
+    assert sl.law_lessons(S) == [] and not sl.lessons_on(S)
+    S['meta']['lessons'] = True
+    assert sl.lessons_on(S) and sl.law_enter(S)
+
+
+def t_hook5():
+    ph = lambda a, b: [{'start': a, 'end': a + 2, 'text': 'x'}, {'start': b, 'end': b + 2, 'text': 'y'}]
+    assert sl.law_hook5(L(), ph(0.0, 4.0)) == []
+    assert any('голос входит' in e for e in sl.law_hook5(L(), ph(1.6, 4.0)))
+    assert any('ставка' in e for e in sl.law_hook5(L(), ph(0.2, 5.6)))
+    assert sl.law_hook5(L(), []) == []                                # нет голоса — молчит
+
+
+def t_payoff_not_in_middle():
+    assert sl.law_payoff(L(payoff_at=24)) == []                       # 24 из 30 = 80 %
+    assert sl.law_payoff(L(payoff_at=18)) == []                       # ровно 60 %
+    assert any('развязка' in e for e in sl.law_payoff(L(payoff_at=15)))   # середина
+    assert any('payoff_at' in e for e in sl.law_payoff(L()))          # не объявлена — красный
+
+
+def t_phrase_gap():
+    ph = [{'start': 0, 'end': 2}, {'start': 2.9, 'end': 5}, {'start': 7.0, 'end': 9}]
+    e = sl.law_phrase_gap(L(), ph)
+    assert len(e) == 1 and 'фразами 2 и 3' in e[0], e                # 0,9 с можно, 2,0 с — нет
+    assert sl.law_phrase_gap(L(release='r29'), ph) == []
+
+
+def t_accent_one_color():
+    d = TMP / 'looks'
+    d.mkdir(exist_ok=True)
+    (d / 'look-C.tsx').write_text('export const SPEC: any = {\n"bg": {"mode": "paper"}, "ink": "#3C2D1E", "muted": "#7A6A55", "accent": "#8E3B2E"\n};\n', encoding='utf-8')
+    S = L()
+    S['shots'][0]['kit'] = [{'el': 'arrow', 'color': '#3C2D1E'}, {'el': 'ring', 'color': '#A0452F'}, {'el': 'box', 'color': '#F4ECDC'}]   # тушь, бумага, красный оттенок
+    assert sl.law_accent(S, d) == []
+    S['shots'][1]['kit'] = [{'el': 'arrow', 'color': '#2E6F8E'}]       # второй цвет — синий
+    e = sl.law_accent(S, d)
+    assert e and 'акцентных цветов 2' in e[0], e
+    assert len(sl.accent_hues(['#E00000', '#E0000F'])) == 1 and len(sl.accent_hues(['#E00000', '#00E000', '#808080'])) == 2
+
+
+def t_enter_dur():
+    S = L()
+    S['shots'][0]['kit'] = [{'el': 'arrow', 'dur': 0.5}, {'el': 'box', 'dur': 0.37}, {'el': 'icon', 'dur': 1.2}, {'el': 'flash', 'dur': 0.2}, {'el': 'ring'}]
+    assert sl.law_enter(S) == []
+    S['shots'][0]['kit'] += [{'el': 'callout', 'dur': 0.2}, {'el': 'arrow', 'dur': 0.9}]
+    e = sl.law_enter(S)
+    assert len(e) == 2 and 'callout' in e[0] and 'arrow' in e[1], e
+
+
+def t_music_without_vocals():
+    cat = {'a': {'file': 'content/music/a.mp3', 'vocals': False}, 'b': {'file': 'content/music/b.mp3', 'vocals': True}, 'c': {'file': 'content/music/c.mp3'}}
+    ok = lambda f: sl.law_music_vocals(dict(L(), audio={'music': f}), cat)
+    assert ok('content/music/a.mp3') == [] and sl.law_music_vocals(L(), cat) == []
+    assert any('вокал не исключён' in e for e in ok('content/music/b.mp3')) and any('вокал не исключён' in e for e in ok('content/music/c.mp3'))
+    assert any('не в content/music/catalog.json' in e for e in ok('content/music/zzz.mp3'))
+
+
+def t_lessons_in_law_studio():
+    S = L()
+    S['audio'] = {'music': 'content/music/zzz.mp3'}
+    assert any('С40' in e for e in sl.law_studio(S)), 'law_studio должен включать правила из уроков'
+
+
 if __name__ == '__main__':
     bad = 0
     for k, f in list(globals().items()):

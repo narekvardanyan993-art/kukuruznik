@@ -137,6 +137,17 @@ def t_rebuild_same_release_not_counted():
     assert e == [], e
 
 
+def t_own_release_excluded_by_scene_name():
+    """16.12: studio_law.py <сцена> примеряет закон под r29 — запись самого ролика (r24, сцена g-r24) не «прошлое»: ложный С33(б) «крючок повторяет r24»."""
+    S = scene(release='r29', hook_type='кто?', axes={'form': 'загадка с разгадкой'})
+    has(gate(S), 'С33(б) крючок «кто?» повторяет r24')                      # без имени сцены — красный (как у чужого ролика)
+    S['name'] = 'g-r24'
+    e = gate(S)
+    assert not [x for x in e if 'С33(б)' in x], e                           # со своим именем — свой выпуск исключён
+    S['name'] = 'g-other'
+    has(gate(S), 'С33(б)')                                                  # чужое имя ничего не исключает
+
+
 def t_similar_texts():
     assert mv.similar('Знаешь, что стояло?', 'знаешь, что стояло?')
     assert mv.similar('вопрос-ставка → линия по времени', 'вопрос-ставка: линия по времени')

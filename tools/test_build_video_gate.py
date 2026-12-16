@@ -876,7 +876,7 @@ def _v2_scene():
     return copy.deepcopy({
         'name': 'g-v2-t', 'v2': 'A', 'fps': 60,
         'meta': {'release': 'r40', 'format': '01', 'hook_type': 'тишина и слово', 'hook_text': V2HOOK,
-                 'rule16': 'живых людей нет, только годы и здание',
+                 'rule16': 'живых людей нет, только годы и здание', 'payoff_at': 10.0,   # С36 (уроки YouTube, с r30)
                  'moves': ['r-slot-icon', 'r-dots-erase', 'r-section-arrows', 'r-metaphor-lid', 'c-gallery-photo'],   # С33: приёмы из библиотеки
                  'axes': {'open': 'тишина и слово', 'form': 'одна точка', 'look': 'C', 'tempo': 'смешанный', 'sound': 'атмосфера',
                           'length': 'средний', 'final': 'факт'}},   # A11: бриф по 7 осям (docs/STUDIO.md §6)

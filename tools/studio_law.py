@@ -61,6 +61,17 @@ AXES_DIFF_MIN = 4           # С27: от каждого из двух прошл
 STUDIO_LEN = (10.0, 90.0)   # ось length (§6, B9.5): короткий 10–15 · средний 20–30 · длинный 45–90 — длина своя у каждого ролика;
                             # у сцены закона build_v2 берёт этот предел вместо формата (V2-A 12–25 — из безголосых лидеров, VIDEO-V2 §2–3; A13 12.12)
 
+# --- правила из бесплатных уроков YouTube (17.12, docs/STUDIO.md §12, report/lessons-yt/merge.md); действуют с r30 или с "meta.lessons": true ---
+LESSONS_FROM = 30
+VOICE_START_MAX = 1.0       # С35: голос начинается к 1,0 с — без приветствия и раскачки (Alex Christian 00:00–00:03; Logan Smith 01:55)
+STAKE_MAX = 5.0             # С35: ставка (вторая фраза голоса — «почему не всё равно») начинается до 5 с (Logan Smith 01:55–02:19; было «к ~6 с»)
+PAYOFF_MIN_SHARE = 0.60     # С36: развязка («meta.payoff_at», с) не раньше 60 % ролика (Logan Smith 05:22–06:05; Imagine Forest 07:49)
+PHRASE_GAP_MAX = 1.5        # С37: пауза между фразами голоса ≤ 1,5 с (Feast 01:19; Alex Christian 06:24); «пауза смысла» ≥ 1,0 (С21) остаётся
+ENTER_DUR = (0.37, 0.60)    # С39: появление элемента kit (стрелка, рамка, выноска…) 0,37–0,60 с = 11–18 кадров при 30 fps (Мерзляков 09:25–09:48)
+ENTER_EXEMPT = ('icon', 'flash', 'counter', 'text')   #       значок «рисуется штрихом» (дольше по замыслу), вспышка и счётчик — не появление
+ACCENT_HUES_MAX = 1         # С38: один акцентный цвет поверх базовой палитры (Мерзляков 01:28–02:15); оттенки в пределах 30° — один цвет
+HUE_SAME = 30.0
+
 ARM_LETTER = r'Ա-Ֆա-և'
 
 
@@ -588,6 +599,135 @@ def law_novelty(S):
     return moves.law_novelty(S)
 
 
+# ---------- правила из уроков YouTube (С35–С40, STUDIO.md §12) ----------
+def lessons_on(S):
+    """С35–С40 действуют с r30 или с "meta.lessons": true; вышедшие r12–r28 задним числом не краснеют."""
+    return release_num(S) >= LESSONS_FROM or bool((S.get('meta') or {}).get('lessons'))
+
+
+def law_hook5(S, phrases=None):
+    """С35: голос начинается к 1,0 с, ставка (вторая фраза) — до 5 с. Нет разметки голоса — молчит (ролик без голоса держит С32)."""
+    if not lessons_on(S):
+        return []
+    ph = phrases if phrases is not None else _spoken_phrases(S)
+    if not ph:
+        return []
+    err = []
+    if _num(ph[0].get('start')) > VOICE_START_MAX + 1e-6:
+        err.append(f'С35 голос входит на {_num(ph[0]["start"]):.2f} с — нужно ≤ {VOICE_START_MAX:g} с: без приветствия и раскачки (смахивают за 1–2 с)')
+    if len(ph) > 1 and _num(ph[1].get('start')) > STAKE_MAX + 1e-6:
+        err.append(f'С35 ставка (вторая фраза голоса) на {_num(ph[1]["start"]):.2f} с — нужно ≤ {STAKE_MAX:g} с: интрига «почему не всё равно» до 5 с, закрыть в финале')
+    return err
+
+
+def law_payoff(S):
+    """С36: развязка не в середине — сцена объявляет "meta.payoff_at" (с), и он не раньше 60 % длины ролика."""
+    if not lessons_on(S):
+        return []
+    total = sum(durations(S))
+    at = (S.get('meta') or {}).get('payoff_at')
+    if at is None:
+        return ['С36 нет meta.payoff_at: впиши секунду развязки (главный поворот судьбы здания) — она в последней трети, не в середине']
+    if total and _num(at) < PAYOFF_MIN_SHARE * total - 1e-6:
+        return [f'С36 развязка на {_num(at):.1f} с из {total:.1f} ({_num(at) / total:.0%}) — нужно ≥ {PAYOFF_MIN_SHARE:.0%} ({PAYOFF_MIN_SHARE * total:.1f} с): '
+                f'главный поворот не раскрывать в середине — вести к финалу и кончать сразу после развязки']
+    return []
+
+
+def law_phrase_gap(S, phrases=None):
+    """С37: пауза между фразами голоса ≤ 1,5 с (длинные паузы и вдохи режем)."""
+    if not lessons_on(S):
+        return []
+    ph = phrases if phrases is not None else _spoken_phrases(S)
+    err = []
+    for i in range(len(ph) - 1):
+        g = _num(ph[i + 1].get('start')) - _num(ph[i].get('end'))
+        if g > PHRASE_GAP_MAX + 1e-6:
+            err.append(f'С37 пауза {g:.2f} с между фразами {i + 1} и {i + 2} голоса — нужно ≤ {PHRASE_GAP_MAX:g} с: режем тишину (vo_eleven --fit-only / паузы в .txt)')
+    return err
+
+
+def _hsl(hexc):
+    r, g, b = [c / 255 for c in _rgb(hexc)]
+    mx, mn = max(r, g, b), min(r, g, b)
+    l = (mx + mn) / 2
+    if mx == mn:
+        return 0.0, 0.0, l
+    d = mx - mn
+    sat = d / (1 - abs(2 * l - 1))
+    h = (((g - b) / d) % 6 if mx == r else (b - r) / d + 2 if mx == g else (r - g) / d + 4) * 60
+    return h, sat, l
+
+
+def accent_hues(colors):
+    """Цветовые семьи цветных (насыщенность ≥ 0,35, светлота 0,25–0,90) цветов: оттенки в пределах HUE_SAME° — одна семья. Серое, тушь и бумага не в счёт."""
+    hs = []
+    for c in colors:
+        try:
+            h, sat, l = _hsl(c)
+        except (ValueError, TypeError):
+            continue
+        if sat >= 0.35 and 0.25 <= l <= 0.90:
+            hs.append(h)
+    fam = []
+    for h in sorted(hs):
+        if not any(min(abs(h - f), 360 - abs(h - f)) <= HUE_SAME for f in fam):
+            fam.append(h)
+    return fam
+
+
+def law_accent(S, d=None):
+    """С38: один акцентный цвет — цветные элементы kit (`color`) вместе с акцентом вида укладываются в одну цветовую семью."""
+    if not lessons_on(S):
+        return []
+    cols = []
+    try:
+        cols.append(look_palette(str(S.get('look') or 'C'), d)['accent'])
+    except (OSError, ValueError, KeyError):
+        pass
+    for sh in S.get('shots') or []:
+        cols += [k.get('color') for k in (sh.get('kit') or []) if isinstance(k, dict) and isinstance(k.get('color'), str) and k['color'].startswith('#')]
+    n = len(accent_hues(cols))
+    return [f'С38 акцентных цветов {n} — нужно ≤ {ACCENT_HUES_MAX}: цветные элементы kit и акцент вида — один оттенок (серый, тушь, бумага не в счёт); остальное — тушью'] if n > ACCENT_HUES_MAX else []
+
+
+def law_enter(S):
+    """С39: появление элемента kit (стрелка, рамка, выноска…) с явным "dur" — 0,37–0,60 с (11–18 кадров при 30 fps); значок/вспышка/счётчик не в счёт."""
+    if not lessons_on(S):
+        return []
+    err = []
+    for i, sh in enumerate(S.get('shots') or [], 1):
+        for k in sh.get('kit') or []:
+            if not isinstance(k, dict) or k.get('el') in ENTER_EXEMPT or k.get('dur') is None:
+                continue
+            du = _num(k.get('dur'))
+            if not ENTER_DUR[0] - 1e-6 <= du <= ENTER_DUR[1] + 1e-6:
+                err.append(f'С39 план {i}: «{k.get("el")}» появляется за {du:g} с — нужно {ENTER_DUR[0]:g}–{ENTER_DUR[1]:g} с (11–18 кадров при 30 fps): короче — дёрганье, длиннее — вялый вход')
+    return err
+
+
+def law_music_vocals(S, catalog=None):
+    """С40: музыка без вокала — трек из content/music/catalog.json с vocals: false; трека нет в каталоге — вокал не проверен, красный."""
+    if not lessons_on(S):
+        return []
+    f = (S.get('audio') or {}).get('music')
+    if not f:
+        return []
+    try:
+        cat = catalog if catalog is not None else json.loads((ROOT / 'content/music/catalog.json').read_text(encoding='utf-8')).get('tracks') or {}
+    except (OSError, ValueError):
+        cat = {}
+    t = next((v for v in cat.values() if str(v.get('file')) == str(f)), None)
+    if t is None:
+        return [f'С40 музыка «{f}» не в content/music/catalog.json — вокал не проверен: внести трек с vocals: false (только инструментал)']
+    return [] if t.get('vocals') is False else [f'С40 в треке «{f}» вокал не исключён (vocals ≠ false) — музыка только без голоса']
+
+
+def law_lessons(S):
+    """Все правила из уроков: С35 крючок/ставка, С36 развязка, С37 паузы, С38 акцент, С39 разгон, С40 музыка."""
+    return law_hook5(S) + law_payoff(S) + law_phrase_gap(S) + law_accent(S) + law_enter(S) + law_music_vocals(S)
+
+
 def law_studio(S, past=(), scenes_dir=None):
     """Все проверки сцены по закону студии; до r29 — пусто."""
     if not on(S):
@@ -595,7 +735,7 @@ def law_studio(S, past=(), scenes_dir=None):
     sd = scenes_dir or os.environ.get('CHKA_SCENES') or ROOT / 'content/scenes'
     ps = past_scenes(list(past), sd)
     return (law_rhythm(S) + law_pace(S) + law_motion(S) + law_sound_studio(S) + law_voice_studio(S) + law_reading(S) + law_cuts(S)
-            + law_contrast(S) + law_axes(S, ps) + law_layout(S, ps) + law_novelty(S))
+            + law_contrast(S) + law_axes(S, ps) + law_layout(S, ps) + law_novelty(S) + law_lessons(S))
 
 
 # ---------- по готовому mp4 ----------
@@ -662,7 +802,7 @@ if __name__ == '__main__':
         S = json.loads(Path(f).read_text(encoding='utf-8'))
         S.setdefault('meta', {})['release'] = f'r{max(release_num(S), STUDIO_FROM)}'   # примерить закон к любой сцене
         e = (law_rhythm(S) + law_pace(S) + law_motion(S) + law_sound_studio(S) + law_voice_studio(S) + law_reading(S) + law_cuts(S)
-             + law_contrast(S) + law_axes(S, []) + law_layout(S, []) + (law_novelty(S) if (S.get('meta') or {}).get('moves') else []))
+             + law_contrast(S) + law_axes(S, []) + law_layout(S, []) + (law_novelty(S) if (S.get('meta') or {}).get('moves') else []) + law_lessons(S))
         print(f'{Path(f).stem}: ' + ('ЗЕЛЁНЫЙ' if not e else f'КРАСНЫХ {len(e)}'))
         for x in e:
             print('  -', x)
