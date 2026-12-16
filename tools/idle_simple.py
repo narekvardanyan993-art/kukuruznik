@@ -14,7 +14,7 @@
   python3 tools/idle_simple.py --sample out.html   # страница на примерных данных (для превью)
   python3 tools/idle_simple.py --data              # что собрано из файлов (JSON)
 """
-import re, sys, json, html, argparse, datetime as dt
+import re, sys, json, html, argparse, shutil, datetime as dt
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -359,11 +359,25 @@ def goal_stats(now, root=ROOT):
     return {'total': len(al), 'wip': sum(1 for g in al if g['st'] == 'wip'), 'week': done_week(rd(root / '_private' / 'backlog-done.md'), now)}
 
 
+MAC_LOW_GB = 15   # меньше — строка «Мак: свободно» красная
+
+
+def mac_free_gb(path='/'):
+    """Свободно на диске Мака, ГБ (целых, как `df`); нет данных — None."""
+    try: return shutil.disk_usage(path).free // 2 ** 30
+    except Exception: return None
+
+
+def mac_html(gb):
+    if gb is None: return ''
+    return '<small class="mac%s">Мак: свободно %d ГБ</small>' % (' low' if gb < MAC_LOW_GB else '', gb)
+
+
 def collect(now=None, root=ROOT, helper_log=HELPER_LOG):
     now = now or dt.datetime.now()
     f = digest_file(now, root)
     text = rd(f) if f else ''
-    return {'now': now, 'digest': f.name if f else None, 'views': parse_views(text), 'site': parse_site(text),
+    return {'now': now, 'mac_free_gb': mac_free_gb(), 'digest': f.name if f else None, 'views': parse_views(text), 'site': parse_site(text),
             'agents': agents(now, root, helper_log), 'goals': goals(root), 'stats': goal_stats(now, root)}
 
 
@@ -371,7 +385,7 @@ def sample(now=None):
     """Примерные данные (для превью и тестов)."""
     now = now or dt.datetime(2026, 12, 12, 19, 40)
     return {
-        'now': now, 'digest': '2026-12-12.md',
+        'now': now, 'digest': '2026-12-12.md', 'mac_free_gb': 42,
         'views': [{'key': 'tiktok', 'name': 'TikTok', 'total': 61261, 'day': 1524},
                   {'key': 'youtube', 'name': 'YouTube', 'total': 18930, 'day': 412},
                   {'key': META, 'name': 'Instagram + Facebook', 'total': 10566, 'day': 236}],
@@ -487,7 +501,7 @@ def render(d, fonts=None):
     gs = d['goals'][:GOALS_SHOWN]
     block = ('<section class="goals"><div class="gh"><h2>Главные дела</h2>%s</div><ul>%s</ul></section>' % (stats_html(d.get('stats')), goals_html(gs))) if gs else ''
     return PAGE % {'face': face, 'css': CSS % PAL + stagger_css(), 'date': E(date), 'tiles': view_tiles(d['views']), 'site': site_tile(d['site'], now),
-                   'cards': cards, 'goals': block, 'built': built, 'hm': now.strftime('%H:%M'), 'W': STAGE[0], 'H': STAGE[1]}
+                   'cards': cards, 'goals': block, 'mac': mac_html(d.get('mac_free_gb')), 'built': built, 'hm': now.strftime('%H:%M'), 'W': STAGE[0], 'H': STAGE[1]}
 
 
 # Светлая тёплая палитра (отзыв Нарека 16.12): фон #F1ECE3→#E7DFD3, текст #2A2420, за стеклом — мягкие размытые пятна (охра и приглушённый синий).
@@ -512,10 +526,10 @@ html,body{width:100%%;height:100%%;overflow:hidden;background:%(page)s}
 *,*::before,*::after{cursor:default!important;-webkit-user-select:none;user-select:none}
 body{font-family:'Chka Serif','Noto Serif','DejaVu Serif',serif;color:%(ink)s;line-height:1.35;-webkit-font-smoothing:antialiased;
   --sh:0 8px 30px rgba(0,0,0,.08);--sh-up:0 18px 44px rgba(0,0,0,.15);--rim:rgba(255,255,255,.7);
-  --glass:rgba(%(glass)s,.45);--glass-up:rgba(255,255,255,.72);--rim-up:rgba(255,255,255,.95);--glow-up:0 8px 30px rgba(0,0,0,.08),0 0 26px rgba(255,255,255,.55);
+  --glass:rgba(%(glass)s,.62);--glass-up:rgba(255,255,255,.72);--rim-up:rgba(255,255,255,.95);--glow-up:0 8px 30px rgba(0,0,0,.08),0 0 26px rgba(255,255,255,.55);
   background:linear-gradient(160deg,%(page)s 0,%(page_lo)s 100%%)}
 .blobs{position:fixed;inset:0;overflow:hidden;z-index:0}
-.blobs i{position:absolute;border-radius:50%%;filter:blur(100px)}
+.blobs i{position:absolute;border-radius:50%%;-webkit-mask-image:radial-gradient(circle,#000 0,rgba(0,0,0,.55) 35%%,transparent 70%%);mask-image:radial-gradient(circle,#000 0,rgba(0,0,0,.55) 35%%,transparent 70%%)}
 .blobs .b1{left:-6%%;top:-14%%;width:46vw;height:46vw;background:#C98E3A;opacity:.34}
 .blobs .b2{right:-8%%;top:22%%;width:42vw;height:42vw;background:#5F82AE;opacity:.3}
 .blobs .b3{left:26%%;bottom:-26%%;width:40vw;height:40vw;background:#D9A25A;opacity:.3}
@@ -526,10 +540,11 @@ h1{font-size:50px;font-weight:600;line-height:1.2;letter-spacing:.005em;color:%(
 h1 b{font-weight:600;color:%(red)s}
 .date{font-size:28px;color:%(ink2)s;font-weight:500}
 .date small{font-size:22px;margin-left:18px;color:%(ink2)s}
+.date small.mac.low{color:%(red)s;font-weight:700}
 .panel{margin-top:20px}
 .tiles{display:grid;grid-template-columns:1fr 1fr 1.3fr 1fr;gap:16px;height:280px}
 .tile,.agent,.goals li{background:var(--glass);
-  -webkit-backdrop-filter:blur(28px) saturate(140%%);backdrop-filter:blur(28px) saturate(140%%);
+  /* backdrop-filter убран 16.12: в Chrome Нарека страница рисовалась белой */
   border:1px solid var(--rim);box-shadow:var(--sh);
   transition:background-color 250ms ease,border-color 250ms ease,box-shadow 250ms ease}
 .tile:hover,.agent:hover,.goals li:hover{background-color:var(--glass-up);border-color:var(--rim-up);box-shadow:var(--glow-up)}
@@ -591,7 +606,7 @@ PAGE = """<!doctype html>
 <title>Музей сегодня</title>
 <style>%(face)s%(css)s</style></head>
 <body><div class="blobs"><i class="b1"></i><i class="b2"></i><i class="b3"></i><i class="b4"></i></div><div id="stage">
-<header><h1>Музей <b>сегодня</b></h1><p class="date">%(date)s<small id="upd" data-built="%(built)s">обновлено в %(hm)s</small></p></header>
+<header><h1>Музей <b>сегодня</b></h1><p class="date">%(date)s%(mac)s<small id="upd" data-built="%(built)s">обновлено в %(hm)s</small></p></header>
 <section class="panel tiles">%(tiles)s%(site)s</section>
 <div class="panel bottom"><section class="agents">%(cards)s</section>
 %(goals)s</div>

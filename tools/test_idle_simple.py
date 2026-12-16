@@ -267,7 +267,7 @@ def t_agents_state_button():
     assert 'url(#gmg)' in ag[4][1] and ag[4][4] == 'в очереди 3 · за сутки 12'
     assert 'http' not in ''.join(x[1] for x in ag).replace('http://www.w3.org', '')                                                    # значки прямо в странице
     _, r = _css_rules()
-    assert 'backdrop-filter:blur(28px) saturate(140%)' in r['.tile,.agent,.goals li'] and 'box-shadow' in r['.tile,.agent,.goals li']
+    assert 'backdrop-filter:' not in r['.tile,.agent,.goals li'] and 'box-shadow' in r['.tile,.agent,.goals li']   # 16.12: backdrop-filter убран — в Chrome страница рисовалась белой
     assert 'animation:beat 1.6s' in r['.agent.on .dot'] and 'animation' not in r['.agent.off .dot'] and 'animation' not in r['.agent.off .state']
     assert 'scale(1.6)' in S.CSS and '--o:.6' in r['.agent.off'] and 'rgba(46,160,90' in r['.agent.on']
 
@@ -275,7 +275,7 @@ def t_agents_state_button():
 def t_light_glass_look():
     """Светлый фон #F1ECE3→#E7DFD3, текст #2A2420, за стеклом размытые пятна; стекло .45 белого, кромка, тень; без тёмных плашек."""
     css = S.CSS % S.PAL
-    for want in ('#F1ECE3', '#E7DFD3', '#2A2420', 'filter:blur(100px)', 'rgba(255,255,255,.45)', '0 8px 30px rgba(0,0,0,.08)', 'rgba(255,255,255,.7)'):
+    for want in ('#F1ECE3', '#E7DFD3', '#2A2420', 'mask-image:radial-gradient', 'rgba(255,255,255,.62)', '0 8px 30px rgba(0,0,0,.08)', 'rgba(255,255,255,.7)'):
         assert want in css, want
     page = S.render(S.sample())
     assert page.count('<i class="b') == 4 and 'class="blobs"' in page
@@ -434,6 +434,17 @@ def t_tile_fit():
     """Цифра плитки сжимается по ширине скриптом: span внутри .big и цикл fit в странице; «+99 999» в разметке есть."""
     page = S.render({**S.sample(), 'views': [{'key': 'tiktok', 'name': 'TikTok', 'total': 61261, 'day': 99999}]})
     assert '<p class="big"><span>+99\u202f999</span></p>' in page and 'sp.offsetWidth>p.clientWidth' in page
+
+
+def t_mac_free_line():
+    """«Мак: свободно N ГБ» в шапке; < 15 ГБ — красная (low), ≥ 15 — обычная; нет данных — строки нет."""
+    ok = S.render({**S.sample(), 'mac_free_gb': 42})
+    assert '<small class="mac">Мак: свободно 42 ГБ</small>' in ok
+    low = S.render({**S.sample(), 'mac_free_gb': 12})
+    assert '<small class="mac low">Мак: свободно 12 ГБ</small>' in low and '.date small.mac.low{color:#8a2c33' in low
+    assert '<small class="mac">Мак: свободно 15 ГБ</small>' in S.render({**S.sample(), 'mac_free_gb': 15})
+    assert 'Мак: свободно' not in S.render({**S.sample(), 'mac_free_gb': None})
+    assert isinstance(S.collect(root=Path(tempfile.mkdtemp()))['mac_free_gb'], int)
 
 
 if __name__ == '__main__':
