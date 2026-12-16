@@ -112,7 +112,7 @@ def t_collect_and_render():
         cards = d['agents']['cards']
         assert [c['id'] for c in cards] == ['c', 'g', 'duet1', 'duet2'], cards
         assert [c['name'] for c in cards] == ['Claude 2', 'Google', 'Агент 1', 'Агент 2'], cards
-        assert [c['working'] for c in cards] == [False, True, False, False], cards   # C: старт 28 мин назад и свежего лога нет → стоит; G: старт 40 мин назад; Duet без файлов — нет данных = красный
+        assert [c['working'] for c in cards] == [True, False, False, False], cards   # C: «старт» без «готово» → работает (лог не нужен); G: g-run 40 мин назад — старше 30 → ждёт; Duet без файлов — красный
         assert len(d['goals']) == 5, d['goals']   # до 5 строк; «в процессе» — первыми
         assert [g['t'] for g in d['goals']][:2] == ['A20: крючки, 5×3 сценария', 'День публикации: бета → live'], d['goals']
         page = S.render(d)
@@ -292,7 +292,7 @@ def t_hover_and_stagger():
     assert 'transform' not in r['.tile,.agent,.goals li'].split('transition:')[1]
     st = S.stagger_css()
     assert '.tile:nth-child(2){--d:60ms}' in st and '.agent:nth-child(1){--d:240ms}' in st and '.goals li:nth-child(5){--d:780ms}' in st
-    assert 'var(--d,0ms)' in css and 'prefers-reduced-motion' in css
+    assert 'prefers-reduced-motion' in css and 'animation:row' not in css   # появление по очереди убрано 16.12 (в фоновой вкладке замирало на opacity:0)
 
 
 def t_agent_now_lines():
@@ -386,11 +386,14 @@ def t_agent_status():
         h.write_text(hl); assert S.agents(now, r, h)['cards'][1]['working'] is True
         h.write_text(hl + '  G gp-1 код=0\n'); assert S.agents(now, r, h)['cards'][1]['working'] is False
         h.write_text('2026-12-15 20:00:00 x\n  G старт gp-1\n'); assert S.agents(now, r, h)['cards'][1]['working'] is False
-        # G по заданию Google
+        # задание Google в google-jobs.json само статус G не включает (нужен g-run за 30 мин)
         jobs = {'jobs': [{'service': 'flow', 'status': 'submitted', 'submittedAt': (dt.datetime.utcnow() - dt.timedelta(minutes=10)).isoformat() + 'Z'}]}
         (r / '_private' / 'google-jobs.json').write_text(json.dumps(jobs))
         h.write_text('')
-        assert S.g_working(r, dt.datetime.now(), None) is True
+        assert S.g_working(r, dt.datetime.now(), None) is False
+        # G упёрся в лимит на всех аккаунтах — «Ждёт», даже если g-run был минуту назад
+        h.write_text('2026-12-15 23:38:00 g-run\n  G старт gp-2\n  G gp-2 лимит на всех аккаунтах — задача остаётся в очереди, повтор через 30 мин\n')
+        assert S.agents(now, r, h)['cards'][1]['working'] is False
         # Duet: файл A… свежий → Duet 1; B… нет → красный
         di = r / '_private' / 'duet-in'; di.mkdir()
         (di / 'A19.patch').write_text('x'); tt = time.time(); os.utime(di / 'A19.patch', (tt, tt))
@@ -400,6 +403,37 @@ def t_agent_status():
     with tempfile.TemporaryDirectory() as tmp:   # вообще нет данных — все красные
         r, h = make(tmp)
         assert [c['working'] for c in S.agents(now, r, h)['cards']] == [False] * 4
+
+
+def t_statuses_real_cases():
+    """Случаи 16.12: долгий основной заход без свежего лога — «Работает» и строка из .task; старые fast без «готово» не держат C; busy:false — всегда «Ждёт»."""
+    now = dt.datetime(2026, 12, 16, 14, 50)
+    runner = ('14:01 старт 110-sound-system (opus)\n14:44 готово 110-sound-system\n14:44 старт 111-kond-v6 (opus)\n'
+              '04:32 fast старт s29-board-polish\n04:36 fast старт s30-board-names\n14:48 fast старт s33-board-status\n')
+    st = S.runner_state(runner.splitlines())
+    assert st['open'] == ['111-kond-v6', 's33-board-status'], st      # старые fast закрыты новым fast
+    with tempfile.TemporaryDirectory() as tmp:
+        r, h = make(tmp, runner='13:30 старт 110-sound-system (opus)\n')   # 80 мин назад, лога нет
+        (r / '_private' / 'runs' / '110-sound-system.task').write_text('ЗАДАЧА: звук как система (tools/sound_system.py) — детали\n', encoding='utf-8')
+        c = S.agents(now, r, h)['cards'][0]
+        assert c['working'] is True and c['now'] == 'Звук как система', c
+    with tempfile.TemporaryDirectory() as tmp:   # зависшая fast-запись (старше 90 мин) C не держит
+        r, h = make(tmp, runner='04:32 fast старт s29-board-polish\n')
+        assert S.agents(now, r, h)['cards'][0]['working'] is False
+    with tempfile.TemporaryDirectory() as tmp:   # busy:false — всегда «Ждёт», now из agents.json
+        aj = {'agents': [{'id': 'C', 'now': 'Пауза', 'busy': False}, {'id': 'G', 'now': 'Ждёт лимита Google (~19.12)', 'busy': False}]}
+        r, h = make(tmp, runner='14:44 старт 111-kond-v6 (opus)\n', helper='2026-12-16 14:40:00 g-run\n  G старт gp-3\n', agents=aj)
+        c = S.agents(now, r, h)['cards']
+        assert [x['working'] for x in c[:2]] == [False, False] and c[1]['now'] == 'Ждёт лимита Google', c
+    with tempfile.TemporaryDirectory() as tmp:   # g-run 10 мин назад без лимита — «Работает»
+        r, h = make(tmp, helper='2026-12-16 14:40:00 g-run\n  G старт gp-3\n')
+        assert S.agents(now, r, h)['cards'][1]['working'] is True
+
+
+def t_tile_fit():
+    """Цифра плитки сжимается по ширине скриптом: span внутри .big и цикл fit в странице; «+99 999» в разметке есть."""
+    page = S.render({**S.sample(), 'views': [{'key': 'tiktok', 'name': 'TikTok', 'total': 61261, 'day': 99999}]})
+    assert '<p class="big"><span>+99\u202f999</span></p>' in page and 'sp.offsetWidth>p.clientWidth' in page
 
 
 if __name__ == '__main__':

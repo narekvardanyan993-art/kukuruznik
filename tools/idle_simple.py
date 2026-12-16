@@ -27,7 +27,9 @@ PLAT_ORDER = ['tiktok', 'youtube', META]                           # три пл
 PLAT_NAME = {'tiktok': 'TikTok', 'youtube': 'YouTube', META: 'Instagram + Facebook'}
 PLAT_ALIAS = {'instagram': META, 'facebook': META}                 # любые ключи Meta сливаются в одну плитку
 LIVE_MIN = 20                                                      # «работает», если след. работы свежее стольки минут (G — LIVE_G_MIN)
-LIVE_G_MIN = 90
+LIVE_G_MIN = 30
+C_MAIN_MAX_H = 6                                                    # основной заход без «готово» старше — считается зависшей записью
+C_FAST_MAX_MIN = 90                                                 # fast-заход (готово не пишется) старше — уже закончился
 CARD_ORDER = ['c', 'g', 'duet1', 'duet2']
 CARD_ROLE = {'c': 'сборка · ролики и сайт', 'g': 'Google-агент · рисунки, разборы', 'duet1': 'исследования', 'duet2': 'продажи и звук', 'gemini': 'черновики'}   # мелкая строка под именем
 GEMINI_IDS = ('GEM', 'GEMINI', 'Gemini', 'GM')   # карточка «Gemini · черновики» — только если насос (задача 107) пишет себя в _private/agents.json
@@ -134,13 +136,16 @@ def parse_site(text):
 
 def runner_state(lines):
     """«C» по хвосту _private/runs/_runner.out: работает (есть заход со «старт» без «готово») / ждёт лимита / свободен.
-    Обе дорожки (обычная и fast) считаются отдельно; «лимит» закрывает только обычную."""
+    Обе дорожки (обычная и fast) считаются отдельно; «лимит» закрывает только обычную.
+    У fast-захода «готово» не пишется: новый «fast старт» закрывает прежний fast, поэтому открыт только последний."""
     open_, last = {}, None
     for l in lines:
         m = re.match(r'(\d\d:\d\d) (fast )?(старт|готово)\s+(\S+)', l)
         if m:
             last = l
-            if m[3] == 'старт': open_[m[4]] = (m[1], bool(m[2]))
+            if m[3] == 'старт':
+                if m[2]: open_ = {k: v for k, v in open_.items() if not v[1]}
+                open_[m[4]] = (m[1], bool(m[2]))
             else: open_.pop(m[4], None)
         elif 'лимит' in l:
             last = l
@@ -148,7 +153,7 @@ def runner_state(lines):
     if last is None: return None
     if open_:
         name, (at, _) = list(open_.items())[-1]
-        return {'state': 'busy', 'what': name, 'at': at, 'open': list(open_)}
+        return {'state': 'busy', 'what': name, 'at': at, 'open': list(open_), 'info': dict(open_)}
     at = last[:5] if re.match(r'\d\d:\d\d', last) else ''
     return {'state': 'limit' if 'лимит' in last else 'free', 'what': None, 'at': at}
 
@@ -177,32 +182,31 @@ def fresh(t, now, minutes):
     return bool(t) and 0 <= (now - t).total_seconds() <= minutes * 60
 
 
+def at_to_dt(hm, now):
+    m = re.match(r'(\d\d):(\d\d)', hm or '')
+    if not m: return None
+    t = dt.datetime.combine(now.date(), dt.time(int(m[1]), int(m[2])))
+    return t - dt.timedelta(days=1) if t > now else t
+
+
 def c_working(root, now, st):
-    """«C» работает: в раннере есть незакрытый заход, и след. жив — время «старт» в пределах LIVE_MIN минут
-    либо свежий файл runs/<заход>.log|.part|.task."""
+    """«C» работает: в раннере есть незакрытый «старт» (основная или быстрая дорожка) — этого достаточно, свежий лог не нужен.
+    Предохранитель от зависшей записи: основной заход старше C_MAIN_MAX_H часов, fast — старше C_FAST_MAX_MIN минут
+    считаются мёртвыми, если у них нет свежего runs/<заход>.log|.part."""
     if not st or st['state'] != 'busy': return False
     for name in st.get('open', []):
         for ext in ('.log', '.part'):
             if fresh(mtime(root / '_private' / 'runs' / (name + ext)), now, LIVE_MIN): return True
-    m = re.match(r'(\d\d):(\d\d)', st.get('at') or '')
-    if m:
-        t = dt.datetime.combine(now.date(), dt.time(int(m[1]), int(m[2])))
-        if t > now: t -= dt.timedelta(days=1)
-        return fresh(t, now, LIVE_MIN)
+        at, fast = (st.get('info') or {}).get(name, (st.get('at'), False))
+        t = at_to_dt(at, now)
+        if t and (now - t) <= (dt.timedelta(minutes=C_FAST_MAX_MIN) if fast else dt.timedelta(hours=C_MAIN_MAX_H)): return True
     return False
 
 
 def g_working(root, now, st):
-    """«G» работает: в helper.log последняя запись G — «старт» не старше LIVE_G_MIN минут, либо в google-jobs.json есть
-    незавершённое задание, поставленное не раньше LIVE_G_MIN минут назад."""
-    if st and st['state'] == 'busy' and fresh(st.get('ts'), now, LIVE_G_MIN): return True
-    jobs = (jload(root / '_private' / 'google-jobs.json', {}) or {}).get('jobs', [])
-    for j in jobs:
-        if j.get('status') in ('done', 'failed', 'collected', 'cancelled'): continue
-        try: t = dt.datetime.fromisoformat(str(j.get('submittedAt', '')).replace('Z', '+00:00')).astimezone().replace(tzinfo=None)
-        except Exception: continue
-        if fresh(t, now, LIVE_G_MIN): return True
-    return False
+    """«G» работает только если g-run шёл за последние LIVE_G_MIN минут (последняя запись G в helper.log — «старт», заголовок не старше)
+    и не упёрся в лимит. Задания Flow/Gemini из google-jobs.json и агентский лимит Google статус не делают «зелёным»."""
+    return bool(st and st['state'] == 'busy' and fresh(st.get('ts'), now, LIVE_G_MIN))
 
 
 def duet_working(root, now, which):
@@ -281,6 +285,8 @@ def agents(now, root=ROOT, helper_log=HELPER_LOG):
     for k in ('duet1', 'duet2'):
         try: work[k] = busy_until(aj.get(AJ_ID[k]), now) or duet_working(root, now, k)
         except Exception: pass
+    for k in work:
+        if (aj.get(AJ_ID[k]) or {}).get('busy') is False: work[k] = False      # советник сказал «не занят» — всегда «Ждёт»
     try:
         if work['c'] and rs and rs.get('open'): now_txt['c'] = task_phrase(root, rs['open'][-1]) or now_txt['c']
         if work['g']:
@@ -293,7 +299,7 @@ def agents(now, root=ROOT, helper_log=HELPER_LOG):
     if ps:
         cards.append({'id': 'gemini', 'name': CARD_NAME['gemini'], 'working': ps['working'], 'now': 'в очереди %d · за сутки %d' % (ps['queue'], ps['day'])})
     elif gem and (gem.get('now') or gem.get('busy_until')):
-        cards.append({'id': 'gemini', 'name': CARD_NAME['gemini'], 'working': busy_until(gem, now), 'now': short_task(gem.get('now', ''))})
+        cards.append({'id': 'gemini', 'name': CARD_NAME['gemini'], 'working': busy_until(gem, now) and gem.get('busy') is not False, 'now': short_task(gem.get('now', ''))})
     return {'cards': cards}
 
 
@@ -415,7 +421,7 @@ def tile(name, big, per, small, cls=''):
     """Плитка: четыре строки одной сетки (название, цифра, подпись, «всего»), одинаковые во всех плитках; цифры по левому краю одной линией."""
     if len(big) > 7: cls += ' xlong'      # «+111 559» — кегль меньше, чтобы цифра не обрезалась
     elif len(big) > 6: cls += ' long'     # «+11 559»
-    return ('<div class="tile%s"><p class="lab">%s</p><p class="big">%s</p><p class="per">%s</p><p class="sub">%s</p></div>'
+    return ('<div class="tile%s"><p class="lab">%s</p><p class="big"><span>%s</span></p><p class="per">%s</p><p class="sub">%s</p></div>'
             % (cls, E(name) or '&nbsp;', E(big), E(per), E(small) if small else '&nbsp;'))
 
 
@@ -533,6 +539,7 @@ h1 b{font-weight:600;color:%(red)s}
 .tile.xlong .big{font-size:64px}
 .tile p{width:100%%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tile p.big{overflow:visible}
+.big span{display:inline-block;white-space:nowrap}
 .lab{font-size:30px;font-weight:600;line-height:36px;letter-spacing:.02em}
 .big{font-size:96px;font-weight:700;line-height:104px;letter-spacing:-.01em;font-variant-numeric:lining-nums tabular-nums}
 .per{font-size:28px;line-height:34px;color:%(acc)s;font-weight:600}
@@ -572,7 +579,7 @@ h1 b{font-weight:600;color:%(red)s}
 .g-wip .stt{color:%(ink)s}
 .g-wip .sd{background:%(ok)s;border-color:%(ok)s;animation:soft 2.6s ease-in-out infinite}
 @keyframes soft{0%%,100%%{transform:scale(1);opacity:1}50%%{transform:scale(1.25);opacity:.55}}
-.tile,.agent,.goals li,header{animation:row 520ms ease-out backwards;animation-delay:var(--d,0ms)}
+/* появление по очереди убрано 16.12: в фоновой вкладке Chrome анимация замирала на opacity:0 — белый экран */
 @keyframes row{0%%{opacity:0;transform:translateY(16px)}100%%{opacity:var(--o,1);transform:none}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 """
@@ -595,6 +602,10 @@ PAGE = """<!doctype html>
   function fit(){var k=Math.min(innerWidth/W,innerHeight/H);
     s.style.transform='translate('+Math.max(0,(innerWidth-W*k)/2)+'px,'+Math.max(0,(innerHeight-H*k)/2)+'px) scale('+k+')';}
   addEventListener('resize',fit);fit();
+  /* цифра плитки не вылезает за край: кегль по ширине (до «+99 999» и дальше) */
+  var bs=document.querySelectorAll('.tile .big');
+  for(var i=0;i<bs.length;i++){var p=bs[i],sp=p.firstChild,z=parseFloat(getComputedStyle(p).fontSize);
+    while(sp.offsetWidth>p.clientWidth&&z>24){z-=2;p.style.fontSize=z+'px';}}
   var u=document.getElementById('upd'),b=new Date(u.dataset.built);
   function tick(){var m=Math.floor((Date.now()-b)/60000);
     u.textContent=m<1?'обновлено только что':'обновлено '+m+' мин назад';}
