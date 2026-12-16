@@ -1,20 +1,33 @@
 #!/bin/bash
 # Мини-оптимизатор Мака (без ИИ). Запуск: launchd am.chka.optimize (при входе + каждую ночь в 05:00) или руками:
-#   bash tools/mac_optimize.sh [--dry-run]
-# Что делает (и больше НИЧЕГО не удаляет):
+#   bash tools/mac_optimize.sh [--dry-run] [--list ФАЙЛ.md]   (--list: ничего не удалять, записать список с размерами)
+# Что делает (и больше НИЧЕГО не удаляет; решение Нарека 17.12 — автоудаление навсегда по этим точным правилам):
 #  (а) клоны Chrome <DARWIN_USER_TEMP_DIR>/../X/com.google.Chrome.code_sign_clone: ТОЛЬКО когда Google Chrome не запущен
 #      (урок 28.11: чистка при открытом Chrome сломала расширение Claude) — старше 2 суток, кроме 2 новейших;
 #  (б) временные файлы сборок прямо в DARWIN_USER_TEMP_DIR старше 1 суток: remotion-* puppeteer_dev_chrome_profile-* stanok-* chka-gate-* p5-site-* playwright*
 #      (профиль puppeteer при запущенном Chrome не трогаем — он может быть чьим-то живым);
 #  (в) отчёт: свободно на диске, своп, топ-5 процессов по памяти → _private/runs/mac-optimize.log;
-#      строка для заставки «Мак: свободно N ГБ» → _private/runs/mac-free.txt.
-# Для тестов: MAC_OPT_CLONES, MAC_OPT_TMP, MAC_OPT_OUT (папка логов), MAC_OPT_CHROME=1|0 (Chrome запущен / нет).
+#      строка для заставки «Мак: свободно N ГБ» → _private/runs/mac-free.txt;
+#  (г) content/out/<имя>.mp4 роликов из _private/meta-done.tsv (дата<TAB>имя) — через 3 дня после выхода
+#      (сцена .json, обложка, подпись остаются — ролик пересобирается);
+#  (д) content/out/_v2/<имя>/ и содержимое content/out/_prev/ — старше 2 дней (и внутри ничего свежее);
+#  (е) report/<папка> старше 7 дней (и внутри ничего свежее), КРОМЕ refs lessons-yt video-vision voice-* icons-* moves-library launchd script-train optimize-*.
+#  Каждое удаление — строка с размером в mac-optimize.log.
+# Для тестов: MAC_OPT_ROOT (корень репозитория), MAC_OPT_CLONES, MAC_OPT_TMP, MAC_OPT_OUT (папка логов), MAC_OPT_CHROME=1|0 (Chrome запущен / нет).
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="${MAC_OPT_OUT:-$ROOT/_private/runs}"
 TMPD="${MAC_OPT_TMP:-$(getconf DARWIN_USER_TEMP_DIR)}"
 CLONES="${MAC_OPT_CLONES:-$TMPD/../X/com.google.Chrome.code_sign_clone}"
-DRY=0; [ "${1:-}" = "--dry-run" ] && DRY=1
+DRY=0; LISTF=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --dry-run) DRY=1 ;;
+    --list) DRY=1; shift; LISTF="${1:-}"; [ -n "$LISTF" ] || { echo "--list ФАЙЛ" >&2; exit 2; } ;;
+  esac
+  shift
+done
+ROOT="${MAC_OPT_ROOT:-$ROOT}"
 LOG="$OUT/mac-optimize.log"
 mkdir -p "$OUT" || exit 1
 
@@ -24,9 +37,23 @@ chrome_running() {
   if [ -n "${MAC_OPT_CHROME:-}" ]; then [ "$MAC_OPT_CHROME" = "1" ]; return; fi
   pgrep -x "Google Chrome" >/dev/null 2>&1
 }
-# удалить (или показать при --dry-run) один путь; симлинки не трогаем
-drop() { [ -L "$1" ] && { log "  пропуск симлинка: $1"; return; }; if [ "$DRY" = 1 ]; then log "  [dry-run] удалил бы: $1"; else rm -rf -- "$1"; fi; }
+size_mb() { du -sk -- "$1" 2>/dev/null | awk '{printf "%.1f", $1/1024}'; }
+# удалить (или показать при --dry-run / --list) один путь; симлинки не трогаем
+drop() {
+  [ -L "$1" ] && { log "  пропуск симлинка: $1"; return; }
+  [ -e "$1" ] || return
+  local sz; sz="$(size_mb "$1")"
+  if [ -n "$LISTF" ]; then echo "| $1 | $sz |" >> "$LISTF"; log "  [список] $1 ($sz МБ)"
+  elif [ "$DRY" = 1 ]; then log "  [dry-run] удалил бы: $1 ($sz МБ)"
+  else rm -rf -- "$1"; log "  удалено: $1 ($sz МБ)"; fi
+}
+# внутри пути нет ничего новее N суток
+stale_days() { [ -z "$(find "$1" -mmin "-$(( $2 * 1440 ))" -print -quit 2>/dev/null)" ]; }
 
+if [ -n "$LISTF" ]; then
+  mkdir -p "$(dirname "$LISTF")"
+  printf '# Мак-оптимизатор: что будет удалено (%s)\n\n| путь | МБ |\n|---|---|\n' "$(date '+%Y-%m-%d %H:%M')" > "$LISTF"
+fi
 before="$(free_gb)"
 log "== старт$([ "$DRY" = 1 ] && echo ' (dry-run)'); свободно $before ГБ"
 
@@ -56,6 +83,50 @@ if [ -d "$TMPD" ] && [ "$TMPD" != "/" ]; then
   done < <(find "$TMPD" -mindepth 1 -maxdepth 1 \( -name 'remotion-*' -o -name 'puppeteer_dev_chrome_profile-*' -o -name 'stanok-*' -o -name 'chka-gate-*' -o -name 'p5-site-*' -o -name 'playwright*' \) -mmin +1440 -print0 2>/dev/null)
   log "временные файлы сборок: убрано $k (старше 1 суток)"
 fi
+
+# (г) готовые ролики: mp4 через 3 дня после выхода (список выхода — _private/meta-done.tsv: дата<TAB>имя)
+DONE="$ROOT/_private/meta-done.tsv"; g=0
+if [ -f "$DONE" ]; then
+  now="$(date +%s)"
+  while IFS=$'\t' read -r d name _; do
+    [[ "$d" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || continue
+    [[ "$name" =~ ^[A-Za-z0-9._-]+$ ]] || continue
+    ep="$(date -j -f '%Y-%m-%d %H:%M:%S' "$d 00:00:00" +%s 2>/dev/null)" || continue
+    [ $(( now - ep )) -ge $(( 3 * 86400 )) ] || continue
+    f="$ROOT/content/out/$name.mp4"
+    [ -f "$f" ] && { drop "$f"; g=$((g+1)); }
+  done < "$DONE"
+fi
+log "ролики mp4 (вышли ≥ 3 дней назад): $g"
+
+# (д) промежуточные сборки
+e=0
+if [ -d "$ROOT/content/out/_v2" ]; then
+  for p in "$ROOT"/content/out/_v2/*/; do
+    p="${p%/}"; [ -d "$p" ] || continue
+    stale_days "$p" 2 && { drop "$p"; e=$((e+1)); }
+  done
+fi
+if [ -d "$ROOT/content/out/_prev" ] && [ ! -L "$ROOT/content/out/_prev" ]; then
+  for p in "$ROOT"/content/out/_prev/* "$ROOT"/content/out/_prev/.[!.]*; do
+    [ -e "$p" ] || [ -L "$p" ] || continue
+    stale_days "$p" 2 && { drop "$p"; e=$((e+1)); }
+  done
+fi
+log "промежуточные сборки (_v2/<имя>, _prev) старше 2 дней: $e"
+
+# (е) report/: папки старше 7 дней, кроме защищённых
+r=0
+if [ -d "$ROOT/report" ] && [ ! -L "$ROOT/report" ]; then
+  for p in "$ROOT"/report/*/; do
+    p="${p%/}"; [ -d "$p" ] || continue
+    case "$(basename "$p")" in
+      refs|lessons-yt|video-vision|voice-*|icons-*|moves-library|launchd|script-train|optimize-*) continue ;;
+    esac
+    stale_days "$p" 7 && { drop "$p"; r=$((r+1)); }
+  done
+fi
+log "report/: папок старше 7 дней: $r"
 
 # (в) отчёт
 after="$(free_gb)"
