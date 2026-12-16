@@ -4,7 +4,7 @@ import { Promo, PromoProps } from './Promo';
 import { ZvartnotsFlapboard, ZvartnotsPlan, ZvartnotsBoardingPass } from './setpieces/zvartnots';
 import { MidUnfinished, MidVolumes, MidFinishCrumble } from './setpieces/mid';
 import { AramiStones, AramiQuarter, AramiSignDrop } from './setpieces/arami';
-import { KondLight, Kond17, KondSheets } from './setpieces/kond';
+import { KondLight, Kond17, KondSheets, KondNight, KondHome } from './setpieces/kond';
 import { KitDemo, KIT_DEMO_FPS, KIT_DEMO_SEC } from './kit/KitDemo';
 import { KitOverlay } from './kit/Overlay';
 import { withKitAudit } from './kit/audit';
@@ -13,6 +13,7 @@ import { SPEC as LOOK_A } from './kit/looks/look-A';
 import { SPEC as LOOK_B } from './kit/looks/look-B';
 import { SPEC as LOOK_C } from './kit/looks/look-C';
 import { SPEC as LOOK_D } from './kit/looks/look-D';
+import { Table, Kinetic, Split } from './layouts';
 
 const empty: PromoProps = {
   fps: 30, width: 1080, height: 1920, durationInFrames: 30, safe: [250, 600, 160],
@@ -35,10 +36,18 @@ const SETPIECES: [string, React.FC<any>][] = [
   ['sp-kond-light', KondLight],
   ['sp-kond-17', Kond17],
   ['sp-kond-sheets', KondSheets],
+  ['sp-kond-night', KondNight],
+  ['sp-kond-home', KondHome],
 ];
 
 // M2: каждый номер и слой kit проверяется покадрово (props.audit → src/kit/audit.tsx, v2/text_audit.mjs)
-const AUDITED: [string, React.FC<any>][] = SETPIECES.map(([id, C]) => [id, withKitAudit(C)]);
+// A16 (12.12): раскладки кадра на весь экран — план сцены {"layout": "table|kinetic|split", "props": {…}} (build_v2 render_layout)
+const LAYOUTS: [string, React.FC<any>][] = [
+  ['layout-table', Table],
+  ['layout-kinetic', Kinetic],
+  ['layout-split', Split],
+];
+const AUDITED: [string, React.FC<any>][] = [...SETPIECES, ...LAYOUTS].map(([id, C]) => [id, withKitAudit(C)]);
 const KitOverlayA = withKitAudit(KitOverlay as any);
 
 export const Root: React.FC = () => (

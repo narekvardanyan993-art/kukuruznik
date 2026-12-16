@@ -21,7 +21,7 @@ export type KitItem =
 export type KitOverlayProps = {
   durationInFrames: number; fps: number;
   words: Word[]; voAt: number; keywords: string[];
-  subs: { from: number; to: number; y: number; style?: SubStyle }[];
+  subs: { from: number; to: number; y: number; style?: SubStyle; color?: string; accent?: string; backing?: string; shadow?: string }[];
   subStyle?: SubStyle;
   items: KitItem[];
 };
@@ -56,7 +56,8 @@ export const KitOverlay: React.FC<KitOverlayProps> = ({ words, voAt, keywords, s
         }
       })}
       {subs.map((s, i) => (
-        <Subtitles key={`s${i}`} words={words} offset={voAt} keywords={keywords} y={s.y} from={s.from} to={s.to} style={s.style ?? subStyle} />
+        <Subtitles key={`s${i}`} words={words} offset={voAt} keywords={keywords} y={s.y} from={s.from} to={s.to} style={s.style ?? subStyle}
+          color={s.color} accent={s.accent} backing={s.backing} shadow={s.shadow} />
       ))}
     </AbsoluteFill>
   );

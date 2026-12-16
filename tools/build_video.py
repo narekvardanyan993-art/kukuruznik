@@ -52,6 +52,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
 import video_log as vl
 import studio_law as sl   # A11 (12.12): закон студийного монтажа, docs/STUDIO.md
+import layouts as lay     # A16 (12.12): раскладки кадра table / kinetic / split
 
 HOOK_SEC = 1.5
 HS = '1,5'  # для сообщений
@@ -193,6 +194,7 @@ def law_hook(S, past, kind, hook):
         sh0 = (S.get('shots') or [{}])[0]
         seen = ' '.join(str(sh0.get(x) or '') for x in ('cap', 'sub')) if float(sh0.get('cap_at', 0.1)) <= HOOK_SEC else ''
         seen += ' ' + ' '.join(str(x) for x in (SETPIECES().get(sh0.get('setpiece'), {}).get('hook_words') or [])) if sh0.get('setpiece') else ''
+        seen += ' ' + ' '.join(tx for at, tx in lay.texts(sh0) if at <= HOOK_SEC) if lay.name_of(sh0) else ''
     else:
         seen = _plans_text(S, HOOK_SEC) if S.get('plans') else ''
     heard = phrases[0] if phrases and vo_at is not None and vo_at < HOOK_SEC else ''
@@ -300,6 +302,21 @@ KIT_NEED = {'circle': ('box',), 'arrow': ('from', 'to'), 'callout': ('point', 'l
             'lowerthird': ('year', 'place'), 'flash': ()}
 
 
+def law_layouts(S):
+    """A16: план-раскладка — props верные и все картинки настоящие и лежат в репозитории (рисунки Gemini / фото; кодом не рисуем)."""
+    err = []
+    for i, d in enumerate(S.get('shots') or [], 1):
+        if not lay.name_of(d):
+            continue
+        err += [f'план {i}: {e}' for e in lay.validate(d)]
+        for src in lay.images(d):
+            if re.match(r'^(https?:|data:)', str(src)):
+                err.append(f'план {i}: картинка «{str(src)[:40]}» — не файл репозитория (раскладка берёт только свои картинки: work/…, content/…)')
+            elif not (ROOT / str(src)).is_file():
+                err.append(f'план {i}: файла {src} нет')
+    return err
+
+
 def law_details(S):
     """С r27 (V2): у каждого плана-фото (не номера) свой слой деталей "details" — текст по смыслу, обвод, линия, гаснущие окна,
     счётчик; голое фото с наездом и подписью — красное. Деталь должна появиться в первой половине плана, чтобы её успели увидеть."""
@@ -307,7 +324,7 @@ def law_details(S):
         return []
     err = []
     for i, d in enumerate(S.get('shots') or [], 1):
-        if d.get('setpiece'):
+        if d.get('setpiece') or lay.name_of(d):   # номер и раскладка (A16) сами — слой событий; их детали — props
             continue
         dets = d.get('details') or []
         kits = d.get('kit') or []
@@ -376,7 +393,7 @@ def law_sound(S):
         return []
     err, ev = [], []
     for i, d in enumerate(S.get('shots') or [], 1):
-        xs = d.get('sfx') or []
+        xs = lay.sfx_of(d, i - 1)          # A16: у раскладки без своих "sfx" — звук на каждом событии (layouts.auto_sfx)
         if not xs:
             err.append(f'план {i}: без звука события "sfx" — у каждого события свой звук (docs/VIDEO-V2.md §12)')
         dur = float(d.get('dur') or 0)
@@ -495,6 +512,7 @@ def _v2_texts(S):
     out = [str((S.get('meta') or {}).get('hook_text') or ''), str(S.get('caption') or '')]
     for d in S.get('shots') or []:
         out += [str(d.get('cap') or ''), str(d.get('sub') or '')]
+        out += [t for _, t in lay.texts(d)]      # A16: тексты раскладки — под те же запреты и правило 16
     return out
 
 
@@ -535,7 +553,7 @@ def gate_v2(S, calendar=None, stats=None):
     if not shots:
         return err + ['V2: в сцене нет "shots"']
     if new_law:
-        err += law_hook(S, past, kind, hook) + law_setpieces(S) + law_details(S) + law_sound(S)
+        err += law_hook(S, past, kind, hook) + law_setpieces(S) + law_layouts(S) + law_details(S) + law_sound(S)
         err += sl.law_studio(S, past, _scenes_dir())   # A11: с r29 — ритм, движение, звук, голос, чтение, «не как два прошлых»
         err += law_final_v2(S)                         # A11: с r29 — девиз голосом и текстом + chka.am в каждом ролике V2
     else:
@@ -571,9 +589,8 @@ def gate_v2(S, calendar=None, stats=None):
             err.append(f'правило 16: «{w}» — тема с живым/нынешним виновником, не брать')
     # источники и годы
     for i, d in enumerate(shots, 1):
-        for key in ('src', 'then'):
-            f = d.get(key)
-            if not f:
+        for f in [d.get('src'), d.get('then')] + (lay.images(d) if lay.name_of(d) else []):   # A16: картинки раскладки — те же источники
+            if not f or re.match(r'^(https?:|data:)', str(f)):
                 continue
             f = str(f)[5:] if str(f).startswith('repo:') else str(f)
             if not (ROOT / f).exists():
@@ -998,6 +1015,7 @@ def _v2_screen_items(S, i, d, t0):
         for x in d.get(key) or []:
             if isinstance(x, dict) and x.get('text'):
                 out.append((t0 + float(x.get('at', 0) or 0), str(x['text'])))
+    out += [(t0 + at, tx) for at, tx in lay.texts(d)]   # A16: тексты раскладки (слова, подписи, бирки)
     sp = SETPIECES().get(d.get('setpiece'), {}) if d.get('setpiece') else {}
     fw = sp.get('final_words') or []                 # номер сам пишет девиз/chka.am: слова и время от начала плана
     fat = float((d.get('props') or {}).get('finalAt', sp.get('final_at', 0)) or 0)

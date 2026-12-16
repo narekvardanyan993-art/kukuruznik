@@ -19,6 +19,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / 'tools'))
 import build_video as bv   # шрифты и смешанный армянский/латинский текст обложки
+import layouts as lay      # A16 (12.12): раскладки кадра table / kinetic / split (content/remotion/src/layouts/)
 
 from PIL import Image, ImageDraw, ImageFilter
 
@@ -905,7 +906,15 @@ def sync_check_c(S, mp4):
 
 
 def _sp_hash(d):
-    """Номер пересобирается, если поменялся его код (файл номера, общий common.tsx, Root.tsx) или реестр."""
+    """Номер пересобирается, если поменялся его код (файл номера, общий common.tsx, Root.tsx) или реестр.
+    Раскладка (A16) — если поменялся её код или любая её картинка."""
+    if lay.name_of(d):
+        h = hashlib.sha1(lay.name_of(d).encode())
+        for f in list(lay.FILES) + [REMOTION_DIR / 'src/setpieces/common.tsx', REMOTION_DIR / 'src/Root.tsx'] + \
+                 [ROOT / str(x) for x in lay.images(d)]:
+            if f.is_file():
+                h.update(f.read_bytes())
+        return h.hexdigest()[:16]
     if not d.get('setpiece'):
         return None
     e = bv.SETPIECES().get(d['setpiece']) or {}
@@ -950,7 +959,10 @@ def remotion(args):
     if not exe.exists():
         raise SystemExit('нет Remotion: npm install в content/remotion')
     br = os.environ.get('REMOTION_CHROME')
-    r = subprocess.run([str(exe)] + args + (['--browser-executable', br] if br else []) + ['--log', 'error'], cwd=REMOTION_DIR)
+    # 15.12 (Конд v4): на Маке рендер на GPU (angle/Metal) — размытия раскладок (фон, гобо, боке) в программном рендере шли ~3 с/кадр, на GPU в ~11 раз быстрее;
+    # CHKA_GL=swangle|angle|… — вручную (VM/облако без GPU — swangle)
+    gl = os.environ.get('CHKA_GL') or ('angle' if sys.platform == 'darwin' else None)
+    r = subprocess.run([str(exe)] + args + (['--browser-executable', br] if br else []) + (['--gl', gl] if gl else []) + ['--log', 'error'], cwd=REMOTION_DIR)
     if r.returncode:
         raise SystemExit(f'Remotion упал: {" ".join(args[:3])}')
 
@@ -972,10 +984,12 @@ def text_audit(comp, props_path, out):
 
 def text_audit_errors(S):
     """Ошибки проверки текста для check(): с r28 — у каждого номера и у слоя kit отчёт обязателен и зелёный."""
-    if bv.release_num(S) < TEXT_AUDIT_FROM:
+    lys = [(f'ly_{i:02d}.audit.json', f'план {i + 1} (раскладка {lay.name_of(x)})') for i, x in enumerate(S['shots']) if lay.name_of(x)]
+    if bv.release_num(S) < TEXT_AUDIT_FROM and not lys:
         return []
     d, errs = seg_dir(S['name']), []
     want = [(f'sp_{i:02d}.audit.json', f'план {i + 1} (номер {x["setpiece"]})') for i, x in enumerate(S['shots']) if x.get('setpiece')]
+    want += lys
     if S.get('kit'):
         want.append(('kit.audit.json', 'слой kit'))
     for f, who in want:
@@ -1016,6 +1030,69 @@ def render_setpiece(S, i, seg):
             'text_box': [min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes), max(b[3] for b in boxes)] if boxes else None}
 
 
+# ---------- РАСКЛАДКИ (A16, docs/STUDIO.md §10): план {"layout": "table|kinetic|split", "dur"|"beats", "props": {…}, "sfx"?: [...]} ----------
+def layout_props(S, i, d, n):
+    """props раскладки: картинки (work/…, content/…) копируются в public/layouts/<сцена>/ и в props идут путями staticFile."""
+    pub = REMOTION_DIR / 'public/layouts' / S['name']
+    pub.mkdir(parents=True, exist_ok=True)
+    m = {}
+    for src in lay.images(d):
+        f = ROOT / str(src)
+        if not f.is_file():
+            raise SystemExit(f'план {i + 1}: картинки {src} нет (раскладка берёт только настоящие рисунки и фото)')
+        dst = pub / f'{hashlib.sha1(str(src).encode()).hexdigest()[:10]}{f.suffix.lower()}'
+        if not dst.exists() or dst.stat().st_size != f.stat().st_size:
+            shutil.copyfile(f, dst)
+        m[str(src)] = f'layouts/{S["name"]}/{dst.name}'
+
+    def fix(x):
+        if isinstance(x, dict):
+            return {k: (m.get(v, v) if k == 'src' and isinstance(v, str) else fix(v)) for k, v in x.items()}
+        if isinstance(x, list):
+            return [fix(v) for v in x]
+        return x
+    return {**sp_props(S, {}, n), **fix(d.get('props') or {})}
+
+
+def render_layout(S, i, seg):
+    """Раскладка рендерится Remotion так же, как номер: композиция layout-<имя>, тот же кодек, та же покадровая проверка текста."""
+    d = S['shots'][i]
+    name = lay.name_of(d)
+    bad = lay.validate(d)
+    if bad:
+        raise SystemExit(f'план {i + 1} (раскладка {name}): ' + '; '.join(bad))
+    f0, f1 = frames_of(S, i)
+    n = f1 - f0
+    tmpd = seg_dir(S['name'])
+    props = tmpd / f'ly_{i:02d}.props.json'
+    props.write_text(json.dumps(layout_props(S, i, d, n), ensure_ascii=False), encoding='utf-8')
+    raw = tmpd / f'ly_{i:02d}.raw.mp4'
+    comp = lay.COMPOSITION[name]
+    remotion(['render', 'src/index.ts', comp, str(raw), '--props', str(props), '--codec', 'h264', '--crf', '14',
+              '--pixel-format', 'yuv420p', '--muted', '--concurrency', os.environ.get('SP_CONCURRENCY', '50%'), '--image-format', 'jpeg', '--jpeg-quality', '95'])
+    subprocess.run([FFMPEG, '-y', '-loglevel', 'error', '-i', str(raw), '-frames:v', str(n), '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '17',
+                    '-pix_fmt', 'yuv420p', '-r', str(int(S.get('fps', 60))), str(seg)], check=True)
+    raw.unlink()
+    text_audit(comp, props, tmpd / f'ly_{i:02d}.audit.json')   # раскладка новая — проверка текста всегда, без порога выпуска
+    if i == 0:
+        frame0(seg).save(OUT / f'{S["name"]}-cover.jpg', quality=93)
+    return {'key': shot_key(S, i), 'frames': n, 'f0': f0, 'upscale': 1.0, 'full': True, 'src': f'layout:{name}', 'year': d.get('year'),
+            'layout': name, 'photo_box': None, 'text_boxes': [], 'text_box': None}
+
+
+def layout_still(name, sec, out, props=None):
+    """Пробный кадр раскладки: build_v2.py --layout-still <table|kinetic|split> <сек> <out.png> [props.json]."""
+    if name not in lay.NAMES:
+        raise SystemExit(f'раскладки «{name}» нет: {", ".join(lay.NAMES)}')
+    pf = Path(out).with_suffix('.props.json')
+    pr = {'durationInFrames': 600, 'fps': 60, 'width': W, 'height': H}
+    if props:
+        pr.update(json.loads(Path(props).read_text(encoding='utf-8')))
+    pf.write_text(json.dumps(pr), encoding='utf-8')
+    remotion(['still', 'src/index.ts', lay.COMPOSITION[name], str(Path(out).resolve()), '--frame', str(round(float(sec) * pr['fps'])), '--props', str(pf.resolve())])
+    pf.unlink()
+
+
 def frame0(mp4):
     r = subprocess.run([FFMPEG, '-v', 'error', '-i', str(mp4), '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], capture_output=True, check=True)
     return Image.frombytes('RGB', (W, H), r.stdout[:W * H * 3])
@@ -1035,9 +1112,9 @@ def sp_still(sid, sec, out, props=None):
 
 def render_shot(S, i, t0):
     name = S['name']
-    if S['shots'][i].get('setpiece'):
+    if S['shots'][i].get('setpiece') or lay.name_of(S['shots'][i]):
         seg = seg_dir(name) / f'seg_{i:02d}.mp4'
-        info = render_setpiece(S, i, seg)
+        info = render_layout(S, i, seg) if lay.name_of(S['shots'][i]) else render_setpiece(S, i, seg)
         (seg_dir(name) / f'seg_{i:02d}.json').write_text(json.dumps(info, ensure_ascii=False), encoding='utf-8')
         return info
     # V2-B (r27, 11.12): фото без часов перемотки (часы — приём V2-A), как у C: наезд + параллакс + слой деталей
@@ -1119,7 +1196,7 @@ def sound_events(S):
         ev.append((tl[-1][0] + float(a.get('final_at', 1.1)), 'final'))
     # звуки номеров и планов: "sfx": [{"file", "at" (от начала плана), "db"}] — каждое событие номера озвучено (щелчок, бумага, рубильник)
     for i, (t0, _) in enumerate(tl):
-        for k, x in enumerate(S['shots'][i].get('sfx') or []):
+        for k, x in enumerate(lay.sfx_of(S['shots'][i], i)):   # A16: раскладка без своих "sfx" — звук на каждом её событии
             ev.append((t0 + float(x.get('at', 0)), {'file': x['file'], 'db': x.get('db', -16), 'n': f'{i}_{k}', 'rate': x.get('rate')}))
     return sorted(ev, key=lambda e: e[0])
 
@@ -1284,7 +1361,7 @@ def kit_props(S):
         if not xs:
             continue
         t0 = tl[i][0]
-        sh = None if d.get('setpiece') else (ShotC if S.get('v2') in ('B', 'C') else Shot)(S, i, t0)
+        sh = None if d.get('setpiece') or lay.name_of(d) else (ShotC if S.get('v2') in ('B', 'C') else Shot)(S, i, t0)
         for x in xs:
             y = {k: v for k, v in x.items() if not k.startswith('_')}
             at = float(x.get('at', 0))
@@ -1489,6 +1566,12 @@ def main(argv):
         sid, sec, out = argv[k + 1:k + 4]
         sp_still(sid, sec, out, argv[k + 4] if len(argv) > k + 4 else None)
         print(f'[v2] номер {sid} @ {sec} с → {out}')
+        return 0
+    if '--layout-still' in argv:  # A16: пробный кадр раскладки: --layout-still <table|kinetic|split> <сек> <out.png> [props.json]
+        k = argv.index('--layout-still')
+        nm, sec, out = argv[k + 1:k + 4]
+        layout_still(nm, sec, out, argv[k + 4] if len(argv) > k + 4 else None)
+        print(f'[v2] раскладка {nm} @ {sec} с → {out}')
         return 0
     scene = next(a for a in argv if a.endswith('.json'))
     S = json.loads(Path(scene).read_text(encoding='utf-8'))

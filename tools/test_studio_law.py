@@ -213,6 +213,19 @@ def t_reading_spoken_numbers():
     has(sl.law_reading({}, ws, ph, fast), 'фраза 1')         # рычаг: короткая фраза голоса — красное
 
 
+def t_pace():
+    """С32 (Нарек 16.12): видимая смена не реже 1,5 с внутри плана; звук промежуток не закрывает; значок kit / слово раскладки — закрывают."""
+    S = {'meta': {'release': 'r29'}, 'shots': [{'dur': 3.0, 'src': 'a.jpg', 'sfx': [{'file': 'x.mp3', 'at': 1.5}]}]}
+    has(sl.law_pace(S), 'С32 план 1: 3.0 с без видимой смены')
+    S['shots'][0]['kit'] = [{'el': 'icon', 'name': 'pin', 'at': 1.4}, {'el': 'arrow', 'from': [0, 0], 'to': [1, 1], 'at': 2.2}]
+    assert sl.law_pace(S) == [], sl.law_pace(S)
+    K = {'shots': [{'dur': 2.9, 'layout': 'kinetic', 'props': {'words': [{'at': 0, 'text': 'ԱԲ', 'fill': 'ink'}, {'at': 1.45, 'text': 'ԳԴ', 'fill': 'ink'}]}}]}
+    assert sl.law_pace(K) == [], sl.law_pace(K)
+    K['shots'][0]['dur'] = 3.2
+    has(sl.law_pace(K), 'С32 план 1: 1.8 с')
+    assert 'law_pace' in sl.law_studio.__code__.co_names, 'С32 должен входить в law_studio'
+
+
 def t_studio_pilot_flag():
     """A13: "meta.studio": true включает закон и в слоте до r29 (пилот Конда в r28); без флага r28 — старый закон."""
     S = {'meta': {'release': 'r28'}, 'shots': [{'dur': 3}]}

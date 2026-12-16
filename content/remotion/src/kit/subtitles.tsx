@@ -14,7 +14,7 @@ import { fitText } from './fit';
 export type Word = { w: string; start: number; end: number };
 export type SubStyle = 'light' | 'pen' | 'type';
 type Props = { words: Word[]; offset?: number; keywords?: string[]; y?: number; size?: number; color?: string; accent?: string; maxChars?: number;
-  from?: number; to?: number; style?: SubStyle };
+  from?: number; to?: number; style?: SubStyle; backing?: string; shadow?: string };
 
 const norm = (s: string) => s.toLowerCase().replace(/[։,՝՞՜.!?«»"“”…()\-–—]/g, '');
 export const SUB_X = 110, SUB_W = 730, SUB_MAXW = 700;
@@ -46,14 +46,23 @@ const layout = (ph: Word[], size: number, keyScale: number, isKey: (w: Word) => 
   return { ...r, lines, isKey };
 };
 
-export const Subtitles: React.FC<Props> = ({ words, offset = 0, keywords = [], y = 1180, size = 54, color = LOOK.white, accent = ACCENT, maxChars = 20, from = -1e9, to = 1e9, style = 'light' }) => {
+export const Subtitles: React.FC<Props> = ({ words, offset = 0, keywords = [], y = 1180, size = 54, color = LOOK.white, accent = ACCENT, maxChars = 20, from = -1e9, to = 1e9, style = 'light', backing, shadow }) => {
+  // v4 Конд (15.12): тёмный план (смена полярности, эталоны Нарека) — светлые субтитры: свой цвет, подложка и тень на отрезке subs
+  const TS = shadow ?? LOOK.textShadow;
   const f = useCurrentFrame();
   const { fps } = useVideoConfig();
   const t = f / fps;
   const ph = phrasesOf(words.filter((w) => w.start + offset >= from - 0.01 && w.start + offset < to), maxChars);
-  const cur = ph.find((p) => t >= p[0].start + offset - 0.08 && t <= p[p.length - 1].end + offset + 0.25);
+  // v5 Конд (16.12): хвост фразы (+0,25 с) обрезается входом СЛЕДУЮЩЕЙ фразы голоса, даже если она в другом отрезке subs
+  // (v4: на стыке отрезков 16,8 с и 23,1 с старая фраза ещё таяла, а новая уже входила на той же строке — наложение 74 px)
+  const endOf = (p: Word[]) => {
+    const last = p[p.length - 1];
+    const nx = words.find((w) => w.start > last.end - 1e-6 && !p.includes(w));
+    return Math.min(last.end + offset + 0.25, nx ? nx.start + offset - 0.1 : 1e9);
+  };
+  const cur = ph.find((p) => t >= p[0].start + offset - 0.08 && t <= endOf(p));
   if (!cur) return null;
-  const tEnd = cur[cur.length - 1].end + offset + 0.25;
+  const tEnd = endOf(cur);
   const out = 1 - prog(t, tEnd - 0.14, 0.14);
   const keys = keywords.map(norm);
   const isKey = (w: Word) => keys.some((k) => k && norm(w.w).includes(k));
@@ -67,10 +76,10 @@ export const Subtitles: React.FC<Props> = ({ words, offset = 0, keywords = [], y
     <div data-plate="0" data-fit-fail={L.ok ? undefined : cur.map((w) => w.w).join(' ').slice(0, 40)}
       style={{ position: 'absolute', left: SUB_X, width: SUB_W, top: y - 8, height: L.lines.length * lh * (KEY > 1 ? 1.12 : 1) + 24, opacity: out }}>
       {/* подложка: мягкая виньетка, без формы — читается на светлом небе и на тёмной стене */}
-      <div style={{ position: 'absolute', left: 30, right: 30, top: 0, bottom: 0, background: (LOOK as any).subBacking ?? 'radial-gradient(closest-side, rgba(10,8,6,0.5), rgba(10,8,6,0.28) 60%, rgba(10,8,6,0) 100%)',
+      <div style={{ position: 'absolute', left: 30, right: 30, top: 0, bottom: 0, background: backing ?? (LOOK as any).subBacking ?? 'radial-gradient(closest-side, rgba(10,8,6,0.5), rgba(10,8,6,0.28) 60%, rgba(10,8,6,0) 100%)',
         transform: 'scale(1.25, 1.6)' }} />
       <div style={{ position: 'relative', paddingTop: 10, fontFamily: SERIF, fontWeight: 600, fontSize: L.size, lineHeight: 1.24, color, textAlign: 'center',
-        textShadow: LOOK.textShadow }}>
+        textShadow: TS }}>
         {L.lines.map((line, li) => (
           <div key={li} style={{ whiteSpace: 'nowrap' }}>
             {line.map((w, i) => {
@@ -81,7 +90,7 @@ export const Subtitles: React.FC<Props> = ({ words, offset = 0, keywords = [], y
                 // свет: слово выходит из размытия и тёплого свечения; свечение гаснет за 0,4 с
                 const glow = 1 - easeOut(prog(t, w.start + offset, 0.45));
                 return <span key={i} style={{ ...base, opacity: a, filter: `blur(${(1 - a) * 6}px)`,
-                  textShadow: `${LOOK.textShadow === 'none' ? '' : LOOK.textShadow + ', '}0 0 ${18 * glow}px rgba(${(LOOK as any).subGlow ?? '255,226,170'},${0.9 * glow * a})` }}>{w.w}</span>;
+                  textShadow: `${TS === 'none' ? '' : TS + ', '}0 0 ${18 * glow}px rgba(${(LOOK as any).subGlow ?? '255,226,170'},${0.9 * glow * a})` }}>{w.w}</span>;
               }
               if (style === 'pen') {
                 const ul = easeOut(prog(t, w.start + offset + 0.08, 0.4));

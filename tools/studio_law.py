@@ -14,6 +14,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 STUDIO_FROM = 29
+sys.path.insert(0, str(ROOT / 'tools'))
+import layouts as lay   # A16 (12.12): раскладки кадра «Стол» / «Кинетика» / «Сплит» — события и звук планов-раскладок
 
 # --- ритм и резы (STUDIO.md §2) ---
 RHYTHM_MIN_SHOTS = 4
@@ -21,6 +23,7 @@ SHOT_RATIO_MIN = 3.0        # С4: длинный план / короткий �
 SHOT_CV_MIN = 0.30          # С4: стандартное отклонение длин ≥ 30 % средней (B9.1 правило 12, B9.4 правило 12)
 EVENT_GAP_MAX = 4.0         # С3: без нового события на экране не дольше 4 с (B9.1 правило 8: «каждые 2–4 с»)
 FIRST_EVENT_MAX = 0.3       # С1: движение/событие уже идёт к 0,3 с (B9.1 правило 1)
+PACE_GAP_MAX = 1.5          # С32 (Нарек 16.12, главное правило): смена картинки/движения не реже 1,5 с — ролик интересен БЕЗ голоса (эталоны report/refs/t1–t3)
 FINAL_SHOT_MIN = 1.0        # С6: последний план ≥ 1,0 с (B9.1 правило 14)
 BARE_PHOTO_MAX = 2.0        # С7: архивное фото «голым» не дольше 2 с — свой слой раньше (B9.5 правило 8, Meta 03.2026)
 # --- движение (§3) ---
@@ -101,9 +104,10 @@ def shot_events(d):
         for x in d.get(key) or []:
             if isinstance(x, dict) and 'at' in x:
                 ev.append(_num(x['at']))
-    for x in d.get('sfx') or []:
+    for x in lay.sfx_of(d):
         if _num(x.get('at')) >= 0:
             ev.append(_num(x.get('at')))
+    ev += [a for a, _ in lay.events(d)]  # A16: каждое появление и переход раскладки — событие на экране
     for k, v in (d.get('props') or {}).items():
         if re.search(r'(At|From)$', k) and isinstance(v, (int, float)):
             ev.append(float(v))
@@ -145,6 +149,39 @@ def law_rhythm(S):
             err.append(f'С4 ритм: разброс длин планов {cv:.0%} средней — нужно ≥ {SHOT_CV_MIN:.0%} («быстро — медленно — быстро»)')
     if durs[-1] < FINAL_SHOT_MIN:
         err.append(f'С6 финал: последний план {durs[-1]:g} с — нужно ≥ {FINAL_SHOT_MIN:g} с (дать дочитать и выдохнуть)')
+    return err
+
+
+def visual_events(d):
+    """С32: время ВИДИМЫХ событий плана (от его начала): рез, детали, слой kit, появления/переходы раскладки, ключи номера (props *At/*From,
+    "events", «…_at»). Звуки сюда не входят: правило — про картинку без звука."""
+    ev = [0.0]
+    for key in ('details', 'kit'):
+        for x in d.get(key) or []:
+            if isinstance(x, dict) and 'at' in x:
+                ev.append(_num(x['at']))
+    ev += [a for a, _ in lay.events(d)]
+    for k, v in (d.get('props') or {}).items():
+        if re.search(r'(At|From)$', k) and isinstance(v, (int, float)):
+            ev.append(float(v))
+    for v in d.get('events') or []:
+        ev.append(_num(v))
+    for k, v in d.items():
+        if k.endswith('_at') and isinstance(v, (int, float)) and not isinstance(v, bool):
+            ev.append(float(v))
+    return sorted(set(e for e in ev if e >= 0))
+
+
+def law_pace(S):
+    """С32 (Нарек 16.12): ролик интересен без голоса — внутри каждого плана новое видимое событие (смена картинки, влёт, значок, стрелка,
+    счётчик, рамка) не реже PACE_GAP_MAX; звук промежуток не закрывает."""
+    err = []
+    for i, (d, dur) in enumerate(zip(S.get('shots') or [], durations(S)), 1):
+        ev = [e for e in visual_events(d) if e < dur] + [dur]
+        g, at = max(((b - a, a) for a, b in zip(ev, ev[1:])), default=(0, 0))
+        if g > PACE_GAP_MAX + 1e-6:
+            err.append(f'С32 план {i}: {g:.1f} с без видимой смены (с {at:.1f} с) — нужно ≤ {PACE_GAP_MAX:g} с: значок, стрелка, слово, '
+                       f'счётчик, рамка или рез (смотреть без звука — досмотрел бы?)')
     return err
 
 
@@ -207,7 +244,7 @@ def law_sound_studio(S):
     jcut, impact_cuts = 0, 0
     for i, d in enumerate(shots, 1):
         lead = False
-        for x in d.get('sfx') or []:
+        for x in lay.sfx_of(d, i - 1):
             f, at = str(x.get('file') or ''), _num(x.get('at'))
             if at < 0:
                 if i == 1:
@@ -221,7 +258,7 @@ def law_sound_studio(S):
                 err.append(f'С16 план {i}: «{Path(f).name}» rate {r} — нужно {RATE_RANGE[0]:g}–{RATE_RANGE[1]:g} (±1 полутон)')
             uses.setdefault((f, round(_num(r, 1), 3)), []).append(i)
         jcut += lead
-        if i > 1 and any(IMPACT_RX.search(str(x.get('file') or '')) and abs(_num(x.get('at'))) <= IMPACT_CUT_WIN for x in d.get('sfx') or []):
+        if i > 1 and any(IMPACT_RX.search(str(x.get('file') or '')) and abs(_num(x.get('at'))) <= IMPACT_CUT_WIN for x in lay.sfx_of(d, i - 1)):
             impact_cuts += 1
     cuts = max(0, len(shots) - 1)
     if cuts >= 3 and jcut < JCUT_MIN:
@@ -496,13 +533,62 @@ def past_scenes(past, scenes_dir):
     return out
 
 
+# --- раскладка кадра (§10, A16: решение Нарека 12.12 15:21) ---
+LAYOUT_FROM = 29            # С29–С31 — с r29, или раньше, если план сцены уже объявил "layout" (пилот раскладок в чужом слоте)
+SETPIECES_JSON = ROOT / 'content/remotion/setpieces.json'
+
+
+def _gallery_setpieces():
+    """Номера реестра, которые сами стоят в старой раскладке «отпечаток сверху + стена снизу» ("frame": "gallery")."""
+    try:
+        reg = json.loads(SETPIECES_JSON.read_text(encoding='utf-8')).get('setpieces') or {}
+    except (OSError, ValueError):
+        return set()
+    return {k for k, v in reg.items() if isinstance(v, dict) and v.get('frame') == 'gallery'}
+
+
+def layouts_on(S):
+    return on(S) and (release_num(S) >= LAYOUT_FROM or any(lay.name_of(d) for d in S.get('shots') or []))
+
+
+def law_layout(S, past_scenes_=()):
+    """С29: старая раскладка «рамка сверху + пустота снизу» запрещена — план-фото без "layout" и номер в рамке «Галереи» красные;
+    С30: раскладка — новая ось: раскладка ролика не как у двух прошлых; С31: звук на каждом появлении/переходе раскладки."""
+    if not layouts_on(S):
+        return []
+    err, frames = [], _gallery_setpieces()
+    for i, d in enumerate(S.get('shots') or [], 1):
+        n = lay.name_of(d)
+        if n:
+            err += [f'С29 план {i}: {e}' for e in lay.validate(d)]
+            miss = lay.uncovered(d, i - 1)
+            if miss:
+                err.append(f'С31 план {i} ({n}): без звука события на ' + ', '.join(f'{a:g} с ({k})' for a, k in miss)
+                           + f' — звук на каждом появлении/переходе (свои "sfx" рядом ±{lay.COVER_WIN:g} с или без "sfx" — поставит auto_sfx)')
+        elif d.get('src'):
+            err.append(f'С29 план {i}: фото «{Path(str(d["src"])).name}» в старой раскладке «рамка сверху + пустота снизу» — больше не используется '
+                       f'(Нарек 12.12): план — раскладка "layout": {"|".join(lay.NAMES)} (content/remotion/src/layouts/)')
+        elif d.get('setpiece') in frames:
+            err.append(f'С29 план {i}: номер «{d["setpiece"]}» стоит в рамке «Галереи» (отпечаток + пустая стена) — больше не используется: раскладка "layout"')
+    cur = lay.main_layout(S)
+    if not cur:
+        return err + ['С30 раскладка ролика не задана: планы "layout" или meta.axes.layout (ось закона, docs/STUDIO.md §10)']
+    if cur not in lay.NAMES:
+        return err + [f'С30 meta.axes.layout «{cur}» — одна из {", ".join(lay.NAMES)}']
+    for name, P in list(past_scenes_)[-2:]:
+        if lay.main_layout(P) == cur:
+            err.append(f'С30 раскладка «{cur}» — как у {name}: раскладка не повторяет два прошлых ролика (ось, как вид; B10/B9.5)')
+    return err
+
+
 def law_studio(S, past=(), scenes_dir=None):
     """Все проверки сцены по закону студии; до r29 — пусто."""
     if not on(S):
         return []
     sd = scenes_dir or os.environ.get('CHKA_SCENES') or ROOT / 'content/scenes'
-    return (law_rhythm(S) + law_motion(S) + law_sound_studio(S) + law_voice_studio(S) + law_reading(S) + law_cuts(S)
-            + law_contrast(S) + law_axes(S, past_scenes(list(past), sd)))
+    ps = past_scenes(list(past), sd)
+    return (law_rhythm(S) + law_pace(S) + law_motion(S) + law_sound_studio(S) + law_voice_studio(S) + law_reading(S) + law_cuts(S)
+            + law_contrast(S) + law_axes(S, ps) + law_layout(S, ps))
 
 
 # ---------- по готовому mp4 ----------
@@ -543,8 +629,8 @@ if __name__ == '__main__':
     for f in sys.argv[1:]:
         S = json.loads(Path(f).read_text(encoding='utf-8'))
         S.setdefault('meta', {})['release'] = f'r{max(release_num(S), STUDIO_FROM)}'   # примерить закон к любой сцене
-        e = (law_rhythm(S) + law_motion(S) + law_sound_studio(S) + law_voice_studio(S) + law_reading(S) + law_cuts(S)
-             + law_contrast(S) + law_axes(S, []))
+        e = (law_rhythm(S) + law_pace(S) + law_motion(S) + law_sound_studio(S) + law_voice_studio(S) + law_reading(S) + law_cuts(S)
+             + law_contrast(S) + law_axes(S, []) + law_layout(S, []))
         print(f'{Path(f).stem}: ' + ('ЗЕЛЁНЫЙ' if not e else f'КРАСНЫХ {len(e)}'))
         for x in e:
             print('  -', x)

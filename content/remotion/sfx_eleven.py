@@ -48,6 +48,12 @@ SOUNDS = {
     "amb_room-1.mp3": ("very quiet room tone of an empty stone museum hall at night, distant soft low air, no voices, no footsteps, no hiss, no music, seamless", 8.0),
     # A13 (12.12) r28 v3 «Конд»: звук места вместо тона зала (запрос из отчёта Duet A13)
     "amb_kond-1.mp3": ("Quiet courtyard in an old hillside city neighbourhood, late afternoon: distant city hum, a few pigeons cooing and flapping, light wind through a stone archway, no voices, no music, no hiss, loopable", 20.0),
+    # A17 (12.12, Duet B) r28 v4 «Одно окно — 339 лет»: свой звук у каждой эпохи (1687 почти тишина, ночь 1915), карандаш по контуру окна.
+    # Если pencil_line-1 шипит (как pen_draw-1) — в _old, в сцене заменить на soft_tap-1 −22.
+    "amb_still-1.mp3": ("near silence on an open hillside above an old town in early morning: very faint low wind, one distant small bird far away, no voices, no city, no music, no hiss, loopable", 12.0),
+    "amb_night-1.mp3": ("quiet night in an old hillside neighbourhood long ago: soft crickets, faint warm night air, a very distant dog barking once far away, no voices, no cars, no music, no hiss, loopable", 14.0),
+    "era_night-1.mp3": ("a short swell of soft night crickets with one distant dog bark far away, gentle fade in, muted, warm, no voices, no music, no hiss", 1.2),
+    "pencil_line-1.mp3": ("a soft graphite pencil drawing one slow short line on thick matte paper, very muted low warm scrape, close, quiet, no hiss, no squeak, no music", 1.0),
     # paper_slide-1 (лист по столу) вышел шипящим (выше 4 кГц 82 %, −42 dB) — в _old/paper_slide-1_hiss.mp3
     "paper_slide-2.mp3": ("soft light rustle of an old paper photograph moved by hand on a table, short, close, quiet, dry, no whoosh, no wind", 0.6),
     "paper_card-1.mp3": ("a thick cardboard photo card softly placed down on a cloth-covered table, muted low soft tap with a tiny paper rustle, close, dry, no whoosh, no hiss", 0.5),
@@ -88,6 +94,14 @@ SOUNDS = {
     "heart_thump-1.mp3": ("two soft deep heartbeats, muffled and warm, low frequency, close, no hiss, no music", 0.9),
     "pin_drop-1.mp3": ("a small brass map pin pressed into a cork board, one soft short tick, close, dry, no hiss, no music", 0.5),
     "paper_slide-1.mp3": ("a thick cardboard card slid briefly on a felt table cloth, low muted soft rub ending in a gentle tap, warm, no rustle, no hiss, no whoosh, no music", 0.5),
+    # Конд v5 (16.12, отзыв Нарека «звуков мало»): свой звук на каждое появление/движение — влёт цифр, счётчик, окно, сплит, рамка, финал
+    "num_fly-1.mp3": ("a thick paper card flicked onto a felt table, one short muted air puff ending in a soft round tap, warm, close, no whistle, no hiss, no music", 0.5),
+    "counter_roll-1.mp3": ("a small mechanical number counter wheel rolling quickly, a fast run of tiny soft plastic clicks slowing down and stopping, muted, close, dry, no ring, no hiss, no music", 1.2),
+    "light_click-1.mp3": ("one old bakelite rotary light switch turned on, a single soft muted mechanical click with a faint warm low hum after it, close, no buzz, no hiss, no music", 0.7),
+    "split_slide-1.mp3": ("a wooden ruler slid along a felt-covered table and stopping with a soft tap, low muted smooth rub, warm, close, no squeak, no whoosh, no hiss, no music", 0.6),
+    "mark_snap-1.mp3": ("two tiny soft muted plastic clicks like a camera focus ring locking, very short, close, dry, no beep, no hiss, no music", 0.5),
+    # final_bell-1 нарастает 0,26 с (R23) — в _old/final_bell-1_slow.mp3; counter_roll-1 и mark_snap-1 шипели → lowpass (SOURCES.md, 16.12)
+    # "final_bell-1.mp3": ("one small brass singing bowl touched very gently with a felt mallet, soft low warm tone, natural slow decay, intimate, no reverb wash, no hiss, no music", 2.0),
     # кафе (карта звуков A7, для шаблонов кафе)
     "cafe_steam-1.mp3": ("espresso machine steam wand frothing milk briefly, soft and warm, close, cafe, no music", 1.5),
     "cafe_pour-1.mp3": ("hot coffee poured into a ceramic cup, warm liquid pour, close, quiet cafe, no music", 1.4),
@@ -96,7 +110,20 @@ SOUNDS = {
     "cafe_sizzle-1.mp3": ("food placed into a hot pan with butter, short warm sizzle, close kitchen, no music", 1.6),
     "cafe_room-1.mp3": ("quiet cozy cafe room tone, soft distant murmur of a few people without clear words, light cup clinks, no music", 8.0),
 }
-PEAK_DB = -6.0   # файлы выравниваются по пику, как остальные звуки content/sfx/ (−0 … −9 dB): тише делает SND_GAIN
+# --soft (16.12, s23-refs): СВОИ аналоги звуков эталона t3 (report/refs/t3-sfx.md) → content/sfx/soft/. Чужие звуки в ролики не вставляем.
+SOFT = {
+    "soft_swish-1.mp3": ("a very soft short airy swish of a silk cloth moved through air, gentle low-passed breath, quick fade in and out, warm, dull, close, no whistle, no hiss, no sharp high end, no music", 0.5),
+    "soft_swish-2.mp3": ("a slightly longer soft airy swish, a muffled cloth sliding past the microphone from left to right, round and warm, no whistle, no hiss, no sharp high end, no music", 0.7),
+    "soft_dreamy-1.mp3": ("a dreamy soft airy swell, a gentle low breath of wind with a faint warm shimmer rising slowly and fading away, smooth, no whistle, no hiss, no sharp high end, no music", 1.1),
+    # soft_transit-1 (hiss 0,999) и soft_type-1 (hiss 0,151) не прошли R23 (16.12) — в content/sfx/_old/*_hiss.mp3; не раскомментировать без новой формулировки
+    # "soft_transit-1.mp3": ("a soft smooth UI transition sound, a quiet muffled airy slide with a tiny round tap at the end, premium app feel, warm, no whistle, no hiss, no music", 0.6),
+    # "soft_type-1.mp3": ("one single tiny soft mechanical keyboard key tap, very quiet muted dull click, close, dry, no ring, no hiss, no music", 0.5),
+    "soft_enter-1.mp3": ("one soft low keyboard enter key press, a muted round thock with a tiny click, close, dry, no ring, no hiss, no music", 0.5),
+    "soft_pop-1.mp3": ("one small soft bubble pop with a tiny round plip, gentle, warm, very short, close, no splash, no hiss, no music", 0.5),
+    "soft_land-1.mp3": ("a thick soft card gently landing flat on a padded surface, one quiet muffled low thud, warm, close, no rustle, no hiss, no music", 0.5),
+    "soft_glow-1.mp3": ("a gentle warm glow, a soft low airy chime-like shimmer blooming and fading, one quiet felt-piano harmonic, intimate, no reverb wash, no hiss, no music", 1.4),
+}
+PEAK_DB = -6.0  # файлы выравниваются по пику, как остальные звуки content/sfx/ (−0 … −9 dB): тише делает SND_GAIN
 
 
 def normalize(src, dst):
@@ -109,7 +136,9 @@ def normalize(src, dst):
 
 def main():
     dry = "--dry-run" in sys.argv
-    todo = {k: v for k, v in SOUNDS.items() if not os.path.exists(os.path.join(SFX, k))}
+    out_dir, pool = (os.path.join(SFX, "soft"), SOFT) if "--soft" in sys.argv else (SFX, SOUNDS)
+    os.makedirs(out_dir, exist_ok=True)
+    todo = {k: v for k, v in pool.items() if not os.path.exists(os.path.join(out_dir, k))}
     if not todo:
         print("все звуки уже есть")
         return
@@ -126,7 +155,7 @@ def main():
         os.makedirs(os.path.dirname(raw), exist_ok=True)
         with open(raw, "wb") as f:
             f.write(data)
-        normalize(raw, os.path.join(SFX, name))
+        normalize(raw, os.path.join(out_dir, name))
         print(f"{name}: {len(data)} байт (сырой — content/sfx/_old/raw-{name})")
 
 

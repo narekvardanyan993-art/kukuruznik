@@ -879,12 +879,12 @@ def _v2_scene():
         'shots': [{'year': 2014, 'dur': 1.2, 'hold': 0.6, 'src': 'work/archive-pool/pogos-petros/pogos_20_today_moscow_cinema_facade.jpg', 'cap': V2HOOK, 'cap_at': 0,
                    'details': [{'kind': 'ring', 'at': 0.3, 'box': [0.4, 0.4, 0.6, 0.6]}], 'sfx': [{'file': 'content/sfx/paper_turn-1.mp3', 'at': 0.3, 'db': -14}]},
                   {'year': 1927, 'dur': 2, 'hold': 0.7, 'src': 'work/archive-pool/pogos-petros/pogos_01_west_facade_belltower_1927.jpg',
-                   'details': [{'kind': 'counter', 'at': 0.2, 'from': 1927, 'to': 1931}],
+                   'details': [{'kind': 'counter', 'at': 0.2, 'from': 1927, 'to': 1931}], 'events': [1.1],   # С32 (16.12): видимая смена ≤ 1,5 с
                    'sfx': [{'file': 'content/sfx/key_turn-1.mp3', 'at': -0.3, 'db': -18}, {'file': 'content/sfx/key_turn-1.mp3', 'at': 0.2, 'db': -14}]},
-                  {'year': 1931, 'dur': 4, 'setpiece': 't-a', 'sfx': [{'file': 'content/sfx/impact_soft-1.mp3', 'at': 1, 'db': -10}]},
-                  {'year': 1930, 'dur': 2.5, 'setpiece': 't-b',
+                  {'year': 1931, 'dur': 4, 'setpiece': 't-a', 'events': [1.0, 2.2, 3.3], 'sfx': [{'file': 'content/sfx/impact_soft-1.mp3', 'at': 1, 'db': -10}]},
+                  {'year': 1930, 'dur': 2.5, 'setpiece': 't-b', 'events': [1.0, 1.8],
                    'sfx': [{'file': 'content/sfx/heart_thump-1.mp3', 'at': -0.3, 'db': -18}, {'file': 'content/sfx/heart_thump-1.mp3', 'at': 1, 'db': -12}]},
-                  {'year': 2026, 'dur': 3, 'hold': 1.0, 'full': True, 'src': 'tests/pogos-petros/frames/pogos_a.webp', 'cap': 'Չկա, բայց կա', 'sub': 'chka.am',
+                  {'year': 2026, 'dur': 3, 'hold': 1.0, 'full': True, 'src': 'tests/pogos-petros/frames/pogos_a.webp', 'cap': 'Չկա, բայց կա', 'sub': 'chka.am', 'events': [1.6],
                    'details': [{'kind': 'label', 'at': 0.4, 'text': 'այստեղ', 'point': [0.5, 0.6]}], 'sfx': [{'file': 'content/sfx/ink_bleed-1.mp3', 'at': 0.4, 'db': -16}]}],
         'caption': 'Չկա, բայց կա՝ chka.am',
         # A11 (с r29): девиз голосом в каждом ролике — последняя фраза голоса (law_final_v2)
@@ -898,6 +898,9 @@ def _v2_vo(text='Այստեղ կինո կար։ [pause] Չկա, բայց կա։'
 
 
 def _v2_setup(past=PAST, row=V2ROW):
+    # A16: фикстура — ролик V2-A с планами-фото (проверяет другие законы); закон раскладок С29–С30 (рамка запрещена,
+    # раскладка — ось) проверяет tools/test_layouts.py, здесь он выключен порогом выпуска только в этом процессе тестов
+    bv.sl.LAYOUT_FROM = 10 ** 6
     _spreg()
     cal, st = setup(past)
     cal.write_text(CAL + row, encoding='utf-8')

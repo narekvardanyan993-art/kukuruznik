@@ -46,3 +46,14 @@
 - брак (в _old/): pen_stroke-1_hiss, pen_circle-1_hiss, brush_swipe-1_hiss, paper_slide-1_hiss (11.12 — затёр одноимённый брак 18.11, см. lessons), hammer_hit-1_hiss (шипели > 0,5 энергии выше 4 кГц или нарастали > 0,15 с)
 # 12.12 A13 r28 v3 «Конд» — ElevenLabs Sound Effects (sfx_eleven.py, тот же тариф), звук места
 - amb_kond-1.mp3 — тихий двор старого квартала на холме: далёкий город, голуби, ветер в арке, без голосов и музыки (20 с, hiss 0,00)
+# 15.12 r28 v4 «Конд — одно окно» — ElevenLabs Sound Effects (sfx_eleven.py, тот же тариф), атмосфера эпох (запросы A17)
+- amb_still-1.mp3 — почти тишина на холме утром: слабый ветер, одна далёкая птица (12 с, hiss 0,00) — эпоха 1687 и финал
+- amb_night-1.mp3 — ночь старого квартала: сверчки, далёкая собака (14 с; hiss 0,99 — сверчки выше 4 кГц по природе: только слоем атмосферы −28 dB, не событием)
+- era_night-1.mp3, pencil_line-1.mp3 — сгенерированы, в ролик НЕ взяты: era_night шипит как событие (hiss 0,98), pencil_line нарастает 0,79 с (R23)
+
+# Свои мягкие звуки (ElevenLabs Sound Effects, платный тариф, 16.12 s23-refs) — content/sfx/soft/: soft_swish-1/2, soft_dreamy-1, soft_enter-1, soft_pop-1, soft_land-1, soft_glow-1 (аналоги типов звука эталона t3, см. report/refs/t3-sfx.md); soft_transit-1 и soft_type-1 не прошли R23 (hiss) -> _old/
+
+# 16.12 r28 v5 «Конд — Կմնա՞» — ElevenLabs Sound Effects (sfx_eleven.py, тот же тариф), звук на каждое появление/движение (отзыв Нарека «звуков мало»)
+- num_fly-1.mp3 — карточка щелчком на сукно (влёт слова/цифры; hiss 0,01) · light_click-1.mp3 — бакелитовый выключатель, тёплый щелчок (свет окна; hiss 0,07) · split_slide-1.mp3 — линейка по сукну (сплит; hiss 0,00)
+- counter_roll-1.mp3, mark_snap-1.mp3 — колёсико счётчика и щелчок фокуса: сырые шипели (hiss 0,89) → lowpass 2,6 кГц ×2 + подъём до пика −8,5/−13 dB (hiss 0,00/0,02); исходники — _old/*_prelowpass.mp3
+- final_bell-1.mp3 — поющая чаша: нарастание 0,26 с > 0,15 (R23) → _old/final_bell-1_slow.mp3; финал — soft/soft_glow-1

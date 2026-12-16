@@ -1,6 +1,14 @@
 #!/usr/bin/env python3
-"""Голос для роликов через ElevenLabs (Roger, eleven_v3).
+"""Голос для роликов через ElevenLabs.
 
+РОЛИКИ V2 (A16, 12.12, решение Нарека): по умолчанию голос ОДНИМ КУСКОМ — Hamurabi, eleven_v3, language_code hy,
+stability 0,45, speed 1,06, без style; 2–3 дубля, выбор по мелодии (tools/vo_whole.py). Ролик V2 = в сцене "shots"/"plans"
+или в content/vo/<имя>.txt разметка «фраза || пауза || интонация». Старый режим по фразам — только явно: --phrases.
+  python3 tools/vo_eleven.py <имя>                 V2: голос целиком -> content/vo/<имя>.mp3 + <имя>-words.json (фразы со start/end)
+  python3 tools/vo_eleven.py <имя> --whole         то же явно (и для старых роликов)
+  python3 tools/vo_eleven.py <имя> --phrases       M2: по фразам со своими паузами (не по умолчанию)
+
+СТАРЫЕ РОЛИКИ (сценарий со story.steps, Roger eleven_v4):
   python3 tools/vo_eleven.py <имя>                 текст -> content/vo/<имя>.mp3, потом подгонка шагов сценария
   python3 tools/vo_eleven.py <имя> --dry-run       показать, что уйдёт в API (ключ не читается и не печатается)
   python3 tools/vo_eleven.py <имя> --fit-only      без API: подогнать шаги под уже лежащий content/vo/<имя>.mp3
@@ -509,6 +517,8 @@ def find_voice_id(key):
 
 def tts_body(text, model, settings):
     body = {"text": text, "model_id": model}
+    if os.environ.get("VO_LANG"):
+        body["language_code"] = os.environ["VO_LANG"]
     if settings:
         body["voice_settings"] = settings
     return body
@@ -826,6 +836,21 @@ def print_phrase_times(scene, mp3):
         print(f"  конец речи {T(ph[-1][-1]['end']):.2f} с → ролик не короче {T(ph[-1][-1]['end']) + 0.6:.2f} с (+ экран chka.am)")
 
 
+def whole_mode(a, scene=None):
+    """A16: голос целиком — явно --whole или ролик V2 без явного старого режима (--phrases / --break-test / --reassemble / --times / --fit-only)."""
+    if a.whole:
+        return True
+    if not a.name or a.phrases or a.break_test or a.reassemble or a.times or a.fit_only:
+        return False
+    import vo_whole as VW
+    if scene is None:
+        sp = a.scene or os.path.join(REPO, "content", "scenes", f"{a.name}.json")
+        if os.path.exists(sp):
+            with open(sp, encoding="utf-8") as f:
+                scene = json.load(f)
+    return VW.is_v2(scene, a.name)
+
+
 def main():
     ap = argparse.ArgumentParser(description="голос ElevenLabs для ролика")
     ap.add_argument("name", nargs="?")
@@ -852,10 +877,14 @@ def main():
     ap.add_argument("--pron-add", metavar="СЛОВО=КАК", help="внести слово в словарь произношения (content/remotion/assets/pronunciation.json); без ключа и сети")
     ap.add_argument("--pron-note", help="для --pron-add: что было не так (какую ошибку слышали)")
     ap.add_argument("--out", help="для --transcribe/--heard: куда записать JSON")
-    ap.add_argument("--phrases", action="store_true", help="M2: голос по фразам (строки «фраза || пауза || интонация» в content/vo/<имя>.txt) — tools/vo_phrases.py")
+    ap.add_argument("--whole", action="store_true", help="A16: голос одним куском (Hamurabi v3) — для роликов V2 и так по умолчанию")
+    ap.add_argument("--phrases", action="store_true", help="M2 (не по умолчанию): голос по фразам (строки «фраза || пауза || интонация» в content/vo/<имя>.txt) — tools/vo_phrases.py")
     ap.add_argument("--reassemble", metavar="ПАПКА", help="M5: с --phrases — склеить заново из чистых дублей content/vo/_parts/<имя>-<время> (поменялись паузы / убрана фраза), без API")
     ap.add_argument("--break-test", metavar="OUT.mp3", help="M2: те же фразы одним куском с <break time> (модель с SSML, --model) — для сравнения «до/после»")
+    ap.add_argument("--lang", help="language_code для TTS (hy), только флаг: ставит VO_LANG")
     a = ap.parse_args()
+    if a.lang:
+        os.environ["VO_LANG"] = a.lang
 
     if a.pron_add:
         pron_add(a.pron_add, a.pron_note)
@@ -897,7 +926,7 @@ def main():
         if a.speed is not None:
             if not 0.7 <= a.speed <= 1.2:
                 die("--speed: от 0,7 до 1,2")
-            if (a.model or MODEL) not in SPEED_MODELS:
+            if (a.model or MODEL) not in SPEED_MODELS and not whole_mode(a):
                 die(f"--speed: у модели {a.model or MODEL} скорости нет — замедлять тегами [slowly] / [thoughtful] и паузами по смыслу")
             settings["speed"] = a.speed
     tag = TAG_PAUSE if not a.joiner else a.joiner == "tag"
@@ -938,6 +967,29 @@ def main():
         with open(scene_path, encoding="utf-8") as f:
             scene = json.load(f)
     mp3 = os.path.join(REPO, "content", "vo", f"{a.name}.mp3")
+
+    import vo_whole as VW
+    if whole_mode(a, scene):
+        # A16: V2 — голос целиком (Hamurabi v3); настройки — свои (VW.SETTINGS), --style не шлём
+        if a.style is not None:
+            print("голос целиком: style не шлём (решение Нарека 12.12: «слишком активно — роботски»)", file=sys.stderr)
+        try:
+            ws = VW.whole_settings(a.stability, a.speed)
+            if a.dry_run:
+                print(VW.dry_run(a.name, scene, a.voice, a.model, ws))
+                return
+        except RuntimeError as e:
+            die(str(e))
+        key = read_key()
+        if not key:
+            no_key()
+        try:
+            mp3_, ph_ = VW.run(a.name, key, scene, a.voice, a.model, ws, a.takes, log=lambda m: print(m, file=sys.stderr))
+        except RuntimeError as e:
+            die(str(e).replace(key, "***"))
+        print(f"{os.path.relpath(mp3_, REPO)}: {audio_dur(mp3_):.2f} с, фраз {len(ph_)}, одним куском; паузы между фразами: "
+              + ", ".join(f"{p_['pause']:g}" for p_ in ph_[:-1]))
+        return
 
     if a.phrases or a.break_test:
         import vo_phrases as VP

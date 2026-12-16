@@ -8,6 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { bundle } from '@remotion/bundler';
 import { renderFrames, selectComposition, openBrowser } from '@remotion/renderer';
+import { auditKey } from '../src/kit/auditgeom.mjs';
 
 const HERE = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const argv = process.argv.slice(2);
@@ -25,7 +26,9 @@ const cleanup = () => { try { if (serveUrl && serveUrl.includes('remotion-webpac
 process.on('exit', cleanup);
 try {
   serveUrl = await bundle({ entryPoint: path.join(HERE, 'src/index.ts'), publicDir: path.join(HERE, 'public') });
-  const browser = await openBrowser('chrome', { browserExecutable: opt('--browser', process.env.REMOTION_CHROME) ?? null, chromiumOptions: { gl: 'swangle' } });
+  // 15.12: на Маке — GPU (angle/Metal): размытия раскладок в программном swangle шли ~3 с/кадр; CHKA_GL=swangle — как раньше (VM/облако)
+  const GL = process.env.CHKA_GL || (process.platform === 'darwin' ? 'angle' : 'swangle');
+  const browser = await openBrowser('chrome', { browserExecutable: opt('--browser', process.env.REMOTION_CHROME) ?? null, chromiumOptions: { gl: GL } });
   const comp = await selectComposition({ serveUrl, id, inputProps: props, puppeteerInstance: browser });
   await renderFrames({
     composition: comp, serveUrl, inputProps: props, puppeteerInstance: browser, imageFormat: 'none', outputDir: null, onStart: () => {},
@@ -40,7 +43,7 @@ try {
   const fps = comp.fps;
   const open = new Map(), groups = [];
   for (const h of hits.sort((a, b) => a.f - b.f)) {
-    const key = `${h.k}|${h.s}`, g = open.get(key);
+    const key = auditKey(h.k, h.s), g = open.get(key);   // 16.12: кадры одного счётчика (1 → 17) — одна запись, не 17
     if (g && h.f - g.last <= every * 2) { g.last = h.f; g.over = Math.max(g.over, h.over); continue; }
     const n = { k: h.k, s: h.s, first: h.f, last: h.f, over: h.over, r: h.r };
     open.set(key, n); groups.push(n);
