@@ -168,6 +168,56 @@ def t_narrator_mode():
     assert VW.drop_tag_words([{'w': '[curious]'}, {'w': 'Բ'}]) == [{'w': 'Բ'}]
 
 
+def _through_chain(x, chain):
+    src, dst = TMP / 'chain_in.wav', TMP / 'chain_out.wav'
+    ss.write_wav(src, x)
+    subprocess.run([FF, '-y', '-v', 'error', '-i', str(src), '-af', f'aformat=channel_layouts=stereo,{chain}', str(dst)], check=True)
+    return ss.read_wav(dst, len(x))
+
+
+def t_sfx_chain_soft_attack_and_highs():
+    """17.12: SFX_CHAIN — вход 20 мс (первые 5 мс не громче 30 % своего пика) и верх срезан (8 кГц тише 1 кГц не менее чем на 10 dB)."""
+    hard = sine(0.3, 0.5, 1000.0)                      # «щёлкающий» старт: полная амплитуда с первого сэмпла
+    y = _through_chain(hard, ss.SFX_CHAIN)
+    head = float(np.abs(y[:int(0.005 * SR)]).max())
+    assert head < 0.3 * float(np.abs(y).max()), f'первые 5 мс {head:.3f} — атака не смягчена'
+    lo = float(np.abs(_through_chain(sine(0.3, 0.5, 1000.0), ss.SFX_CHAIN)[int(0.1 * SR):]).max())
+    hi = float(np.abs(_through_chain(sine(0.3, 0.5, 8000.0), ss.SFX_CHAIN)[int(0.1 * SR):]).max())
+    assert 20 * np.log10(hi / lo) < -10, f'8 кГц только на {20 * np.log10(hi / lo):.1f} dB тише 1 кГц'
+
+
+def t_hard_hits_have_soft_copies():
+    """«Кран/двери»: у каждого HARD_HITS есть мягкая копия content/sfx/soft/, soft_file() её отдаёт, у копии мягкая атака и нет верхов."""
+    import sfx_audit as sa
+    for name in ss.HARD_HITS:
+        src = ROOT / 'content/sfx' / f'{name}.mp3'
+        if not src.is_file():
+            continue
+        soft = ss.soft_file(src)
+        assert soft != src and soft.parent.name == 'soft', f'{name}: нет мягкой копии (python3 tools/sfx_audit.py --soften)'
+        a, b = sa.measure(src), sa.measure(soft)
+        assert b['attack_ms'] >= 10 or a['attack_ms'] >= 10, f'{name}: атака копии {b["attack_ms"]} мс'
+        assert b['hf4'] <= 0.1 and b['centroid'] < 2200, f'{name}: копия всё ещё резкая {b}'
+    assert ss.soft_file(ROOT / 'content/sfx/soft/soft_pop-1.mp3').name == 'soft_pop-1.mp3'      # уже мягкий — не подменяется
+
+
+def t_gate_sfx_under_voice():
+    """Гейт С43: пик звуков события ≤ пика голоса − SFX_UNDER_VOICE_DB; громкий звук срезается, тихий не трогается."""
+    n = 4 * SR
+    vo = np.zeros((n, 2))
+    vo[SR // 2:3 * SR] = sine(2.5, 0.3, 300.0)
+    bed = np.zeros((n, 2))
+    loud = np.zeros((n, 2))
+    loud[int(1.0 * SR):int(1.3 * SR)] = sine(0.3, 0.3, 500.0)      # такой же пик, как у голоса — на 0 dB
+    _, rep = ss.mix(bed, loud, vo, -14.0)
+    assert rep['sfx_peak_before_db'] > -1, rep
+    assert rep['sfx_peak_vs_voice_db'] <= -ss.SFX_UNDER_VOICE_DB + 0.5, rep
+    quiet = loud * 0.05                                           # −26 dB от голоса — уже в норме, не меняется
+    q = ss.cap_under_voice(quiet, 0.3)
+    assert np.allclose(q, quiet)
+    assert ss.SFX_UNDER_VOICE_DB == 9.0
+
+
 if __name__ == '__main__':
     tests = [v for k, v in sorted(globals().items()) if k.startswith('t_') and callable(v)]
     bad = 0

@@ -1271,11 +1271,11 @@ def audio(S, total, events):
         idx += 1
     for j, (t, kind) in enumerate(events):
         if isinstance(kind, dict):          # звук номера/плана: ставится началом файла на своё время
-            ins += ['-i', str(P(kind['file']))]
+            ins += ['-i', str(ss.soft_file(P(kind['file'])))]   # 17.12: резкий файл (кран, двери) → мягкая копия content/sfx/soft/
             ms = max(0.0, (t - (onset(kind['file']) if kind.get('onset') else 0.0)) * 1000)   # финальный аккорд — ударом на время
             rt = float(kind.get('rate') or 1)   # A11 С16: тот же звук с другой высотой (0,94–1,06) — не «машина»
             pitch = f'aresample=48000,asetrate={48000 * rt:.0f},aresample=48000,' if abs(rt - 1) > 1e-3 else ''
-            gdb = ss.sfx_gain_db(P(kind['file']), kind['db'], FFMPEG)   # db звука — относительно голоса (sound_system.VOICE_REF)
+            gdb = ss.sfx_gain_db(ss.soft_file(P(kind['file'])), kind['db'], FFMPEG)   # db звука — относительно голоса (sound_system.VOICE_REF)
             flt.append(f'[{idx}:a]aformat=channel_layouts=stereo,{pitch}{ss.SFX_CHAIN},volume={gdb:.2f}dB,adelay={ms:.2f}|{ms:.2f}[s{j}]')
             sfx_lab.append(f'[s{j}]')
             idx += 1
@@ -1323,6 +1323,10 @@ def audio(S, total, events):
     allow = [tuple(x) for x in a.get('silence_ok') or []]
     x, rep = ss.mix(ss.read_wav(stems['bed'], n), ss.read_wav(stems['sfx'], n), ss.read_wav(stems['vo'], n),
                     lufs_target(S), duck, allow, log=print)
+    if rep.get('sfx_peak_vs_voice_db') is not None and rep['sfx_peak_vs_voice_db'] > -ss.SFX_UNDER_VOICE_DB + 0.5:   # гейт С43 (17.12)
+        raise SystemExit(f'С43 пик звуков события на {rep["sfx_peak_vs_voice_db"]:g} dB от пика голоса — нужно не громче −{ss.SFX_UNDER_VOICE_DB:g} dB (tools/sound_system.py cap_under_voice)')
+    if rep.get('sfx_peak_before_db') is not None and rep['sfx_peak_before_db'] > -ss.SFX_UNDER_VOICE_DB:
+        print(f'[звук] С43: пик звуков события был {rep["sfx_peak_before_db"]:g} dB от голоса — срезан лимитером до −{ss.SFX_UNDER_VOICE_DB:g} dB')
     (d / 'sound.mix.json').write_text(json.dumps(rep, ensure_ascii=False, indent=0), encoding='utf-8')
     pre = d / 'mix_sum.wav'
     ss.write_wav(pre, x * min(0.5, 0.9 / max(1e-6, float(abs(x).max()))))   # запас по пику до loudnorm, громкость вернёт loudnorm

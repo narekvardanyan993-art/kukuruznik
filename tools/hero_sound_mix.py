@@ -32,7 +32,7 @@ def main():
     ins, fl, labs = [], [], []
     for n, m in enumerate(ORDER):
         files, _, lead = lay.ICON_SOUND[m]
-        f = ROOT / lay.SFX / f'{files[(a.variant - 1) % len(files)]}.mp3'
+        f = ss.soft_file(ROOT / lay.SFX / f'{files[(a.variant - 1) % len(files)]}.mp3')
         ms = int(round((n * STEP + 0.08 + lead) * 1000))   # иконка рисуется с at + 0,08 с
         ins += ['-i', str(f)]
         fl.append(f'[{n + 1}:a]{ss.SFX_CHAIN},volume={GAIN_DB}dB,adelay={ms}|{ms}[s{n}]')

@@ -81,7 +81,17 @@ SAME_MAX = 2              # С16: один (файл, высота) — не б�
 VOICE_CHAIN = ('highpass=f=75,equalizer=f=220:t=q:w=1.0:g=-2,equalizer=f=3200:t=q:w=1.1:g=3,'
                'highshelf=f=9000:g=2,acompressor=threshold=-22dB:ratio=3:attack=8:release=120:knee=4:makeup=2.5')
 # «дорогой» звук события: без гула и звона сверху, маленькая комната вокруг
-SFX_CHAIN = 'highpass=f=70,lowpass=f=9500,aecho=0.85:0.5:32|67:0.10|0.06'
+# 17.12 (отзыв Gemini «звук 5/10, местами резкий: кран, двери»; уроки report/lessons-yt/12.md, STUDIO §4б): мягкая атака (вход 20 мс —
+# урок 10–30 мс), верх срезан с 9,5 до 6,5 кГц (+ второй срез 8,5 кГц) + лёгкий «де-эссер» (−3 dB на 6 кГц, −2 на 4,5 кГц), капля комнаты прежняя.
+SFX_FADE_IN = 0.02        # с — вход каждого звука события (10–30 мс), клик на старте файла и «щелчок» атаки уходят
+SFX_CHAIN = (f'afade=t=in:d={SFX_FADE_IN},highpass=f=70,lowpass=f=6500,lowpass=f=8500,equalizer=f=6000:t=q:w=1.0:g=-3,'
+             'equalizer=f=4500:t=q:w=1.2:g=-2,aecho=0.85:0.5:32|67:0.10|0.06')
+# резкий по природе звук (металл, дерево, стекло, цепь — «кран», «двери») → мягкая копия content/sfx/soft/<имя> (tools/sfx_audit.py --soften)
+SOFT_CHAIN = 'lowpass=f=4200,lowpass=f=4200,equalizer=f=3000:t=q:w=1.0:g=-3,afade=t=in:d=0.03'
+# удары «кран / двери» (цепь крана, щиток, стеклянная дверь, ключ, молоток, табличка, выключатель, камень) — мягкая копия всегда
+HARD_HITS = ('crane_chain-1', 'breaker_clunk-1', 'glass_dock-1', 'key_turn-1', 'hammer_hit-1', 'sign_clang-1', 'switch_off-1', 'stone_lift-1')
+# SFX не громче голоса: пик стема событий ≤ пика голоса − N dB (урок 12: голос 0…−3 dB, SFX −12…−15 → разница ≥ 9 dB)
+SFX_UNDER_VOICE_DB = 9.0
 
 
 def _n(v, d=0.0):
@@ -271,6 +281,13 @@ def sfx_gain_db(path, db, ffmpeg='ffmpeg'):
     return min(SFX_GAIN_MAX, VOICE_REF + float(db) + SFX_LIFT - file_peak_lufs(path, ffmpeg))
 
 
+def soft_file(path):
+    """Резкий файл (кран, двери, цепь, стекло) → его мягкая копия content/sfx/soft/<имя>, если она есть; иначе сам файл."""
+    p = Path(path)
+    q = p.parent / 'soft' / p.name
+    return q if p.parent.name != 'soft' and q.is_file() else p
+
+
 # ---------------- огибающие ----------------
 def _smooth(target, rate, attack, release):
     """Однополюсное сглаживание огибающей в dB: вниз за attack, вверх за release."""
@@ -391,6 +408,15 @@ def write_wav(p, x):
         w.writeframes((y * 32767).astype('<i2').tobytes())
 
 
+def cap_under_voice(sfx, voice_peak, under_db=SFX_UNDER_VOICE_DB):
+    """Гейт «SFX не громче голоса на under_db»: пик стема событий выше пика голоса − under_db режется лимитером с упреждением
+    (только пики; тихие звуки не трогаются)."""
+    ceil_db = 20 * math.log10(max(voice_peak, 1e-9)) - under_db
+    if float(np.abs(sfx).max()) <= 10 ** (ceil_db / 20):
+        return sfx
+    return limit(sfx, ceil_db, release=0.05)
+
+
 def mix(bed, sfx, vo, target, duck_db=DUCK_DB, allow=(), floor=FLOOR_LUFS, log=None):
     """bed/sfx/vo — массивы (n, 2) одинаковой длины. Голос: выравнивание фраз; подложка: вниз под голосом, вверх в паузах,
     подъём в провалах до пола floor (в шкале итоговой громкости target). → (смесь, отчёт)."""
@@ -405,6 +431,12 @@ def mix(bed, sfx, vo, target, duck_db=DUCK_DB, allow=(), floor=FLOOR_LUFS, log=N
     rep = {'voice_share': round(float(act.mean()) if len(act) else 0.0, 3), 'boost_max_db': 0.0, 'floor_low': []}
     has_bed = float(np.abs(bed).max()) > 1e-5
     env = env + sfx_dip(sfx, rate)
+    vp = float(np.abs(vo).max())
+    sp = float(np.abs(sfx).max())
+    rep['sfx_peak_before_db'] = round(20 * math.log10(max(sp, 1e-9) / max(vp, 1e-9)), 1) if has_vo and sp > 1e-6 else None
+    if has_vo and sp > 1e-6:
+        sfx = cap_under_voice(sfx, vp)
+        rep['sfx_peak_vs_voice_db'] = round(20 * math.log10(max(float(np.abs(sfx).max()), 1e-9) / max(vp, 1e-9)), 1)
     for _ in range(8):
         x = bed * _up(env + boost, n, rate)[:, None] + sfx + vo
         gain = target - integrated(x)
