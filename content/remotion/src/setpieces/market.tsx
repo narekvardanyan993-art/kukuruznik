@@ -48,16 +48,21 @@ export const MarketBreak: React.FC<SPProps> = (P) => {
   const fps = P.fps || 60;
   const t = f / fps;
   const soldAt = Number(P.soldAt ?? 0.6), breakAt = Number(P.breakAt ?? 2.4);
+  // А4 (17.12, нейтрально): mode "dim" — без трещины и дрожи: на «վերակառուցում» низ зала с прилавками уходит в тень, светлый свод остаётся
+  const dim = P.mode === 'dim';
+  const soldText = String(P.soldText ?? 'ՎԱՃԱՌՎԱԾ'), soldSub = String(P.soldSub ?? '2012'), afterText = String(P.afterText ?? 'ջարդում են');
   if (!ok) return <AbsoluteFill style={{ background: '#16130F' }} />;
   const z = 1.0 + 0.05 * ease(t / Math.max(0.8, breakAt));              // подход к залу до трещины, потом стоп
-  const br = ease(clamp01((t - breakAt) / 0.55));
-  const shake = t > breakAt && t < breakAt + 0.18 ? Math.sin(t * 90) * 4 * (1 - (t - breakAt) / 0.18) : 0;
+  const br = dim ? 0 : ease(clamp01((t - breakAt) / 0.55));
+  const dk = dim ? ease(clamp01((t - breakAt) / 0.9)) : 0;
+  const shake = !dim && t > breakAt && t < breakAt + 0.18 ? Math.sin(t * 90) * 4 * (1 - (t - breakAt) / 0.18) : 0;
   const left = 'polygon(0 0, ' + CRACK.map(([x, y]) => `${x}px ${y}px`).join(', ') + ', 0 1920px)';
   const right = 'polygon(1080px 0, ' + CRACK.map(([x, y]) => `${x}px ${y}px`).join(', ') + ', 1080px 1920px)';
   const photo = (clip: string, dx: number, rot: number) => (
     <div style={{ position: 'absolute', inset: 0, clipPath: clip, transform: `translateX(${(dx + shake).toFixed(1)}px) rotate(${rot.toFixed(2)}deg)`, transformOrigin: '50% 100%' }}>
       <Cover src="market/hall2009.jpg" w={1920} h={1439} z={z} u={0.5} v={0.45} />
       <AbsoluteFill style={{ background: 'linear-gradient(rgba(12,10,8,0.55), rgba(12,10,8,0.1) 30%, rgba(12,10,8,0) 55%, rgba(12,10,8,0.35) 100%)' }} />
+      {dk > 0 ? <AbsoluteFill style={{ opacity: dk, background: `linear-gradient(rgba(14,12,10,0) 30%, rgba(14,12,10,0.78) 52%, rgba(14,12,10,0.94) 70%)` }} /> : null}
     </div>
   );
   return (
@@ -68,10 +73,10 @@ export const MarketBreak: React.FC<SPProps> = (P) => {
         <FitBlock text="շուկա · 2009" x={110} y={300} w={560} family={SERIF} size={64} weight={600} color={LIGHT} maxLines={1} align="left"
           style={{ textShadow: SHADOW_TXT, fontStyle: 'italic' }} />
       </Rev>
-      {t >= soldAt && <Stamp text="ՎԱՃԱՌՎԱԾ" sub="2012" x={250} y={560} w={580} k={reveal(t, soldAt, 0.4)} />}
+      {t >= soldAt && <Stamp text={soldText} sub={soldSub} x={250} y={560} w={580} k={reveal(t, soldAt, 0.4)} />}
       {t >= breakAt && (
         <Rev k={reveal(t, breakAt + 0.15, 0.4)}>
-          <FitBlock text="ջարդում են" x={110} y={1000} w={520} family={SANS} size={86} weight={900} color={LIGHT} maxLines={1} align="left"
+          <FitBlock text={afterText} x={110} y={1000} w={dim ? 720 : 520} family={SANS} size={86} weight={900} color={LIGHT} maxLines={1} align="left"
             style={{ textShadow: SHADOW_TXT }} />
         </Rev>
       )}
@@ -87,9 +92,12 @@ export const MarketLetter: React.FC<SPProps> = (P) => {
   const fps = P.fps || 60;
   const t = f / fps;
   const letterAt = Number(P.letterAt ?? 0.1), signFrom = Number(P.signFrom ?? 0.5), signDur = Number(P.signDur ?? 1.6), failAt = Number(P.failAt ?? 2.6);
+  // А4 (17.12, нейтрально): failAt < 0 — без печати «ՉՕԳՆԵՑ» и без тускнения; title — заголовок листа; forText на forAt — строка «зачем» под листом
+  const noFail = failAt < 0;
+  const title = String(P.title ?? 'Բաց նամակ'), forText = P.forText ? String(P.forText) : '', forAt = Number(P.forAt ?? 2.2);
   if (!ok) return <AbsoluteFill style={{ background: '#16130F' }} />;
   const n = t < signFrom ? 0 : Math.max(1, Math.min(8, 1 + Math.floor(8 * clamp01((t - signFrom) / signDur))));
-  const fail = ease(clamp01((t - failAt) / 0.5));
+  const fail = noFail ? 0 : ease(clamp01((t - failAt) / 0.5));
   const lk = ease(reveal(t, letterAt, 0.5));
   const L = { x: 150, y: 470, w: 680, h: 760 };   // правый край 830 — левее кнопок TikTok (x ≤ 840 на высоте 820–1440)
   return (
@@ -108,7 +116,7 @@ export const MarketLetter: React.FC<SPProps> = (P) => {
         transform: `translateY(${((1 - lk) * 40 + fail * 26).toFixed(1)}px) rotate(${(-1.2 + 0.8 * fail).toFixed(2)}deg)`, background: '#FBFAF7',
         filter: fail > 0 ? `grayscale(${(fail * 0.6).toFixed(2)})` : undefined,
         boxShadow: '0 1px 2px rgba(40,30,20,0.3), 0 14px 26px rgba(40,30,20,0.25), 0 50px 90px rgba(0,0,0,0.4)' }}>
-        <FitBlock text="Բաց նամակ" x={56} y={44} w={L.w - 112} family={SERIF} size={78} weight={600} color={LOOK.white} maxLines={1} align="left" />
+        <FitBlock text={title} x={56} y={44} w={L.w - 112} family={SERIF} size={78} weight={600} color={LOOK.white} maxLines={1} align="left" />
         <div style={{ position: 'absolute', left: 56, top: 150, width: 90, height: 4, background: LOOK.accent }} />
         {Array.from({ length: 8 }, (_, i) => {
           const at = signFrom + (signDur * i) / 8;
@@ -123,7 +131,66 @@ export const MarketLetter: React.FC<SPProps> = (P) => {
           );
         })}
       </div>
-      {t >= failAt && <Stamp text="ՉՕԳՆԵՑ" x={260} y={1030} w={480} k={reveal(t, failAt, 0.4)} rot={-8} />}
+      {!noFail && t >= failAt && <Stamp text="ՉՕԳՆԵՑ" x={260} y={1030} w={480} k={reveal(t, failAt, 0.4)} rot={-8} />}
+      {forText && t >= forAt && (
+        <Rev k={reveal(t, forAt, 0.4)}>
+          <FitBlock text={forText} x={150} y={1262} w={680} family={SERIF} size={62} weight={600} color={'#E8B57A'} maxLines={1} align="left"
+            style={{ textShadow: SHADOW_TXT, fontStyle: 'italic' }} />
+        </Rev>
+      )}
+    </AbsoluteFill>
+  );
+};
+
+// ---------- 3. А4 (17.12) «Ճակատը տեղում է։ Ձեռագիր գները՝ ոչ։»: фасад 2023 на весь кадр (крыша срезана кадром), подпись «ճակատը՝ տեղում»;
+// на «գները» въезжает карточка-отпечаток с ценниками от руки (фото 2010, тот же снимок прилавка); на «ոչ» карточка бледнеет: серая, прозрачная,
+// размытая, и уходит вниз — «цен от руки больше нет». Ничего не дорисовано: оба снимка — Commons, код двигает, режет и смешивает ----------
+const Crop: React.FC<{ src: string; box: [number, number, number, number]; w: number; h: number }> = ({ src, box, w, h }) => {
+  const [x0, y0, x1] = box;
+  const s = w / (x1 - x0);
+  return (
+    <div style={{ position: 'absolute', inset: 0, overflow: 'hidden' }}>
+      <Img src={staticFile(src)} style={{ position: 'absolute', left: -x0 * s, top: -y0 * s, width: 1920 * s, maxWidth: 'none' }} />
+    </div>
+  );
+};
+export const MarketPrice: React.FC<SPProps> = (P) => {
+  const ok = useSPFonts();
+  const f = useCurrentFrame();
+  const fps = P.fps || 60;
+  const t = f / fps;
+  const facadeAt = Number(P.facadeAt ?? 0.2), priceAt = Number(P.priceAt ?? 1.8), fadeAt = Number(P.fadeAt ?? 3.0);
+  if (!ok) return <AbsoluteFill style={{ background: '#16130F' }} />;
+  const z = 1.45 + 0.04 * ease(clamp01(t / Math.max(1, priceAt)));      // медленный подход к арке до карточки, потом стоп; ×1,45 — крыша с фигурами за кадром
+  const ck = ease(reveal(t, priceAt, 0.5));
+  const fd = ease(clamp01((t - fadeAt) / 0.8));
+  const C = { x: 250, y: 580, w: 540, h: 540 };   // карточка 580–1190 (+24 при уходе), строка «գները՝ ոչ» под ней 1300–1410 (зона TikTok)
+  return (
+    <AbsoluteFill style={{ overflow: 'hidden', background: '#16130F' }}>
+      <Cover src="market/facade2023.jpg" w={1920} h={1280} z={z} u={0.5} v={0.9} />
+      <AbsoluteFill style={{ background: 'linear-gradient(rgba(12,10,8,0.55), rgba(12,10,8,0.12) 30%, rgba(12,10,8,0) 55%, rgba(12,10,8,0.45) 100%)' }} />
+      <Rev k={reveal(t, facadeAt, 0.4)}>
+        <FitBlock text={String(P.facadeText ?? 'ճակատը՝ տեղում')} x={110} y={300} w={720} family={SERIF} size={84} weight={600} color={LIGHT} maxLines={1} align="left"
+          style={{ textShadow: SHADOW_TXT }} />
+      </Rev>
+      {t >= priceAt && (
+        <div style={{ position: 'absolute', left: C.x, top: C.y, width: C.w, height: C.h + 70, background: '#FBFAF7', padding: 0,
+          opacity: ck * (1 - 0.82 * fd), transform: `translateY(${((1 - ck) * 60 + fd * 24).toFixed(1)}px) rotate(${(-3 + 1.5 * fd).toFixed(2)}deg)`,
+          filter: fd > 0 ? `grayscale(${fd.toFixed(2)}) blur(${(fd * 6).toFixed(2)}px)` : undefined,
+          boxShadow: '0 1px 2px rgba(40,30,20,0.3), 0 14px 26px rgba(40,30,20,0.25), 0 40px 80px rgba(0,0,0,0.4)' }}>
+          <div style={{ position: 'absolute', left: 18, top: 18, width: C.w - 36, height: C.h - 36 }}>
+            <Crop src="market/spices2010.jpg" box={[1380, 850, 1740, 1210]} w={C.w - 36} h={C.h - 36} />
+          </div>
+          <FitBlock text="2010" x={24} y={C.h - 6} w={C.w - 48} family={SERIF} size={44} weight={600} color={LOOK.white} maxLines={1} align="left"
+            style={{ fontStyle: 'italic' }} />
+        </div>
+      )}
+      {t >= fadeAt && (
+        <Rev k={reveal(t, fadeAt + 0.1, 0.4)}>
+          <FitBlock text={String(P.fadeText ?? 'գները՝ ոչ')} x={110} y={1300} w={620} family={SANS} size={86} weight={900} color={LIGHT} maxLines={1} align="left"
+            style={{ textShadow: SHADOW_TXT }} />
+        </Rev>
+      )}
     </AbsoluteFill>
   );
 };

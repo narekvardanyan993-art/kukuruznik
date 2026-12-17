@@ -897,7 +897,9 @@ def main():
     ap.add_argument("--break-test", metavar="OUT.mp3", help="M2: те же фразы одним куском с <break time> (модель с SSML, --model) — для сравнения «до/после»")
     ap.add_argument("--narrator", action="store_true", help="16.12: голос целиком «живой рассказчик» — stability 0,30 (0,25–0,40), speed 1,08, теги эмоций v3 по интонации фраз (vo_whole.NARRATOR); не по умолчанию")
     ap.add_argument("--as", dest="as_name", metavar="ИМЯ2", help="голос целиком: записать под другим именем content/vo/<ИМЯ2>.mp3 (проба, голос ролика не трогается)")
-    ap.add_argument("--lang", help="language_code для TTS (hy), только флаг: ставит VO_LANG")
+    ap.add_argument("--retake", metavar="ДУБЛЬ.mp3", help="голос целиком без API: готовый дубль content/vo/_whole/<…>/takeN.mp3 (+ takeN-words.json) "
+                    "→ content/vo/<имя>.mp3 по текущей разметке .txt (поменялась только разбивка на фразы); те же проверки чистоты")
+    ap.add_argument("--lang",help="language_code для TTS (hy), только флаг: ставит VO_LANG")
     a = ap.parse_args()
     if a.lang:
         os.environ["VO_LANG"] = a.lang
@@ -996,6 +998,15 @@ def main():
                 return
         except RuntimeError as e:
             die(str(e))
+        if a.retake:
+            try:
+                mp3_, ph_ = VW.retake(a.name, os.path.abspath(a.retake), scene, a.voice, a.model, ws,
+                                      log=lambda m: print(m, file=sys.stderr), narrator=a.narrator)
+            except RuntimeError as e:
+                die(str(e))
+            print(f"{os.path.relpath(mp3_, REPO)}: {audio_dur(mp3_):.2f} с, фраз {len(ph_)}, готовый дубль без API; паузы между фразами: "
+                  + ", ".join(f"{p_['pause']:g}" for p_ in ph_[:-1]))
+            return
         key = read_key()
         if not key:
             no_key()

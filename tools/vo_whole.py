@@ -26,6 +26,7 @@ pron_rules); «Կոնդ» читается как написано (замену
 """
 import json
 import os
+import re
 import time
 
 import vo_eleven as V
@@ -341,6 +342,34 @@ def run(name, key, scene=None, voice=None, model=None, settings=None, takes=TAKE
         raise RuntimeError(f"за {takes} дубля(ей) чистого голоса нет — {os.path.relpath(tdir, V.REPO)}")
     log(f"выбран дубль {best['take']} из {len(cands)} чистых (ошибок мелодии {best['faults']})")
     return finish(out_name or name, best, cands, model, voice, b, tdir, stamp)
+
+
+def retake(name, take_mp3, scene=None, voice=None, model=None, settings=None, log=print, narrator=False):
+    """Без API (17.12, g-market А4): готовый дубль _whole/<…>/takeN.mp3 + takeN-words.json → content/vo/<имя>.mp3 и -words.json по ТЕКУЩЕЙ
+    разметке content/vo/<имя>.txt. Для случая, когда поменялась только разбивка на фразы (слова те же — запрос голосу тот же), а новая
+    партия дублей грязная. Те же проверки, что у свежего дубля: слова сходятся с текстом, take_check, read_faults, мелодия."""
+    phr, notes = phrases_of(name, scene)
+    for n in notes:
+        log(n)
+    wj = take_mp3[:-4] + "-words.json"
+    if not (os.path.exists(take_mp3) and os.path.exists(wj)):
+        raise RuntimeError(f"нет дубля {take_mp3} или его {os.path.basename(wj)}")
+    with open(wj, encoding="utf-8") as fh:
+        words = json.load(fh).get("words") or []
+    spans = split_phrases(words, phr) if words else []
+    if not spans:
+        raise RuntimeError("слова дубля не делятся на фразы текущей разметки (число слов не сошлось) — это другой текст, нужен новый голос")
+    bad = V.take_check(take_mp3, wj) + read_faults(spans, written_of(name))
+    if bad:
+        raise RuntimeError(f"дубль {os.path.relpath(take_mp3, V.REPO)} не чистый по текущей разметке: " + "; ".join(bad))
+    mels, faults = take_melody(take_mp3, spans)
+    log(f"дубль {os.path.relpath(take_mp3, V.REPO)}: {V.audio_dur(take_mp3):.2f} с — чистый по текущей разметке; мелодия: "
+        + ("; ".join(e for m in mels for e in m["faults"]) or "ок"))
+    m = re.search(r"take(\d+)\.mp3$", take_mp3)
+    best = {"file": take_mp3, "words": words, "spans": spans, "mels": mels, "faults": faults, "take": int(m.group(1)) if m else 0}
+    voice, model = resolve_voice(voice), model or MODEL
+    b = body(text_of(phr, narrator), model, settings)
+    return finish(name, best, [best], model, voice, b, os.path.dirname(take_mp3), time.strftime("%Y%m%d-%H%M%S"))
 
 
 def finish(name, best, cands, model, voice, b, tdir, stamp):

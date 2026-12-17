@@ -35,6 +35,7 @@ PHOTO_BOX = (0, 660, W, 1640)              # куда вписывается ф�
 ROLL = 0.34                                # счётчик года крутится столько секунд в конце плана
 # пороги проверок (VIDEO-V2 §6) — не ослаблять
 LUFS, LUFS_TOL, PEAK = -20.0, 1.0, -1.8
+AAC_MARGIN = 1.2   # 17.12 (g-market А4): AAC в mp4 добавляет к пику wav до ~1,1 dB (wav −2,2 → mp4 −1,1) — запас под кодек, порог PEAK тот же
 LUFS_VO = -14.0   # 09.12 (решение Нарека 08.12: без голоса роликов больше не делать): с голосом — −14 LUFS, как у шаблона
 
 
@@ -1327,12 +1328,12 @@ def audio(S, total, events):
     ss.write_wav(pre, x * min(0.5, 0.9 / max(1e-6, float(abs(x).max()))))   # запас по пику до loudnorm, громкость вернёт loudnorm
     wav = d / 'mix.wav'
     subprocess.run([FFMPEG, '-y', '-loglevel', 'error', '-i', str(pre), '-af',
-                    f'loudnorm=I={lufs_target(S)}:TP=-2.2:LRA=11,aresample=48000', '-ac', '2', str(wav)], check=True)
+                    f'loudnorm=I={lufs_target(S)}:TP={PEAK - AAC_MARGIN:g}:LRA=11,aresample=48000', '-ac', '2', str(wav)], check=True)
     # второй проход (r26, 10.12): однопроходный loudnorm в динамическом режиме недобирает до цели (−15,5 при −14) —
     # ровная поправка громкости по замеру, пик не выше PEAK − 0,4 dB (проверка в check() та же, порог не меняется)
     lu, pk = loudness(wav)
-    if lu is not None and pk is not None and abs(lu - lufs_target(S)) > 0.3:
-        g = min(lufs_target(S) - lu, (PEAK - 0.4) - pk)
+    if lu is not None and pk is not None and (abs(lu - lufs_target(S)) > 0.3 or pk > PEAK - AAC_MARGIN):
+        g = min(lufs_target(S) - lu, (PEAK - AAC_MARGIN) - pk)
         if abs(g) > 0.05:
             tmp = wav.with_name('mix_pre.wav')
             wav.replace(tmp)
