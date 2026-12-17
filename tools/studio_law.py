@@ -746,7 +746,7 @@ def first_texts(S):
                         out.append((_num(ph.get('at')) + lag, str(pic[k])))
     if lay.name_of(d) == 'kinetic':
         out += [(_num(w.get('at')), str(w.get('text', ''))) for w in p.get('words') or [] if w.get('text')]
-    out += [(_num(x.get('at')), str(x.get('text', ''))) for x in d.get('kit') or [] if isinstance(x, dict) and x.get('el') == 'text' and x.get('text')]
+    out += [(_num(x.get('at')), str(x.get('text', ''))) for x in d.get('kit') or [] if isinstance(x, dict) and x.get('el') in ('text', 'head') and x.get('text')]
     return sorted(out)
 
 

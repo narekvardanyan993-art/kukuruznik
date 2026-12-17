@@ -69,12 +69,12 @@ export const MarketBreak: React.FC<SPProps> = (P) => {
     <AbsoluteFill style={{ overflow: 'hidden', background: '#120F0C' }}>
       {photo(left, -42 * br, -1.2 * br)}
       {photo(right, 42 * br, 1.2 * br)}
-      <Rev k={reveal(t, 0.05)}>
+      {P.hallText !== '' && <Rev k={reveal(t, 0.05)}>
         <FitBlock text="շուկա · 2009" x={110} y={300} w={560} family={SERIF} size={64} weight={600} color={LIGHT} maxLines={1} align="left"
           style={{ textShadow: SHADOW_TXT, fontStyle: 'italic' }} />
-      </Rev>
+      </Rev>}
       {t >= soldAt && <Stamp text={soldText} sub={soldSub} x={250} y={560} w={580} k={reveal(t, soldAt, 0.4)} />}
-      {t >= breakAt && (
+      {t >= breakAt && afterText !== '' && (
         <Rev k={reveal(t, breakAt + 0.15, 0.4)}>
           <FitBlock text={afterText} x={110} y={1000} w={dim ? 720 : 520} family={SANS} size={86} weight={900} color={LIGHT} maxLines={1} align="left"
             style={{ textShadow: SHADOW_TXT }} />
@@ -169,10 +169,10 @@ export const MarketPrice: React.FC<SPProps> = (P) => {
     <AbsoluteFill style={{ overflow: 'hidden', background: '#16130F' }}>
       <Cover src="market/facade2023.jpg" w={1920} h={1280} z={z} u={0.5} v={0.9} />
       <AbsoluteFill style={{ background: 'linear-gradient(rgba(12,10,8,0.55), rgba(12,10,8,0.12) 30%, rgba(12,10,8,0) 55%, rgba(12,10,8,0.45) 100%)' }} />
-      <Rev k={reveal(t, facadeAt, 0.4)}>
+      {P.facadeText !== '' && <Rev k={reveal(t, facadeAt, 0.4)}>
         <FitBlock text={String(P.facadeText ?? 'ճակատը՝ տեղում')} x={110} y={300} w={720} family={SERIF} size={84} weight={600} color={LIGHT} maxLines={1} align="left"
           style={{ textShadow: SHADOW_TXT }} />
-      </Rev>
+      </Rev>}
       {t >= priceAt && (
         <div style={{ position: 'absolute', left: C.x, top: C.y, width: C.w, height: C.h + 70, background: '#FBFAF7', padding: 0,
           opacity: ck * (1 - 0.82 * fd), transform: `translateY(${((1 - ck) * 60 + fd * 24).toFixed(1)}px) rotate(${(-3 + 1.5 * fd).toFixed(2)}deg)`,
@@ -185,7 +185,7 @@ export const MarketPrice: React.FC<SPProps> = (P) => {
             style={{ fontStyle: 'italic' }} />
         </div>
       )}
-      {t >= fadeAt && (
+      {t >= fadeAt && P.fadeText !== '' && (
         <Rev k={reveal(t, fadeAt + 0.1, 0.4)}>
           <FitBlock text={String(P.fadeText ?? 'գները՝ ոչ')} x={110} y={1300} w={620} family={SANS} size={86} weight={900} color={LIGHT} maxLines={1} align="left"
             style={{ textShadow: SHADOW_TXT }} />

@@ -1463,12 +1463,85 @@ def kit_overlay(S):
     return mov
 
 
+# v3 «картинка в центре» (Нарек 17.12, g-market v3): сцена {"frame": {...}} — каждый план не на весь экран, а карточкой ≈78 % ширины
+# на спокойной бумаге вида C с паспарту и мягкой тенью; сверху полоса для надписи (kit el:"head"), снизу — полоса субтитров (на бумаге).
+# Из плана 1080×1920 берётся полоса по высоте (cy — центр полосы в px плана, по плану "frame_cy"), вписывается в карточку.
+FRAME_DEF = {'x': 110, 'y': 500, 'w': 840, 'h': 750, 'mat': 12, 'cy': 855, 'paper': [239, 236, 230]}
+
+
+def frame_geom(S):
+    return dict(FRAME_DEF, **{k: v for k, v in (S.get('frame') or {}).items() if not k.startswith('_')})
+
+
+def frame_bg(S):
+    """Бумага вида C (свет сверху слева, лёгкое зерно) + паспарту и мягкая тень карточки → png 1080×1920."""
+    import numpy as np
+    g = frame_geom(S)
+    out = seg_dir(S['name']) / 'frame_bg.png'
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    light = 1.0 + 0.045 * np.exp(-(((xx - W * 0.35) / (W * 0.9)) ** 2 + ((yy - H * 0.25) / (H * 0.7)) ** 2)) - 0.05 * (yy / H) ** 2
+    rng = np.random.default_rng(31)
+    grain = rng.normal(0, 2.2, (H, W)).astype(np.float32)
+    base = np.stack([np.clip(c * light + grain, 0, 255) for c in g['paper']], -1).astype(np.uint8)
+    im = Image.fromarray(base, 'RGB').convert('RGBA')
+    m = g['mat']
+    x0, y0, x1, y1 = g['x'] - m, g['y'] - m, g['x'] + g['w'] + m, g['y'] + g['h'] + m
+    sh = Image.new('RGBA', (W, H), (0, 0, 0, 0))
+    ImageDraw.Draw(sh).rounded_rectangle((x0 + 4, y0 + 22, x1 - 4, y1 + 26), 18, fill=(40, 30, 20, 120))
+    sh = sh.filter(ImageFilter.GaussianBlur(26))
+    im = Image.alpha_composite(im, sh)
+    ImageDraw.Draw(im).rounded_rectangle((x0, y0, x1, y1), 10, fill=(251, 249, 244, 255))
+    im.convert('RGB').save(out)
+    return out
+
+
+def frame_segments(S, n):
+    """Планы seg_XX.mp4 → segf_XX.mp4 (карточка на бумаге); возвращает путь списка склейки."""
+    g = frame_geom(S)
+    d = seg_dir(S['name'])
+    bg = frame_bg(S)
+    fps = int(S.get('fps', 60))
+    ch = int(round(W * g['h'] / g['w'] / 2) * 2)          # высота полосы плана в px, чтобы ширина 1080 легла в карточку
+    for i in range(n):
+        sh = S['shots'][i]
+        cy = float(sh.get('frame_cy', g['cy']))
+        top = int(min(max(cy - ch / 2, 0), H - ch))
+        card = f'[1:v]crop={W}:{ch}:0:{top},scale={g["w"]}:{g["h"]}:flags=lanczos,setsar=1[c];'
+        fp = sh.get('frame_photo')
+        if fp:   # фото целиком в карточку (узнаётся здание): вырез под форму карточки вокруг focus, медленный наезд zoom[0] → zoom[1]
+            im = Image.open(P(fp['src'])).convert('RGB')
+            fx, fy = fp.get('focus', [0.5, 0.5])
+            asp = g['w'] / g['h']
+            cw, chh = (im.width, im.width / asp) if im.width / im.height < asp else (im.height * asp, im.height)
+            x0 = min(max(fx * im.width - cw / 2, 0), im.width - cw)
+            y0 = min(max(fy * im.height - chh / 2, 0), im.height - chh)
+            src = d / f'frame_photo_{i:02d}.png'
+            im.crop((int(x0), int(y0), int(x0 + cw), int(y0 + chh))).resize((g['w'] * 2, g['h'] * 2), Image.LANCZOS).save(src)
+            z0, z1 = fp.get('zoom', [1.0, 1.05])
+            nfr = frames_of(S, i)[1] - frames_of(S, i)[0]
+            card = (f'[2:v]zoompan=z=\'{z0}+({z1}-{z0})*on/{max(1, nfr - 1)}\':x=\'iw/2-(iw/zoom/2)\':y=\'ih/2-(ih/zoom/2)\':d=1:'
+                    f's={g["w"]}x{g["h"]}:fps={fps},setsar=1[c];')
+        ins = ['-loop', '1', '-framerate', str(fps), '-i', str(bg), '-i', str(d / f'seg_{i:02d}.mp4')]
+        if fp:
+            ins += ['-loop', '1', '-framerate', str(fps), '-i', str(src)]
+        subprocess.run([FFMPEG, '-y', '-loglevel', 'error'] + ins + [
+                        '-filter_complex', card + f'[0:v][c]overlay={g["x"]}:{g["y"]}:shortest=1,format=yuv420p[v]',
+                        '-map', '[v]', '-map', '1:a?', '-frames:v', str(frames_of(S, i)[1] - frames_of(S, i)[0]),
+                        '-c:v', 'libx264', '-preset', 'medium', '-crf', '17', '-r', str(fps), '-c:a', 'copy',
+                        str(d / f'segf_{i:02d}.mp4')], check=True)
+    lst = d / 'list_frame.txt'
+    lst.write_text(''.join(f"file '{d / f'segf_{i:02d}.mp4'}'\n" for i in range(n)), encoding='utf-8')
+    return lst
+
+
 def assemble(S, infos):
     name = S['name']
     _, total = starts(S)
     total = frames_of(S, len(S['shots']) - 1)[1] / int(S.get('fps', 60))
     lst = seg_dir(name) / 'list.txt'
     lst.write_text(''.join(f"file '{seg_dir(name) / f'seg_{i:02d}.mp4'}'\n" for i in range(len(infos))), encoding='utf-8')
+    if S.get('frame'):
+        lst = frame_segments(S, len(infos))
     wav = audio(S, total, sound_events(S))
     mp4 = OUT / f'{name}.mp4'
     kit = kit_overlay(S)
@@ -1488,6 +1561,8 @@ def assemble(S, infos):
                         '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', '-shortest', str(mp4)], check=True)
     if S.get('caption'):
         (OUT / f'{name}-caption.txt').write_text(S['caption'].rstrip() + '\n', encoding='utf-8')
+    if S.get('frame') or kit:   # обложка = первый кадр ГОТОВОГО ролика (карточка на бумаге и надпись kit — только после склейки)
+        frame0(mp4).save(OUT / f'{name}-cover.jpg', quality=93)
     return mp4
 
 

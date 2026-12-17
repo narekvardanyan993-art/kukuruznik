@@ -14,7 +14,7 @@ import { fitText } from './fit';
 export type Word = { w: string; start: number; end: number };
 export type SubStyle = 'light' | 'pen' | 'type';
 type Props = { words: Word[]; offset?: number; keywords?: string[]; y?: number; size?: number; color?: string; accent?: string; maxChars?: number;
-  from?: number; to?: number; style?: SubStyle; backing?: string; shadow?: string };
+  from?: number; to?: number; style?: SubStyle; backing?: string; shadow?: string; plate?: boolean };
 
 const norm = (s: string) => s.toLowerCase().replace(/[։,՝՞՜.!?«»"“”…()\-–—]/g, '');
 export const SUB_X = 110, SUB_W = 730, SUB_MAXW = 700;
@@ -46,9 +46,10 @@ const layout = (ph: Word[], size: number, keyScale: number, isKey: (w: Word) => 
   return { ...r, lines, isKey };
 };
 
-export const Subtitles: React.FC<Props> = ({ words, offset = 0, keywords = [], y = 1180, size = 54, color = LOOK.white, accent = ACCENT, maxChars = 20, from = -1e9, to = 1e9, style = 'light', backing, shadow }) => {
+export const Subtitles: React.FC<Props> = ({ words, offset = 0, keywords = [], y = 1180, size = 54, color = LOOK.white, accent = ACCENT, maxChars = 20, from = -1e9, to = 1e9, style = 'light', backing, shadow, plate }) => {
   // v4 Конд (15.12): тёмный план (смена полярности, эталоны Нарека) — светлые субтитры: свой цвет, подложка и тень на отрезке subs
-  const TS = shadow ?? LOOK.textShadow;
+  // v3 (g-market, Нарек 17.12): plate — субтитры на плашке в цвете палитры (тушь вида C, светлый текст ≈ 13:1, ключ охрой ≈ 8:1), без тени
+  const TS = plate ? 'none' : (shadow ?? LOOK.textShadow);
   const f = useCurrentFrame();
   const { fps } = useVideoConfig();
   const t = f / fps;
@@ -76,8 +77,10 @@ export const Subtitles: React.FC<Props> = ({ words, offset = 0, keywords = [], y
     <div data-plate="0" data-fit-fail={L.ok ? undefined : cur.map((w) => w.w).join(' ').slice(0, 40)}
       style={{ position: 'absolute', left: SUB_X, width: SUB_W, top: y - 8, height: L.lines.length * lh * (KEY > 1 ? 1.12 : 1) + 24, opacity: out }}>
       {/* подложка: мягкая виньетка, без формы — читается на светлом небе и на тёмной стене */}
-      <div style={{ position: 'absolute', left: 30, right: 30, top: 0, bottom: 0, background: backing ?? (LOOK as any).subBacking ?? 'radial-gradient(closest-side, rgba(10,8,6,0.5), rgba(10,8,6,0.28) 60%, rgba(10,8,6,0) 100%)',
-        transform: 'scale(1.25, 1.6)' }} />
+      {plate ? <div style={{ position: 'absolute', left: -10, right: -10, top: -6, bottom: -4, background: backing ?? 'rgb(30,27,24)', borderRadius: 18,
+        boxShadow: '0 8px 22px rgba(40,30,20,0.22)' }} />
+      : <div style={{ position: 'absolute', left: 30, right: 30, top: 0, bottom: 0, background: backing ?? (LOOK as any).subBacking ?? 'radial-gradient(closest-side, rgba(10,8,6,0.5), rgba(10,8,6,0.28) 60%, rgba(10,8,6,0) 100%)',
+        transform: 'scale(1.25, 1.6)' }} />}
       <div style={{ position: 'relative', paddingTop: 10, fontFamily: SERIF, fontWeight: 600, fontSize: L.size, lineHeight: 1.24, color, textAlign: 'center',
         textShadow: TS }}>
         {L.lines.map((line, li) => (
