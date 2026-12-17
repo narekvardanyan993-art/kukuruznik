@@ -871,6 +871,52 @@ def law_frame0(mp4, ffmpeg='ffmpeg'):
     return err
 
 
+# С42 (Нарек 17.12 04:02, «иконки на картинках иногда не видны»): линия иконки-героя читается как текст — контраст к фону под ней ≥ 4,5:1.
+# Фон = подложка (круг-стекло, HERO_PLATE_* — те же числа, что в Overlay.tsx HERO_PLATE) поверх кадра БЕЗ слоя kit; "plate": false — голый кадр.
+# Мерим «худшие» 5 % пикселей круга (самые светлые под светлой линией), а не среднее: один яркий кусок фото — уже нечитаемая линия.
+HERO_PLATE_RGB, HERO_PLATE_A, HERO_PLATE_SCALE = (30, 27, 24), 0.72, 1.2
+HERO_INK = '#F4ECDC'
+HERO_CONTRAST_MIN = 4.5
+HERO_GRID = 40
+HERO_WORST = 0.05
+
+
+def hero_bg_pixels(inp, t, cx, cy, size, ffmpeg='ffmpeg'):
+    """Пиксели кадра без kit в круге радиуса 0,55·size вокруг иконки: [(r,g,b)]. inp — аргументы входа ffmpeg (файл или concat-список)."""
+    box = int(round(size * 1.1))
+    x0, y0 = int(round(cx - box / 2)), int(round(cy - box / 2))
+    r = subprocess.run([ffmpeg, '-hide_banner', '-loglevel', 'error', *inp, '-ss', f'{t:.3f}', '-frames:v', '1',
+                        '-vf', f'crop={box}:{box}:{max(0, x0)}:{max(0, y0)},scale={HERO_GRID}:{HERO_GRID}:flags=area,format=rgb24', '-f', 'rawvideo', '-'], capture_output=True)
+    n = HERO_GRID * HERO_GRID
+    if r.returncode or len(r.stdout) < n * 3:
+        return None
+    px, c = r.stdout, (HERO_GRID - 1) / 2
+    return [(px[(j * HERO_GRID + i) * 3], px[(j * HERO_GRID + i) * 3 + 1], px[(j * HERO_GRID + i) * 3 + 2])
+            for j in range(HERO_GRID) for i in range(HERO_GRID) if math.hypot(i - c, j - c) <= c]
+
+
+def law_hero_contrast(heroes, grab):
+    """С42: heroes — [{id, at, out, x, y, size, color?, plate?}] (экран, абс. секунды); grab(t, cx, cy, size) → пиксели фона или None.
+    Красный — контраст линии к фону под ней < 4,5:1 (у «худших» 5 % пикселей)."""
+    err = []
+    for h in heroes:
+        size = _num(h.get('size'), 340)
+        t = _num(h.get('at')) + min(1.1, 0.9 * (_num(h.get('out')) - _num(h.get('at'))))   # иконка уже дорисована
+        px = grab(t, _num(h.get('x')), _num(h.get('y')), size)
+        if not px:
+            err.append(f'С42 иконка «{h.get("id")}» на {t:.2f} с: фон под ней не прочитан')
+            continue
+        ink = _rgb(h.get('color') or HERO_INK)
+        plate = h.get('plate') is not False
+        bgs = [tuple(round(HERO_PLATE_RGB[k] * HERO_PLATE_A + p[k] * (1 - HERO_PLATE_A)) for k in range(3)) if plate else p for p in px]
+        cs = sorted(contrast(ink, b) for b in bgs)
+        worst = cs[min(len(cs) - 1, int(len(cs) * HERO_WORST))]
+        if worst < HERO_CONTRAST_MIN:
+            err.append(f'С42 иконка «{h.get("id")}» на {t:.2f} с не читается: контраст линии к фону под ней {worst:.1f}:1 — нужно ≥ {HERO_CONTRAST_MIN:g}:1 '
+                       + ('(подложка уже есть — поставь иконку на тёмную/спокойную зону кадра)' if plate else '(верни подложку: убери "plate": false или сдвинь иконку на ровный тёмный фон)'))
+    return err
+
+
 def studio_render_errors(S, mp4, ffmpeg='ffmpeg'):
     """С18 нет цифровой тишины, С19 диапазон громкости ≤ 8 LU, С34 не тихо под движением, С41 кадр 0 не пустой
     (громкость −14 LUFS и пик уже проверяет build_v2)."""

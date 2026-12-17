@@ -48,7 +48,34 @@ KIT_SOUND = {
     'lowerthird': (['paper_slide-2'], -20),
     'flash': (['soft/soft_glow-1'], -20),
 }
+# Звук иконки по СМЫСЛУ (Нарек 17.12 04:01: «чем звук похожее на иконку — тем лучше»): ElevenLabs, content/sfx/hero_<смысл>-1|2.mp3 (sfx_eleven.py),
+# ставится на рисование линии (иконка рисуется с at + 0,08 с), варианты чередуются (С16). Таблица для людей — docs/STUDIO.md «Звук иконок-героев».
+# смысл → (файлы по очереди, db от голоса, сдвиг от at, с). Первый файл — лучший по замерам/прослушке (docs/STUDIO.md).
+ICON_SOUND = {
+    'family':   (['hero_family-2', 'hero_family-1'], -20, 0.05),       # далёкие голоса, детский смех
+    'house':    (['hero_house-2', 'hero_house-1'], -20, 0.05),         # шаги, дверь
+    'build':    (['hero_build-1', 'hero_build-2'], -20, 0.05),         # удар молота, цепь крана
+    'question': (['hero_question-1', 'hero_question-2'], -20, 0.05),   # короткий вопросительный тон
+    'time':     (['hero_time-2', 'hero_time-1'], -20, 0.05),           # тиканье
+    'loss':     (['hero_loss-1', 'hero_loss-2'], -20, 0.05),           # тихий низкий удар
+    'photo':    (['hero_photo-2', 'hero_photo-1'], -20, 0.0),          # щелчок затвора
+    'place':    (['hero_place-1', 'hero_place-2'], -20, 0.0),          # щелчок «пина»
+    'year':     (['hero_year-2', 'hero_year-1'], -20, 0.05),           # перелистывание календаря
+    'shock':    (['hero_attention-1', 'hero_attention-2'], -20, 0.0),  # внимание — короткий акцент
+}
+SMALL_ICON_DB = -4         # мелкий значок ("small": true) — на 4 dB тише героя
 ICON_DICT = ROOT / 'content/remotion/icons/dict.json'
+
+
+def icon_meaning(x):
+    """Смысл элемента kit: el 'hero' — его id; el 'icon' — смысл по словарю (kit_icon_id); иначе None."""
+    if not isinstance(x, dict):
+        return None
+    if x.get('el') == 'hero':
+        return x.get('id')
+    if x.get('el') == 'icon':
+        return kit_icon_id(str(x.get('name')))
+    return None
 
 
 def kit_icon_id(name):
@@ -207,12 +234,19 @@ def kit_sfx(d, base, plan=0):
     ts = [_n(x.get('at')) for x in base]
     for x in d.get('kit') or []:
         el = x.get('el') if isinstance(x, dict) else None
+        if el == 'hero':
+            el = 'icon'                                    # иконка-герой — тот же вид события, что значок
         if el not in KIT_SOUND or x.get('sfx') is False:
             continue
         at = _n(x.get('at'))
         if any(abs(at - t) <= COVER_WIN for t in ts):
             continue
         files, db = KIT_SOUND[el]
+        m = icon_meaning(x)
+        if m in ICON_SOUND:                                # звук по смыслу иконки, в такт рисованию линии
+            files, db, lead = ICON_SOUND[m]
+            db += SMALL_ICON_DB if x.get('small') else 0
+            at += lead
         k = used.get(el, 0) + plan
         used[el] = used.get(el, 0) + 1
         y = {'file': f'{SFX}{files[k % len(files)]}.mp3', 'at': round(at, 3), 'db': db}

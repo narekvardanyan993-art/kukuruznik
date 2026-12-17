@@ -17,8 +17,10 @@ const opt = (k) => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : nu
 const OUT = path.resolve(ROOT, opt('--out') || 'report/hero-icons');
 const stills = (opt('--stills') || '').split(',').filter(Boolean).map(Number);
 const noMp4 = argv.includes('--no-mp4');
+const sound = argv.includes('--sound');      // превью со звуком: только hero-sound → <out>/sound-preview-silent.mp4 (звук — tools/hero_sound_mix.py)
 fs.mkdirSync(OUT, { recursive: true });
 const pub = fs.mkdtempSync(path.join(os.tmpdir(), 'chka-hero-pub-'));
+if (sound) for (const k of ['dark', 'light', 'color']) fs.copyFileSync(path.join(ROOT, 'report/hero-icons/bg', k + '.jpg'), path.join(pub, k + '.jpg'));
 let serveUrl = null;
 const cleanup = () => {
   try { if (serveUrl && serveUrl.includes('remotion-webpack-bundle-')) fs.rmSync(serveUrl, { recursive: true, force: true }); } catch { /* не критично */ }
@@ -29,6 +31,13 @@ serveUrl = await bundle({ entryPoint: path.join(HERE, 'hero/index.ts'), publicDi
 const GL = process.env.CHKA_GL || (process.platform === 'darwin' ? 'angle' : 'swangle');
 const browser = await openBrowser('chrome', { browserExecutable: process.env.REMOTION_CHROME ?? null, chromiumOptions: { gl: GL } });
 const out = {};
+if (sound) {
+  const comp = await selectComposition({ serveUrl, id: 'hero-sound', inputProps: {}, puppeteerInstance: browser });
+  await renderMedia({ composition: comp, serveUrl, inputProps: {}, puppeteerInstance: browser, codec: 'h264', crf: 18, outputLocation: path.join(OUT, 'sound-preview-silent.mp4'), overwrite: true, concurrency: 2 });
+  await browser.close({ silent: true });
+  console.log(JSON.stringify({ mp4: path.join(OUT, 'sound-preview-silent.mp4') }));
+  process.exit(0);
+}
 const sheet = await selectComposition({ serveUrl, id: 'hero-sheet', inputProps: {}, puppeteerInstance: browser });
 await renderStill({ composition: sheet, serveUrl, inputProps: {}, puppeteerInstance: browser, frame: 0, output: path.join(OUT, 'sheet.jpg'), imageFormat: 'jpeg', jpegQuality: 90, overwrite: true });
 out.sheet = path.join(OUT, 'sheet.jpg');

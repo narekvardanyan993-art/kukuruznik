@@ -268,10 +268,27 @@ def t_kit_sfx():
          'sfx': [{'file': 'content/sfx/soft_tap-1.mp3', 'at': 2.05}]}
     xs = lay.sfx_of(d)
     assert [round(x['at'], 2) for x in xs] == [2.05, 1.0], xs          # стрелку закрывает свой звук, значку — авто
-    assert 'soft_pop-1' in xs[1]['file'] or 'pin_drop-1' in xs[1]['file'], xs
+    assert 'hero_place-1' in xs[1]['file'], xs                          # 17.12: значок «pin» = смысл place → щелчок булавки
     k = {'layout': 'kinetic', 'props': {'words': [{'text': 'ԱԲ', 'at': 0, 'fill': 'ink'}]}, 'kit': [{'el': 'circle', 'box': [0, 0, 1, 1], 'at': 0.7}]}
     assert {round(x['at'], 2) for x in lay.sfx_of(k)} == {0.0, 0.7}, lay.sfx_of(k)
     assert lay.sfx_of({'kit': [{'el': 'icon', 'name': 'pin', 'at': 1.0, 'sfx': False}]}) == []
+
+
+def t_icon_sound_by_meaning():
+    """hero-sound (17.12): звук иконки — по смыслу (ICON_SOUND), в такт рисованию линии (at + lead); герой и значок одного смысла звучат одинаково;
+    мелкий значок тише на 4 dB; все файлы таблицы лежат в content/sfx/; вариант чередуется между планами (С16)."""
+    for m, (files, db, lead) in lay.ICON_SOUND.items():
+        assert len(files) == 2 and all((ROOT / lay.SFX / f'{f}.mp3').is_file() for f in files), m
+        assert db <= -18 and 0 <= lead <= 0.1, m
+    h = lay.sfx_of({'setpiece': 'x', 'kit': [{'el': 'hero', 'id': 'time', 'x': 540, 'y': 600, 'at': 1.0}]})
+    i = lay.sfx_of({'setpiece': 'x', 'kit': [{'el': 'icon', 'name': 'clock', 'x': 540, 'y': 600, 'at': 1.0}]})
+    assert len(h) == len(i) == 1 and h[0]['file'] == i[0]['file'] and 'hero_time' in h[0]['file'] and abs(h[0]['at'] - 1.05) < 1e-6, (h, i)
+    s = lay.sfx_of({'setpiece': 'x', 'kit': [{'el': 'icon', 'name': 'family', 'x': 1, 'y': 1, 'at': 1.0, 'small': True}]})
+    assert s[0]['db'] == lay.ICON_SOUND['family'][1] + lay.SMALL_ICON_DB, s
+    a = lay.sfx_of({'setpiece': 'x', 'kit': [{'el': 'hero', 'id': 'loss', 'at': 0.5}]}, 0)[0]['file']
+    b = lay.sfx_of({'setpiece': 'x', 'kit': [{'el': 'hero', 'id': 'loss', 'at': 0.5}]}, 1)[0]['file']
+    assert a != b, 'варианты звука чередуются между планами'
+    assert lay.sfx_of({'kit': [{'el': 'icon', 'name': 'arch', 'at': 1.0}]})[0]['file'].endswith(('soft_pop-1.mp3', 'pin_drop-1.mp3')), 'без своего звука — прежний'
 
 
 def t_kit_icon_dict():

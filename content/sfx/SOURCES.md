@@ -62,3 +62,7 @@
 - музыка content/music/kond-bed-88.mp3 — Eleven Music (music_eleven.py, промпт там же), подложка r28 v5b; не прослушана человеком
 # 17.12 g-market (r31) — ElevenLabs Sound Effects (sfx_eleven.py, тот же тариф)
 - wall_crack-1.mp3 — сухой треск штукатурки (номер market-break): сырой шипел (hiss 0,17) → lowpass 2,6 кГц ×2 +6 dB (hiss 0,00); исходник — _old/wall_crack-1_prelowpass.mp3 · pen_sign-1.mp3 — росчерк пера (подписи market-letter; hiss 0,08) · amb_market-1.mp3 — гул крытого рынка: сырой шипел (hiss 0,50) → lowpass 2,6 кГц ×2 +4 dB (hiss 0,00); исходник — _old/amb_market-1_prelowpass.mp3
+
+# 17.12 hero-sound — звуки иконок-героев (ElevenLabs Sound Effects, sfx_eleven.py, тот же тариф), по 2 варианта: hero_<смысл>-1|2.mp3
+- смыслы: family, house, build, question, time, loss, photo, place, year, attention; таблица — docs/STUDIO.md §13, код — tools/layouts.py ICON_SOUND
+- hero_photo-1/2, hero_time-1/2, hero_year-2 шипели (hiss 0,15–0,99) → lowpass 2,6 кГц ×2, +9 dB, лимитер; исходники — _old/hero_*_prelowpass.mp3; hero_time-1 после lowpass тихий (пик −30 dB) — запасной

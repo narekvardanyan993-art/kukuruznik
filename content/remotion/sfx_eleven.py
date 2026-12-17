@@ -116,6 +116,28 @@ SOUNDS = {
     "wall_crack-1.mp3": ("a dry plaster wall cracking once, a short low crunchy crack with a few small debris bits falling after it, close, muffled, no ring, no whoosh, no hiss, no music", 1.0),
     "pen_sign-1.mp3": ("one quick fountain pen signature scribble on thick paper, soft dry scratch, close, quiet, no hiss, no music", 0.6),
     "amb_market-1.mp3": ("a large old covered market hall in the morning, soft distant murmur of vendors without clear words, light rustle of paper bags, a few far clinks of scales, high ceiling, calm, no music, no hiss, loopable", 20.0),
+    # hero-sound (Нарек 17.12 04:01): звук по смыслу иконки-героя, под рисование линии (≈1 с); 2 варианта на смысл, лучший — по прослушке.
+    # Таблица смысл → файлы — tools/layouts.py ICON_SOUND, описание — docs/STUDIO.md «Звук иконок-героев».
+    "hero_family-1.mp3": ("far away muffled warm voices of a family in the next room and one soft child laugh, no intelligible words, distant, quiet, cozy, no hiss, no music", 1.2),
+    "hero_family-2.mp3": ("a faint distant giggle of a small child behind a wall with soft low murmur of a mother, muffled, warm, no clear words, quiet, no hiss, no music", 1.2),
+    "hero_house-1.mp3": ("an old wooden house door opened gently with one soft latch click, then two quiet footsteps on a stone threshold, close, dry, warm, no hiss, no music", 1.2),
+    "hero_house-2.mp3": ("two slow soft footsteps on old wooden floorboards then a heavy wooden door closing softly, close, muted, warm, no creak, no hiss, no music", 1.2),
+    "hero_build-1.mp3": ("one far wooden mallet blow on a stone block with a soft low thud, then a few slow heavy chain links of a crane swaying, distant construction site, dry, no hiss, no music", 1.2),
+    "hero_build-2.mp3": ("a slow low hammer strike on a wooden beam, deep muted knock, followed by a faint crane chain clink, distant, dry, no ring, no hiss, no music", 1.2),
+    "hero_question-1.mp3": ("one short soft rising two-note questioning tone on a warm felt piano, gentle, quiet, intimate, quick natural decay, no reverb wash, no hiss", 1.0),
+    "hero_question-2.mp3": ("a single soft wooden marimba glide up a minor third that sounds like a quiet question, gentle, warm, short decay, no hiss, no music bed", 1.0),
+    "hero_time-1.mp3": ("a slow soft ticking of an old pocket watch, five muted mechanical ticks at an even pace, close, dry, warm, no chime, no hiss, no music", 1.2),
+    "hero_time-2.mp3": ("an old wooden mantel clock ticking softly four slow tocks, muted, warm, close, quiet room, no chime, no hiss, no music", 1.2),
+    "hero_loss-1.mp3": ("one very quiet low soft thump like a muffled heartbeat that stops, deep warm, felt, short decay, no boom, no hiss, no music", 1.0),
+    "hero_loss-2.mp3": ("a soft deep muted knock on a wooden door from far inside a house, single low thud, warm, no echo wash, no hiss, no music", 1.0),
+    "hero_photo-1.mp3": ("an old film camera shutter clicking once, a soft crisp mechanical click clack, close, dry, muted, no beep, no hiss, no music", 0.6),
+    "hero_photo-2.mp3": ("a vintage rangefinder camera shutter release, one quiet metallic click with a tiny wind-on after it, close, dry, no hiss, no music", 0.8),
+    "hero_place-1.mp3": ("a small brass map pin pressed firmly into a cork board, one soft solid tick-thunk, close, dry, muted, no hiss, no music", 0.6),
+    "hero_place-2.mp3": ("a wooden peg pushed into a soft wooden map board, one short low tap with a tiny settle, close, dry, no hiss, no music", 0.6),
+    "hero_year-1.mp3": ("pages of a thick wall calendar flipped quickly by a thumb, a soft run of paper flaps, close, dry, no crackle, no hiss, no music", 1.0),
+    "hero_year-2.mp3": ("a heavy old book pages riffled slowly with one thumb, soft low paper flutter, close, dry, muted, no crackle, no hiss, no music", 1.0),
+    "hero_attention-1.mp3": ("one short soft clear felt piano note struck gently as an accent, warm, round, quick natural decay, intimate, no reverb wash, no hiss", 0.8),
+    "hero_attention-2.mp3": ("a single soft small bell tap on a brass bowl wrapped in cloth, short warm tone, quick decay, intimate, no hiss, no music", 0.8),
 }
 # --soft (16.12, s23-refs): СВОИ аналоги звуков эталона t3 (report/refs/t3-sfx.md) → content/sfx/soft/. Чужие звуки в ролики не вставляем.
 SOFT = {

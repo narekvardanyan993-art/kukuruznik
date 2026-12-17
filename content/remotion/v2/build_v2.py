@@ -1467,6 +1467,11 @@ def assemble(S, infos):
     wav = audio(S, total, sound_events(S))
     mp4 = OUT / f'{name}.mp4'
     kit = kit_overlay(S)
+    if kit:    # С42: контраст линии иконки-героя к фону под ней — по кадрам склейки БЕЗ слоя kit (после наложения фон от линии не отделить)
+        hs = [h for h in kit_props(S)['items'] if h.get('el') == 'hero']
+        grab = lambda t, cx, cy, size: bv.sl.hero_bg_pixels(['-f', 'concat', '-safe', '0', '-i', str(lst)], t, cx, cy, size, FFMPEG)
+        he = bv.sl.law_hero_contrast(hs, grab) if hs else []
+        (seg_dir(name) / 'hero_contrast.json').write_text(json.dumps(he, ensure_ascii=False), encoding='utf-8')
     if kit:   # слой kit поверх склейки: перекодирование видео тем же x264, что у планов (crf 17)
         fps = int(S.get('fps', 60))
         subprocess.run([FFMPEG, '-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', str(lst), '-i', str(kit), '-i', str(wav),
@@ -1576,7 +1581,9 @@ def check(S, infos):
     if pk is None or pk > PEAK:
         errs.append(f'пик {pk} dBFS — нужно ≤ {PEAK:g}')
     errs += text_audit_errors(S)
-    errs += bv.sl.studio_render_errors(S, mp4, FFMPEG)   # A11 (с r29): нет цифровой тишины, диапазон громкости ≤ 8 LU
+    hc = seg_dir(S['name']) / 'hero_contrast.json'
+    errs += json.loads(hc.read_text(encoding='utf-8')) if hc.is_file() else []   # С42 (пишет assemble)
+    errs += bv.sl.studio_render_errors(S, mp4, FFMPEG)  # A11 (с r29): нет цифровой тишины, диапазон громкости ≤ 8 LU
     tl = timeline(S)
     shots, mids = [], []
     for i, inf in enumerate(infos):

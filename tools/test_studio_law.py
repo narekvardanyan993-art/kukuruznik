@@ -354,6 +354,24 @@ def t_lessons_in_law_studio():
     assert any('С40' in e for e in sl.law_studio(S)), 'law_studio должен включать правила из уроков'
 
 
+def t_hero_contrast():
+    """С42 (17.12 04:02): линия иконки-героя ≥ 4,5:1 к фону под ней. С подложкой читается на любом фото; без подложки — только на тёмном/ровном;
+    числа подложки в studio_law совпадают с Overlay.tsx."""
+    h = {'id': 'house', 'at': 0, 'out': 2, 'x': 540, 'y': 760, 'size': 340}
+    flat = lambda c: (lambda t, x, y, s: [c] * 300)
+    assert sl.law_hero_contrast([h], flat((255, 255, 255))) == [], 'белое фото + подложка — читается'
+    assert sl.law_hero_contrast([h], flat((20, 20, 20))) == []
+    has(sl.law_hero_contrast([dict(h, plate=False)], flat((230, 226, 215))), 'С42')
+    assert sl.law_hero_contrast([dict(h, plate=False)], flat((30, 28, 40))) == [], 'без подложки на тёмном ровном — можно'
+    half = lambda t, x, y, s: [(255, 255, 255)] * 20 + [(10, 10, 10)] * 280     # светлая «дырка» 6,7 % — худшие 5 % её видят
+    has(sl.law_hero_contrast([dict(h, plate=False)], half), 'С42')
+    has(sl.law_hero_contrast([h], lambda *a: None), 'не прочитан')
+    ov = (ROOT / 'content/remotion/src/kit/Overlay.tsx').read_text(encoding='utf-8')
+    r, g, b = sl.HERO_PLATE_RGB
+    assert f'r: {r}, g: {g}, b: {b}, a: {sl.HERO_PLATE_A}, scale: {sl.HERO_PLATE_SCALE}' in ov, 'HERO_PLATE в Overlay.tsx разошёлся с studio_law'
+    assert sl._rgb(sl.HERO_INK) == (244, 236, 220) and 'F4ECDC' in ov
+
+
 if __name__ == '__main__':
     bad = 0
     for k, f in list(globals().items()):
