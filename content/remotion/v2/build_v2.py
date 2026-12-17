@@ -1345,6 +1345,15 @@ def audio(S, total, events):
 # Сцена: "kit": {"keywords": [...], "subs": [{"from", "to", "y"}], "fps": 30}; у плана "kit": [{"el": circle|arrow|callout|icon|lowerthird|flash, "at" (от начала плана), …}].
 # Координаты на фото (box, point, to) — доли исходника; build_v2 переводит их в экран по камере плана в момент "at". У номера — уже экран.
 KIT_FPS = 30
+HERO_IDS = {'family', 'house', 'build', 'question', 'time', 'loss'}      # content/remotion/icons/HeroIcon.tsx
+HERO_SIZE = 340            # сторона сетки 24, px (≈ 31 % ширины кадра, как в превью Нарека 17.12): герой, не значок
+HERO_MIN_DUR = 1.2         # герой живёт ≥ 1,2 с, по одному (Нарек 17.12 02:28, выбор «A Перо» 04:02)
+
+
+def kit_hero_id(y):
+    """el: icon с смыслом, у которого есть герой (семья, дом, стройка, вопрос, время) → id героя; иначе None (остаётся мелкий значок)."""
+    m = lay.kit_icon_id(str(y.get('name')))
+    return m if m in HERO_IDS else None
 
 
 def kit_words(S):
@@ -1386,6 +1395,7 @@ def kit_props(S):
     K = S.get('kit') or {}
     fps = int(K.get('fps', KIT_FPS))
     items = []
+    hero_default = bv.sl.lessons_on(S)      # вышедшие до r30 собираются как были (мелкие значки)
     for i, d in enumerate(S['shots']):
         xs = d.get('kit') or []
         if not xs:
@@ -1394,7 +1404,16 @@ def kit_props(S):
         sh = None if d.get('setpiece') or lay.name_of(d) else (ShotC if S.get('v2') in ('B', 'C') else Shot)(S, i, t0)
         for x in xs:
             y = {k: v for k, v in x.items() if not k.startswith('_')}
-            if y.get('el') == 'icon' and not lay.kit_icon_id(str(y.get('name'))):
+            if y.get('el') == 'icon' and hero_default and kit_hero_id(y) and not y.get('small'):     # герой по умолчанию с r30 (Нарек 17.12): смысл с героем → HeroIcon
+                y = dict(y, el='hero', id=kit_hero_id(y), size=max(float(y.get('size') or 0), HERO_SIZE))
+                y.pop('name', None); y.pop('small', None)
+            if y.get('el') == 'hero':
+                if y.get('id') not in HERO_IDS:
+                    raise SystemExit(f'план {i + 1}: герой «{y.get("id")}» — есть только {", ".join(sorted(HERO_IDS))}')
+                y['size'] = max(float(y.get('size') or 0), HERO_SIZE)
+                y['x'] = round(min(max(float(y.get('x', 540)), 60 + y['size'] / 2), 1020 - y['size'] / 2), 1)   # крупная иконка целиком в кадре
+                y['y'] = round(min(max(float(y.get('y', 600)), 200 + y['size'] / 2), 1150 - y['size'] / 2), 1)  # и выше субтитров (y 1290)
+            elif y.get('el') == 'icon' and not lay.kit_icon_id(str(y.get('name'))):
                 raise SystemExit(f'план {i + 1}: значок «{y.get("name")}» — смысла нет в content/remotion/icons/dict.json '
                                  '(смыслы: place, year, family, house, build, question, time, photo, arch, arrow, shock)')
             at = float(x.get('at', 0))
@@ -1411,6 +1430,14 @@ def kit_props(S):
             if 'out' not in y and y.get('el') != 'flash':     # элемент живёт до конца своего плана (уходит за 0,3 с до склейки)
                 y['out'] = round(max(y['at'] + 0.3, tl[i][1] - 0.3), 4)
             items.append(y)
+    heroes = sorted((h for h in items if h.get('el') == 'hero'), key=lambda h: h['at'])
+    for h in heroes:
+        if h['out'] - h['at'] < HERO_MIN_DUR - 1e-6:
+            raise SystemExit(f'герой «{h["id"]}» на {h["at"]:.2f} с живёт {h["out"] - h["at"]:.2f} с — нужно ≥ {HERO_MIN_DUR} с '
+                             '(продли out/план или поставь "small": true — мелкий значок)')
+    for a, b in zip(heroes, heroes[1:]):
+        if b['at'] < a['out'] - 1e-6:
+            raise SystemExit(f'герои «{a["id"]}» и «{b["id"]}» на экране вместе ({b["at"]:.2f} < {a["out"]:.2f} с) — одна иконка-герой за раз')
     total = tl[-1][1]
     subs = K.get('subs') or [{'from': 0, 'to': total, 'y': 1180}]
     return {'durationInFrames': int(round(total * fps)), 'fps': fps, 'words': kit_words(S), 'voAt': float((S.get('vo') or {}).get('at', 0)),

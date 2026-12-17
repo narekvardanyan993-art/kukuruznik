@@ -228,7 +228,9 @@ def t_hook_frame0():
     """С41б: крючок-текст в кадре 0. Сплит «Крытого рынка» (подпись с 0,1 с) — красный; слово кинетики с 0 — зелёный; нет hook_text — красный."""
     split = lambda at: {'layout': 'split', 'dur': 2.1, 'props': {'phases': [{'at': at, 'kind': 'one', 'a': {'src': 'a.jpg', 'label': 'ԽԱԲՈՒՄ Է'}}]}}
     S = L(hook_text='Այս շենքը քեզ խաբում է'); S['shots'][0] = split(0.0)
-    has(sl.law_hook_frame0(S), 'появляется на 0.10 с')
+    assert sl.law_hook_frame0(S) == [], sl.law_hook_frame0(S)          # 17.12: cap_at 0 по умолчанию у первой фазы — подпись сразу
+    S['shots'][0]['props']['phases'][0]['cap_at'] = 0.1; has(sl.law_hook_frame0(S), 'появляется на 0.10 с')   # явное проявление — красный
+    S['shots'][0]['props']['phases'][0].pop('cap_at')
     S['shots'][0]['kit'] = [{'el': 'text', 'text': 'ԽԱԲՈՒՄ Է', 'at': 0}]
     assert sl.law_hook_frame0(S) == [], sl.law_hook_frame0(S)
     S['shots'][0] = {'layout': 'kinetic', 'dur': 2, 'props': {'words': [{'at': 0, 'text': 'ԽԱԲՈՒՄ'}, {'at': 0.8, 'text': 'Է'}]}}
@@ -241,7 +243,7 @@ def t_hook_frame0():
     assert sl.law_hook_frame0(L(release='r29')) == []
     assert 'law_hook_frame0' in sl.law_lessons.__code__.co_names
     m = json.loads((ROOT / 'content/scenes/g-market.json').read_text(encoding='utf-8'))
-    has(sl.law_hook_frame0(m), 'появляется на 0.10 с')        # настоящий случай отзыва Нарека 17.12 02:28
+    assert sl.law_hook_frame0(m) == [], sl.law_hook_frame0(m)   # g-market после cap_at 0 по умолчанию — зелёный (отзыв Нарека 17.12 02:28)
 
 
 def t_reading_spoken_numbers():

@@ -24,7 +24,14 @@ import { SPProps, useLayoutFonts, W, H, ACC, INK, LIGHT_INK, SERIF, SANS, WALL_R
 type Pic = { src: string; focus?: [number, number]; label?: string; sub?: string };
 type Mark = { at: number; box: [number, number, number, number]; label?: string; lx?: number; ly?: number };
 type Phase = { at: number; kind: 'v' | 'h' | 'bands' | 'one'; a?: Pic; b?: Pic; scrub?: boolean; ruler?: [number, number]; bands?: Pic[]; slice?: number;
-  zoom?: [number, number]; mark?: Mark };
+  zoom?: [number, number]; mark?: Mark;
+  cap_at?: number /* когда проявляется подпись a: по умолчанию 0 у первой фазы плана (на кадре 0, С41б) — сразу, у остальных фаз 0,1–0,15 с; > 0 — проявление с этой секунды */ };
+
+// подпись a: первая фаза (at 0) — сразу полностью (обложка = кадр 0), иначе мягкое проявление; cap_at задаёт явно
+const capA = (ph: Phase, tl: number, lag: number) => {
+  const c = ph.cap_at ?? (ph.at <= 0 ? 0 : lag);
+  return c <= 0 ? 1 : smooth(ramp(tl, c, 0.3));
+};
 
 const LABEL_SHADOW = '0 2px 16px rgba(0,0,0,0.5), 0 1px 3px rgba(0,0,0,0.55)';
 
@@ -62,7 +69,7 @@ const PhaseV: React.FC<{ ph: Phase; tl: number; fps: number }> = ({ ph, tl, fps 
       {ph.b ? <div style={{ position: 'absolute', inset: 0, clipPath: `inset(0 0 0 ${x.toFixed(1)}px)` }}><Photo src={ph.b.src} focus={ph.b.focus} /></div> : null}
       {topScrim}
       <Divider x={x} />
-      <Label p={ph.a} x={ZONE.x0 + 20} y={300} w={400} a={smooth(ramp(tl, 0.1, 0.3))} />
+      <Label p={ph.a} x={ZONE.x0 + 20} y={300} w={400} a={capA(ph, tl, 0.1)} />
       {x < W - 60 ? <Label p={ph.b} x={ZONE.x1 - 420} y={300} w={400} align="right" a={smooth(ramp(tl, 0.3, 0.3))} /> : null}
     </>
   );
@@ -100,7 +107,7 @@ const PhaseH: React.FC<{ ph: Phase; tl: number; fps: number }> = ({ ph, tl, fps 
           </div>
         </>
       ) : null}
-      <Label p={ph.a} x={ZONE.x0 + 20} y={300} w={460} size={92} a={smooth(ramp(tl, 0.15, 0.3))} />
+      <Label p={ph.a} x={ZONE.x0 + 20} y={300} w={460} size={92} a={capA(ph, tl, 0.15)} />
       <Label p={ph.b} x={ZONE.x0 + 20} y={Math.max(ZONE.y0, y + 30)} w={400} size={92} a={smooth(ramp(tl, 0.35, 0.3))} />
     </>
   );
@@ -166,7 +173,7 @@ const PhaseOne: React.FC<{ ph: Phase; tl: number; T: number }> = ({ ph, tl, T })
         {ph.a ? <Photo src={ph.a.src} focus={ph.a.focus} /> : null}
       </div>
       {topScrim}
-      <Label p={ph.a} x={ZONE.x0 + 20} y={300} w={460} size={92} a={smooth(ramp(tl, 0.1, 0.3))} />
+      <Label p={ph.a} x={ZONE.x0 + 20} y={300} w={460} size={92} a={capA(ph, tl, 0.1)} />
     </>
   );
 };

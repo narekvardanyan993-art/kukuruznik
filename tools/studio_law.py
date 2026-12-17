@@ -723,7 +723,7 @@ def law_music_vocals(S, catalog=None):
     return [] if t.get('vocals') is False else [f'С40 в треке «{f}» вокал не исключён (vocals ≠ false) — музыка только без голоса']
 
 
-SPLIT_LABEL_LAG = 0.1   # Split.tsx Label: подпись фазы проявляется ramp(tl, at + 0,1, 0,3) — в кадре 0 её нет
+SPLIT_LABEL_LAG = 0.1   # Split.tsx Label: подпись фазы проявляется ramp(tl, at + 0,1, 0,3); у первой фазы (at 0) подпись a — сразу (cap_at 0 по умолчанию, 17.12)
 
 
 def first_texts(S):
@@ -741,7 +741,9 @@ def first_texts(S):
                 pic = ph.get(side) or {}
                 for k in ('label', 'sub'):
                     if pic.get(k):
-                        out.append((_num(ph.get('at')) + SPLIT_LABEL_LAG, str(pic[k])))
+                        c = ph.get('cap_at')   # Split.tsx capA: у первой фазы (at 0) подпись a сразу, cap_at задаёт явно
+                        lag = (0.0 if _num(ph.get('at')) <= 0 else SPLIT_LABEL_LAG) if (side == 'a' and c is None) else (SPLIT_LABEL_LAG if c is None else _num(c))
+                        out.append((_num(ph.get('at')) + lag, str(pic[k])))
     if lay.name_of(d) == 'kinetic':
         out += [(_num(w.get('at')), str(w.get('text', ''))) for w in p.get('words') or [] if w.get('text')]
     out += [(_num(x.get('at')), str(x.get('text', ''))) for x in d.get('kit') or [] if isinstance(x, dict) and x.get('el') == 'text' and x.get('text')]
