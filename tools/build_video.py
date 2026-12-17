@@ -169,20 +169,38 @@ def hook_law_on(S):
     return release_num(S) >= vl.HOOK_LAW_FROM
 
 
+def past_form(r):
+    """Форма вопроса прошлого ролика: старый тип вопроса (до r26) → его слово; «вопрос» → meta.hook_text его сцены."""
+    t = str(r.get('тип вопроса') or '').strip()
+    if t in vl.FORM_OF_TYPE:
+        return vl.FORM_OF_TYPE[t]
+    f = ROOT / 'content/scenes' / (str(r.get('файл') or '') + '.json')
+    if f.exists():
+        try:
+            return vl.hook_form((json.loads(f.read_text(encoding='utf-8')).get('meta') or {}).get('hook_text'))
+        except Exception:
+            return None
+    return None
+
+
 def law_hook(S, past, kind, hook):
-    """С r26: тип крючка из HOOK_KINDS; ≠ двум прошлым роликам; «вопрос» — не чаще 1 из 5; у каждого типа свой признак;
+    """С r26: тип крючка из HOOK_KINDS; ≠ двум прошлым роликам (кроме «вопроса»); у «вопроса» форма не повторяется в 3 роликах подряд (17.12); у каждого типа свой признак;
     финального вопроса и «пиши в комментариях» в голосе и на экране нет (зов — только в подписи поста)."""
     err = []
     if kind not in vl.HOOK_KINDS:
         return [f'закон начала: meta.hook_type «{kind}» — тип крючка один из: {" / ".join(vl.HOOK_KINDS)} (docs/VIDEO-V2.md §9)']
-    for r in past[-2:]:
-        if vl.hook_class(r['тип вопроса']) == kind:
-            err.append(f'закон начала: крючок «{kind}» — как у ролика {r["дата"]} {r["файл"]} ({r["ролик"]}); тип ≠ двум прошлым')
+    if kind != vl.HOOK_Q:     # для вопроса тип может идти подряд — повторяться не должна ФОРМА вопроса (ниже)
+        for r in past[-2:]:
+            if vl.hook_class(r['тип вопроса']) == kind:
+                err.append(f'закон начала: крючок «{kind}» — как у ролика {r["дата"]} {r["файл"]} ({r["ролик"]}); тип ≠ двум прошлым')
     q = vl.is_question(hook)
     if kind == vl.HOOK_Q:
-        qs = [r for r in past[-4:] if vl.hook_class(r['тип вопроса']) == vl.HOOK_Q]
-        if qs:
-            err.append(f'закон начала: «вопрос» — не чаще 1 из 5 роликов, а он уже был: ' + ', '.join(f'{r["дата"]} {r["файл"]}' for r in qs))
+        # решение советника 17.12 20:08 (вместо «не чаще 1 из 5»): форма вопроса не повторяется в 3 роликах подряд
+        form = vl.hook_form(hook)
+        for r in past[-2:]:
+            if vl.hook_class(r['тип вопроса']) == vl.HOOK_Q and form and past_form(r) == form:
+                err.append(f'закон начала: форма вопроса «{form}» — как у ролика {r["дата"]} {r["файл"]}; одна форма не повторяется в 3 роликах подряд '
+                           '(Գիտե՞ս / Ո՞վ / Ինչո՞ւ / Կգուշակե՞ս …)')
         if not q:
             err.append(f'закон начала: крючок «вопрос», а hook_text «{hook}» — не вопрос')
     elif q:

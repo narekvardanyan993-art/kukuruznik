@@ -1,0 +1,417 @@
+#!/usr/bin/env python3
+"""Гейты шаблона «вид A + C» (tools/look_ac.py; docs/STUDIO.md §15–§19). Читают <mp4>.elements.json (рамки элементов на каждом кадре,
+замеры по реальным пикселям) и сам mp4. Пустой список ошибок — зелёный.
+
+  python3 tools/law_ac.py <mp4>            — все гейты (манифест рядом: <mp4>.elements.json)
+
+С56 безопасное окно (дополнение 8, 17.12 22:22): текст, плашки, иконки, стрелки, девиз, chka.am — на ВСЕХ кадрах внутри
+     x 130–950 (ниже y 960 — до 890), y 290–1250; главный снимок, печать, письмо — после посадки там же.
+С57 виды (дополнение 5): один вид не идёт подряд; карточка — не больше 2 планов и только в начале (планы 1–2).
+С58 один текст за раз (крючок / субтитры / девиз с chka.am — один блок).
+С59 запас плашки: каждый пиксель буквы на плашке — внутри плашки с запасом ≥ 10 px, на всех кадрах (дополнение 6в).
+С60 контраст к реальным пикселям под элементом: текст ≥ 7:1, иконка ≥ 4,5:1 (дополнение 1, 16:11).
+С61 значки и стрелки: толщина линии ≥ 14 px; стрелка упирается в предмет (остриё в рамке цели ± 12 px).
+С62 финал: девиз ≥ 7:1 и полностью виден ≥ 1,5 с (дополнение 4).
+С63 первый кадр каждого плана не пустой (дополнение 4; мерка С41 по mp4).
+С64 плашка по центру карточки: в виде «карточка» центр текста по x = центр карточки ± 15 px.
+С65 дёрганье: на стоячей карточке скачок между соседними кадрами ≤ 0,3 px (фазовая корреляция по mp4, дополнение 6б).
+С66 звук движения: движение кадра ≥ 2 дольше 0,3 с без звука — красный; каждый звук события — пик голоса −9…−18 dB (дополнение 6г, С43).
+С67 частота кадров ≥ 60 (дополнение 6а).
+"""
+import json, math, subprocess, sys
+from pathlib import Path
+
+import numpy as np
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'tools'))
+FFMPEG = str(ROOT / '_bin/ffmpeg') if (ROOT / '_bin/ffmpeg').exists() else 'ffmpeg'
+FFPROBE = str(ROOT / '_bin/ffprobe') if (ROOT / '_bin/ffprobe').exists() else 'ffprobe'
+
+SAFE = dict(x0=130, x1=950, y0=290, y1=1250, right_below_y=960, right_x1=890)
+STRICT = ('hook', 'subs', 'motto', 'site', 'icon', 'arrow')        # всегда в окне, на всех кадрах
+SETTLED = ('card', 'letter', 'stamp')                               # главный снимок, письмо, печать — после посадки
+TEXT_KINDS = ('hook', 'subs', 'motto', 'site')
+PLATE_MARGIN_MIN = 10.0
+CONTRAST_TEXT, CONTRAST_ICON = 7.0, 4.5
+STROKE_MIN = 14.0
+TIP_TOL = 12.0
+MOTTO_MIN_S = 1.5
+CENTER_TOL = 15.0
+JITTER_MAX = 0.3
+MOTION_MIN, MOTION_SILENT_S = 2.0, 0.3
+SFX_REL = (-18.0, -9.0)
+FPS_MIN = 60
+CARD_PLANS_MAX = 2
+
+
+def in_safe(box, safe=SAFE):
+    x0, y0, x1, y1 = box
+    if x0 < safe['x0'] or x1 > safe['x1'] or y0 < safe['y0'] or y1 > safe['y1']:
+        return False
+    if y1 > safe['right_below_y'] and x1 > safe['right_x1']:
+        return False
+    return True
+
+
+def _first(errs, key, msg):
+    if key not in errs:
+        errs[key] = msg
+
+
+def law_safe_window(man):
+    errs = {}
+    for f in man['frames']:
+        for e in f['el']:
+            if e.get('alpha', 1) < 0.05:
+                continue
+            k = e['kind']
+            check = k in STRICT or (k in SETTLED and e.get('important') and not e.get('moving'))
+            if k == 'card' and not e.get('important'):
+                check = False
+            if check and not in_safe(e['box']):
+                b = [round(v) for v in e['box']]
+                _first(errs, (k, e.get('id')), f'С56 безопасное окно: {k}{" " + e["id"] if e.get("id") else ""} на {f["t"]:.2f} с — рамка {b} '
+                       f'выходит из окна x {SAFE["x0"]}–{SAFE["x1"]} (ниже y {SAFE["right_below_y"]} — до {SAFE["right_x1"]}), y {SAFE["y0"]}–{SAFE["y1"]}: '
+                       'площадка срежет бока / закроет кнопками')
+    return list(errs.values())
+
+
+def law_views(man):
+    v = [p['view'] for p in man['plans']]
+    err = []
+    for i in range(1, len(v)):
+        if v[i] == v[i - 1]:
+            err.append(f'С57 виды: планы {i} и {i + 1} — оба «{v[i]}»; чередовать «во весь экран» / «коллаж» / карточку')
+    cards = [i for i, x in enumerate(v) if x == 'card']
+    if len(cards) > CARD_PLANS_MAX:
+        err.append(f'С57 виды: карточка в {len(cards)} планах — не больше {CARD_PLANS_MAX}')
+    if any(i > 1 for i in cards):
+        err.append('С57 виды: карточка только в начале (планы 1–2), а она в плане ' + ', '.join(str(i + 1) for i in cards if i > 1))
+    return err
+
+
+def law_one_text(man):
+    errs = {}
+    for f in man['frames']:
+        groups = {('final' if e['kind'] in ('motto', 'site') else e['kind']) for e in f['el'] if e['kind'] in TEXT_KINDS and e.get('alpha', 1) >= 0.05}
+        if len(groups) > 1:
+            _first(errs, tuple(sorted(groups)), f'С58 один текст за раз: на {f["t"]:.2f} с вместе {" + ".join(sorted(groups))}')
+    return list(errs.values())
+
+
+def law_plate_margin(man):
+    worst = None
+    for f in man['frames']:
+        for e in f['el']:
+            m = e.get('plate_margin')
+            if m is not None and (worst is None or m < worst[0]):
+                worst = (m, f['t'], e['kind'])
+    if worst and worst[0] < PLATE_MARGIN_MIN:
+        return [f'С59 плашка: буквы {worst[2]} на {worst[1]:.2f} с ближе {worst[0]:g} px к краю плашки — нужно ≥ {PLATE_MARGIN_MIN:g} px со всех сторон']
+    return []
+
+
+def law_contrast_px(man):
+    err, seen = [], {}
+    for f in man['frames']:
+        for e in f['el']:
+            c = e.get('contrast')
+            if c is None:
+                continue
+            k = e['kind']
+            need = CONTRAST_ICON if k == 'icon' else CONTRAST_TEXT
+            seen[k] = min(seen.get(k, 99), c)
+            if c < need and (k, 'low') not in seen:
+                seen[(k, 'low')] = 1
+                err.append(f'С60 контраст: {k} на {f["t"]:.2f} с — {c:g}:1 к пикселям под ним, нужно ≥ {need:g}:1')
+    for k in ('subs', 'icon'):
+        has = any(e['kind'] == k for f in man['frames'] for e in f['el'])
+        if has and k not in seen:
+            err.append(f'С60 контраст: у {k} нет ни одного замера — гейт не может сказать «читается»')
+    return err
+
+
+def law_marks(man):
+    errs = {}
+    for f in man['frames']:
+        for e in f['el']:
+            if e['kind'] in ('icon', 'arrow'):
+                if e.get('stroke') is not None and e['stroke'] < STROKE_MIN:
+                    _first(errs, (e['kind'], 'stroke'), f'С61 {e["kind"]}: толщина линии {e["stroke"]:g} px — нужно ≥ {STROKE_MIN:g} px (тонкое «Перо» не видно)')
+            if e['kind'] == 'arrow' and e.get('tip'):
+                x, y = e['tip']
+                x0, y0, x1, y1 = e['target']
+                if not (x0 - TIP_TOL <= x <= x1 + TIP_TOL and y0 - TIP_TOL <= y <= y1 + TIP_TOL):
+                    _first(errs, ('arrow', 'tip', tuple(e['target'])), f'С61 стрелка на {f["t"]:.2f} с не упирается в предмет: остриё {[round(x), round(y)]}, '
+                           f'цель {[round(v) for v in e["target"]]}')
+    if not any(e['kind'] == 'arrow' and e.get('tip') for f in man['frames'] for e in f['el']) and \
+            any(e['kind'] == 'arrow' for f in man['frames'] for e in f['el']):
+        errs['notip'] = 'С61 стрелка ни на одном кадре не дорисована до острия'
+    return list(errs.values())
+
+
+def law_motto(man):
+    fps = man['fps']
+    full = 0
+    worst = 99.0
+    for f in man['frames']:
+        ms = [e for e in f['el'] if e['kind'] == 'motto']
+        if len(ms) >= 2 and all(e.get('alpha', 1) >= 0.99 for e in ms):
+            full += 1
+            for e in ms:
+                if e.get('contrast') is not None:
+                    worst = min(worst, e['contrast'])
+    err = []
+    if full / fps < MOTTO_MIN_S:
+        err.append(f'С62 финал: девиз виден целиком {full / fps:.2f} с — нужно ≥ {MOTTO_MIN_S:g} с')
+    if worst < CONTRAST_TEXT:
+        err.append(f'С62 финал: контраст девиза {worst:g}:1 — нужно ≥ {CONTRAST_TEXT:g}:1')
+    return err
+
+
+def law_plan_first_frame(man, mp4):
+    import studio_law as sl
+    err = []
+    for i, p in enumerate(man['plans']):
+        s = window_fill(mp4, p['a'] + 0.5 / man['fps'])
+        if s.get('error'):
+            err.append(f'С63 план {i + 1}: первый кадр не прочитан ({s["error"]})')
+        elif s['fill'] < sl.FRAME0_FILL_MIN:
+            err.append(f'С63 пустой первый кадр плана {i + 1} ({p["a"]:.2f} с): безопасное окно заполнено на {s["fill"]:.0%} — нужно ≥ {sl.FRAME0_FILL_MIN:.0%}; '
+                       'карточка уже в кадре с первого кадра плана')
+    return err
+
+
+def window_fill(mp4, at):
+    """Мерка С41 (доля пикселей дальше 40 по RGB от самого частого цвета), но внутри безопасного окна: по дополнению 8 вся композиция
+    собрана в окне 820 × 960 (38 % кадра), снаружи — только фон; доля от всего кадра у такого ролика не может быть ≥ 30 %."""
+    import studio_law as sl
+    w, h = SAFE['x1'] - SAFE['x0'], SAFE['y1'] - SAFE['y0']
+    r = subprocess.run([FFMPEG, '-hide_banner', '-loglevel', 'error', '-ss', f'{at:.3f}', '-i', str(mp4), '-frames:v', '1',
+                        '-vf', f'crop={w}:{h}:{SAFE["x0"]}:{SAFE["y0"]},scale={w // 8}:{h // 8}:flags=area,format=rgb24', '-f', 'rawvideo', '-'],
+                       capture_output=True)
+    n = (w // 8) * (h // 8)
+    if r.returncode or len(r.stdout) < n * 3:
+        return {'error': r.stderr.decode('utf-8', 'replace')[:200] or 'кадр не прочитан'}
+    a = np.frombuffer(r.stdout[:n * 3], np.uint8).reshape(-1, 3).astype(np.int32)
+    k = (a[:, 0] >> 5) * 64 + (a[:, 1] >> 5) * 8 + (a[:, 2] >> 5)
+    top = np.bincount(k).argmax()
+    ref = a[k == top].mean(0)
+    fill = float((np.sqrt(((a - ref) ** 2).sum(1)) >= 40).mean())
+    return {'fill': round(fill, 3)}
+
+
+def law_center_on_card(man):
+    errs = {}
+    for f in man['frames']:
+        card = next((e for e in f['el'] if e['kind'] == 'card' and e.get('id') == 'hook-card'), None)
+        if not card:
+            continue
+        cc = (card['box'][0] + card['box'][2]) / 2
+        for e in f['el']:
+            if e['kind'] in ('hook', 'subs'):
+                c = (e['box'][0] + e['box'][2]) / 2
+                if abs(c - cc) > CENTER_TOL:
+                    _first(errs, e['kind'], f'С64 {e["kind"]} на {f["t"]:.2f} с не по центру карточки: {c:.0f} против {cc:.0f} px')
+    return list(errs.values())
+
+
+# ---------- дёрганье ----------
+def _gray_clip(mp4, t0, dur, box):
+    x0, y0, x1, y1 = box
+    w, h = x1 - x0, y1 - y0
+    r = subprocess.run([FFMPEG, '-v', 'error', '-ss', f'{t0:.3f}', '-i', str(mp4), '-t', f'{dur:.3f}',
+                        '-vf', f'crop={w}:{h}:{x0}:{y0},format=gray', '-f', 'rawvideo', '-'], capture_output=True)
+    a = np.frombuffer(r.stdout, np.uint8)
+    n = len(a) // (w * h)
+    return a[:n * w * h].reshape(n, h, w).astype(np.float32)
+
+
+def phase_shift(a, b, up=50):
+    """Сдвиг b относительно a с долями пикселя: фазовая корреляция, затем уточнение матричным ДПФ вокруг пика
+    (шаг 1/up px, Guizar-Sicairos 2008) — парабола по пику занижает малые сдвиги вдвое."""
+    win = np.outer(np.hanning(a.shape[0]), np.hanning(a.shape[1]))
+    A, B = np.fft.fft2((a - a.mean()) * win), np.fft.fft2((b - b.mean()) * win)
+    R = A * np.conj(B)          # обычная взаимная корреляция (без «отбеливания»: оно тянет пик к целому пикселю)
+    c = np.fft.ifft2(R).real
+    hy, wx = c.shape
+    py, px = np.unravel_index(np.argmax(c), c.shape)
+    py = py - hy if py > hy / 2 else py
+    px = px - wx if px > wx / 2 else px
+    n = int(1.5 * up) + 1
+    oy = py + (np.arange(n) - n // 2) / up
+    ox = px + (np.arange(n) - n // 2) / up
+    ky, kx = np.fft.fftfreq(hy), np.fft.fftfreq(wx)
+    Ey = np.exp(2j * np.pi * np.outer(oy, ky))
+    Ex = np.exp(2j * np.pi * np.outer(kx, ox))
+    C = (Ey @ R @ Ex).real
+    iy, ix = np.unravel_index(np.argmax(C), C.shape)
+    return float(ox[ix]), float(oy[iy])
+
+
+def jitter(mp4, t0, t1, box, tile=128):
+    """Наибольший скачок между соседними кадрами (px) в рамке box за [t0, t1]."""
+    x0, y0, x1, y1 = [int(v) for v in box]
+    cx, cy = (x0 + x1) // 2, (y0 + y1) // 2
+    b = (cx - tile, cy - tile, cx + tile, cy + tile)
+    fr = _gray_clip(mp4, t0, t1 - t0, b)
+    worst = 0.0
+    for i in range(1, len(fr)):
+        dx, dy = phase_shift(fr[i - 1], fr[i])
+        worst = max(worst, math.hypot(dx, dy))
+    return round(worst, 3), len(fr)
+
+
+def static_windows(man, min_s=0.4, max_s=1.2):
+    """Карточки, которые стоят (moving false) ≥ min_s, и ничего другого не пересекает центр их рамки (256×256) в это время."""
+    fps = man['fps']
+    runs = {}
+    out = []
+    frames = man['frames']
+    for f in frames:
+        for e in f['el']:
+            if e['kind'] != 'card' or e.get('moving'):
+                continue
+            key = (e.get('id'), tuple(e['box']))
+            r = runs.get(key)
+            if r and r['last'] == f['i'] - 1:
+                r['last'] = f['i']
+            else:
+                runs[key] = dict(first=f['i'], last=f['i'], box=e['box'], id=e.get('id'))
+                out.append(runs[key])
+    res = []
+    for r in out:
+        x0, y0, x1, y1 = r['box']
+        cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+        core = (cx - 128, cy - 128, cx + 128, cy + 128)
+        if core[0] < 0 or core[1] < 0 or core[2] > 1080 or core[3] > 1920:
+            continue
+        # кадры, где центр карточки ничем не накрыт (другие элементы, текст)
+        good = []
+        for f in frames[r['first']:r['last'] + 1]:
+            clear = True
+            seen_self = False
+            for e in f['el']:
+                if e.get('id') == r['id'] and e['kind'] == 'card':
+                    seen_self = True
+                    continue
+                if not seen_self and e['kind'] in ('card', 'photo'):
+                    continue          # то, что под карточкой, не мешает
+                bx = e['box']
+                if not (bx[2] < core[0] or bx[0] > core[2] or bx[3] < core[1] or bx[1] > core[3]):
+                    clear = False
+                    break
+            good.append(clear)
+        i = 0
+        while i < len(good):
+            if good[i]:
+                j = i
+                while j < len(good) and good[j]:
+                    j += 1
+                if (j - i) / fps >= min_s:
+                    a = (r['first'] + i) / fps + 0.05
+                    res.append(dict(id=r['id'], t0=a, t1=min(a + max_s, (r['first'] + j) / fps - 0.05), box=core))
+                i = j
+            else:
+                i += 1
+    return res
+
+
+def law_jitter(man, mp4):
+    err = []
+    wins = static_windows(man)
+    if not wins:
+        return ['С65 дёрганье: нет ни одного окна «стоячей» карточки для замера (ничего не проверено)'] if any(
+            p['view'] == 'collage' for p in man['plans']) else []
+    for w in wins:
+        j, n = jitter(mp4, w['t0'], w['t1'], [int(v) for v in w['box']])
+        w['jump'] = j
+        if j > JITTER_MAX:
+            err.append(f'С65 дёрганье: стоячая карточка {w["id"]} на {w["t0"]:.2f}–{w["t1"]:.2f} с скачет до {j:g} px между кадрами — нужно ≤ {JITTER_MAX:g}')
+    man['_jitter'] = wins
+    return err
+
+
+# ---------- звук движения ----------
+def motion_curve(mp4, fps=30):
+    r = subprocess.run([FFMPEG, '-v', 'error', '-i', str(mp4), '-vf', f'fps={fps},scale=270:480:flags=area,format=gray', '-f', 'rawvideo', '-'],
+                       capture_output=True)
+    a = np.frombuffer(r.stdout, np.uint8)
+    n = len(a) // (270 * 480)
+    v = a[:n * 270 * 480].reshape(n, 480, 270).astype(np.float32)
+    d = np.abs(np.diff(v, axis=0)).mean(axis=(1, 2))
+    return np.concatenate([[0.0], d]), fps
+
+
+def law_motion_sound(man, mp4):
+    err = []
+    lo, hi = SFX_REL
+    for e in man['events']:
+        if not (lo - 0.05 <= e['peak_rel_db'] <= hi + 0.05):
+            err.append(f'С66 звук {e["file"]} ({e["kind"]}, {e["t"]:.2f} с): пик {e["peak_rel_db"]:g} dB к голосу — нужно {lo:g}…{hi:g}')
+    m, fps = motion_curve(mp4)
+    mv = m >= MOTION_MIN
+    segs, i = [], 0
+    while i < len(mv):
+        if mv[i]:
+            j = i
+            while j < len(mv) and (mv[j] or (j + 2 < len(mv) and mv[j + 1:j + 3].any())):
+                j += 1
+            segs.append((i / fps, j / fps))
+            i = j
+        else:
+            i += 1
+    ev = man['events']
+    for a, b in segs:
+        if b - a < MOTION_SILENT_S:
+            continue
+        heard = any(e['t'] - 0.15 <= b and e['t'] + max(e.get('dur', 0.3), 0.3) >= a for e in ev)
+        if not heard:
+            err.append(f'С66 движение без звука: {a:.2f}–{b:.2f} с (движение кадра ≥ {MOTION_MIN:g}) — нужен звук по смыслу')
+    man['_motion_segments'] = segs
+    return err
+
+
+def law_fps(mp4):
+    r = subprocess.run([FFPROBE, '-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=r_frame_rate', '-of', 'csv=p=0', str(mp4)],
+                       capture_output=True, text=True)
+    try:
+        a, b = r.stdout.strip().split('/')
+        fps = float(a) / float(b)
+    except Exception:
+        return [f'С67 частота кадров не прочитана: {r.stdout.strip() or r.stderr.strip()}']
+    return [] if fps >= FPS_MIN - 0.01 else [f'С67 частота кадров {fps:g} — нужно {FPS_MIN} (плавность «как на айфоне»)']
+
+
+def law_first3s(man, mp4):
+    try:
+        import law_first3s as lf
+    except ImportError:
+        return []
+    S = json.loads(Path(ROOT / man['scene']).read_text(encoding='utf-8')) if not Path(man['scene']).is_absolute() else json.loads(Path(man['scene']).read_text(encoding='utf-8'))
+    return lf.law_first3s(S, mp4, FFMPEG, force=True)
+
+
+def check(man, mp4, skip=()):
+    err = []
+    for name, fn in (('safe', lambda: law_safe_window(man)), ('views', lambda: law_views(man)), ('text', lambda: law_one_text(man)),
+                     ('margin', lambda: law_plate_margin(man)), ('contrast', lambda: law_contrast_px(man)), ('marks', lambda: law_marks(man)),
+                     ('motto', lambda: law_motto(man)), ('first', lambda: law_plan_first_frame(man, mp4)), ('center', lambda: law_center_on_card(man)),
+                     ('jitter', lambda: law_jitter(man, mp4)), ('sound', lambda: law_motion_sound(man, mp4)), ('fps', lambda: law_fps(mp4)),
+                     ('first3s', lambda: law_first3s(man, mp4))):
+        if name in skip:
+            continue
+        err += fn()
+    return err
+
+
+if __name__ == '__main__':
+    mp4 = sys.argv[1]
+    man = json.loads(Path(mp4 + '.elements.json').read_text(encoding='utf-8'))
+    e = check(man, mp4)
+    print('ЗЕЛЁНЫЙ' if not e else f'КРАСНЫХ {len(e)}')
+    for x in e:
+        print('  -', x)
+    print('дёрганье:', [(w['id'], round(w['t0'], 2), w.get('jump')) for w in man.get('_jitter', [])])
+    sys.exit(1 if e else 0)

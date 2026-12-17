@@ -1,0 +1,50 @@
+{
+  "name": "g-market-v6",
+  "look": "ac",
+  "note": "Проба шаблона look_ac (дополнения 6, 8, 10 от 17.12): рынок v5 тем же голосом и сценарием А4 (v3), 60 к/с, безопасное окно. Не публикуется; вышедший g-market.mp4 не меняется.",
+  "meta": {"release": "r31", "hook_type": "вопрос", "hook_text": "Գիտե՞ս էս կամարի էն կողմը հիմա ինչ կա"},
+  "pool": "work/archive-pool/market/",
+  "end": 37.38,
+  "voice": {"mp3": "content/vo/g-market.mp3", "words": "content/vo/g-market-words.json", "at": 0.3},
+  "keys": ["կամարի", "զարդերը։", "չկա։", "համեմունքները", "ձեռքով", "վաճառվեց,", "վերակառուցում", "նամակ", "բացվեցին…", "սուպերմարկետ", "տեղում", "ոչ։", "գնում"],
+  "subs": {"from": 3.0},
+  "beds": [
+    {"file": "content/music/winter-archive-80.mp3", "db": -21, "from": 0, "to": 37.38, "fade_in": 0.05, "fade_out": 1.2},
+    {"file": "content/sfx/amb_market-1.mp3", "db": -27, "from": 0, "to": 8.8, "fade_in": 0.2, "fade_out": 0.5},
+    {"file": "content/sfx/amb_still-1.mp3", "db": -19, "from": 31.53, "to": 37.38, "fade_in": 0.5, "fade_out": 0.6}
+  ],
+  "plans": [
+    {"view": "card", "a": 0.0, "b": 3.034, "photo": "market_01_facade_2010.jpg", "zoom": [1.0, 1.45], "anchor": [0.53, 0.7],
+     "card": {"w": 740, "h": 580, "cx": 510, "cy": 946, "rot": 0.8}, "hook_size": 76, "hook_top": 300, "hook_lines": [3, 3, 2]},
+    {"view": "collage", "a": 3.034, "b": 9.46, "cards": [
+      {"name": "market_01_facade_2010.jpg", "w": 700, "h": 520, "cx": 510, "cy": 600, "rot": -3, "at": 2.74, "from": [-900, -150], "fy": 0.45,
+       "main": true, "main_until": 5.0, "moves": [{"at": 5.0, "cx": 330, "cy": 430, "rot": -8, "s": 1.12}]},
+      {"name": "market_12_arch_2018.jpg", "w": 700, "h": 520, "cx": 515, "cy": 680, "rot": 3, "at": 5.0, "from": [1000, 300], "spin": 12,
+       "main": true, "main_until": 7.92, "moves": [{"at": 7.92, "cx": 720, "cy": 960, "rot": 6, "s": 1.1}]},
+      {"name": "market_06_hall_2009.jpg", "w": 700, "h": 520, "cx": 508, "cy": 630, "rot": -2, "at": 7.92, "from": [-1000, 500], "main": true}
+    ]},
+    {"view": "full", "a": 9.46, "b": 14.9, "photo": "market_04_spices_2010.jpg", "cover": true, "subject": [900, 300, 1500, 1300], "zoom": [1.0, 1.07],
+     "icons": [{"kind": "pencil", "cx": 300, "cy": 440, "at": 13.55, "out": 14.45, "exit_dir": -1}],
+     "arrows": [{"at": 13.85, "out": 14.5, "curve": [[330, 580], [340, 760], [470, 880], [600, 905]], "target_img": [1250, 640, 1390, 780]}]},
+    {"view": "collage", "a": 14.9, "b": 22.66, "cards": [
+      {"name": "market_15_facade_crane_2014.jpg", "w": 700, "h": 480, "cx": 510, "cy": 580, "rot": -4, "at": 14.6, "from": [-900, -200],
+       "main": true, "main_until": 15.2, "moves": [{"at": 15.2, "cx": 330, "cy": 400, "rot": -8, "s": 1.1}]},
+      {"name": "market_06_hall_2009.jpg", "w": 700, "h": 520, "cx": 512, "cy": 700, "rot": 3, "at": 15.2, "from": [1000, 300], "spin": 12, "fx": 0.6, "fy": 0.6,
+       "main": true, "main_until": 18.82}
+    ],
+     "stamp": {"text": "ՎԱՃԱՌՎԵՑ", "at": 15.55, "out": 18.6, "cx": 510, "cy": 700, "rot": -9},
+     "icons": [{"kind": "key", "cx": 790, "cy": 410, "at": 15.75, "out": 18.35, "exit_dir": -1}],
+     "letter": {"at": 18.82, "cx": 510, "cy": 620, "rot": 3, "sign_from": 19.1, "sign_dur": 2.2, "lines": 8}},
+    {"view": "full", "a": 22.66, "b": 27.61, "photo": "market_14_escalator_2018.jpg", "cover": true, "subject": [500, 600, 1400, 2000], "zoom": [1.12, 1.0],
+     "icons": [{"kind": "basket", "cx": 780, "cy": 430, "at": 26.0, "out": 27.15, "exit_dir": -1}]},
+    {"view": "collage", "a": 27.61, "b": 31.53, "cards": [
+      {"name": "market_11_facade_2023.jpg", "w": 700, "h": 480, "cx": 510, "cy": 580, "rot": -4, "at": 27.31, "from": [-900, -200],
+       "main": true, "main_until": 29.25, "moves": [{"at": 29.25, "cx": 330, "cy": 410, "rot": -8, "s": 1.1}]},
+      {"name": "market_04_spices_2010.jpg", "w": 700, "h": 580, "cx": 512, "cy": 700, "rot": 3, "at": 29.25, "from": [1000, 300], "spin": 12,
+       "crop": [1100, 650, 1920, 1340], "grey_at": 30.6, "main": true}
+    ],
+     "arrows": [{"at": 29.6, "out": 30.55, "curve": [[840, 1010], [880, 900], [840, 800], [740, 760]], "target": [560, 620, 720, 800]}]},
+    {"view": "full", "a": 31.53, "b": 37.38, "photo": "market_23_facade_night_2020.jpg", "subject": [260, 300, 1660, 1300], "zoom": [1.0, 1.08], "at_xy": [510, 600],
+     "final": {"at": 34.2, "at2": 34.85, "site_at": 35.6, "motto": ["Չկա,", "բայց կա", "chka.am"], "size": 120, "site_size": 84, "y": 640}}
+  ]
+}

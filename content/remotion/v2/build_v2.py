@@ -1395,12 +1395,17 @@ def written_words(S, ws, sp):
     return out if k == len(ws) else []
 
 
+AC_FROM = 32   # с r32 шаблон по умолчанию — вид A + C (tools/look_ac.py)
+
+
 def kit_props(S):
     tl = timeline(S)
     K = S.get('kit') or {}
     fps = int(K.get('fps', KIT_FPS))
     items = []
-    hero_default = bv.sl.lessons_on(S)      # вышедшие до r30 собираются как были (мелкие значки)
+    # «Перо» (HeroIcon A) по умолчанию — только r30–r31 (как вышли); с r32 тонкие иконки по умолчанию убраны (дополнение 5 к задаче 125, 17.12):
+    # залитые значки и толстые стрелки — в шаблоне вида A + C (tools/look_ac.py, docs/STUDIO.md §16)
+    hero_default = bv.sl.lessons_on(S) and bv.sl.release_num(S) < AC_FROM
     for i, d in enumerate(S['shots']):
         xs = d.get('kit') or []
         if not xs:
@@ -1723,6 +1728,10 @@ def main(argv):
     scene = next(a for a in argv if a.endswith('.json'))
     S = json.loads(Path(scene).read_text(encoding='utf-8'))
     S.setdefault('name', Path(scene).stem)
+    if bv.sl.release_num(S) >= AC_FROM and not (S.get('meta') or {}).get('legacy_look'):
+        print(f'[v2] {S["name"]}: с r{AC_FROM} ролики собирает шаблон вида A + C — python3 tools/look_ac.py {scene} '
+              '(docs/STUDIO.md §16–§20; гейты безопасного окна, плавности и звука). Старый вид — только с meta.legacy_look: true и причиной.')
+        return 4
     for d in S['shots']:
         if 'beats' in d and 'beat' in S:
             pass
