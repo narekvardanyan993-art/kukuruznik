@@ -23,6 +23,7 @@ import fs from 'fs';
 import path from 'path';
 import { bgCtx, bgFinish } from './bg_chrome.mjs'; // фоновые вкладки, фокус не отнимаем
 import { connectCDP } from './cdp_connect.mjs';
+import { whenFromLines } from './tiktok_list.mjs'; // время строки ролика в списке TikTok Studio (тест — test_stats_hook.mjs)
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 function loadPlaywright() {
@@ -204,11 +205,20 @@ async function tiktok(page) {
     if (!ok) await page.reload({ waitUntil: 'domcontentloaded' });
   }
   if (!ok) { await page.screenshot({ path: path.join(OUT, 'tiktok-final.png') }); throw new Error('в списке контента нет нового ролика (проверить руками, не перезапускать — будет дубль)'); }
-  const row = norm(await bodyText(page)).split(KEY)[1] || '';
-  const when = (row.match(/\d{1,2} [а-яa-z]+\.?,? \d\d:\d\d[^\n]{0,24}/i) || [''])[0];
+  // Строка нового ролика в списке дорисовывается с задержкой: сначала подпись, время — позже. Ждём, пока в строке ПОЯВИТСЯ время, и только потом
+  // сверяем (раньше читали сразу и ловили ложную «в списке время не …»; границы строки — до длительности следующего ролика, чтобы не взять время соседа).
+  let when = '';
+  for (let k = 0; k < 30 && !when; k++) {
+    when = await tiktokRowWhen(page);
+    if (!when) await page.waitForTimeout(1500);
+  }
   await page.screenshot({ path: path.join(OUT, 'tiktok-final.png') });
+  if (!when) throw new Error('в списке у нового ролика не появилось время за 45 с (проверить руками, не перезапускать — будет дубль)');
   if (!when.includes(hhmm())) throw new Error(`в списке время не ${hhmm()}: «${when}» — проверить руками`);
   return `запланирован: ${when}`;
+}
+async function tiktokRowWhen(page) {
+  return whenFromLines((await bodyText(page)).split('\n').map(norm).filter(Boolean), KEY);
 }
 // Есть ли ролик (KEY) в списке площадки; url=null — текущая страница. Ждёт, пока список подгрузится (readyRe) и устоится.
 async function listHas(page, url, readyRe, loginRe, timeout = 45000) {
