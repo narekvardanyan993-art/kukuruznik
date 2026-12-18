@@ -300,6 +300,29 @@ def t_a23_18_added():
                 assert int(w) >= 14, (m['id'], w)
 
 
+def t_n1812_added():
+    """Эталоны Нарека 18.12 (report/refs/narek-1812): 14 приёмов n18-*, ref по ролику, без дублей уже существующих приёмов."""
+    lib = mv.load_library()
+    by = {m['id']: m for m in lib['moves']}
+    new = [m for m in lib['moves'] if m['id'].startswith('n18-')]
+    assert len(new) == 14, len(new)
+    assert {m['ref'] for m in new} <= {'n1812-p1', 'n1812-p2', 'n1812-p3', 'n1812-p4', 'n1812-t1', 'n1812-t2'}
+    # ни один ролик не даёт больше 4 приёмов — пачка не «копия одного эталона» (С33 ≤ 40 %)
+    from collections import Counter
+    assert max(Counter(m['ref'] for m in new).values()) <= 4
+    # дубли не внесены: кольцо вокруг детали = r-detail-ring, полярность = r-polarity-flip, пиксели = r-pixel-scramble
+    for dup in ('n18-ring-draws-around', 'n18-polarity', 'n18-pixel-dissolve', 'n18-year-counter'):
+        assert dup not in by, dup
+    assert all(x in by for x in ('r-detail-ring', 'r-polarity-flip', 'r-pixel-scramble', 'a23-year-counter'))
+    import re
+    for m in new:
+        for w in re.findall(r'(?:линия|линии|толщин\w*|кольцо)[^;.]{0,30}?(\d+)\s*px', m['does']):
+            assert int(w) >= 14, (m['id'], w)
+        # §17 и С9: без отскока/перелёта у карточек, наезд ≤ 6 %
+        assert 'отскок' not in m['does'] or 'без отскока' in m['does'], m['id']
+    assert '1,06' in by['n18-iris-through-color']['does'] and 'С9' in by['n18-iris-through-color']['does']
+
+
 if __name__ == '__main__':
     bad = 0
     for k, f in list(globals().items()):

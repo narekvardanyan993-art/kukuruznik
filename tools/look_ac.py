@@ -262,6 +262,25 @@ def shadow_src(w, h):
     return sh.convert('RGBa')
 
 
+# Тень «слоями» (эталоны Нарека 18.12 p2/p4, report/refs/narek-1812/README.md; CLAUDE.md «РАЗМЕРЫ И КАЧЕСТВО» п.3):
+# контактная — узкая и плотная у самого края, общая — широкая и прозрачная ниже. Сцена: "shadow": "layered"; без ключа — прежняя одна тень.
+SHADOW_MODE = 'one'
+SHADOW_LAYERS = (  # (размытие px, непрозрачность, сдвиг x, сдвиг y) при 1080×1920
+    (7, 0.30, 0, 6),      # контакт: карточка «стоит» на бумаге
+    (34, 0.24, 4, 30),    # общая: глубина, отрыв от фона
+)
+
+
+@lru_cache(None)
+def shadow_layer_src(w, h, blur, op):
+    a = Image.new('L', (w + 2 * SP, h + 2 * SP), 0)
+    a.paste(255, (SP, SP, SP + w, SP + h))
+    a = a.filter(ImageFilter.GaussianBlur(blur)).point(lambda v: int(v * op))
+    sh = Image.new('RGBA', a.size, (0, 0, 0, 0))
+    sh.putalpha(a)
+    return sh.convert('RGBa')
+
+
 def put_card(fr, src_rgba, cx, cy, rot, s, alpha=1.0, grey=0.0, shadow=True, blur=None):
     """Карточка с тенью; blur = список (cx,cy,rot,s) подвыборок для размытия движения."""
     src = src_rgba
@@ -269,7 +288,10 @@ def put_card(fr, src_rgba, cx, cy, rot, s, alpha=1.0, grey=0.0, shadow=True, blu
         src = Image.blend(src, src.convert('L').convert('RGBA'), grey)
     poses = blur or [(cx, cy, rot, s)]
     w, h = src.size
-    if shadow:
+    if shadow and SHADOW_MODE == 'layered':
+        for bl, op, ox, oy in SHADOW_LAYERS:
+            _put(fr, shadow_layer_src(w, h, bl, op), [(p[0] + ox * p[3], p[1] + oy * p[3], p[2], p[3]) for p in poses], alpha)
+    elif shadow:
         sh = shadow_src(w, h)
         _put(fr, sh, [(p[0] + 6, p[1] + 24, p[2], p[3]) for p in poses], alpha)
     _put(fr, src.convert('RGBa'), poses, alpha)
@@ -382,8 +404,10 @@ def _icon_half(ic):
 class Scene:
     def __init__(self, S, fps=60):
         global POOL
+        global SHADOW_MODE
         self.S = S
         POOL = S.get('pool', '')
+        SHADOW_MODE = 'layered' if S.get('shadow') == 'layered' else 'one'   # эталоны 18.12: тень слоями только по ключу сцены
         self.fps = fps
         self.end = float(S['end'])
         v = S['voice']
