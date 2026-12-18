@@ -202,6 +202,31 @@ def t_card_window():
     assert L.law_safe_window(man)
 
 
+def t_mean_window():
+    """С70 окно смысла x 120–880, y 300–1240 (Нарек 18.12): subject фото, карточка вида «карточка», главная после посадки,
+    текст; подложки и главная в полёте — можно за окном; без 'mean' в манифесте (старые сцены) гейт молчит."""
+    M = dict(x0=120, y0=300, x1=880, y1=1240)
+
+    def m(el):
+        return dict(mean=M, frames=[dict(t=0, el=[el])])
+    assert not L.law_mean_window(m(dict(kind='subject', box=[130, 320, 870, 1230], important=True, moving=True)))
+    has(L.law_mean_window(m(dict(kind='subject', box=[130, 320, 905, 1230], important=True, moving=True))), 'С70 окно смысла: subject')
+    has(L.law_mean_window(m(dict(kind='card', id='hook-card', box=[130, 320, 870, 1250], important=True, moving=True))), 'hook-card')
+    has(L.law_mean_window(m(dict(kind='card', id='x', box=[100, 400, 870, 900], important=True, moving=False))), 'card x')
+    has(L.law_mean_window(m(dict(kind='subs', box=[200, 956, 860, 1252]))), 'subs')
+    assert not L.law_mean_window(m(dict(kind='card', id='u', box=[-100, 1000, 700, 1700], important=False, moving=False)))
+    assert not L.law_mean_window(m(dict(kind='card', id='f', box=[100, 400, 990, 900], important=True, moving=True)))
+    assert not L.law_mean_window(dict(frames=[dict(t=0, el=[dict(kind='subject', box=[0, 0, 1080, 1920])])]))
+
+
+def t_mean_fit():
+    """look_ac: _into_mean кладёт рамку в окно смысла с запасом, главное на бумаге — над субтитром."""
+    cx, cy = A._into_mean(900, 200, 300, 200, bottom=A.PAPER_MAIN_BOTTOM)
+    assert cx + 300 <= A.MEAN['x1'] and cy - 200 >= A.MEAN['y0'] and cy + 200 <= A.PAPER_MAIN_BOTTOM
+    cx, cy = A._into_mean(500, 770, 100, 100)
+    assert (cx, cy) == (500, 770)
+
+
 def main():
     ok = bad = 0
     for k, f in list(globals().items()):

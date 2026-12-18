@@ -50,14 +50,21 @@ def t_app_zones_sane():
         assert len(zs) >= 8, (app, len(zs))
         for x0, y0, x1, y1 in zs:
             assert vx0 <= x0 < x1 <= vx1 and vy0 <= y0 < y1 <= vy1, (app, (x0, y0, x1, y1))
+        mx0, my0, mx1, my1 = pp.MEAN
         for kind, (x0, y0, x1, y1), a in pp._zones(app):
-            if kind in ('icon', 'thumb'):
-                assert x0 > pp.SAFE['right_x1'] or y1 < pp.SAFE['y0'], (app, kind, x0, y1)
-                assert y0 >= pp.SAFE['right_below_y'] - 50 or x0 > pp.SAFE['x1'], (app, kind, y0)
+            if kind in ('icon', 'thumb'):           # кнопки справа (Нарек 18.12: от y ≈ 700) — правее окна смысла
+                assert x0 > mx1 and y0 >= pp.UI_RIGHT_Y, (app, kind, x0, y0)
+                assert x0 >= pp.UI_RIGHT_X and y1 <= pp.APPS[app]['nav'][0], (app, kind)
             if kind in ('text', 'progress'):
-                assert y0 >= pp.SAFE['y1'], (app, kind, y0)
+                assert y0 >= pp.SAFE['y1'] and y0 >= my1, (app, kind, y0)
+            if kind == 'block':                     # реальная площадь интерфейса не заходит в окно смысла
+                assert x1 <= mx0 or x0 >= mx1 or y1 <= my0 or y0 >= my1, (app, (x0, y0, x1, y1))
         top = pp.APPS[app]['top']
-        assert top[1] <= pp.SAFE['y0'], (app, top)
+        assert top[1] <= pp.SAFE['y0'] and top[1] <= my0, (app, top)
+        b = pp.ui_blocks(app)
+        assert b['right'][:2] == (900, 700) and b['top'][3] == 290 and b['bottom'][1] == 1250, b
+    assert pp.in_mean((120, 300, 880, 1240)) and not pp.in_mean((120, 300, 881, 1240)) and not pp.in_mean((119, 300, 880, 1000))
+    assert pp.CENTER == (500, 770)
 
 
 def t_pick_times():

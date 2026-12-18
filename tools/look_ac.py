@@ -39,6 +39,7 @@ CX = 510          # центр композиции по x (окно ниже 96
 # окно смысла (задача 126e, советник 18.12): Reels на iPhone во весь экран режет бока (видно x 97–983), лента Facebook и
 # Instagram показывает 9:16 как 4:5 (видно y 285–1635). Смысловой кадр = их пересечение 886×1350 по центру. Режим сцены
 # "frame": "win" (по умолчанию с g-afrikyan v9): сцена пишется в координатах прежнего кадра 1080×1920, шаблон сам «отъезжает»:
+#  — (v10: раскладку теперь задаёт окно смысла MEAN ниже; K_FULL/_map_full — только история v9)
 #  — фото во весь экран: прежний кадр целиком ложится в окно (K_FULL), снаружи — тот же снимок шире (больше стены/здания);
 #    где снимка не хватает — продление краёв самим снимком (отражение от края, мягкое смягчение вдаль, без рамки и затемнения);
 #  — карточка/коллаж: главная карточка ×K_PAPER (850 → 740 px), центр по высоте 625 → 900; подложки уходят за окно, снаружи
@@ -46,8 +47,17 @@ CX = 510          # центр композиции по x (окно ниже 96
 WIN = dict(x0=97, y0=285, x1=983, y1=1635)
 WCX, WCY = 540.0, 960.0
 K_FULL = min((WIN['x1'] - WIN['x0']) / W, (WIN['y1'] - WIN['y0']) / H)      # 0,703: прежний кадр 1080×1920 целиком в 886×1350
-K_PAPER = 0.87
-PAPER_FROM_Y, PAPER_TO_Y = 625.0, 900.0
+# окно смысла v10 (задача 126e-2, Нарек 18.12: «справа кнопки — лайки и всё такое, сверху тоже кнопки, снизу текст подписи»):
+# всё, что зритель должен увидеть (здание/subject целиком, главная карточка, схема, печать, иконки, стрелки, текст, девиз), —
+# в MEAN = срез боков iPhone ∩ лента 4:5 ∩ без колонки кнопок справа (x > 900 от y ≈ 700), шапки (y < 290) и подписи (y > 1250).
+# WIN (886×1350) остаётся границей «видимого»: за MEAN — только продолжение того же фото или бумаги, края подложек.
+MEAN = dict(x0=120, y0=300, x1=880, y1=1240)
+MCX, MCY = 500.0, 770.0       # центр композиции
+MEAN_PAD = 12.0               # запас от края окна смысла
+PAPER_MAIN_BOTTOM = 945.0     # главное на бумаге — над субтитром (субтитр от y 956)
+K_PAPER = 0.85
+PAPER_CX = 500.0
+PAPER_FROM_Y, PAPER_TO_Y = 625.0, 680.0
 EXT_RAMP = 70.0             # продление края: на столько px от края снимка смягчение доходит до полного
 
 YEL, INK, PAPER = (255, 200, 61), (27, 21, 18), (255, 253, 247)
@@ -285,7 +295,25 @@ def _put(fr, src, poses, alpha):
 
 # ---------------- окно смысла 886×1350 (frame "win") ----------------
 def _map_paper(x, y):
-    return WCX + K_PAPER * (float(x) - WCX), PAPER_TO_Y + K_PAPER * (float(y) - PAPER_FROM_Y)
+    return PAPER_CX + K_PAPER * (float(x) - WCX), PAPER_TO_Y + K_PAPER * (float(y) - PAPER_FROM_Y)
+
+
+def _half(w, h, rot, s=1.0, pad=0.0):
+    th = math.radians(rot)
+    c, sn = abs(math.cos(th)), abs(math.sin(th))
+    return (w * c + h * sn) * s / 2 + pad, (w * sn + h * c) * s / 2 + pad
+
+
+def _into_mean(cx, cy, hw, hh, bottom=None):
+    """Сдвинуть центр предмета так, чтобы его рамка (полуширина hw, полувысота hh) легла в окно смысла MEAN с запасом;
+    bottom — нижняя граница поуже (главное на бумаге — над субтитром), если по высоте помещается."""
+    x0, x1 = MEAN['x0'] + MEAN_PAD + hw, MEAN['x1'] - MEAN_PAD - hw
+    y0, y1 = MEAN['y0'] + MEAN_PAD + hh, MEAN['y1'] - MEAN_PAD - hh
+    if bottom is not None and bottom - hh >= y0:
+        y1 = min(y1, bottom - hh)
+    cx = (x0 + x1) / 2 if x0 > x1 else min(x1, max(x0, cx))
+    cy = (y0 + y1) / 2 if y0 > y1 else min(y1, max(y0, cy))
+    return cx, cy
 
 
 def _map_full(x, y):
@@ -293,31 +321,61 @@ def _map_full(x, y):
 
 
 def fit_plan_win(p):
-    """Сцена в координатах прежнего кадра → окно 886×1350 (один раз на план). Фото во весь экран: камера считается в full_cam
-    (p['_win']); здесь — только экранные элементы плана (иконки). Карточка/коллаж: позиции и размеры карточек, схемы, печати,
-    письма, иконок."""
+    """Сцена в координатах прежнего кадра → окно смысла MEAN (один раз на план). Фото во весь экран: камера — full_cam
+    (p['_win']); иконки плана остаются на тех же местах снимка и прижимаются в окно. Карточка/коллаж: позиции и размеры
+    карточек, схемы, печати, письма, иконок (×K_PAPER к центру x 500); главное (карточка вида «карточка», главные карточки
+    там, где они главные, схема, печать, иконки) прижимается в MEAN, главная карточка и схема — над субтитром."""
     if p.get('_fit'):
         return
     p['_fit'] = True
     if p['view'] == 'full':
         p['_win'] = True
-        for ic in p.get('icons') or []:
-            ic['cx'], ic['cy'] = _map_full(ic['cx'], ic['cy'])
+        if p.get('icons'):
+            s0, ox0, oy0 = full_cam0(p, p['a'])
+            s1, ox1, oy1 = full_cam(p, p['a'])
+            for ic in p['icons']:
+                x, y = ox1 + (ic['cx'] - ox0) / s0 * s1, oy1 + (ic['cy'] - oy0) / s0 * s1
+                ic['cx'], ic['cy'] = _into_mean(x, y, *_icon_half(ic))
         return
     for c in ([p['card']] if p.get('card') else []) + list(p.get('cards') or []):
         c['cx'], c['cy'] = _map_paper(c['cx'], c['cy'])
         c['w'], c['h'] = int(round(c['w'] * K_PAPER)), int(round(c['h'] * K_PAPER))
         for m in c.get('moves') or []:
             m['cx'], m['cy'] = _map_paper(m['cx'], m['cy'])
+    if p.get('card'):
+        c = p['card']
+        c['cx'], c['cy'] = _into_mean(c['cx'], c['cy'], *_half(c['w'], c['h'], c.get('rot', 0.0), 1.0, 4), bottom=PAPER_MAIN_BOTTOM)
+    for c in p.get('cards') or []:
+        if not c.get('main'):
+            continue
+        mu = c.get('main_until')
+        c['cx'], c['cy'] = _into_mean(c['cx'], c['cy'], *_half(c['w'], c['h'], c['rot'], 1.0, 4), bottom=PAPER_MAIN_BOTTOM)
+        for m in c.get('moves') or []:
+            if mu is None or m['at'] < mu:
+                m['cx'], m['cy'] = _into_mean(m['cx'], m['cy'], *_half(c['w'], c['h'], m['rot'], m.get('s', 1.0), 4),
+                                              bottom=PAPER_MAIN_BOTTOM)
     sm = p.get('scheme')
     if sm:
         sm['cx'], sm['cy'] = _map_paper(sm['cx'], sm['cy'])
         sm['s'] = float(sm.get('s', 1.0)) * K_PAPER
+        sm['cx'], sm['cy'] = _into_mean(sm['cx'], sm['cy'], *_half(sm['w'], sm['h'], sm.get('rot', 0.0), sm['s'], 6),
+                                        bottom=PAPER_MAIN_BOTTOM)
     for key in ('stamp', 'letter'):
         if p.get(key):
             p[key]['cx'], p[key]['cy'] = _map_paper(p[key]['cx'], p[key]['cy'])
+    if p.get('stamp'):
+        st = p['stamp']
+        src = stamp_src(st['text'])
+        st['cx'], st['cy'] = _into_mean(st['cx'], st['cy'], *_half(src.width, src.height, st['rot'], 1.0, 4))
     for ic in p.get('icons') or []:
         ic['cx'], ic['cy'] = _map_paper(ic['cx'], ic['cy'])
+        ic['cx'], ic['cy'] = _into_mean(ic['cx'], ic['cy'], *_icon_half(ic))
+
+
+def _icon_half(ic):
+    n = int(ic.get('size', 200)) - 72
+    hw, hh = _half(n, n, 5, 1.04, 4)
+    return hw, hh + 8                     # + покачивание ±6
 
 
 # ---------------- сцена ----------------
@@ -1341,19 +1399,61 @@ def card_pose(c, t, fps):
 
 
 def full_cam(p, t):
-    """Камера плана «во весь экран» в пикселях кропа плана (crop). В режиме окна (p['_win']): прежняя камера (full_cam0) сжимается
-    к центру кадра в K_FULL — прежний кадр целиком в окне 886×1350; снимок берётся целиком (не кроп), край снимка прижимается
-    к краю кадра, если предмет (subject) при этом остаётся в окне, иначе — к краю окна (за окном — продление края)."""
+    """Камера плана «во весь экран» в пикселях кропа плана (crop). В режиме окна (p['_win']): прежняя камера (full_cam0)
+    уменьшается ровно настолько, чтобы предмет (subject) на всём плане лёг в окно смысла MEAN (крупнее прежнего не бывает),
+    центр предмета — в центр композиции (500, 770); снимок берётся целиком (не кроп); край снимка прижимается к краю кадра
+    (иначе — к краю видимого WIN), если предмет при этом остаётся в MEAN; где снимка нет — продление края."""
     s, ox, oy = full_cam0(p, t)
     if not p.get('_win'):
         return s, ox, oy
-    s2 = s * K_FULL
-    ox2, oy2 = WCX + K_FULL * (ox - WCX), WCY + K_FULL * (oy - WCY)
+    f, cx0, cy0, dx, dy = _win_fit(p)
+    s2 = s * f
+    ox2, oy2 = MCX + dx + f * (ox - cx0), MCY + dy + f * (oy - cy0)
     ex0, ey0, ex1, ey1 = _photo_ext(p)
-    mx, my = _win_modes(p)
-    ox2 = _clamp_axis(ox2, s2, ex0, ex1, (0, W) if mx == 'frame' else (WIN['x0'], WIN['x1']))
-    oy2 = _clamp_axis(oy2, s2, ey0, ey1, (0, H) if my == 'frame' else (WIN['y0'], WIN['y1']))
+    spans = _win_modes(p)
+    if spans[0]:
+        ox2 = _clamp_axis(ox2, s2, ex0, ex1, spans[0])
+    if spans[1]:
+        oy2 = _clamp_axis(oy2, s2, ey0, ey1, spans[1])
     return s2, ox2, oy2
+
+
+def _subject(p):
+    im = photo_of(p)
+    return tuple(p.get('subject') or (0, 0, im.width, im.height))
+
+
+def subject_box(p, t):
+    """Рамка предмета плана «во весь экран» на экране (для манифеста и гейта окна смысла)."""
+    s, ox, oy = full_cam(p, t)
+    sx0, sy0, sx1, sy1 = _subject(p)
+    return [round(ox + sx0 * s, 1), round(oy + sy0 * s, 1), round(ox + sx1 * s, 1), round(oy + sy1 * s, 1)]
+
+
+def _win_fit(p):
+    """Один раз на план: масштаб f ≤ 1 к прежней камере и сдвиг (dx, dy): предмет на всех моментах плана — внутри MEAN."""
+    if p.get('_wfit'):
+        return p['_wfit']
+    sx0, sy0, sx1, sy1 = _subject(p)
+    smp = [full_cam0(p, p['a'] + (p['b'] - p['a']) * j / 8) for j in range(9)]
+    mw = max((sx1 - sx0) * s for s, _, _ in smp)
+    mh = max((sy1 - sy0) * s for s, _, _ in smp)
+    f = min(1.0, (MEAN['x1'] - MEAN['x0'] - 2 * MEAN_PAD) / mw, (MEAN['y1'] - MEAN['y0'] - 2 * MEAN_PAD) / mh)
+    cx0 = sum(ox + (sx0 + sx1) / 2 * s for s, ox, _ in smp) / len(smp)
+    cy0 = sum(oy + (sy0 + sy1) / 2 * s for s, _, oy in smp) / len(smp)
+    dxy = []
+    for ax, (a0, a1, mc, c0, lo, hi) in enumerate(((sx0, sx1, MCX, cx0, MEAN['x0'], MEAN['x1']),
+                                                    (sy0, sy1, MCY, cy0, MEAN['y0'], MEAN['y1']))):
+        los = [mc + f * (o[1 + ax] + a0 * o[0] - c0) for o in smp]
+        his = [mc + f * (o[1 + ax] + a1 * o[0] - c0) for o in smp]
+        d = 0.0
+        if min(los) < lo + MEAN_PAD:
+            d = lo + MEAN_PAD - min(los)
+        if max(his) + d > hi - MEAN_PAD:
+            d = hi - MEAN_PAD - max(his)
+        dxy.append(d)
+    p['_wfit'] = (f, cx0, cy0, dxy[0], dxy[1])
+    return p['_wfit']
 
 
 def _photo_ext(p):
@@ -1377,26 +1477,32 @@ def _clamp_axis(o, s, e0, e1, span):
 
 
 def _win_modes(p):
-    """Для каждой оси один раз на план: 'frame' (снимок закрывает весь кадр 1080×1920), если предмет при этом в окне на всём
-    плане; иначе 'win' (снимок закрывает окно, снаружи — продление). Один режим на план — камера без скачков."""
+    """Для каждой оси один раз на план — к чему прижимать край снимка: к краю кадра (0, W/H), иначе к краю видимого WIN,
+    иначе не прижимать (None); берётся первое, при котором предмет на всём плане остаётся в MEAN. Один выбор на план —
+    камера без скачков."""
     if p.get('_modes'):
         return p['_modes']
     ex0, ey0, ex1, ey1 = _photo_ext(p)
-    im = photo_of(p)
-    sx0, sy0, sx1, sy1 = p.get('subject') or (0, 0, im.width, im.height)
+    sx0, sy0, sx1, sy1 = _subject(p)
+    f, cx0, cy0, dx, dy = _win_fit(p)
     modes = []
     for ax in (0, 1):
-        ok = True
-        for j in range(9):
-            t = p['a'] + (p['b'] - p['a']) * j / 8
-            s, ox, oy = full_cam0(p, t)
-            s2 = s * K_FULL
-            o = (WCX + K_FULL * (ox - WCX)) if ax == 0 else (WCY + K_FULL * (oy - WCY))
-            o = _clamp_axis(o, s2, (ex0, ey0)[ax], (ex1, ey1)[ax], (0, (W, H)[ax]))
-            lo, hi = o + (sx0, sy0)[ax] * s2, o + (sx1, sy1)[ax] * s2
-            if lo < (WIN['x0'], WIN['y0'])[ax] - 0.5 or hi > (WIN['x1'], WIN['y1'])[ax] + 0.5:
-                ok = False
-        modes.append('frame' if ok else 'win')
+        pick = None
+        for span in ((0, (W, H)[ax]), ((WIN['x0'], WIN['y0'])[ax], (WIN['x1'], WIN['y1'])[ax])):
+            ok = True
+            for j in range(9):
+                s, ox, oy = full_cam0(p, p['a'] + (p['b'] - p['a']) * j / 8)
+                s2 = s * f
+                o = (MCX + dx + f * (ox - cx0)) if ax == 0 else (MCY + dy + f * (oy - cy0))
+                o = _clamp_axis(o, s2, (ex0, ey0)[ax], (ex1, ey1)[ax], span)
+                lo, hi = o + (sx0, sy0)[ax] * s2, o + (sx1, sy1)[ax] * s2
+                if lo < (MEAN['x0'], MEAN['y0'])[ax] + 0.5 or hi > (MEAN['x1'], MEAN['y1'])[ax] - 0.5:
+                    ok = False
+                    break
+            if ok:
+                pick = span
+                break
+        modes.append(pick)
     p['_modes'] = tuple(modes)
     return p['_modes']
 
@@ -1521,6 +1627,8 @@ def render_frame(scene, t):
         fr = Image.new('RGBA', (W, H), (0, 0, 0, 255))
         box = draw_full(fr, p, t)
         rec.append(dict(kind='photo', box=box, important=False, moving=True))
+        if p.get('_win'):                 # предмет плана (здание, стена с номерами, резьба) — гейт окна смысла
+            rec.append(dict(kind='subject', box=subject_box(p, t), important=True, moving=True))
         if p.get('tags'):
             draw_tags(fr, p['tags'], t, lambda x, y: img_to_screen(p, t, x, y), rec)
         draw_rings(fr, p, t, rec)
@@ -1803,6 +1911,8 @@ def render(scene_path, out_mp4, fps=60, procs=8):
                plans=[dict(a=p['a'], b=p['b'], view=p['view']) for p in sc.plans],
                final=sc.final, events=events, audio=audio_info, frames=frames,
                cards_static_note='карточка moving=false — стоит; гейт дёрганья мерит её по mp4')
+    if sc.frame == 'win':
+        man['mean'] = MEAN               # окно смысла: гейт law_ac «главное внутри x 120–880, y 300–1240»
     Path(str(out_mp4) + '.elements.json').write_text(json.dumps(man, ensure_ascii=False), encoding='utf-8')
     return man
 

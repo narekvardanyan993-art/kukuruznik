@@ -17,6 +17,8 @@
 С65 дёрганье: на стоячей карточке скачок между соседними кадрами ≤ 0,3 px (фазовая корреляция по mp4, дополнение 6б).
 С66 звук движения: движение кадра ≥ 2 дольше 0,3 с без звука — красный; каждый звук события — пик голоса −9…−18 dB (дополнение 6г, С43).
 С67 частота кадров ≥ 60 (дополнение 6а).
+С70 окно смысла (Нарек 18.12): у сцен frame=win главный объект плана (subject фото / главная карточка, схема, печать) и весь
+     текст, иконки, стрелки, обводы, девиз — внутри x 120–880, y 300–1240 (кнопки справа, шапка сверху, подпись снизу).
 С69 плашка вместе со словом (советник 18.12): плашка без читаемого текста дольше 1 кадра — красный (пустые полоски v6-test).
 Окно карточки (советник 18.12): карточка с фото после посадки — x 105–975, y 290–1380; текст, иконки, девиз — строго в SAFE.
 Контраст крупного текста (≥ 80 px): 4,5:1 (ключ #C8412B под белым); мельче — 7:1.
@@ -81,6 +83,32 @@ def law_safe_window(man):
                 _first(errs, (k, e.get('id')), f'С56 безопасное окно: {k}{" " + e["id"] if e.get("id") else ""} на {f["t"]:.2f} с — рамка {b} '
                        f'выходит из окна x {win["x0"]}–{win["x1"]}' + (f' (ниже y {win["right_below_y"]} — до {win["right_x1"]})' if win is SAFE else '')
                        + f', y {win["y0"]}–{win["y1"]}: площадка срежет бока / закроет кнопками')
+    return list(errs.values())
+
+
+def law_mean_window(man):
+    """С70 окно смысла (Нарек 18.12: справа кнопки, сверху кнопки, снизу подпись): у сцен frame=win (манифест несёт 'mean')
+    главный объект плана — предмет фото во весь экран (subject), карточка вида «карточка» (всегда), главная карточка коллажа,
+    схема, печать, письмо (после посадки), а также текст, иконки, стрелки, обводы, девиз — внутри x 120–880, y 300–1240."""
+    mw = man.get('mean')
+    if not mw:
+        return []
+    errs = {}
+    for f in man['frames']:
+        for e in f['el']:
+            if e.get('alpha', 1) < 0.05:
+                continue
+            k = e['kind']
+            check = k == 'subject' or k in STRICT or e.get('id') == 'hook-card' \
+                or (k in SETTLED and e.get('important') and not e.get('moving'))
+            if not check:
+                continue
+            x0, y0, x1, y1 = e['box']
+            if x0 < mw['x0'] - 0.5 or x1 > mw['x1'] + 0.5 or y0 < mw['y0'] - 0.5 or y1 > mw['y1'] + 0.5:
+                b = [round(v) for v in e['box']]
+                name = k + (' ' + e['id'] if e.get('id') else '')
+                _first(errs, ('mean', k, e.get('id')), f'С70 окно смысла: {name} на {f["t"]:.2f} с — рамка {b} выходит из '
+                       f'x {mw["x0"]}–{mw["x1"]}, y {mw["y0"]}–{mw["y1"]}: под кнопками площадки / шапкой / подписью')
     return list(errs.values())
 
 
@@ -424,7 +452,7 @@ def law_first3s(man, mp4):
 
 def check(man, mp4, skip=()):
     err = []
-    for name, fn in (('safe', lambda: law_safe_window(man)), ('views', lambda: law_views(man)), ('text', lambda: law_one_text(man)),
+    for name, fn in (('safe', lambda: law_safe_window(man)), ('mean', lambda: law_mean_window(man)), ('views', lambda: law_views(man)), ('text', lambda: law_one_text(man)),
                      ('margin', lambda: law_plate_margin(man)), ('contrast', lambda: law_contrast_px(man)), ('marks', lambda: law_marks(man)),
                      ('motto', lambda: law_motto(man)), ('empty', lambda: law_empty_plate(man)), ('first', lambda: law_plan_first_frame(man, mp4)), ('center', lambda: law_center_on_card(man)),
                      ('jitter', lambda: law_jitter(man, mp4)), ('sound', lambda: law_motion_sound(man, mp4)), ('fps', lambda: law_fps(mp4)),
