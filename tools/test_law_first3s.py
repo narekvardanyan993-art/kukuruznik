@@ -43,13 +43,15 @@ def hook_line(g, y0, h=50):
 
 def stats_of(g):
     f = lf.frame_stats(g.astype(np.uint8))
-    return {'times': {t: f for t in lf.TIMES}, 'text_px_max': max((x['font'] for x in f['text']), default=0)}
+    return {'times': {t: f for t in lf.TIMES}, 'text_px_max': max((x['font'] for x in f['text']), default=0),
+            'plate_px_max': max((x['font'] for x in f.get('plate_text') or []), default=0)}
 
 
 def t_synthetic_on_paper_green():
     g = hook_line(textured(paper(), 130, 850, 54, 486), 40)     # 720×432 из 960×540 = 60 %
     f = lf.frame_stats(g.astype(np.uint8))
-    assert 0.55 <= f['share'] <= 0.65, f
+    assert 0.55 <= f['share_frame'] <= 0.65, f                 # от всего кадра (верхний предел)
+    assert f['share'] >= lf.PHOTO_SHARE[0], f                   # от видимой части (нижний порог, советник 18.12)
     assert f['ring_calm'] >= lf.RING_CALM_MIN, f
     s = stats_of(g)
     assert 90 <= s['text_px_max'] <= 110, s['text_px_max']
@@ -67,6 +69,28 @@ def t_synthetic_full_bleed_red():
 def t_synthetic_small_text_red():
     g = hook_line(textured(paper(), 130, 850, 54, 486), 40, h=20)   # 40 px при 1080
     has(lf.law_first3s(GREEN_S, None, stats=stats_of(g)), 'текст на фоне мелкий')
+
+
+def t_visible_share():
+    """Нижний порог — от видимой части: фото только в срезаемой полосе слева (x < 97 при 1080) — мелко, хотя по кадру его 9 %."""
+    g = hook_line(textured(paper(), 130, 850, 0, 44), 40)
+    s = stats_of(g)
+    assert s['times'][0.0]['share'] < 0.05, s['times'][0.0]
+    has(lf.law_first3s(GREEN_S, None, stats=s), 'здание мелко')
+
+
+def t_full_photo_by_decision():
+    """meta.first3s_full_photo: фото во весь экран не красное по «на весь кадр»/«фон», но кегль ищется на тёмной плашке."""
+    g = textured(paper(), 0, lf.H, 0, lf.W).astype(np.float32)
+    g[520:620, 80:460] = 20                                       # тёмная плашка
+    g[540:600, 100:440] = np.where((np.arange(340) // 9) % 2 == 0, 250, 20)[None, :]   # белые «буквы» 60 строк = 120 px при 1080
+    s = stats_of(g)
+    S = dict(GREEN_S, meta=dict(GREEN_S['meta'], first3s_full_photo='советник 18.12'))
+    err = lf.law_first3s(S, None, stats=s)
+    assert not any('на весь кадр' in e or 'фона' in e for e in err), err
+    assert s['plate_px_max'] >= lf.TEXT_PX_MIN, s['plate_px_max']
+    assert err == [], err
+    has(lf.law_first3s(GREEN_S, None, stats=s), 'на весь кадр')
 
 
 def t_words_and_question():

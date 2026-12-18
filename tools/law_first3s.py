@@ -40,6 +40,15 @@ r14 ≈ 5,6 тыс. против 0,8–3,4 тыс. у r22–r28. Вместе с
    «загадк»/«вопрос» или кончается на «?» (r14 «кто?», r17 «угадаешь?»). «О конкретном событии» не меряется —
    это остаётся на сценарии.
 
+ВИДИМАЯ ЧАСТЬ (советник 18.12): нижний порог доли фото (30 %) и С41 меряются от видимой части кадра — без срезанных площадкой боков
+(97 px с каждой стороны, platform_preview.crop_side_px) и без закрытых верха (вкладки, до y 272) и низа (подпись, с y 1460);
+порог 30 % тот же. VISIBLE — в координатах 1080×1920. Верхний предел 75 % («здание НА фоне, а не на весь кадр») — как был,
+от всего кадра (share_frame): от видимой части фото на листе с полями занимает её почти целиком.
+КАДР 0 — ФОТО ВО ВЕСЬ ЭКРАН (meta.first3s_full_photo = «кто решил и почему»; первый — g-afrikyan, советник 18.12 03:15, правка А:
+настоящее фото стены с номерами — доказательство вопроса). Тогда пункт 1 меряется иначе: фото занимает ≥ 30 % видимой части
+(верхний предел 75 % и «спокойный фон по краю» не требуются — фона нет по замыслу), а кегль крючка ищется в строках белых
+букв на тёмной плашке (plate_text_lines): на фото «полос фона» нет. Остальное (≥ 3 слов, вопрос, ≥ 64 px) — как у всех.
+
 API: law_first3s(S, mp4, ffmpeg=None, force=False) -> [ошибки]; first3s_stats(mp4, ffmpeg=None) -> dict.
 CLI: python3 tools/law_first3s.py content/scenes/<имя>.json [mp4]  — статистика + ошибки, выход 1 если красный.
 Тесты: python3 tools/test_law_first3s.py
@@ -68,6 +77,7 @@ INK_DELTA = 60               # «чернила» текста: отличие �
 INK_ROW_MIN = 3              # строка: в ряду ≥ 3 px чернил (при 540)
 TEXT_PX_MIN = 64             # кегль крючка ≥ 64 px при ширине 1080
 WORDS_MIN = 3
+VISIBLE = (97, 272, 983, 1460)   # видимая часть кадра 1080×1920: x0, y0, x1, y1
 WORD_RX = re.compile(r'[Ա-Ֆա-ևA-Za-zА-Яа-яЁё]')
 
 
@@ -96,8 +106,16 @@ def block_mask(g):
     return b.std(axis=(1, 3)) >= BLOCK_STD
 
 
+def _vis_blocks(shape):
+    """Видимая часть кадра в блоках маски: (by0, bx0, by1, bx1)."""
+    k = W / 1080.0 / BLOCK
+    bh, bw = shape
+    return (min(bh, int(round(VISIBLE[1] * k))), min(bw, int(round(VISIBLE[0] * k))),
+            min(bh, int(round(VISIBLE[3] * k))), min(bw, int(round(VISIBLE[2] * k))))
+
+
 def photo_region(g):
-    """{'share', 'ring_calm', 'bbox': (y0, x0, y1, x1) в пикселях g или None}."""
+    """{'share' (доля рамки фото в ВИДИМОЙ части), 'ring_calm', 'bbox': (y0, x0, y1, x1) в пикселях g или None}."""
     raw = block_mask(g)
     bh, bw = raw.shape
     ring = np.ones_like(raw)
@@ -116,10 +134,15 @@ def photo_region(g):
         if cnt > best_n:
             best, best_n = sl_, cnt
     if best is None:
-        return {'share': 0.0, 'ring_calm': round(ring_calm, 3), 'bbox': None}
+        return {'share': 0.0, 'share_frame': 0.0, 'ring_calm': round(ring_calm, 3), 'bbox': None}
     y0, y1, x0, x1 = best[0].start, best[0].stop, best[1].start, best[1].stop
-    share = (y1 - y0) * (x1 - x0) / float(bh * bw)
-    return {'share': round(share, 3), 'ring_calm': round(ring_calm, 3), 'bbox': (y0 * BLOCK, x0 * BLOCK, y1 * BLOCK, x1 * BLOCK)}
+    vy0, vx0, vy1, vx1 = _vis_blocks(raw.shape)
+    iy = max(0, min(y1, vy1) - max(y0, vy0))
+    ix = max(0, min(x1, vx1) - max(x0, vx0))
+    share = iy * ix / float((vy1 - vy0) * (vx1 - vx0))
+    share_frame = (y1 - y0) * (x1 - x0) / float(bh * bw)      # от всего кадра — для верхнего предела «здание НА фоне»
+    return {'share': round(share, 3), 'share_frame': round(share_frame, 3), 'ring_calm': round(ring_calm, 3),
+            'bbox': (y0 * BLOCK, x0 * BLOCK, y1 * BLOCK, x1 * BLOCK)}
 
 
 def _runs(flags, gap=1):
@@ -160,10 +183,37 @@ def text_lines(g, bbox):
     return out
 
 
+def plate_text_lines(g):
+    """Строки белых букв на тёмных плашках (кадр-фото без полос фона): тёмные связные области (яркость < 45), в их рамке —
+    ряды белых пикселей (> 200). → [{'y', 'h', 'font', 'lines'}] в px при 1080, как text_lines."""
+    dark = g < 45
+    lab, n = ndi.label(dark)
+    out = []
+    for i, sl_ in enumerate(ndi.find_objects(lab), 1):
+        if sl_ is None:
+            continue
+        h, w = sl_[0].stop - sl_[0].start, sl_[1].stop - sl_[1].start
+        if h < 20 or w < 60 or (lab[sl_] == i).mean() < 0.45:
+            continue
+        box = g[sl_]
+        ink = box > 200
+        rows = ink.sum(axis=1)
+        for r0, r1 in _runs(rows >= INK_ROW_MIN, gap=1):
+            hh = r1 - r0
+            if hh < 4:
+                continue
+            prof = rows[r0:r1]
+            cores = [c for c in _runs(prof >= 0.35 * prof.max(), gap=2) if c[1] - c[0] >= 2] or [(0, hh)]
+            out.append({'y': round((sl_[0].start + r0) * PX_SCALE), 'h': round(hh * PX_SCALE),
+                        'font': round(hh / len(cores) * PX_SCALE), 'lines': len(cores)})
+    return out
+
+
 def frame_stats(g):
     """Замер одного кадра (серый массив 960×540): доля фото, кольцо фона, строки текста на фоне."""
     p = photo_region(g)
     p['text'] = text_lines(g, p['bbox'])
+    p['plate_text'] = plate_text_lines(g)
     return p
 
 
@@ -177,6 +227,7 @@ def first3s_stats(mp4, ffmpeg=None):
         out['times'][t] = frame_stats(g)
     tx = out['times'][0.0]['text']
     out['text_px_max'] = max((x['font'] for x in tx), default=0)
+    out['plate_px_max'] = max((x['font'] for x in out['times'][0.0].get('plate_text') or []), default=0)
     return out
 
 
@@ -227,12 +278,13 @@ def law_first3s(S, mp4, ffmpeg=None, force=False, stats=None):
         return [f'3С mp4 не прочитан: {s["error"]}']
     f0 = s['times'][0.0]
     lo, hi = PHOTO_SHARE
-    # 1) здание на фоне
+    full = bool(str((S.get('meta') or {}).get('first3s_full_photo') or '').strip())
+    # 1) здание на фоне (или — решением советника — фото-доказательство во весь экран)
     if f0['share'] < lo:
-        err.append(f'3С кадр 0: здание мелко — {f0["share"]:.0%} кадра, нужно {lo:.0%}–{hi:.0%}')
-    elif f0['share'] > hi:
-        err.append(f'3С кадр 0: фото на весь кадр — {f0["share"]:.0%}, нужно ≤ {hi:.0%} (здание НА фоне)')
-    if f0['ring_calm'] < RING_CALM_MIN:
+        err.append(f'3С кадр 0: здание мелко — {f0["share"]:.0%} видимой части кадра, нужно {lo:.0%}–{hi:.0%}')
+    elif f0.get('share_frame', f0['share']) > hi and not full:
+        err.append(f'3С кадр 0: фото на весь кадр — {f0.get("share_frame", f0["share"]):.0%}, нужно ≤ {hi:.0%} (здание НА фоне)')
+    if f0['ring_calm'] < RING_CALM_MIN and not full:
         err.append(f'3С кадр 0: нет спокойного фона вокруг — {f0["ring_calm"]:.0%} края, нужно ≥ {RING_CALM_MIN:.0%}')
     for t in TIMES[1:]:
         if s['times'][t]['share'] < lo:
@@ -248,8 +300,9 @@ def law_first3s(S, mp4, ffmpeg=None, force=False, stats=None):
         # 3) вопрос / загадка
         if not is_question(txt, S):
             err.append(f'3С крючок «{txt[:30]}» — не вопрос и не загадка (нужен «՞»/«?» или meta.hook_type «загадка»/«вопрос»)')
-    if s['text_px_max'] < TEXT_PX_MIN:
-        err.append(f'3С кадр 0: текст на фоне мелкий — {s["text_px_max"]} px, нужно ≥ {TEXT_PX_MIN} px (при 1080)')
+    px = max(s['text_px_max'], s.get('plate_px_max', 0)) if full else s['text_px_max']
+    if px < TEXT_PX_MIN:
+        err.append(f'3С кадр 0: текст {"на плашке" if full else "на фоне"} мелкий — {px} px, нужно ≥ {TEXT_PX_MIN} px (при 1080)')
     return err
 
 
@@ -266,7 +319,8 @@ def main(argv):
     if not st.get('error'):
         for t, f in st['times'].items():
             big = [x['font'] for x in f['text'] if x['font'] >= 30]
-            print(f'{t:>4g} с  фото {f["share"]:.0%}  фон по краю {f["ring_calm"]:.0%}  строки текста px {big}')
+            pl = [x['font'] for x in f.get('plate_text') or [] if x['font'] >= 30]
+            print(f'{t:>4g} с  фото {f["share"]:.0%} видимой части  фон по краю {f["ring_calm"]:.0%}  строки текста px {big}  на плашке {pl}')
         txt, src = hook_on_screen(S)
         print(f'крючок ({src}): «{txt}» — слов {len(words(txt))}; кегль кадра 0 ≈ {st["text_px_max"]} px; кегль в сцене {scene_font(S)}')
     err = law_first3s(S, mp4, force=True, stats=st)

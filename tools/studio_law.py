@@ -92,8 +92,73 @@ def _num(v, d=0.0):
         return d
 
 
+def is_ac(S):
+    """Сцена вида A + C (tools/look_ac.py, с r32): "look": "ac" и "plans" с абсолютными a/b вместо "shots"."""
+    return str(S.get('look') or '') == 'ac' and bool(S.get('plans'))
+
+
+def ac_visual_events(S, p):
+    """С32 для вида A + C: видимые события плана (от его начала) — рез, влёты и сдвиги карточек, посерение, иконки (вход/уход), стрелки,
+    печать, письмо и подписи, номера на камнях (каждый + стирание), схема улицы (её такты), финал, смена порции субтитров."""
+    import look_ac as LA
+    a, b = float(p['a']), float(p['b'])
+    ev = [a]
+    for c in p.get('cards') or []:
+        ev.append(_num(c.get('at')))
+        ev += [_num(m.get('at')) for m in c.get('moves') or []]
+        if c.get('grey_at') is not None:
+            ev.append(_num(c['grey_at']))
+    for ic in p.get('icons') or []:
+        ev += [_num(ic.get('at')), _num(ic.get('out'))]
+    for ar in p.get('arrows') or []:
+        ev.append(_num(ar.get('at')))
+        if ar.get('out') is not None:
+            ev.append(_num(ar['out']))
+    st = p.get('stamp')
+    if st:
+        ev.append(_num(st.get('at')))
+        if st.get('out') is not None:
+            ev.append(_num(st['out']))
+    lt = p.get('letter')
+    if lt:
+        n = int(lt.get('lines', 8))
+        ev += [_num(lt.get('at'))] + [_num(lt['sign_from']) + _num(lt['sign_dur']) * k / n for k in range(n)]
+    tg = p.get('tags')
+    if tg:
+        for k, x, y, txt, at, rot in LA.tag_items(tg):
+            ev.append(at)
+            ea = LA.tag_erase_at(tg, k)
+            if ea is not None:
+                ev.append(ea)
+    sm = p.get('scheme')
+    if sm:
+        ev += [_num(sm.get(k)) for k in ('at', 'road_at', 'house_at', 'dim_at', 'widen_at', 'hit_at') if sm.get(k) is not None]
+    for rg in p.get('rings') or []:                  # обвод настоящего номера на фото
+        ev.append(_num(rg.get('at')))
+        if rg.get('out') is not None:
+            ev.append(_num(rg['out']))
+    if p.get('wall'):                                # стена с настоящими номерами: темнеет, группы светятся, номера гаснут
+        LA.POOL = S.get('pool', '')
+        if p['wall'].get('dark'):
+            ev.append(_num(p['wall']['dark'].get('at')))
+        ev += LA.wall_group_times(p)
+        ev += [et for k, et in LA.wall_erase_times(p)]
+    f = p.get('final')
+    if f:
+        ev += [_num(f.get('at')), _num(f.get('at2')), _num(f.get('site_at'))]
+    try:
+        for c in LA.Scene(S).chunks:
+            ev.append(_num(c.get('from')))
+    except (OSError, ValueError, KeyError):
+        pass
+    return sorted(set(round(e - a, 3) for e in ev if a - 1e-6 <= e < b))
+
+
 def durations(S):
-    """Длины планов: "dur" или (сцены по сетке музыки, V2-A) "beats" × S.beat — как build_v2 timeline(); нет ни того ни другого — 0."""
+    """Длины планов: "dur" или (сцены по сетке музыки, V2-A) "beats" × S.beat — как build_v2 timeline(); нет ни того ни другого — 0.
+    Вид A + C ("plans" с a/b) — b − a."""
+    if is_ac(S):
+        return [round(_num(p.get('b')) - _num(p.get('a')), 4) for p in S['plans']]
     shots = S.get('shots') or []
     b = S.get('beat') or {}
     if b and all('beats' in d for d in shots):
@@ -187,8 +252,12 @@ def law_pace(S):
     """С32 (Нарек 16.12): ролик интересен без голоса — внутри каждого плана новое видимое событие (смена картинки, влёт, значок, стрелка,
     счётчик, рамка) не реже PACE_GAP_MAX; звук промежуток не закрывает."""
     err = []
-    for i, (d, dur) in enumerate(zip(S.get('shots') or [], durations(S)), 1):
-        ev = [e for e in visual_events(d) if e < dur] + [dur]
+    if is_ac(S):
+        items = [(ac_visual_events(S, p), dur) for p, dur in zip(S['plans'], durations(S))]
+    else:
+        items = [(visual_events(d), dur) for d, dur in zip(S.get('shots') or [], durations(S))]
+    for i, (vev, dur) in enumerate(items, 1):
+        ev = [e for e in vev if e < dur] + [dur]
         g, at = max(((b - a, a) for a, b in zip(ev, ev[1:])), default=(0, 0))
         if g > PACE_GAP_MAX + 1e-6:
             err.append(f'С32 план {i}: {g:.1f} с без видимой смены (с {at:.1f} с) — нужно ≤ {PACE_GAP_MAX:g} с: значок, стрелка, слово, '
@@ -496,6 +565,8 @@ def law_contrast(S, d=None):
     """§7: текст на стене читается — у вида со светлой стеной (C «Галерея») тушь ≥ 7:1, приглушённый и акцент ≥ 4,5:1
     к самому тёмному месту стены (градиент LOOK.night). Виды «по фото» (A/B/D) — по кадрам, этого гейт пока не умеет (§9)."""
     look = str(S.get('look') or 'C')
+    if look == 'ac':      # вид A + C: контраст меряет law_ac С60 по реальным пикселям каждого кадра (текст ≥ 7:1, иконка ≥ 4,5:1) — строже палитры
+        return []
     try:
         p = look_palette(look, d)
     except (OSError, ValueError, KeyError) as e:
@@ -567,6 +638,10 @@ def law_layout(S, past_scenes_=()):
     С30: раскладка — новая ось: раскладка ролика не как у двух прошлых; С31: звук на каждом появлении/переходе раскладки."""
     if not layouts_on(S):
         return []
+    if is_ac(S):          # вид A + C (с r32): раскладка = порядок видов планов (card / full / collage); С30 — не как у двух прошлых роликов того же вида
+        cur = 'ac:' + '-'.join(str(p.get('view')) for p in S['plans'])
+        return [f'С30 раскладка «{cur}» — как у {name}: порядок видов планов не повторяет два прошлых ролика'
+                for name, P in list(past_scenes_)[-2:] if is_ac(P) and 'ac:' + '-'.join(str(q.get('view')) for q in P['plans']) == cur]
     err, frames = [], _gallery_setpieces()
     for i, d in enumerate(S.get('shots') or [], 1):
         n = lay.name_of(d)
@@ -727,7 +802,14 @@ SPLIT_LABEL_LAG = 0.1   # Split.tsx Label: подпись фазы проявл�
 
 
 def first_texts(S):
-    """С41б: [(с какой секунды текст плана 1 на экране, текст)] — подписи сплита, слова кинетики, текст kit."""
+    """С41б: [(с какой секунды текст плана 1 на экране, текст)] — подписи сплита, слова кинетики, текст kit.
+    Вид A + C: план 1 «card» — вопрос над карточкой стоит целиком с кадра 0 (look_ac.draw_hook_card, all_on)."""
+    if is_ac(S):
+        p = S['plans'][0]
+        if p.get('view') != 'card' and not p.get('hook'):     # «full» с "hook" — вопрос на плашке с кадра 0 (draw_full_hook, all_on)
+            return []
+        hook = str((S.get('meta') or {}).get('hook_text') or '').strip()
+        return [(0.0, hook)] if hook else []
     if not S.get('shots'):
         return []
     d = S['shots'][0]
@@ -828,13 +910,16 @@ FRAME0_W, FRAME0_H = 72, 128   # С41: кадр 0 уменьшается до 72
 FRAME0_STD_MIN = 30.0          # С41: разброс яркости кадра 0 ≥ 30 из 255 (лист/градиент с мелкой подписью ≈ 5–20, фото и крупный объект ≥ 40)
 FRAME0_FLAT_MAX = 0.62         # С41: один цвет (корзина 32 на канал) — не больше 62 % кадра: «однотонный фон с точкой посередине» — красный
 FRAME0_FILL_MIN = 0.30         # С41: «заполнено» (≥ 40 по RGB от цвета фона) — не меньше 30 % кадра: главный объект уже в кадре
+VISIBLE = (97, 272, 983, 1460)   # С41 (советник 18.12): мерить видимую часть кадра 1080×1920 — без срезанных боков и закрытых верха/низа
 
 
 def frame0_stats(mp4, ffmpeg='ffmpeg', at=0.0):
     """С41: заполненность кадра 0 (Нарек 17.12: «первый кадр — пустая картинка»). Возвращает
     {'std': разброс яркости, 'flat': доля самого частого цвета, 'fill': доля пикселей, далёких от этого цвета} или {'error'}."""
+    x0, y0, x1, y1 = VISIBLE
+    crop = f'crop=iw*{x1 - x0}/1080:ih*{y1 - y0}/1920:iw*{x0}/1080:ih*{y0}/1920,'
     r = subprocess.run([ffmpeg, '-hide_banner', '-loglevel', 'error', '-ss', f'{at:.3f}', '-i', str(mp4), '-frames:v', '1',
-                        '-vf', f'scale={FRAME0_W}:{FRAME0_H}:flags=area,format=rgb24', '-f', 'rawvideo', '-'], capture_output=True)
+                        '-vf', f'{crop}scale={FRAME0_W}:{FRAME0_H}:flags=area,format=rgb24', '-f', 'rawvideo', '-'], capture_output=True)
     px = r.stdout
     n = FRAME0_W * FRAME0_H
     if r.returncode or len(px) < n * 3:

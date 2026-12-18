@@ -166,8 +166,40 @@ def t_text_block_margin():
     A.text_block(fr, [words[:2], words[2:]], 5.0, 510, 900, 80, Sc, 'plate', rec=rec)
     e = rec[0]
     assert e['plate_margin'] >= L.PLATE_MARGIN_MIN, e
-    assert e['contrast'] >= L.CONTRAST_TEXT, e
+    # 80 px — крупный текст: ключ #C8412B под белым 4,9:1 ≥ 4,5:1 (советник 18.12); мельче 80 — 7:1
+    assert e['size'] >= L.LARGE_TEXT_PX and e['contrast'] >= L.CONTRAST_LARGE, e
     assert L.in_safe(e['box']), e
+    rec = []
+    A.text_block(fr, [words[:2], words[2:]], 5.0, 510, 900, 72, Sc, 'plate', rec=rec)
+    assert rec[0]['contrast'] >= L.CONTRAST_TEXT, rec[0]           # мельче 80 px — тёмная терракота ≥ 7:1
+
+
+def t_empty_plate():
+    """С69: плашка и слово вместе. На каждом кадре проявления слова плашка не опережает слово; пустая плашка 2+ кадра — красный."""
+    from PIL import Image
+
+    class Sc:
+        keys = {'գները'}
+    words = [dict(w='Ձեռագիր', s=1.0, e=1.4), dict(w='գները', s=1.5, e=1.9)]
+    for i in range(50, 130):
+        fr = Image.new('RGBA', (1080, 1920), (240, 230, 210, 255))
+        rec = []
+        A.text_block(fr, [words], i / 60, 510, 900, 80, Sc, 'plate', rec=rec)
+        assert not any(e.get('empty_plate') for e in rec), (i / 60, rec)
+    bad = dict(fps=60, frames=[dict(i=i, t=i / 60, el=[dict(kind='subs', box=[200, 900, 800, 1000], empty_plate=i in (3, 4))]) for i in range(8)])
+    assert L.law_empty_plate(bad) and 'С69' in L.law_empty_plate(bad)[0]
+    one = dict(fps=60, frames=[dict(i=i, t=i / 60, el=[dict(kind='subs', box=[200, 900, 800, 1000], empty_plate=i == 3)]) for i in range(8)])
+    assert not L.law_empty_plate(one)
+
+
+def t_card_window():
+    """Карточка с фото — окно x 105–975, y до 1380 (советник 18.12); текст — строго SAFE."""
+    man = dict(frames=[dict(t=0, el=[dict(kind='card', box=[110, 505, 910, 1370], important=True, moving=False)])])
+    assert not L.law_safe_window(man)
+    man = dict(frames=[dict(t=0, el=[dict(kind='card', box=[100, 505, 910, 1370], important=True, moving=False)])])
+    assert L.law_safe_window(man)
+    man = dict(frames=[dict(t=0, el=[dict(kind='subs', box=[110, 505, 910, 1370])])])
+    assert L.law_safe_window(man)
 
 
 def main():

@@ -39,6 +39,8 @@ CX = 510          # центр композиции по x (окно ниже 96
 YEL, INK, PAPER = (255, 200, 61), (27, 21, 18), (255, 253, 247)
 TER_DARK = (158, 44, 28)
 ICON_DISK = (130, 36, 22)   # круг иконки темнее: жёлтые части значка к нему ≥ 6:1      # плашка ключа под белым текстом: ≥ 7:1 (терракота v5 (200,65,43) даёт 4,9:1)
+KEY_RED = (200, 65, 43)      # #C8412B — ключевое слово под белым (советник 18.12), 4,9:1
+LARGE_TEXT = 80              # крупный текст: порог контраста С60 4,5:1 (меньше — 7:1)
 PLATE = (29, 23, 20)
 WHITE = (255, 255, 255)
 CREAM = (255, 248, 236)
@@ -132,8 +134,14 @@ POOL = ''
 
 
 @lru_cache(None)
-def img(name):
-    return Image.open(ROOT / POOL / name).convert('RGB')
+def img(name, crop=None):
+    im = Image.open(ROOT / POOL / name).convert('RGB')
+    return im.crop(tuple(crop)) if crop else im
+
+
+def photo_of(p):
+    """Фото плана «во весь экран» (с кропом "crop": [x0, y0, x1, y1] пикселей исходника) — все координаты плана в пикселях кропа."""
+    return img(p['photo'], tuple(p['crop']) if p.get('crop') else None)
 
 
 @lru_cache(None)
@@ -272,7 +280,12 @@ class Scene:
         v = S['voice']
         self.vo_at = float(v.get('at', 0.3))
         wj = json.loads((ROOT / v['words']).read_text(encoding='utf-8'))
-        self.words = [dict(w=x['w'], s=x['start'] + self.vo_at, e=x['end'] + self.vo_at) for x in wj['words']]
+        # "gaps": [[секунда голоса, пауза с]] — вставить тишину в голос (дубль один, пауза перед выводом длиннее; голос не переписан)
+        self.gaps = sorted((float(a), float(b)) for a, b in v.get('gaps') or [])
+
+        def sh(x):
+            return x + sum(b for a, b in self.gaps if x >= a)
+        self.words = [dict(w=x['w'], s=sh(x['start']) + self.vo_at, e=sh(x['end']) + self.vo_at) for x in wj['words']]
         self.keys = set(S.get('keys') or [])
         self.plans = S['plans']
         self.final = next((p['final'] for p in self.plans if p.get('final')), None)
@@ -353,6 +366,38 @@ class Scene:
                 n = int(lt.get('lines', 8))
                 for k in range(n):
                     ev.append(dict(t=lt['sign_from'] + lt['sign_dur'] * k / n, kind='sign', what=f'подпись {k + 1}'))
+            tg = p.get('tags')
+            if tg:                                   # номер краской — звук через один (не трещотка), стирание — каждого
+                for j, (k, x, y, txt, at, rot) in enumerate(tag_items(tg)):
+                    if j % 2 == 0:
+                        ev.append(dict(t=at, kind='tag_in', what=txt))
+                    ea = tag_erase_at(tg, k)
+                    if ea is not None:
+                        ev.append(dict(t=ea, kind='tag_erase', what=txt))
+            for rg in p.get('rings') or []:
+                ev.append(dict(t=rg['at'], kind='ring', what='обвод номера'))
+                if rg.get('out') is not None:
+                    ev.append(dict(t=rg['out'], kind='ring_out', what='обвод уходит'))
+            if p.get('wall'):
+                wl = p['wall']
+                if wl.get('dark'):
+                    ev.append(dict(t=float(wl['dark']['at']), kind='wall_dark', what='стена темнеет'))
+                for j, gt in enumerate(wall_group_times(p)):
+                    ev.append(dict(t=gt, kind='wall_light', what=f'номера, группа {j + 1}'))
+                for j, (k, et) in enumerate(wall_erase_times(p)):      # протирка — у каждой третьей (не трещотка), тихо
+                    if j % 3 == 0:
+                        ev.append(dict(t=et, kind='tag_erase', what=f'номер {k}'))
+            sm = p.get('scheme')
+            if sm:
+                ev.append(dict(t=sm['at'], kind='card_in', what='схема'))
+                ev.append(dict(t=sm['road_at'], kind='road', what='улица'))
+                ev.append(dict(t=sm['house_at'], kind='house', what='дом'))
+                if sm.get('dim_at') is not None:
+                    ev.append(dict(t=sm['dim_at'], kind='dim', what=sm.get('dim', '4 մ')))
+                if sm.get('widen_at') is not None:
+                    ev.append(dict(t=sm['widen_at'], kind='widen', what='расширение'))
+                if sm.get('hit_at') is not None:
+                    ev.append(dict(t=sm['hit_at'], kind='dim', what='выступ'))
             if p.get('final'):
                 f = p['final']
                 ev.append(dict(t=f['at'], kind='motto1', what='девиз'))
@@ -381,6 +426,11 @@ def disp(w):
     return w.rstrip('։,՝')
 
 
+def word_k(t, w):
+    """Проявление слова субтитров и его куска плашки — одна кривая (0 → 1 за 0,12 с, с 0,05 с до начала слова в голосе)."""
+    return smooth((t - (w['s'] - 0.05)) / 0.12)
+
+
 # ---------------- текстовый блок ----------------
 def text_block(fr, lines, t, cx, y_top, size, scene, mode, all_on=False, rec=None, kind='subs', reveal=True):
     """lines: [[{w,s,e}]]. mode: 'plate' — тёмная плашка строки + ключ на цветной; 'paper' — тушь на бумаге, ключ на TER_DARK.
@@ -406,8 +456,11 @@ def text_block(fr, lines, t, cx, y_top, size, scene, mode, all_on=False, rec=Non
         widths.append(xs[-1] + tlen(disp(ln[-1]['w']), size))
     bw = max(widths)
     x_left = round(cx - bw / 2)
-    key_col = YEL if mode == 'plate_y' else TER_DARK
+    # ключ: красный #C8412B под белым (советник 18.12: бордовый TER_DARK «потемнел»); 4,9:1 — только для крупного текста ≥ 80 px
+    # (порог С60 для него 4,5:1); мельче 80 px — тёмная терракота (≥ 7:1)
+    key_col = YEL if mode == 'plate_y' else (KEY_RED if size >= LARGE_TEXT else TER_DARK)
     key_txt = INK if mode == 'plate_y' else WHITE
+    plate_ops = []          # (непрозрачность куска плашки, непрозрачность его слова) — для гейта С69 «пустая плашка»
     base_txt = INK if mode == 'paper' else WHITE
     lay_h = len(lines) * lh + 40
     lay = Image.new('RGBA', (W, lay_h), (0, 0, 0, 0))
@@ -422,27 +475,28 @@ def text_block(fr, lines, t, cx, y_top, size, scene, mode, all_on=False, rec=Non
         py1 = py0 + (bot - top) + 2 * mv
         # правый край плашки строки — плавно к правому краю видимых слов (плашка растёт впереди слова)
         if mode != 'paper':
-            right = None
+            # плашка и слово — ВМЕСТЕ (советник 18.12: пустые чёрные полоски v6-test на 2,6 / 16,5 / 31,5 с): кусок плашки под словом
+            # проявляется той же кривой, что и само слово; плашка впереди слова не растёт
+            left = x_left + xs[0] - MARGIN
+            settled = None
             for wi, w in enumerate(ln):
+                k = 1.0 if (all_on or not reveal) else word_k(t, w)
+                if k <= 0:
+                    break
                 r_full = x_left + xs[wi] + tlen(disp(w['w']), size) + MARGIN
-                l_full = x_left + (xs[wi - 1] + tlen(disp(ln[wi - 1]['w']), size) + MARGIN if wi else xs[0] - MARGIN)
-                if all_on or not reveal:
-                    g = 1.0
-                else:
-                    g = smooth((t - (w['s'] - 0.18)) / 0.13)
-                if g <= 0:
-                    break
-                right = l_full + (r_full - l_full) * g if wi else (x_left + xs[0] - MARGIN) + (r_full - (x_left + xs[0] - MARGIN)) * g
-                if g < 1:
-                    break
-            if right is not None:
-                left = x_left + xs[0] - MARGIN
-                if right - left > 4:
-                    _rect_aa(lay, plates, left, py0, right, py1, PLATE)
+                if k >= 1:
+                    settled = r_full
+                    continue
+                l_seg = left if settled is None else settled - 12
+                _rect_aa(lay, plates, l_seg, py0, r_full, py1, PLATE, alpha=k)
+                plate_ops.append((k, k))
+                break
+            if settled is not None and settled - left > 4:
+                _rect_aa(lay, plates, left, py0, settled, py1, PLATE)
         for wi, w in enumerate(ln):
-            if not (all_on or not reveal) and t < w['s'] - 0.05:
+            if not (all_on or not reveal) and word_k(t, w) <= 0:
                 continue
-            k = 1.0 if (all_on or not reveal) else smooth((t - (w['s'] - 0.05)) / 0.14)
+            k = 1.0 if (all_on or not reveal) else word_k(t, w)
             a = k
             dy = 8 * (1 - k)
             txt = disp(w['w'])
@@ -452,6 +506,7 @@ def text_block(fr, lines, t, cx, y_top, size, scene, mode, all_on=False, rec=Non
                 kc = key_col
                 _rect_aa(lay, plates, x - keypad + 6 if mode != 'paper' else x - MARGIN, py0, x + tw + keypad - 6 if mode != 'paper' else x + tw + MARGIN, py1,
                          kc, alpha=a)
+                plate_ops.append((a, a))
                 ink_ops.append((x, ty + dy, txt, key_txt, a, True))
             else:
                 ink_ops.append((x, ty + dy, txt, base_txt, a, False))
@@ -474,8 +529,16 @@ def text_block(fr, lines, t, cx, y_top, size, scene, mode, all_on=False, rec=Non
         if not bbs:
             comp(fr, lay, 0, oy)
             return
+        if ink.getbbox() is None:          # плашка без единой буквы: пустая, если сама уже видна (непрозрачность ≥ 0,2)
+            rec.append(dict(kind=kind, box=[plates.getbbox()[0], plates.getbbox()[1] + oy, plates.getbbox()[2], plates.getbbox()[3] + oy],
+                            important=True, text=True, size=size, center_x=round(x_left + bw / 2, 1), empty_plate=bool(under[..., 3].max() >= 0.2 * 255),
+                            alpha=round(float(under[..., 3].max()) / 255, 3)))
+            comp(fr, lay, 0, oy)
+            return
         box = [min(b[0] for b in bbs), min(b[1] for b in bbs) + oy, max(b[2] for b in bbs), max(b[3] for b in bbs) + oy]
-        el = dict(kind=kind, box=box, important=True, text=True)
+        el = dict(kind=kind, box=box, important=True, text=True, size=size, center_x=round(x_left + bw / 2, 1))
+        # С69: плашка видна (≥ 0,2), а её слово ещё не читается (< половины плашки) — «пустая плашка»
+        el['empty_plate'] = any(pa >= 0.2 and ta < 0.5 * pa for pa, ta in plate_ops)
         # запас: каждая буква на плашке — внутри плашки с запасом (по маскам, реальные границы букв)
         pm = np.asarray(plates) > 127
         if mode != 'paper':
@@ -522,8 +585,10 @@ def _rect_aa(lay, mask, x0, y0, x1, y1, col, alpha=1.0, r=10):
     c = Image.new('RGBA', m.size, col + (0,))
     c.putalpha(m2)
     lay.alpha_composite(c, (ix0, int(y0)))
+    # маска плашки для С59 — её форма, а не прозрачность: при проявлении плашка и слово полупрозрачны вместе,
+    # запас букв до края мерится по тому, где плашка будет (иначе на первом кадре «0 px»)
     cur = mask.crop((ix0, int(y0), ix1, int(y1)))
-    mask.paste(Image.fromarray(np.maximum(np.asarray(cur), np.asarray(m2))), (ix0, int(y0)))
+    mask.paste(Image.fromarray(np.maximum(np.asarray(cur), np.asarray(m))), (ix0, int(y0)))
 
 
 def lum_arr(c):
@@ -565,8 +630,18 @@ def icon_src(kind, size=200):
         gd.polygon([P(50, 98), P(190, 98), P(168, 180), P(72, 180)], fill=WHITE + (255,))
         for xx in (98, 120, 142):
             gd.rounded_rectangle([P(xx - 7, 116), P(xx + 7, 164)], int(5 * s), fill=ICON_DISK + (255,))
+    elif kind == 'pin':            # «здесь» — булавка карты (g-afrikyan, 18.12)
+        gd.ellipse([P(72, 44), P(168, 140)], fill=WHITE + (255,))
+        gd.polygon([P(80, 112), P(160, 112), P(120, 200)], fill=WHITE + (255,))
+        gd.ellipse([P(100, 72), P(140, 112)], fill=ICON_DISK + (255,))
+    elif kind == 'clock':          # «прошло N лет»
+        gd.ellipse([P(44, 44), P(196, 196)], fill=WHITE + (255,))
+        gd.ellipse([P(66, 66), P(174, 174)], fill=ICON_DISK + (255,))
+        gd.line([P(120, 82), P(120, 122)], fill=YEL + (255,), width=int(22 * s))
+        gd.line([P(120, 122), P(152, 142)], fill=YEL + (255,), width=int(22 * s))
+        gd.ellipse([P(106, 108), P(134, 136)], fill=YEL + (255,))
     else:
-        raise ValueError(f'иконки «{kind}» нет: pencil / key / basket')
+        raise ValueError(f'иконки «{kind}» нет: pencil / key / basket / pin / clock')
     c.alpha_composite(g)
     c = c.resize((size, size), Image.LANCZOS)
     pad = 36
@@ -716,6 +791,393 @@ def stamp_src(text):
     return c
 
 
+# ---------------- номера на камнях (g-afrikyan, 18.12) — моушн-графика поверх фото, камни не дорисовываются ----------------
+def tag_items(tg):
+    """Номера сеткой по рамке box (пиксели фото): cols × rows, лёгкий сдвиг от сетки (детерминированно), порядок появления вразброс.
+    tg: {box, cols, rows, from, every, n0, size, skip:[k…], erase:{at, dur, step, only:[k…]}}. → [(k, x, y, текст, at, rot)]."""
+    pts = tg.get('points')             # точки на камнях, выбранные по фото глазами (не на окнах и проёмах) — вместо сетки
+    if pts:
+        n = len(pts)
+    else:
+        x0, y0, x1, y1 = tg['box']
+        cols, rows = int(tg['cols']), int(tg['rows'])
+        n = cols * rows
+        cw, ch = (x1 - x0) / cols, (y1 - y0) / rows
+    skip = set(tg.get('skip') or [])
+    order = sorted(range(n), key=lambda k: (k * 7 + 3) % n)
+    out = []
+    j = 0
+    for k in order:
+        if k in skip:
+            continue
+        if pts:
+            px, py = pts[k]
+        else:
+            r, c = divmod(k, cols)
+            px = x0 + (c + 0.5) * cw + (((k * 37) % 11) - 5) / 10 * cw * 0.22
+            py = y0 + (r + 0.5) * ch + (((k * 53) % 9) - 4) / 8 * ch * 0.18
+        out.append((k, px, py, str(int(tg.get('n0', 11)) + k),
+                    float(tg['from']) + j * float(tg.get('every', 0.1)), ((k * 29) % 9 - 4) * 1.2))
+        j += 1
+    return out
+
+
+def tag_erase_at(tg, k):
+    er = tg.get('erase')
+    if not er:
+        return None
+    only = er.get('only')
+    if only is not None and k not in only:
+        return None
+    idx = only.index(k) if only is not None else k
+    return float(er['at']) + idx * float(er.get('step', 0.08))
+
+
+@lru_cache(None)
+def tag_src(txt, size, blur_q=0):
+    """Белый номер краской (как на настоящих камнях) с тёмной обводкой; blur_q — размытие стирания (шаг 0,5 px)."""
+    f = _fl(size / 0.86)
+    tw = int(f.getlength(txt)) + 24
+    th = int(size * 1.5) + 24
+    c = Image.new('RGBA', (tw + 16, th), (0, 0, 0, 0))
+    d = ImageDraw.Draw(c)
+    d.text((20, 8), txt, font=f, fill=(250, 248, 240, 255), stroke_width=max(2, int(size * 0.07)), stroke_fill=(38, 30, 26, 235))
+    if blur_q:
+        c = c.filter(ImageFilter.GaussianBlur(blur_q * 0.5))
+    return c
+
+
+def draw_tags(fr, tg, t, to_screen, rec, scale=1.0):
+    """to_screen(x, y) пикселей фото → экран. Появление: пружина 0,35 с (масштаб 1,5 → 1); стирание: протирка вбок с размытием,
+    от номера остаётся бледный след (15 %)."""
+    size = float(tg.get('size', 44)) * scale
+    for k, x, y, txt, at, rot in tag_items(tg):
+        if t < at:
+            continue
+        kk = spring(t - at, 0.35)
+        sc = 1.5 - 0.5 * kk
+        al = clamp(kk * 2.2)
+        dx = 0.0
+        blur_q = 0
+        ea = tag_erase_at(tg, k)
+        if ea is not None and t >= ea:
+            e = smooth((t - ea) / float(tg['erase'].get('dur', 0.7)))
+            al *= 1 - 0.85 * e
+            dx = 26 * e * scale
+            blur_q = int(round(e * 12))
+        sx, sy = to_screen(x, y)
+        src = tag_src(txt, int(round(size)), blur_q)
+        put_card(fr, src, sx + dx, sy, rot, sc, alpha=al, shadow=False)
+        rec.append(dict(kind='tag', box=corners_box(src.width, src.height, sx + dx, sy, rot, sc), important=False, alpha=round(al, 2)))
+
+
+# ---------------- схема улицы (дом выступает на проезжую часть) — графика ролика кодом ----------------
+ASPHALT, WALK, BLOCK = (112, 108, 103), (214, 206, 192), (196, 186, 168)
+
+
+def scheme_src(t, sm):
+    """Карточка-схема 700×560: улица сверху вниз, соседние дома по линии застройки, наш дом (терракота) выступает в проезжую часть;
+    размер «4 մ»; потом проезжая часть расширяется до линии застройки, выступ дома подсвечивается жёлтым."""
+    w, h = int(sm.get('w', 700)), int(sm.get('h', 560))
+    c = Image.new('RGBA', (w, h), PAPER + (255,))
+    S = 2
+    L = Image.new('RGBA', (w * S, h * S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(L)
+    bl, front, road_r = 300, 380, 620                    # линия застройки, фасад нашего дома, правый край проезжей части
+    kr = smooth((t - sm['road_at']) / 0.6)              # улица прорисовывается сверху вниз
+    yb = 30 + (h - 60) * kr
+    widen = smooth((t - sm['widen_at']) / 0.8) if sm.get('widen_at') is not None else 0.0
+    road_l = 400 - (400 - bl) * widen
+    if kr > 0:
+        d.rectangle((bl * S, 30 * S, road_r * S, yb * S), fill=WALK + (255,))            # тротуар
+        d.rectangle((road_l * S, 30 * S, (road_r - 20) * S, yb * S), fill=ASPHALT + (255,))
+        for yy in range(40, int(yb) - 30, 70):                                           # разметка по оси
+            cxm = (road_l + road_r - 20) / 2
+            d.rounded_rectangle(((cxm - 5) * S, yy * S, (cxm + 5) * S, (yy + 36) * S), 4 * S, fill=(236, 230, 214, 255))
+        for (y0, y1) in ((30, 150), (430, h - 30)):                                      # соседи — по линии застройки
+            yy1 = min(y1, yb)
+            if yy1 > y0:
+                d.rectangle((40 * S, y0 * S, bl * S, yy1 * S), fill=BLOCK + (255,))
+    kh = spring(t - sm['house_at'], 0.5)
+    if kh > 0:
+        hy0, hy1 = 170, 410
+        sx = 1.0 + 0.25 * (1 - kh)
+        cxh, cyh = (40 + front) / 2, (hy0 + hy1) / 2
+        hw, hh = (front - 40) / 2 * sx, (hy1 - hy0) / 2 * sx
+        a = int(255 * clamp(kh * 2))
+        d.rectangle(((cxh - hw) * S, (cyh - hh) * S, (cxh + hw) * S, (cyh + hh) * S), fill=TER_DARK + (a,))
+        hit = smooth((t - sm['hit_at']) / 0.3) if sm.get('hit_at') is not None else widen
+        if hit > 0:                                                                       # выступ дома — в новой проезжей части
+            ov = (bl, hy0, front, hy1)
+            d.rectangle((ov[0] * S, ov[1] * S, ov[2] * S, ov[3] * S), fill=YEL + (int(255 * hit * clamp(kh * 2)),))
+    if kr > 0.9:                                                                          # линия застройки пунктиром
+        for yy in range(30, h - 30, 28):
+            d.line((bl * S, yy * S, bl * S, (yy + 14) * S), fill=INK + (255,), width=4 * S)
+    L = L.resize((w, h), Image.LANCZOS)
+    c.alpha_composite(L)
+    d2 = ImageDraw.Draw(c)
+    if kr > 0.6:                                                                          # название улицы
+        a = int(255 * smooth((kr - 0.6) / 0.4))
+        lab = sm.get('label', 'Տերյան')
+        tw = tlen(lab, 40)
+        draw_text(d2, ((road_l + road_r - 20) / 2 - tw / 2 + 0, 52), lab, 40, WHITE + (a,))
+    if sm.get('dim_at') is not None and t >= sm['dim_at']:                                # размер выступа
+        k = smooth((t - sm['dim_at']) / 0.35)
+        yy = 446
+        xa, xb = bl, bl + (front - bl) * k
+        d2.line((xa, yy, xb, yy), fill=INK, width=6)
+        d2.line((xa, yy - 14, xa, yy + 14), fill=INK, width=6)
+        if k > 0.95:
+            d2.line((front, yy - 14, front, yy + 14), fill=INK, width=6)
+        txt = sm.get('dim', '4 մ')
+        tw = tlen(txt, 44)
+        draw_text(d2, ((bl + front) / 2 - tw / 2, yy + 12), txt, 44, INK + (int(255 * k),))
+    return c
+
+
+def draw_scheme(fr, t, sm, rec):
+    if t < sm['at'] - 0.001:
+        return
+    k = spring(t - sm['at'], 0.6)
+    fx, fy = sm.get('from', (-900, 0))
+    cx, cy, rot = sm['cx'] + fx * (1 - k), sm['cy'] + fy * (1 - k), sm.get('rot', 0) - 10 * (1 - k)
+    src = scheme_src(t, sm)
+    poses = None
+    if k < 0.97:
+        poses = []
+        for j in range(5):
+            kj = spring(t - (j / 4) * 0.5 / 60 - sm['at'], 0.6)
+            poses.append((sm['cx'] + fx * (1 - kj), sm['cy'] + fy * (1 - kj), sm.get('rot', 0) - 10 * (1 - kj), 1.0))
+    put_card(fr, src, cx, cy, rot, 1.0, blur=poses)
+    busy = [sm['at'] + 0.6, sm['road_at'] + 0.6, sm['house_at'] + 0.5]
+    if sm.get('dim_at') is not None:
+        busy.append(sm['dim_at'] + 0.35)
+    if sm.get('widen_at') is not None:
+        busy.append(sm['widen_at'] + 0.8)
+    if sm.get('hit_at') is not None:
+        busy.append(sm['hit_at'] + 0.3)
+    moving = any(b - 1.0 <= t < b for b in busy)
+    rec.append(dict(kind='card', id='scheme@' + str(sm['at']), box=corners_box(src.width, src.height, cx, cy, rot, 1.0),
+                    important=bool(sm.get('main', True)) and not (sm.get('main_until') and t >= sm['main_until']), moving=moving,
+                    pos=[round(cx, 3), round(cy, 3), round(rot, 3), 1.0]))
+
+
+def scheme_to_screen(sm, x, y):
+    """Точка схемы (пиксели карточки) → экран после посадки (для стрелок и булавки)."""
+    w, h = int(sm.get('w', 700)), int(sm.get('h', 560))
+    th = math.radians(sm.get('rot', 0))
+    px, py = x - w / 2, y - h / 2
+    return sm['cx'] + px * math.cos(th) - py * math.sin(th), sm['cy'] + px * math.sin(th) + py * math.cos(th)
+
+
+# ---------------- настоящие номера на стене (g-afrikyan v7, советник 18.12 «Б») ----------------
+# Номера НЕ рисуются: на фото afr_01 они уже есть (краска на камнях, 2012). Код только находит их места на снимке и
+#  — затемняет стену и высвечивает места номеров группами (свет = маска по местам номеров);
+#  — «стирает» номер: ретушь маской по его месту (inpaint по соседнему камню), сверху видимый мазок кистью — явно графика.
+@lru_cache(None)
+def wall_marks(name, crop=None, exclude=()):
+    """Места номеров краской на фото: тонкие светлые мазки (белый «цилиндр» по яркости ≥ 32 над окрестностью 15 px, V ≥ 140,
+    S < 80), буквы склеены в надписи; резьба и окно — в exclude сцены (их не трогать).
+    → (marks: [dict(box=(x0,y0,x1,y1), cx, cy)], paint: bool-маска краски, retouched: float32 фото без номеров)."""
+    import cv2
+    im = np.asarray(img(name, crop))
+    hsv = cv2.cvtColor(im, cv2.COLOR_RGB2HSV)
+    v, s = hsv[..., 2].astype(np.float32), hsv[..., 1].astype(np.float32)
+    th = v - cv2.morphologyEx(v, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (15, 15)))
+    m = (th > 32) & (v > 140) & (s < 80)
+    lab, n = ndimage.label(m)
+    sizes = ndimage.sum(m, lab, range(1, n + 1))
+    keep = np.isin(lab, 1 + np.nonzero((sizes >= 12) & (sizes < 4000))[0])
+    lab2, _ = ndimage.label(ndimage.binary_dilation(keep, structure=np.ones((9, 25))))
+    marks, paint = [], np.zeros(keep.shape, bool)
+    for i, sl in enumerate(ndimage.find_objects(lab2), 1):
+        if sl is None:
+            continue
+        h, w = sl[0].stop - sl[0].start, sl[1].stop - sl[1].start
+        own = keep[sl] & (lab2[sl] == i)
+        if not (25 <= h <= 130 and 30 <= w <= 300 and own.sum() >= 150):
+            continue
+        box = (sl[1].start, sl[0].start, sl[1].stop, sl[0].stop)
+        if any(box[0] < ex[2] and box[2] > ex[0] and box[1] < ex[3] and box[3] > ex[1] for ex in exclude):
+            continue
+        paint[sl] |= own
+        marks.append(dict(box=box, cx=(box[0] + box[2]) / 2, cy=(box[1] + box[3]) / 2))
+    hole = ndimage.binary_dilation(paint, iterations=4).astype(np.uint8) * 255
+    ret = cv2.inpaint(np.ascontiguousarray(im), hole, 9, cv2.INPAINT_TELEA)
+    return marks, paint, ret.astype(np.float32)
+
+
+def _wall_cfg(p):
+    w = p['wall']
+    ex = tuple(tuple(int(v) for v in b) for b in (w.get('exclude') or []))
+    return w, wall_marks(p['photo'], tuple(p['crop']) if p.get('crop') else None, ex)
+
+
+def wall_groups(p):
+    """Номера → n групп полосами сверху вниз; внутри группы — слева направо (порядок стирания тот же)."""
+    w, (marks, _, _) = _wall_cfg(p)
+    n = int((w.get('groups') or {}).get('n', 5))
+    order = sorted(range(len(marks)), key=lambda k: marks[k]['cy'])
+    per = math.ceil(len(order) / n) if order else 1
+    groups = [sorted(order[g * per:(g + 1) * per], key=lambda k: marks[k]['cx']) for g in range(n)]
+    return [g for g in groups if g]
+
+
+@lru_cache(None)
+def _wall_light(key):
+    """Мягкий свет по местам номеров каждой группы (эллипс вокруг надписи, размытие 22 px), float32 0..1."""
+    p = _WALL_PLANS[key]
+    _, (marks, paint, _) = _wall_cfg(p)
+    out = []
+    for g in wall_groups(p):
+        L = Image.new('L', (paint.shape[1], paint.shape[0]), 0)
+        d = ImageDraw.Draw(L)
+        for k in g:
+            x0, y0, x1, y1 = marks[k]['box']
+            d.ellipse((x0 - 34, y0 - 30, x1 + 34, y1 + 30), fill=255)
+        out.append(np.asarray(L.filter(ImageFilter.GaussianBlur(22)), np.float32)[..., None] / 255.0)
+    return out
+
+
+@lru_cache(None)
+def _wall_erase_mask(key, k):
+    p = _WALL_PLANS[key]
+    _, (marks, paint, _) = _wall_cfg(p)
+    x0, y0, x1, y1 = marks[k]['box']
+    x0, y0, x1, y1 = max(0, x0 - 8), max(0, y0 - 8), min(paint.shape[1], x1 + 8), min(paint.shape[0], y1 + 8)
+    m = ndimage.binary_dilation(paint[y0:y1, x0:x1], iterations=4).astype(np.float32)
+    m = ndimage.gaussian_filter(m, 1.5)
+    return (x0, y0, x1, y1), np.clip(m * 1.4, 0, 1)[..., None]
+
+
+_WALL_PLANS = {}
+
+
+def wall_key(p):
+    k = f"{p['photo']}@{p['a']}"
+    _WALL_PLANS[k] = p
+    return k
+
+
+def wall_erase_times(p):
+    """[(k, когда начинает стираться)] — по группам, внутри группы слева направо."""
+    w = p['wall']
+    er = w.get('erase')
+    if not er:
+        return []
+    out, j = [], 0
+    for g in wall_groups(p):
+        for k in g:
+            out.append((k, float(er['at']) + j * float(er.get('step', 0.04))))
+            j += 1
+    return out
+
+
+def wall_group_times(p):
+    gr = p['wall'].get('groups') or {}
+    if gr.get('from') is None:
+        return []
+    return [float(gr['from']) + i * float(gr.get('every', 0.5)) for i in range(len(wall_groups(p)))]
+
+
+def wall_image(p, t):
+    """Кадр стены в момент t (пиксели кропа): затемнение → свет по группам номеров → стирание номеров ретушью + мазок кистью."""
+    w, (marks, paint, ret) = _wall_cfg(p)
+    key = wall_key(p)
+    base = np.asarray(photo_of(p), np.float32)
+    out = base
+    er = w.get('erase')
+    if er:
+        ghost = float(er.get('ghost', 0.12))
+        dur = float(er.get('dur', 0.3))
+        acts = [(k, at) for k, at in wall_erase_times(p) if t >= at]
+        if acts:
+            out = base.copy()
+            strokes = []
+            for k, at in acts:
+                e = smooth((t - at) / dur)
+                (x0, y0, x1, y1), m = _wall_erase_mask(key, k)
+                a = m * e * (1 - ghost)
+                out[y0:y1, x0:x1] = out[y0:y1, x0:x1] * (1 - a) + ret[y0:y1, x0:x1] * a
+                if e < 1:
+                    strokes.append((k, e))
+            for k, e in strokes:                # мазок кистью: светлая полоса проходит по надписи слева направо — видно, что это графика
+                bx0, by0, bx1, by1 = marks[k]['box']
+                xc = bx0 - 20 + (bx1 - bx0 + 40) * e
+                ys, ye = max(0, by0 - 14), min(out.shape[0], by1 + 14)
+                bw_ = float(er.get('brush_w', 26))
+                xs_, xe = max(0, int(xc - bw_)), min(out.shape[1], int(xc + bw_))
+                if xe <= xs_:
+                    continue
+                xx = np.arange(xs_, xe, dtype=np.float32)
+                yy = np.arange(ys, ye, dtype=np.float32)
+                yc, hh = (by0 + by1) / 2, (by1 - by0) / 2 + 14
+                vert = np.clip(1 - ((yy - yc) / hh) ** 2, 0, 1)[:, None, None]          # мягкий мазок и по высоте (без прямоугольных краёв)
+                band = vert * (np.clip(1 - np.abs(xx - xc) / bw_, 0, 1) ** 1.5)[None, :, None] * float(er.get('brush', 0.55)) * math.sin(math.pi * e)
+                out[ys:ye, xs_:xe] = out[ys:ye, xs_:xe] * (1 - band) + np.array(CREAM, np.float32) * band
+    dk = w.get('dark')
+    if dk:
+        D = 1 - (1 - float(dk.get('level', 0.32))) * smooth((t - float(dk['at'])) / float(dk.get('dur', 0.5)))
+        if D < 0.999:
+            lights = _wall_light(key)
+            gdur = float((w.get('groups') or {}).get('dur', 0.35))
+            L = None
+            for g, gt in zip(lights, wall_group_times(p)):
+                kg = smooth((t - gt) / gdur)
+                if kg > 0:
+                    L = g * kg if L is None else np.maximum(L, g * kg)
+            lum = D if L is None else D + (1 - D) * L
+            out = out * lum
+    return Image.fromarray(np.clip(out + 0.5, 0, 255).astype(np.uint8), 'RGB')
+
+
+def draw_rings(fr, p, t, rec):
+    """Обвод настоящего номера на фото «от руки»: толстое жёлтое кольцо с тёмной каймой рисуется дугой за 0,35 с."""
+    for rg in p.get('rings') or []:
+        if t < rg['at'] or (rg.get('out') is not None and t > rg['out'] + 0.3):
+            continue
+        k = smooth((t - rg['at']) / 0.35)
+        al = 1.0 if rg.get('out') is None or t <= rg['out'] else 1 - smooth((t - rg['out']) / 0.3)
+        x0, y0 = img_to_screen(p, t, rg['box'][0], rg['box'][1])
+        x1, y1 = img_to_screen(p, t, rg['box'][2], rg['box'][3])
+        pad = 26
+        x0, y0, x1, y1 = x0 - pad, y0 - pad, x1 + pad, y1 + pad
+        S, core, edge = 3, int(rg.get('width', 16)), int(rg.get('width', 16)) + 10
+        ox, oy = int(x0) - edge, int(y0) - edge
+        lw, lh = int(x1 - x0) + 2 * edge + 2, int(y1 - y0) + 2 * edge + 2
+        lay = Image.new('RGBA', (lw * S, lh * S), (0, 0, 0, 0))
+        d = ImageDraw.Draw(lay)
+        bb = ((x0 - ox) * S, (y0 - oy) * S, (x1 - ox) * S, (y1 - oy) * S)
+        end = -100 + 360 * k
+        for wdt, col in ((edge, INK), (core, YEL)):
+            d.arc(bb, -100, end, fill=col + (255,), width=wdt * S)
+        lay = lay.resize((lw, lh), Image.LANCZOS)
+        if al < 1:
+            lay.putalpha(lay.getchannel('A').point(lambda v: int(v * al)))
+        comp(fr, lay, ox, oy)
+        b = lay.getbbox()
+        if b:
+            rec.append(dict(kind='ring', box=[b[0] + ox, b[1] + oy, b[2] + ox, b[3] + oy], important=True, stroke=core, alpha=round(al, 2)))
+
+
+def draw_full_hook(fr, p, t, scene, rec):
+    """Крючок на фото во весь экран (кадр 0 = обложка): весь вопрос на тёмной плашке с кадра 0, низ блока — hook.bottom."""
+    hk = p['hook']
+    q = [w for w in scene.words if w['s'] < p['b'] - 0.01]
+    size = int(hk.get('size', 84))
+    lines, k = [], 0
+    for n in hk['lines']:
+        lines.append(q[k:k + n])
+        k += n
+    lines = [l for l in lines if l]
+    while size > 64 and max(line_width(l, size, scene.keys) for l in lines) + 2 * MARGIN > MAX_LINE_W:
+        size -= 2
+    top, bot = ink_band(size)
+    lh = (bot - top) + 2 * MARGIN + 8
+    y_top = int(hk.get('bottom', SAFE['y1'] - 14)) - len(lines) * lh + 8
+    text_block(fr, lines, t, CX, y_top, size, scene, 'plate', all_on=True, rec=rec, kind='hook')
+
+
 # ---------------- кадр ----------------
 def card_pose(c, t, fps):
     """Поза карточки в момент t: влёт пружиной из (dx,dy)+spin, потом moves (тоже пружиной); после посадки — неподвижно."""
@@ -744,8 +1206,8 @@ def card_pose(c, t, fps):
 def full_cam(p, t):
     """Фото во весь экран: масштаб так, чтобы предмет (subject, пиксели фото) целиком лёг в окно x 130–890;
     не покрытое фото — размытая затемнённая копия того же фото. Наезд ≤ 1,15 (zoom [z0, z1] за план)."""
-    im = img(p['photo'])
-    sx0, sy0, sx1, sy1 = p['subject']
+    im = photo_of(p)
+    sx0, sy0, sx1, sy1 = p.get('subject') or (0, 0, im.width, im.height)
     s_cover = max(W / im.width, H / im.height)
     s_fit = (SAFE['right_x1'] - SAFE['x0'] - 40) / (sx1 - sx0)
     s0 = min(s_cover, s_fit) if not p.get('cover') else s_cover
@@ -767,8 +1229,8 @@ def img_to_screen(p, t, x, y):
 
 
 @lru_cache(None)
-def blurred_fill(name):
-    im = img(name)
+def blurred_fill(name, crop=None):
+    im = img(name, crop)
     s = max(W / im.width, H / im.height) * 1.1
     b = im.resize((int(im.width * s), int(im.height * s)), Image.BILINEAR)
     b = b.crop(((b.width - W) // 2, (b.height - H) // 2, (b.width - W) // 2 + W, (b.height - H) // 2 + H))
@@ -777,12 +1239,11 @@ def blurred_fill(name):
 
 
 def draw_full(fr, p, t):
-    im = img(p['photo'])
+    im = wall_image(p, t) if p.get('wall') else photo_of(p)
     s, ox, oy = full_cam(p, t)
     covers = ox <= 0 and oy <= 0 and ox + im.width * s >= W and oy + im.height * s >= H
-    base = fr if covers else None
     if not covers:
-        fr.alpha_composite(blurred_fill(p['photo']))
+        fr.alpha_composite(blurred_fill(p['photo'], tuple(p['crop']) if p.get('crop') else None))
     a = 1 / s
     ph = im.transform((W, H), Image.AFFINE, (a, 0, -ox * a, 0, a, -oy * a), Image.BICUBIC, fillcolor=None)
     if covers:
@@ -815,6 +1276,11 @@ def render_frame(scene, t):
         fr = Image.new('RGBA', (W, H), (0, 0, 0, 255))
         box = draw_full(fr, p, t)
         rec.append(dict(kind='photo', box=box, important=False, moving=True))
+        if p.get('tags'):
+            draw_tags(fr, p['tags'], t, lambda x, y: img_to_screen(p, t, x, y), rec)
+        draw_rings(fr, p, t, rec)
+        if p.get('hook'):
+            draw_full_hook(fr, p, t, scene, rec)
         for ar in p.get('arrows') or []:
             ar = dict(ar)
             if ar.get('target_img'):
@@ -826,6 +1292,8 @@ def render_frame(scene, t):
         fr = paper_bg().copy()
     if view == 'card':
         draw_hook_card(fr, p, t, scene, rec)
+    if p.get('scheme'):
+        draw_scheme(fr, t, p['scheme'], rec)
     for c in p.get('cards') or []:
         if t < c['at'] - 0.25 and t >= p['a']:
             pass
@@ -915,7 +1383,17 @@ def draw_hook_card(fr, p, t, scene, rec):
     card = Image.new('RGBA', (cw, ch), PAPER + (255,))
     card.paste(ph, (bd, bd))
     put_card(fr, card, cd['cx'], cd['cy'], cd.get('rot', 0.0), 1.0)
-    rec.append(dict(kind='card', id='hook-card', box=corners_box(cw, ch, cd['cx'], cd['cy'], cd.get('rot', 0.0), 1.0), important=True, moving=z1 != z0))
+    rec.append(dict(kind='card', id='hook-card', box=corners_box(cw, ch, cd['cx'], cd['cy'], cd.get('rot', 0.0), 1.0), important=True,
+                    moving=z1 != z0 or bool(p.get('tags'))))
+    if p.get('tags'):                    # номера на камнях карточки: пиксели фото → карточка → экран (с поворотом карточки)
+        th = math.radians(cd.get('rot', 0.0))
+
+        def to_screen(x, y):
+            px, py = bd + ox + x * s - cw / 2, bd + oy + y * s - ch / 2
+            return cd['cx'] + px * math.cos(th) - py * math.sin(th), cd['cy'] + px * math.sin(th) + py * math.cos(th)
+        draw_tags(fr, p['tags'], t, to_screen, rec)
+    if p.get('hook') is False:            # карточка без вопроса (не первый план): под ней обычные субтитры
+        return
     q = [w for w in scene.words if w['s'] < p['b'] - 0.01]
     size = p.get('hook_size', 78)
     if p.get('hook_lines'):              # разбивка вопроса задана сценой (смысловые куски), кегль подгоняется под окно, ≥ 64
@@ -1089,7 +1567,19 @@ SFX = {   # смысл → слои: (файл, отн. dB к пику голо�
     'cut_card': [[('soft_paper-1', -13)]],
     'icon_in': {'pencil': [('pencil_line-1', -12), ('soft/soft_pop-1', -15), ('soft/soft_glow-1', -17)],
                 'key': [('soft/key_turn-1', -12), ('soft/soft_pop-1', -15), ('soft/soft_glow-1', -17)],
-                'basket': [('soft/soft_plate-1', -12), ('soft/soft_pop-1', -15), ('soft/soft_glow-1', -17)]},
+                'basket': [('soft/soft_plate-1', -12), ('soft/soft_pop-1', -15), ('soft/soft_glow-1', -17)],
+                'pin': [('pin_drop-1', -12), ('soft/soft_pop-1', -15), ('soft/soft_glow-1', -17)],
+                'clock': [('tick_1', -13), ('soft/soft_pop-1', -15), ('soft/soft_glow-1', -17)]},
+    'tag_in': [[('pen_dot-1', -15)], [('soft/pen_dot-1', -15)], [('print_dot-1', -16)]],
+    'tag_erase': [[('brush_swipe-1', -14)], [('soft_paper-1', -15)]],
+    'ring': [[('pen_stroke-1', -13), ('soft/soft_glow-1', -17)]],
+    'ring_out': [[('soft/soft_swish-2', -15)]],
+    'wall_dark': [[('air_move-1', -15)]],
+    'wall_light': [[('soft/soft_glow-1', -14)], [('soft/soft_pop-1', -15)]],
+    'road': [[('pen_stroke-1', -13)]],
+    'house': [[('stone_settle-1', -13), ('soft/soft_land-1', -16)]],
+    'dim': [[('soft_tick-1', -14)]],
+    'widen': [[('split_slide-1', -13), ('soft/soft_swish-2', -16)]],
     'icon_out': [[('soft/soft_swish-2', -14)], [('out_pop-2', -15)]],
     'arrow': [[('pen_stroke-1', -12), ('whoosh_thin', -16)]],
     'arrow_out': [[('soft_tick-1', -16)]],
@@ -1123,21 +1613,44 @@ def build_audio(sc, out_m4a):
     S = sc.S
     n = int(sc.end * SR)
     voice = _decode(ROOT / S['voice']['mp3'])
+    for a, b in reversed(sc.gaps):                   # тишина внутри голоса (с конца, чтобы секунды раньше не сдвигались)
+        i = int(a * SR)
+        voice = np.concatenate([voice[:i], np.zeros(int(b * SR), np.float32), voice[i:]])
     v = np.zeros(n, np.float32)
     o = int(sc.vo_at * SR)
     v[o:o + len(voice)] = voice[:max(0, n - o)]
     vpk = float(np.abs(v).max())
     mix = v.copy()
+    # приседание подложек под голос ("duck_db" сцены): в паузах подложка громче (С34 «не тихо под движением»), под словом — тише на duck_db;
+    # огибающая голоса — RMS 50 мс, атака 60 мс / отпускание 350 мс, чтобы подложка не «качалась» между слогами
+    duck_db = float(S.get('duck_db', 0) or 0)
+    duck = None
+    if duck_db > 0:
+        hop = int(0.01 * SR)
+        fr_ = len(v) // hop
+        rms = np.sqrt(np.convolve((v[:fr_ * hop].reshape(fr_, hop) ** 2).mean(1), np.ones(5) / 5, mode='same'))
+        on = (rms > vpk * 10 ** (-30 / 20)).astype(np.float32)
+        env = np.zeros(fr_, np.float32)
+        a_up, a_dn = 1 - math.exp(-1 / float(S.get('duck_attack', 0.06)) / 100), 1 - math.exp(-1 / float(S.get('duck_release', 0.35)) / 100)
+        for i in range(fr_):
+            prev = env[i - 1] if i else 0.0
+            env[i] = prev + (on[i] - prev) * (a_up if on[i] > prev else a_dn)
+        g_ = 10 ** (-duck_db * env / 20)
+        duck = np.ones(n, np.float32)
+        duck[:fr_ * hop] = np.repeat(g_, hop)
     for lay in S.get('beds') or []:
         a = _decode(ROOT / lay['file'])
         st, en = int(lay.get('from', 0) * SR), int(min(lay.get('to', sc.end), sc.end) * SR)
-        seg = a[:en - st]
+        off = int(float(lay.get('offset', 0)) * SR)          # с какой секунды файла играть (пропустить тихое вступление)
+        seg = a[off:off + en - st]
         g = 10 ** (lay['db'] / 20)
         env = np.ones(len(seg), np.float32)
         fi, fo = int(lay.get('fade_in', 0.4) * SR), int(lay.get('fade_out', 0.8) * SR)
         env[:fi] = np.linspace(0, 1, fi)[:len(env[:fi])]
         if fo:
             env[-fo:] = np.linspace(1, 0, fo)[-len(env[-fo:]):]
+        if duck is not None and lay.get('duck', True):
+            env = env * duck[st:st + len(seg)]
         mix[st:st + len(seg)] += seg * g * env
     events = []
     counters = {}
@@ -1174,6 +1687,26 @@ def build_audio(sc, out_m4a):
     return events, dict(voice_peak=round(vpk, 4), gain_db=round(gain, 2), input_i=j['input_i'])
 
 
+def remix_audio(scene_path, out_mp4, fps=60):
+    """--audio-only: картинка уже собрана этой же сценой — пересобрать только звук (подложки, события) и вклеить в mp4 без
+    перекодирования видео; манифест: новые events/audio, кадры прежние. Если в сцене менялись планы/тексты — нужен полный рендер."""
+    S = json.loads(Path(scene_path).read_text(encoding='utf-8'))
+    sc = Scene(S, fps)
+    man = json.loads(Path(str(out_mp4) + '.elements.json').read_text(encoding='utf-8'))
+    if [dict(a=p['a'], b=p['b'], view=p['view']) for p in sc.plans] != man['plans'] or abs(sc.end - man['end']) > 1e-6:
+        raise SystemExit('--audio-only: планы сцены не совпадают с манифестом mp4 — нужен полный рендер')
+    m4a = str(out_mp4) + '.audio.m4a'
+    events, audio_info = build_audio(sc, m4a)
+    tmp = str(out_mp4) + '.remix.mp4'
+    subprocess.run([FFMPEG, '-y', '-loglevel', 'error', '-i', str(out_mp4), '-i', m4a, '-map', '0:v:0', '-map', '1:a:0', '-c:v', 'copy', '-c:a', 'copy',
+                    '-movflags', '+faststart', '-shortest', tmp], check=True)
+    os.replace(tmp, str(out_mp4))
+    os.remove(m4a)
+    man['events'], man['audio'] = events, audio_info
+    Path(str(out_mp4) + '.elements.json').write_text(json.dumps(man, ensure_ascii=False), encoding='utf-8')
+    return man
+
+
 def main():
     a = sys.argv[1:]
     if not a:
@@ -1193,7 +1726,10 @@ def main():
         return
     out = a[a.index('--out') + 1] if '--out' in a else str(ROOT / 'content/out' / (Path(scene).stem + '.mp4'))
     procs = int(a[a.index('--procs') + 1]) if '--procs' in a else 4
-    man = render(scene, out, fps, procs)
+    if '--audio-only' in a:
+        man = remix_audio(scene, out, fps)
+    else:
+        man = render(scene, out, fps, procs)
     sys.path.insert(0, str(ROOT / 'tools'))
     import law_ac
     err = law_ac.check(man, out)

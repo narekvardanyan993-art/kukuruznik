@@ -17,6 +17,9 @@
 С65 дёрганье: на стоячей карточке скачок между соседними кадрами ≤ 0,3 px (фазовая корреляция по mp4, дополнение 6б).
 С66 звук движения: движение кадра ≥ 2 дольше 0,3 с без звука — красный; каждый звук события — пик голоса −9…−18 dB (дополнение 6г, С43).
 С67 частота кадров ≥ 60 (дополнение 6а).
+С69 плашка вместе со словом (советник 18.12): плашка без читаемого текста дольше 1 кадра — красный (пустые полоски v6-test).
+Окно карточки (советник 18.12): карточка с фото после посадки — x 105–975, y 290–1380; текст, иконки, девиз — строго в SAFE.
+Контраст крупного текста (≥ 80 px): 4,5:1 (ключ #C8412B под белым); мельче — 7:1.
 """
 import json, math, subprocess, sys
 from pathlib import Path
@@ -29,11 +32,14 @@ FFMPEG = str(ROOT / '_bin/ffmpeg') if (ROOT / '_bin/ffmpeg').exists() else 'ffmp
 FFPROBE = str(ROOT / '_bin/ffprobe') if (ROOT / '_bin/ffprobe').exists() else 'ffprobe'
 
 SAFE = dict(x0=130, x1=950, y0=290, y1=1250, right_below_y=960, right_x1=890)
-STRICT = ('hook', 'subs', 'motto', 'site', 'icon', 'arrow')        # всегда в окне, на всех кадрах
+CARD_WIN = dict(x0=105, x1=975, y0=290, y1=1380, right_below_y=99999, right_x1=975)   # карточка с фото (советник 18.12)
+STRICT = ('hook', 'subs', 'motto', 'site', 'icon', 'arrow', 'ring')        # всегда в окне, на всех кадрах
 SETTLED = ('card', 'letter', 'stamp')                               # главный снимок, письмо, печать — после посадки
 TEXT_KINDS = ('hook', 'subs', 'motto', 'site')
 PLATE_MARGIN_MIN = 10.0
 CONTRAST_TEXT, CONTRAST_ICON = 7.0, 4.5
+LARGE_TEXT_PX, CONTRAST_LARGE = 80, 4.5
+EMPTY_PLATE_FRAMES = 1
 STROKE_MIN = 14.0
 TIP_TOL = 12.0
 MOTTO_MIN_S = 1.5
@@ -69,11 +75,12 @@ def law_safe_window(man):
             check = k in STRICT or (k in SETTLED and e.get('important') and not e.get('moving'))
             if k == 'card' and not e.get('important'):
                 check = False
-            if check and not in_safe(e['box']):
+            win = CARD_WIN if k == 'card' else SAFE
+            if check and not in_safe(e['box'], win):
                 b = [round(v) for v in e['box']]
                 _first(errs, (k, e.get('id')), f'С56 безопасное окно: {k}{" " + e["id"] if e.get("id") else ""} на {f["t"]:.2f} с — рамка {b} '
-                       f'выходит из окна x {SAFE["x0"]}–{SAFE["x1"]} (ниже y {SAFE["right_below_y"]} — до {SAFE["right_x1"]}), y {SAFE["y0"]}–{SAFE["y1"]}: '
-                       'площадка срежет бока / закроет кнопками')
+                       f'выходит из окна x {win["x0"]}–{win["x1"]}' + (f' (ниже y {win["right_below_y"]} — до {win["right_x1"]})' if win is SAFE else '')
+                       + f', y {win["y0"]}–{win["y1"]}: площадка срежет бока / закроет кнопками')
     return list(errs.values())
 
 
@@ -120,7 +127,7 @@ def law_contrast_px(man):
             if c is None:
                 continue
             k = e['kind']
-            need = CONTRAST_ICON if k == 'icon' else CONTRAST_TEXT
+            need = CONTRAST_ICON if k == 'icon' else (CONTRAST_LARGE if (e.get('size') or 0) >= LARGE_TEXT_PX else CONTRAST_TEXT)
             seen[k] = min(seen.get(k, 99), c)
             if c < need and (k, 'low') not in seen:
                 seen[(k, 'low')] = 1
@@ -136,7 +143,7 @@ def law_marks(man):
     errs = {}
     for f in man['frames']:
         for e in f['el']:
-            if e['kind'] in ('icon', 'arrow'):
+            if e['kind'] in ('icon', 'arrow', 'ring'):
                 if e.get('stroke') is not None and e['stroke'] < STROKE_MIN:
                     _first(errs, (e['kind'], 'stroke'), f'С61 {e["kind"]}: толщина линии {e["stroke"]:g} px — нужно ≥ {STROKE_MIN:g} px (тонкое «Перо» не видно)')
             if e['kind'] == 'arrow' and e.get('tip'):
@@ -149,6 +156,27 @@ def law_marks(man):
             any(e['kind'] == 'arrow' for f in man['frames'] for e in f['el']):
         errs['notip'] = 'С61 стрелка ни на одном кадре не дорисована до острия'
     return list(errs.values())
+
+
+def law_empty_plate(man):
+    """С69: плашка без читаемого текста (элемент текста с empty_plate) дольше EMPTY_PLATE_FRAMES кадров подряд — красный."""
+    err, run, start = [], 0, None
+    worst = (0, None)
+    for f in man['frames']:
+        bad = any(e.get('empty_plate') for e in f['el'] if e['kind'] in TEXT_KINDS)
+        if bad:
+            run += 1
+            start = f['t'] if run == 1 else start
+            if run > worst[0]:
+                worst = (run, start)
+        else:
+            run = 0
+    if worst[0] > EMPTY_PLATE_FRAMES:
+        err.append(f'С69 пустая плашка: с {worst[1]:.2f} с плашка без читаемого слова {worst[0]} кадров подряд — нужно ≤ {EMPTY_PLATE_FRAMES} '
+                   '(плашка и слово появляются вместе)')
+    if not any('empty_plate' in e for f in man['frames'] for e in f['el']):
+        err.append('С69 пустая плашка: в манифесте нет замера empty_plate — гейт не может сказать «плашка не пустая»')
+    return err
 
 
 def law_motto(man):
@@ -210,8 +238,9 @@ def law_center_on_card(man):
             continue
         cc = (card['box'][0] + card['box'][2]) / 2
         for e in f['el']:
-            if e['kind'] in ('hook', 'subs'):
-                c = (e['box'][0] + e['box'][2]) / 2
+            if e['kind'] in ('hook', 'subs') and e.get('alpha', 1) >= 0.05:      # невидимое не мерим (как С56, С58)
+                # центр раскладки блока (при проявлении видна только часть строки — её центр не центр блока)
+                c = e['center_x'] if e.get('center_x') is not None else (e['box'][0] + e['box'][2]) / 2
                 if abs(c - cc) > CENTER_TOL:
                     _first(errs, e['kind'], f'С64 {e["kind"]} на {f["t"]:.2f} с не по центру карточки: {c:.0f} против {cc:.0f} px')
     return list(errs.values())
@@ -397,7 +426,7 @@ def check(man, mp4, skip=()):
     err = []
     for name, fn in (('safe', lambda: law_safe_window(man)), ('views', lambda: law_views(man)), ('text', lambda: law_one_text(man)),
                      ('margin', lambda: law_plate_margin(man)), ('contrast', lambda: law_contrast_px(man)), ('marks', lambda: law_marks(man)),
-                     ('motto', lambda: law_motto(man)), ('first', lambda: law_plan_first_frame(man, mp4)), ('center', lambda: law_center_on_card(man)),
+                     ('motto', lambda: law_motto(man)), ('empty', lambda: law_empty_plate(man)), ('first', lambda: law_plan_first_frame(man, mp4)), ('center', lambda: law_center_on_card(man)),
                      ('jitter', lambda: law_jitter(man, mp4)), ('sound', lambda: law_motion_sound(man, mp4)), ('fps', lambda: law_fps(mp4)),
                      ('first3s', lambda: law_first3s(man, mp4))):
         if name in skip:
