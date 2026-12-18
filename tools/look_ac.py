@@ -422,7 +422,11 @@ class Scene:
         self.keys = set(S.get('keys') or [])
         self.plans = S['plans']
         self.frame = S.get('frame', 'win')
-        if self.frame == 'win':
+        # вид по умолчанию с 18.12 — «Галерея 3D» (выбор Нарека 13:40, tools/look_g3d.py, STUDIO §23); прежний — "style": "flat"
+        self.style = S.get('style', 'gallery3d')
+        if self.style == 'gallery3d':
+            _g3d().fit_scene(self)
+        elif self.frame == 'win':
             for p in self.plans:
                 fit_plan_win(p)
         self.final =next((p['final'] for p in self.plans if p.get('final')), None)
@@ -545,6 +549,8 @@ class Scene:
             for w in c['words']:
                 if w['w'] in self.keys:
                     ev.append(dict(t=w['s'] - 0.04, kind='key_plate', what=disp(w['w'])))
+        if self.style == 'gallery3d':
+            return _g3d().events(self, ev)
         return sorted(ev, key=lambda e: e['t'])
 
 
@@ -1376,7 +1382,7 @@ def draw_rings(fr, p, t, rec):
         comp(fr, lay, ox, oy)
         b = lay.getbbox()
         if b:
-            rec.append(dict(kind='ring', box=[b[0] + ox, b[1] + oy, b[2] + ox, b[3] + oy], important=True, stroke=core, alpha=round(al, 2)))
+            rec.append(dict(kind='ring', id='ring@' + str(rg['at']), box=[b[0] + ox, b[1] + oy, b[2] + ox, b[3] + oy], important=True, stroke=core, alpha=round(al, 2)))
 
 
 def draw_full_hook(fr, p, t, scene, rec):
@@ -1552,6 +1558,8 @@ def full_cam0(p, t):
 
 
 def img_to_screen(p, t, x, y):
+    if p.get('_g_map'):                  # «Галерея 3D»: пиксель снимка → отпечаток в 3D → экран
+        return p['_g_map'](t, x, y)
     s, ox, oy = full_cam(p, t)
     return ox + x * s, oy + y * s
 
@@ -1641,7 +1649,16 @@ def _bottom_grad():
     return g
 
 
+def _g3d():
+    """Модуль «Галереи 3D» с привязкой к ЭТОМУ модулю (в рабочих процессах spawn он — __mp_main__, не look_ac)."""
+    import look_g3d as G
+    G.bind(sys.modules[__name__])
+    return G
+
+
 def render_frame(scene, t):
+    if getattr(scene, 'style', 'flat') == 'gallery3d':
+        return _g3d().render_frame(scene, t)
     fps = scene.fps
     pi = scene.plan_index(t)
     p = scene.plans[pi]
@@ -1691,22 +1708,33 @@ def render_frame(scene, t):
         rec.append(dict(kind='card', id=c['name'] + '@' + str(c['at']), box=corners_box(c['w'], c['h'], cx, cy, rot, s),
                         important=bool(c.get('main')) and not (c.get('main_until') and t >= c['main_until']), moving=moving,
                         pos=[round(cx, 3), round(cy, 3), round(rot, 3), round(s, 4)]))
+    return overlay(fr, p, t, scene, rec, view)
+
+
+def overlay(fr, p, t, scene, rec, view, gallery=False):
+    """Верхний слой кадра (общий для видов flat и «Галерея 3D»): стрелки коллажа, печать, письмо, иконки, текст / девиз.
+    gallery=True: печать входит пружиной 0,35 с с тенью и без тряски кадра (Нарек 18.12: «анимации не везде плавные»)."""
     if view == 'collage':
         for ar in p.get('arrows') or []:
             draw_arrow(fr, t, ar, TER_DARK, rec)
     st = p.get('stamp')
     if st and st['at'] <= t < (st.get('out') or 1e9) + 0.4:
-        k = smooth((t - st['at']) / 0.16)
-        sc = 1.35 - 0.35 * k
+        if gallery:
+            k = spring(t - st['at'], 0.35)
+            sc = 1.18 - 0.18 * k
+            al = smooth(min(1.0, k * 1.6))
+        else:
+            k = smooth((t - st['at']) / 0.16)
+            sc = 1.35 - 0.35 * k
+            al = clamp(k * 1.5)
         dy = 0.0
-        al = clamp(k * 1.5)
         if st.get('out') is not None and t > st['out']:
             e = smooth((t - st['out']) / 0.35)
-            dy, al, sc = -120 * e, 1 - e, sc * (1 - 0.15 * e)
+            dy, al, sc = -120 * e, al * (1 - e), sc * (1 - 0.15 * e)
         src = stamp_src(st['text'])
-        put_card(fr, src, st['cx'], st['cy'] + dy, st['rot'], sc, alpha=al, shadow=False)
-        rec.append(dict(kind='stamp', box=corners_box(src.width, src.height, st['cx'], st['cy'] + dy, st['rot'], sc), important=True,
-                        moving=k < 1 or (st.get('out') is not None and t > st['out'])))
+        put_card(fr, src, st['cx'], st['cy'] + dy, st['rot'], sc, alpha=al, shadow=gallery)
+        rec.append(dict(kind='stamp', id='stamp@' + str(st['at']), box=corners_box(src.width, src.height, st['cx'], st['cy'] + dy, st['rot'], sc),
+                        important=True, alpha=round(al, 3), moving=k < 1 or (st.get('out') is not None and t > st['out'])))
     lt = p.get('letter')
     if lt and t >= lt['at']:
         k = spring(t - lt['at'], 0.6)
@@ -1737,8 +1765,8 @@ def render_frame(scene, t):
                     cxx = p['card']['cx']
                 text_block(fr, c['lines'], t, cxx, y_top, c['size'], scene, mode, rec=rec, kind='subs')
                 break
-    # тряска на ударе печати (весь кадр, доли пикселя)
-    if st and st['at'] <= t < st['at'] + 0.2:
+    # тряска на ударе печати (весь кадр, доли пикселя) — только в прежнем виде
+    if st and not gallery and st['at'] <= t < st['at'] + 0.2:
         a = 7 * (1 - (t - st['at']) / 0.2)
         fr = fr.transform((W, H), Image.AFFINE, (1, 0, a * math.sin(t * 90), 0, 1, a * math.cos(t * 70)), Image.BICUBIC)
         for e in rec:                    # тряска двигает весь кадр — в манифесте ничего не «стоит» (С65 не мерит удар печати)
@@ -1821,7 +1849,7 @@ def draw_icon(fr, t, ic, rec):
     cx, cy = ic['cx'] + dx, ic['cy'] + bob + dy
     put_card(fr, src.convert('RGBA'), cx, cy, rot, sc * breath, alpha=alpha, shadow=False)
     box = corners_box(src.width - 72, src.height - 72, cx, cy, rot, sc * breath)
-    el = dict(kind='icon', box=box, important=True, stroke=stroke, alpha=round(alpha, 2), contrast=icon_line_contrast(ic['kind'], int(ic.get('size', 200))))
+    el = dict(kind='icon', id=f"{ic['kind']}@{ic['at']}", box=box, important=True, stroke=stroke, alpha=round(alpha, 2), contrast=icon_line_contrast(ic['kind'], int(ic.get('size', 200))))
     rec.append(el)
 
 
@@ -1935,7 +1963,8 @@ def render(scene_path, out_mp4, fps=60, procs=8):
                plans=[dict(a=p['a'], b=p['b'], view=p['view']) for p in sc.plans],
                final=sc.final, events=events, audio=audio_info, frames=frames,
                cards_static_note='карточка moving=false — стоит; гейт дёрганья мерит её по mp4')
-    if sc.frame == 'win':
+    man['style'] = sc.style
+    if sc.frame == 'win' or sc.style == 'gallery3d':
         man['mean'] = MEAN               # окно смысла: гейт law_ac «главное внутри x 120–880, y 300–1240»
     Path(str(out_mp4) + '.elements.json').write_text(json.dumps(man, ensure_ascii=False), encoding='utf-8')
     return man
@@ -2039,16 +2068,24 @@ def build_audio(sc, out_m4a):
         mix[st:st + len(seg)] += seg * g * env
     events = []
     counters = {}
+    gal = getattr(sc, 'style', 'flat') == 'gallery3d'
+    G = _g3d() if gal else None
+    last = None
     for e in sc.events():
-        spec = SFX.get(e['kind'])
+        spec = (G.sfx_spec(e['kind']) if gal else None) or SFX.get(e['kind'])
         if spec is None:
             continue
         if isinstance(spec, dict):
             layers = spec.get(e['what']) or next(iter(spec.values()))
         else:
             j = counters.get(e['kind'], 0)
-            counters[e['kind']] = j + 1
             layers = spec[j % len(spec)]
+            # «Галерея 3D»: один и тот же звук подряд не идёт (С71) — берём следующий вариант этого же смысла
+            if gal and last is not None and layers[0][0] == last and len(spec) > 1:
+                j += 1
+                layers = spec[j % len(spec)]
+            counters[e['kind']] = j + 1
+        last = layers[0][0]
         for li, (f, rel) in enumerate(layers):
             a = _decode(_sfx_path(f))
             pk = float(np.abs(a).max()) or 1.0

@@ -19,6 +19,7 @@
 С67 частота кадров ≥ 60 (дополнение 6а).
 С70 окно смысла (Нарек 18.12): у сцен frame=win главный объект плана (subject фото / главная карточка, схема, печать) и весь
      текст, иконки, стрелки, обводы, девиз — внутри x 120–880, y 300–1240 (кнопки справа, шапка сверху, подпись снизу).
+С71 «Галерея 3D» (задание 18.12): у каждого появления и ухода элемента — звук; один звук подряд не идёт; громкость −18…−12 dB.
 С69 плашка вместе со словом (советник 18.12): плашка без читаемого текста дольше 1 кадра — красный (пустые полоски v6-test).
 Окно карточки (советник 18.12): карточка с фото после посадки — x 105–975, y 290–1380; текст, иконки, девиз — строго в SAFE.
 Контраст крупного текста (≥ 80 px): 4,5:1 (ключ #C8412B под белым); мельче — 7:1.
@@ -51,6 +52,9 @@ MOTION_MIN, MOTION_SILENT_S = 2.0, 0.3
 SFX_REL = (-18.0, -9.0)
 FPS_MIN = 60
 CARD_PLANS_MAX = 2
+DRIFT_PX = 6.0                       # С65: медленный дрейф рамки стоячей карточки за окно замера («дыхание» камеры)
+G3D_SFX_REL = (-18.0, -12.0)         # С71: громкость звуков «Галереи 3D» (задание 18.12, STUDIO §23)
+ANIM_KINDS = ('card', 'icon', 'ring', 'stamp', 'letter', 'label', 'arrow')
 
 
 def in_safe(box, safe=SAFE):
@@ -330,9 +334,11 @@ def static_windows(man, min_s=0.4, max_s=1.2):
         for e in f['el']:
             if e['kind'] != 'card' or e.get('moving'):
                 continue
-            key = (e.get('id'), tuple(e['box']))
+            # «Галерея 3D»: камера медленно «дышит» (1,00 → 1,04 за план) — рамка стоячей карточки плывёт на доли пикселя за кадр;
+            # окно продолжается, пока рамка ушла от начальной ≤ DRIFT_PX (порог скачка JITTER_MAX тот же — мерит mp4)
+            key = e.get('id')
             r = runs.get(key)
-            if r and r['last'] == f['i'] - 1:
+            if r and r['last'] == f['i'] - 1 and max(abs(a - b) for a, b in zip(r['box'], e['box'])) <= DRIFT_PX:
                 r['last'] = f['i']
             else:
                 runs[key] = dict(first=f['i'], last=f['i'], box=e['box'], id=e.get('id'))
@@ -430,6 +436,44 @@ def law_motion_sound(man, mp4):
     return err
 
 
+def law_anim_sound(man):
+    """С71 (задание 18.12 «Галерея 3D», п. 6): у каждого появления и ухода карточки, плашки, иконки, обвода, печати — свой звук.
+    По манифесту: элемент (вид + id) впервые виден (alpha ≥ 0,05) → звук события в [t − 0,15; t + 0,3]; перестал быть виден до
+    конца ролика → звук в [t − 0,7; t + 0,15] (уход начинается со звуком и длится ≤ 0,7 с). Один и тот же звук (основной слой)
+    два события подряд — красный; громкость −18…−12 dB к голосу. Только для манифестов style = gallery3d."""
+    if man.get('style') != 'gallery3d':
+        return []
+    fps, end = man['fps'], man['end']
+    first, last = {}, {}
+    for f in man['frames']:
+        for e in f['el']:
+            if e['kind'] not in ANIM_KINDS or e.get('alpha', 1) < 0.05:
+                continue
+            k = (e['kind'], e.get('id') or '?')
+            first.setdefault(k, f['t'])
+            last[k] = f['t']
+    ts = sorted(e['t'] for e in man['events'])
+    err = []
+
+    def heard(a, b):
+        return any(a <= x <= b for x in ts)
+    for k, t0 in first.items():
+        if t0 > 1.5 / fps and not heard(t0 - 0.15, t0 + 0.3):
+            err.append(f'С71 появление без звука: {k[0]} {k[1]} на {t0:.2f} с')
+    for k, t1 in last.items():
+        if t1 < end - 2.0 / fps and not heard(t1 - 0.7, t1 + 0.15):
+            err.append(f'С71 уход без звука: {k[0]} {k[1]} на {t1:.2f} с')
+    main = sorted((e for e in man['events'] if e.get('layer', 0) == 0), key=lambda e: e['t'])
+    for a, b in zip(main, main[1:]):
+        if a['file'] == b['file']:
+            err.append(f'С71 один звук подряд: {a["file"]} на {a["t"]:.2f} и {b["t"]:.2f} с ({a["kind"]} → {b["kind"]})')
+    lo, hi = G3D_SFX_REL
+    for e in man['events']:
+        if not (lo - 0.05 <= e['peak_rel_db'] <= hi + 0.05):
+            err.append(f'С71 громкость {e["file"]} ({e["kind"]}, {e["t"]:.2f} с): {e["peak_rel_db"]:g} dB к голосу — нужно {lo:g}…{hi:g}')
+    return err
+
+
 def law_fps(mp4):
     r = subprocess.run([FFPROBE, '-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=r_frame_rate', '-of', 'csv=p=0', str(mp4)],
                        capture_output=True, text=True)
@@ -455,7 +499,8 @@ def check(man, mp4, skip=()):
     for name, fn in (('safe', lambda: law_safe_window(man)), ('mean', lambda: law_mean_window(man)), ('views', lambda: law_views(man)), ('text', lambda: law_one_text(man)),
                      ('margin', lambda: law_plate_margin(man)), ('contrast', lambda: law_contrast_px(man)), ('marks', lambda: law_marks(man)),
                      ('motto', lambda: law_motto(man)), ('empty', lambda: law_empty_plate(man)), ('first', lambda: law_plan_first_frame(man, mp4)), ('center', lambda: law_center_on_card(man)),
-                     ('jitter', lambda: law_jitter(man, mp4)), ('sound', lambda: law_motion_sound(man, mp4)), ('fps', lambda: law_fps(mp4)),
+                     ('jitter', lambda: law_jitter(man, mp4)), ('sound', lambda: law_motion_sound(man, mp4)),
+                     ('anim', lambda: law_anim_sound(man)), ('fps', lambda: law_fps(mp4)),
                      ('first3s', lambda: law_first3s(man, mp4))):
         if name in skip:
             continue

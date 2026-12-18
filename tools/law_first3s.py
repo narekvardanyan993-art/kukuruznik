@@ -300,9 +300,11 @@ def law_first3s(S, mp4, ffmpeg=None, force=False, stats=None):
         # 3) вопрос / загадка
         if not is_question(txt, S):
             err.append(f'3С крючок «{txt[:30]}» — не вопрос и не загадка (нужен «՞»/«?» или meta.hook_type «загадка»/«вопрос»)')
-    px = max(s['text_px_max'], s.get('plate_px_max', 0)) if full else s['text_px_max']
+    # «Галерея 3D» (look_ac по умолчанию с 18.12): крючок всегда белыми буквами на тёмной плашке — кегль меряется по плашке
+    plate = full or (S.get('look') == 'ac' and S.get('style', 'gallery3d') == 'gallery3d')
+    px = max(s['text_px_max'], s.get('plate_px_max', 0)) if plate else s['text_px_max']
     if px < TEXT_PX_MIN:
-        err.append(f'3С кадр 0: текст {"на плашке" if full else "на фоне"} мелкий — {px} px, нужно ≥ {TEXT_PX_MIN} px (при 1080)')
+        err.append(f'3С кадр 0: текст {"на плашке" if plate else "на фоне"} мелкий — {px} px, нужно ≥ {TEXT_PX_MIN} px (при 1080)')
     return err
 
 
