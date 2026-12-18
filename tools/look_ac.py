@@ -36,6 +36,20 @@ LATIN = '/System/Library/Fonts/Supplemental/Arial Black.ttf'
 SAFE = dict(x0=130, x1=950, y0=290, y1=1250, right_below_y=960, right_x1=890)
 CX = 510          # центр композиции по x (окно ниже 960: 130–890)
 
+# окно смысла (задача 126e, советник 18.12): Reels на iPhone во весь экран режет бока (видно x 97–983), лента Facebook и
+# Instagram показывает 9:16 как 4:5 (видно y 285–1635). Смысловой кадр = их пересечение 886×1350 по центру. Режим сцены
+# "frame": "win" (по умолчанию с g-afrikyan v9): сцена пишется в координатах прежнего кадра 1080×1920, шаблон сам «отъезжает»:
+#  — фото во весь экран: прежний кадр целиком ложится в окно (K_FULL), снаружи — тот же снимок шире (больше стены/здания);
+#    где снимка не хватает — продление краёв самим снимком (отражение от края, мягкое смягчение вдаль, без рамки и затемнения);
+#  — карточка/коллаж: главная карточка ×K_PAPER (850 → 740 px), центр по высоте 625 → 900; подложки уходят за окно, снаружи
+#    та же бумага. Текст (SAFE) не двигается. "frame": "full" — прежняя раскладка (старые сцены).
+WIN = dict(x0=97, y0=285, x1=983, y1=1635)
+WCX, WCY = 540.0, 960.0
+K_FULL = min((WIN['x1'] - WIN['x0']) / W, (WIN['y1'] - WIN['y0']) / H)      # 0,703: прежний кадр 1080×1920 целиком в 886×1350
+K_PAPER = 0.87
+PAPER_FROM_Y, PAPER_TO_Y = 625.0, 900.0
+EXT_RAMP = 70.0             # продление края: на столько px от края снимка смягчение доходит до полного
+
 YEL, INK, PAPER = (255, 200, 61), (27, 21, 18), (255, 253, 247)
 TER_DARK = (158, 44, 28)
 ICON_DISK = (130, 36, 22)   # круг иконки темнее: жёлтые части значка к нему ≥ 6:1      # плашка ключа под белым текстом: ≥ 7:1 (терракота v5 (200,65,43) даёт 4,9:1)
@@ -269,6 +283,43 @@ def _put(fr, src, poses, alpha):
     comp(fr, rgba, box[0], box[1])
 
 
+# ---------------- окно смысла 886×1350 (frame "win") ----------------
+def _map_paper(x, y):
+    return WCX + K_PAPER * (float(x) - WCX), PAPER_TO_Y + K_PAPER * (float(y) - PAPER_FROM_Y)
+
+
+def _map_full(x, y):
+    return WCX + K_FULL * (float(x) - WCX), WCY + K_FULL * (float(y) - WCY)
+
+
+def fit_plan_win(p):
+    """Сцена в координатах прежнего кадра → окно 886×1350 (один раз на план). Фото во весь экран: камера считается в full_cam
+    (p['_win']); здесь — только экранные элементы плана (иконки). Карточка/коллаж: позиции и размеры карточек, схемы, печати,
+    письма, иконок."""
+    if p.get('_fit'):
+        return
+    p['_fit'] = True
+    if p['view'] == 'full':
+        p['_win'] = True
+        for ic in p.get('icons') or []:
+            ic['cx'], ic['cy'] = _map_full(ic['cx'], ic['cy'])
+        return
+    for c in ([p['card']] if p.get('card') else []) + list(p.get('cards') or []):
+        c['cx'], c['cy'] = _map_paper(c['cx'], c['cy'])
+        c['w'], c['h'] = int(round(c['w'] * K_PAPER)), int(round(c['h'] * K_PAPER))
+        for m in c.get('moves') or []:
+            m['cx'], m['cy'] = _map_paper(m['cx'], m['cy'])
+    sm = p.get('scheme')
+    if sm:
+        sm['cx'], sm['cy'] = _map_paper(sm['cx'], sm['cy'])
+        sm['s'] = float(sm.get('s', 1.0)) * K_PAPER
+    for key in ('stamp', 'letter'):
+        if p.get(key):
+            p[key]['cx'], p[key]['cy'] = _map_paper(p[key]['cx'], p[key]['cy'])
+    for ic in p.get('icons') or []:
+        ic['cx'], ic['cy'] = _map_paper(ic['cx'], ic['cy'])
+
+
 # ---------------- сцена ----------------
 class Scene:
     def __init__(self, S, fps=60):
@@ -288,7 +339,11 @@ class Scene:
         self.words = [dict(w=x['w'], s=sh(x['start']) + self.vo_at, e=sh(x['end']) + self.vo_at) for x in wj['words']]
         self.keys = set(S.get('keys') or [])
         self.plans = S['plans']
-        self.final = next((p['final'] for p in self.plans if p.get('final')), None)
+        self.frame = S.get('frame', 'win')
+        if self.frame == 'win':
+            for p in self.plans:
+                fit_plan_win(p)
+        self.final =next((p['final'] for p in self.plans if p.get('final')), None)
         sub = S.get('subs') or {}
         self.chunks = self.build_chunks(float(sub.get('from', 0)), float(sub.get('until', self.final['at'] if self.final else self.end)))
 
@@ -1029,17 +1084,23 @@ def wall_groups(p):
 @lru_cache(None)
 def _wall_light(key):
     """Мягкий свет по местам номеров каждой группы (эллипс вокруг надписи, размытие 22 px), float32 0..1."""
+    """Холст с полем LIGHT_PAD вокруг кропа: свет у номера на краю кропа не обрезается прямой линией (окно 126e: снаружи кропа
+    тоже видна стена). Возвращает список масок размером (h + 2·pad) × (w + 2·pad)."""
     p = _WALL_PLANS[key]
     _, (marks, paint, _) = _wall_cfg(p)
+    pad = LIGHT_PAD
     out = []
     for g in wall_groups(p):
-        L = Image.new('L', (paint.shape[1], paint.shape[0]), 0)
+        L = Image.new('L', (paint.shape[1] + 2 * pad, paint.shape[0] + 2 * pad), 0)
         d = ImageDraw.Draw(L)
         for k in g:
             x0, y0, x1, y1 = marks[k]['box']
-            d.ellipse((x0 - 34, y0 - 30, x1 + 34, y1 + 30), fill=255)
+            d.ellipse((x0 - 34 + pad, y0 - 30 + pad, x1 + 34 + pad, y1 + 30 + pad), fill=255)
         out.append(np.asarray(L.filter(ImageFilter.GaussianBlur(22)), np.float32)[..., None] / 255.0)
     return out
+
+
+LIGHT_PAD = 90
 
 
 @lru_cache(None)
@@ -1083,10 +1144,20 @@ def wall_group_times(p):
     return [float(gr['from']) + i * float(gr.get('every', 0.5)) for i in range(len(wall_groups(p)))]
 
 
-def wall_image(p, t):
-    """Кадр стены в момент t (пиксели кропа): затемнение → свет по группам номеров → стирание номеров ретушью + мазок кистью."""
+@lru_cache(None)
+def _photo_f32(name):
+    return np.asarray(img(name), np.float32)
+
+
+def wall_image(p, t, full=False):
+    """Кадр стены в момент t: затемнение → свет по группам номеров → стирание номеров ретушью + мазок кистью.
+    full=False — пиксели кропа; full=True (окно 126e) — весь снимок: номера и свет те же (найдены в кропе, звук не меняется),
+    затемнение — на всём снимке, свет у края кропа не обрезан."""
     w, (marks, paint, ret) = _wall_cfg(p)
     key = wall_key(p)
+    if full:
+        c = p.get('crop') or (0, 0, 0, 0)
+        return _wall_full(p, t, w, marks, ret, key, int(c[0]), int(c[1]))
     base = np.asarray(photo_of(p), np.float32)
     out = base
     er = w.get('erase')
@@ -1125,12 +1196,75 @@ def wall_image(p, t):
             lights = _wall_light(key)
             gdur = float((w.get('groups') or {}).get('dur', 0.35))
             L = None
+            pd = LIGHT_PAD
+            for g, gt in zip(lights, wall_group_times(p)):
+                kg = smooth((t - gt) / gdur)
+                if kg > 0:
+                    g = g[pd:pd + out.shape[0], pd:pd + out.shape[1]]
+                    L = g * kg if L is None else np.maximum(L, g * kg)
+            lum = D if L is None else D + (1 - D) * L
+            out = out * lum
+    return Image.fromarray(np.clip(out + 0.5, 0, 255).astype(np.uint8), 'RGB')
+
+
+def _wall_full(p, t, w, marks, ret, key, cx0, cy0):
+    """wall_image на всём снимке: всё, что найдено в кропе, — со сдвигом (cx0, cy0) кропа в снимке."""
+    base = _photo_f32(p['photo'])
+    out = base.copy()
+    HH, WW = out.shape[:2]
+    er = w.get('erase')
+    if er:
+        ghost = float(er.get('ghost', 0.12))
+        dur = float(er.get('dur', 0.3))
+        for k, at in wall_erase_times(p):
+            if t < at:
+                continue
+            e = smooth((t - at) / dur)
+            (x0, y0, x1, y1), m = _wall_erase_mask(key, k)
+            a = m * e * (1 - ghost)
+            sl = (slice(y0 + cy0, y1 + cy0), slice(x0 + cx0, x1 + cx0))
+            out[sl] = out[sl] * (1 - a) + ret[y0:y1, x0:x1] * a
+        for k, at in wall_erase_times(p):
+            if t < at:
+                continue
+            e = smooth((t - at) / dur)
+            if e >= 1:
+                continue
+            bx0, by0, bx1, by1 = marks[k]['box']
+            bx0, bx1, by0, by1 = bx0 + cx0, bx1 + cx0, by0 + cy0, by1 + cy0
+            xc = bx0 - 20 + (bx1 - bx0 + 40) * e
+            ys, ye = max(0, by0 - 14), min(HH, by1 + 14)
+            bw_ = float(er.get('brush_w', 26))
+            xs_, xe = max(0, int(xc - bw_)), min(WW, int(xc + bw_))
+            if xe <= xs_:
+                continue
+            xx = np.arange(xs_, xe, dtype=np.float32)
+            yy = np.arange(ys, ye, dtype=np.float32)
+            yc, hh = (by0 + by1) / 2, (by1 - by0) / 2 + 14
+            vert = np.clip(1 - ((yy - yc) / hh) ** 2, 0, 1)[:, None, None]
+            band = vert * (np.clip(1 - np.abs(xx - xc) / bw_, 0, 1) ** 1.5)[None, :, None] * float(er.get('brush', 0.55)) * math.sin(math.pi * e)
+            out[ys:ye, xs_:xe] = out[ys:ye, xs_:xe] * (1 - band) + np.array(CREAM, np.float32) * band
+    dk = w.get('dark')
+    if dk:
+        D = 1 - (1 - float(dk.get('level', 0.32))) * smooth((t - float(dk['at'])) / float(dk.get('dur', 0.5)))
+        if D < 0.999:
+            lights = _wall_light(key)
+            gdur = float((w.get('groups') or {}).get('dur', 0.35))
+            L = None
             for g, gt in zip(lights, wall_group_times(p)):
                 kg = smooth((t - gt) / gdur)
                 if kg > 0:
                     L = g * kg if L is None else np.maximum(L, g * kg)
-            lum = D if L is None else D + (1 - D) * L
-            out = out * lum
+            if L is None:
+                out *= D
+            else:
+                pd = LIGHT_PAD
+                gx0, gy0 = cx0 - pd, cy0 - pd                       # холст света в координатах снимка
+                sx0, sy0 = max(0, gx0), max(0, gy0)
+                sx1, sy1 = min(WW, gx0 + L.shape[1]), min(HH, gy0 + L.shape[0])
+                reg = out[sy0:sy1, sx0:sx1].copy()
+                out *= D
+                out[sy0:sy1, sx0:sx1] = reg * (D + (1 - D) * L[sy0 - gy0:sy1 - gy0, sx0 - gx0:sx1 - gx0])
     return Image.fromarray(np.clip(out + 0.5, 0, 255).astype(np.uint8), 'RGB')
 
 
@@ -1207,6 +1341,67 @@ def card_pose(c, t, fps):
 
 
 def full_cam(p, t):
+    """Камера плана «во весь экран» в пикселях кропа плана (crop). В режиме окна (p['_win']): прежняя камера (full_cam0) сжимается
+    к центру кадра в K_FULL — прежний кадр целиком в окне 886×1350; снимок берётся целиком (не кроп), край снимка прижимается
+    к краю кадра, если предмет (subject) при этом остаётся в окне, иначе — к краю окна (за окном — продление края)."""
+    s, ox, oy = full_cam0(p, t)
+    if not p.get('_win'):
+        return s, ox, oy
+    s2 = s * K_FULL
+    ox2, oy2 = WCX + K_FULL * (ox - WCX), WCY + K_FULL * (oy - WCY)
+    ex0, ey0, ex1, ey1 = _photo_ext(p)
+    mx, my = _win_modes(p)
+    ox2 = _clamp_axis(ox2, s2, ex0, ex1, (0, W) if mx == 'frame' else (WIN['x0'], WIN['x1']))
+    oy2 = _clamp_axis(oy2, s2, ey0, ey1, (0, H) if my == 'frame' else (WIN['y0'], WIN['y1']))
+    return s2, ox2, oy2
+
+
+def _photo_ext(p):
+    """Какую часть снимка можно показывать, в координатах кропа плана: (x0, y0, x1, y1). По умолчанию — весь снимок;
+    "limit": [x0, y0, x1, y1] (тоже в координатах кропа) — не показывать лишнего (случайные люди, мусор у края)."""
+    full = img(p['photo'])
+    c = p.get('crop') or (0, 0, full.width, full.height)
+    e = [-c[0], -c[1], full.width - c[0], full.height - c[1]]
+    if p.get('limit'):
+        lm = p['limit']
+        e = [max(e[0], lm[0]), max(e[1], lm[1]), min(e[2], lm[2]), min(e[3], lm[3])]
+    return tuple(e)
+
+
+def _clamp_axis(o, s, e0, e1, span):
+    lo, hi = span
+    a, b = hi - e1 * s, lo - e0 * s          # o ≥ a — снимок дотягивается до hi; o ≤ b — начинается до lo
+    if a <= b:
+        return min(b, max(a, o))
+    return o                                 # снимок меньше пролёта: как в прежней раскладке (лишнее — продление края)
+
+
+def _win_modes(p):
+    """Для каждой оси один раз на план: 'frame' (снимок закрывает весь кадр 1080×1920), если предмет при этом в окне на всём
+    плане; иначе 'win' (снимок закрывает окно, снаружи — продление). Один режим на план — камера без скачков."""
+    if p.get('_modes'):
+        return p['_modes']
+    ex0, ey0, ex1, ey1 = _photo_ext(p)
+    im = photo_of(p)
+    sx0, sy0, sx1, sy1 = p.get('subject') or (0, 0, im.width, im.height)
+    modes = []
+    for ax in (0, 1):
+        ok = True
+        for j in range(9):
+            t = p['a'] + (p['b'] - p['a']) * j / 8
+            s, ox, oy = full_cam0(p, t)
+            s2 = s * K_FULL
+            o = (WCX + K_FULL * (ox - WCX)) if ax == 0 else (WCY + K_FULL * (oy - WCY))
+            o = _clamp_axis(o, s2, (ex0, ey0)[ax], (ex1, ey1)[ax], (0, (W, H)[ax]))
+            lo, hi = o + (sx0, sy0)[ax] * s2, o + (sx1, sy1)[ax] * s2
+            if lo < (WIN['x0'], WIN['y0'])[ax] - 0.5 or hi > (WIN['x1'], WIN['y1'])[ax] + 0.5:
+                ok = False
+        modes.append('frame' if ok else 'win')
+    p['_modes'] = tuple(modes)
+    return p['_modes']
+
+
+def full_cam0(p, t):
     """Фото во весь экран: масштаб так, чтобы предмет (subject, пиксели фото) целиком лёг в окно x 130–890;
     не покрытое фото — размытая затемнённая копия того же фото. Наезд ≤ 1,15 (zoom [z0, z1] за план)."""
     im = photo_of(p)
@@ -1241,7 +1436,37 @@ def blurred_fill(name, crop=None):
     return Image.eval(b, lambda v: int(v * 0.5)).convert('RGBA')
 
 
+def extend_edges(arr, L, T, R, B):
+    """Окно 126e: часть кадра, куда снимок не дотянулся, — продолжение того же снимка: отражение от края (на шве пиксель в
+    пиксель, границы нет), дальше от края — всё мягче (смешивание с размытой копией продления, EXT_RAMP px). Главное (сам
+    снимок) не размывается и не затемняется. arr — кадр H×W×3 uint8, снимок занимает [L, R) × [T, B) (доли пикселя)."""
+    li, ri = max(0, math.ceil(L)), min(W, math.floor(R))
+    ti, bi = max(0, math.ceil(T)), min(H, math.floor(B))
+    if li >= ri or ti >= bi or (li == 0 and ri == W and ti == 0 and bi == H):
+        return arr
+
+    def refl(n, a, b):
+        i = np.arange(n)
+        span = b - a
+        j = np.where(i < a, a + (a - 1 - i), np.where(i >= b, b - 1 - (i - b), i))
+        return np.clip(j, a, b - 1) if span > 0 else np.full(n, a)
+    xi, yi = refl(W, li, ri), refl(H, ti, bi)
+    ext = arr[yi][:, xi].astype(np.float32)
+    dx = np.maximum(np.maximum(li - np.arange(W), np.arange(W) - (ri - 1)), 0).astype(np.float32)
+    dy = np.maximum(np.maximum(ti - np.arange(H), np.arange(H) - (bi - 1)), 0).astype(np.float32)
+    dist = np.sqrt(dy[:, None] ** 2 + dx[None, :] ** 2)
+    small = Image.fromarray(ext.astype(np.uint8)).resize((W // 8, H // 8), Image.BILINEAR).filter(ImageFilter.GaussianBlur(5))
+    blur = np.asarray(small.resize((W, H), Image.BICUBIC), np.float32)
+    x = np.clip(dist / EXT_RAMP, 0, 1)
+    wgt = (1 - (1 - x) ** 2)[..., None]          # быстро от шва: отражение не читается (зеркальные цифры), шва нет
+    out = ext * (1 - wgt) + blur * wgt
+    inside = (dist == 0)[..., None]
+    return np.where(inside, arr, np.clip(out + 0.5, 0, 255).astype(np.uint8))
+
+
 def draw_full(fr, p, t):
+    if p.get('_win'):
+        return draw_full_win(fr, p, t)
     im = wall_image(p, t) if p.get('wall') else photo_of(p)
     s, ox, oy = full_cam(p, t)
     covers = ox <= 0 and oy <= 0 and ox + im.width * s >= W and oy + im.height * s >= H
@@ -1258,6 +1483,23 @@ def draw_full(fr, p, t):
     # мягкое затемнение снизу под субтитры (фото — не до чёрного)
     fr.alpha_composite(_bottom_grad())
     return [round(max(0, ox), 1), round(max(0, oy), 1), round(min(W, ox + im.width * s), 1), round(min(H, oy + im.height * s), 1)]
+
+
+def draw_full_win(fr, p, t):
+    """Окно 126e: весь снимок (не кроп), камера full_cam; где снимка нет — extend_edges."""
+    im = wall_image(p, t, full=True) if p.get('wall') else img(p['photo'])
+    s, ox, oy = full_cam(p, t)
+    c = p.get('crop') or (0, 0)
+    ex0, ey0, ex1, ey1 = (int(round(v)) for v in _photo_ext(p))
+    im = im.crop((ex0 + c[0], ey0 + c[1], ex1 + c[0], ey1 + c[1]))  # показываемая часть снимка (limit)
+    oxe, oye = ox + ex0 * s, oy + ey0 * s                   # сдвиг для пикселей этой части
+    a = 1 / s
+    ph = im.transform((W, H), Image.AFFINE, (a, 0, -oxe * a, 0, a, -oye * a), Image.BICUBIC)
+    L, T, R, B = oxe, oye, oxe + im.width * s, oye + im.height * s
+    arr = extend_edges(np.asarray(ph), L, T, R, B)
+    fr.paste(Image.fromarray(arr, 'RGB').convert('RGBA'))
+    fr.alpha_composite(_bottom_grad())
+    return [round(max(0, L), 1), round(max(0, T), 1), round(min(W, R), 1), round(min(H, B), 1)]
 
 
 @lru_cache(None)

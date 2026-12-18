@@ -83,6 +83,32 @@ def t_end_to_end():
     assert cli.is_file() and Image.open(cli).size == pp.sheet_size(1)
 
 
+def t_feed_window():
+    """Окно смысла 126e: 886×1350 по центру; лента — 4:5; лист по готовым кадрам собирается."""
+    from PIL import Image
+    x0, y0, x1, y1 = pp.WIN
+    assert (x1 - x0, y1 - y0) == (886, 1350) and (x0 + x1) / 2 == 540 and (y0 + y1) / 2 == 960, pp.WIN
+    assert abs((pp.VW / (pp.FEED_Y[1] - pp.FEED_Y[0])) - 0.8) < 1e-9
+    scr = pp.feed_screen(Image.new('RGB', (pp.VW, pp.VH), (200, 100, 50)))
+    assert scr.size == (round(pp.visible_w()), pp.VH)
+    out = pp.render_sheet_feed([('a', Image.new('RGB', (pp.VW, pp.VH), (10, 20, 30)))], Path(TMP) / 'feed.jpg', 't')
+    assert Path(out).exists()
+
+
+def t_look_ac_win_math():
+    """look_ac frame=win: прежний кадр 1080×1920 целиком в окне; продление края — шов без скачка, сам снимок не тронут."""
+    import numpy as np
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import look_ac as la
+    a, b = la._map_full(0, 0), la._map_full(la.W, la.H)
+    assert a[0] >= la.WIN['x0'] - 0.5 and a[1] >= la.WIN['y0'] - 0.5 and b[0] <= la.WIN['x1'] + 0.5 and b[1] <= la.WIN['y1'] + 0.5, (a, b)
+    arr = np.zeros((la.H, la.W, 3), np.uint8)
+    arr[300:1600, :] = np.linspace(0, 255, la.W, dtype=np.uint8)[None, :, None]
+    ex = la.extend_edges(arr, 0, 300, la.W, 1600)
+    assert (ex[300:1600] == arr[300:1600]).all()                         # главное не тронуто
+    assert np.abs(ex[299].astype(int) - arr[300].astype(int)).max() <= 3   # шов: соседняя строка — отражение края
+
+
 if __name__ == '__main__':
     tests = [v for k, v in sorted(globals().items()) if k.startswith('t_') and callable(v)]
     bad = 0

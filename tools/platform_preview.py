@@ -317,6 +317,76 @@ def phone(frame, app):
     return body
 
 
+FEED_Y = (285, 1635)                # лента Facebook/Instagram: 9:16 показывается как 4:5 — средние 1080×1350 (советник 18.12)
+WIN = (crop_side_px(), FEED_Y[0], VW - crop_side_px(), FEED_Y[1])   # окно смысла 886×1350: Reels во весь экран ∩ лента 4:5
+
+
+def feed_screen(frame):
+    """Экран телефона (886×1920 px, как phone_screen) с постом в ленте FB/IG: кадр срезан до 4:5 (y 285–1635) и вписан
+    в ширину экрана; сверху шапка приложения и строка автора, снизу кнопки и подпись (серые плашки, приближение)."""
+    sw = round(visible_w())
+    scr = Image.new('RGB', (sw, VH), (255, 255, 255))
+    d = ImageDraw.Draw(scr)
+    post = frame.crop((0, FEED_Y[0], VW, FEED_Y[1])).resize((sw, round((FEED_Y[1] - FEED_Y[0]) * sw / VW)), Image.LANCZOS)
+    y0 = 122 + 130 + 140                                  # статус-бар + шапка ленты + строка автора
+    d.text((40, 122 + 65), 'Instagram', font=font(54), fill=(20, 20, 20), anchor='lm')
+    d.ellipse([30, 122 + 150, 130, 122 + 250], fill=(200, 190, 175))
+    d.text((150, 122 + 200), 'chka.am', font=font(38), fill=(20, 20, 20), anchor='lm')
+    scr.paste(post, (0, y0))
+    yb = y0 + post.height + 30
+    for i in range(4):
+        d.ellipse([40 + i * 110, yb, 110 + i * 110, yb + 70], outline=(30, 30, 30), width=6)
+    for j, wdt in enumerate((0.85, 0.6)):
+        d.rounded_rectangle([40, yb + 110 + j * 60, 40 + int((sw - 80) * wdt), yb + 150 + j * 60], 10, fill=(225, 225, 225))
+    d.text((70, 62), '9:41', font=font(40), fill=(20, 20, 20), anchor='lm')
+    return scr
+
+
+def feed_phone(frame):
+    scr = feed_screen(frame).resize((SCR_W, SCR_H), Image.LANCZOS)
+    body = Image.new('RGBA', (PH_W, PH_H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(body)
+    d.rounded_rectangle([0, 0, PH_W - 1, PH_H - 1], radius=46, fill=(28, 28, 30, 255), outline=(120, 120, 125, 255), width=2)
+    mask = Image.new('L', (SCR_W, SCR_H), 0)
+    ImageDraw.Draw(mask).rounded_rectangle([0, 0, SCR_W - 1, SCR_H - 1], radius=38, fill=255)
+    body.paste(scr, (BEZEL, BEZEL), mask)
+    return body
+
+
+def render_sheet_feed(frames, out, title):
+    """Лист «как на телефоне» для пар (подпись, кадр 1080×1920): кадр целиком с окном смысла 886×1350, Instagram Reels,
+    Facebook Reels (полный экран, бока срезаны) и лента 4:5. Кадры — из mp4 (grab_frame) или готовые картинки (--images)."""
+    cols = ('ig', 'fb')
+    Wd = PAD + FULL_W + PAD + (len(cols) + 1) * (PH_W + PAD)
+    Hd = HEAD_H + len(frames) * (LABEL_H + PH_H + PAD) + PAD
+    sheet = Image.new('RGB', (Wd, Hd), BG)
+    d = ImageDraw.Draw(sheet)
+    d.text((PAD, HEAD_H // 2), f'{title}  —  iPhone 15 Pro: Reels full screen (x {WIN[0]}..{WIN[2]}) + feed 4:5 (y {WIN[1]}..{WIN[3]}); '
+           f'orange = window 886x1350', font=font(24), fill=(30, 30, 30), anchor='lm')
+    f_lab = font(22)
+    k = FULL_W / VW
+    for i, (lab, fr) in enumerate(frames):
+        y = HEAD_H + i * (LABEL_H + PH_H + PAD)
+        d.text((PAD, y + LABEL_H // 2), f'{lab}  full 9:16', font=f_lab, fill=(30, 30, 30), anchor='lm')
+        ff = full_frame(fr)
+        dd = ImageDraw.Draw(ff)
+        dd.rectangle([WIN[0] * k, WIN[1] * k, WIN[2] * k, WIN[3] * k], outline=(255, 140, 0), width=2)
+        sheet.paste(ff, (PAD, y + LABEL_H + BEZEL))
+        x = PAD + FULL_W + PAD
+        for app in cols:
+            d.text((x + 6, y + LABEL_H // 2), f'{APPS[app]["name"]}  {lab}', font=f_lab, fill=(30, 30, 30), anchor='lm')
+            p = phone(fr, app)
+            sheet.paste(p, (x, y + LABEL_H), p)
+            x += PH_W + PAD
+        d.text((x + 6, y + LABEL_H // 2), f'Feed 4:5 (FB/IG)  {lab}', font=f_lab, fill=(30, 30, 30), anchor='lm')
+        p = feed_phone(fr)
+        sheet.paste(p, (x, y + LABEL_H), p)
+    out = Path(out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    sheet.save(out, 'JPEG', quality=88)
+    return out
+
+
 def full_frame(frame):
     """Первая колонка: кадр целиком, бока за обрезкой затемнены, красные линии обрезки, безопасное окно."""
     im = frame.resize((FULL_W, SCR_H), Image.LANCZOS).convert('RGBA')
@@ -370,8 +440,20 @@ def main(argv=None):
     ap.add_argument('--out')
     ap.add_argument('--times', help='t1,t2,... секунды')
     ap.add_argument('--plans', help='JSON: [[start,end],...] или [{start,end}|{a,b},...]')
+    ap.add_argument('--feed', action='store_true', help='лист «Reels во весь экран + лента 4:5» (окно смысла 886×1350)')
+    ap.add_argument('--images', nargs='*', help='вместо mp4 — готовые кадры 1080×1920 (mp4 тогда — подпись листа); с --feed')
     a = ap.parse_args(argv)
     mp4 = Path(a.mp4)
+    if a.feed:
+        out = Path(a.out) if a.out else mp4.parent / f'{mp4.stem}-feed.jpg'
+        if a.images:
+            frames = [(Path(f).stem, Image.open(f).convert('RGB').resize((VW, VH))) for f in a.images]
+        else:
+            ts = pick_times(mp4, times=[float(x) for x in a.times.split(',')] if a.times else None, plans=a.plans)
+            frames = [(f'{t:.2f} s', grab_frame(mp4, t)) for t in ts]
+        render_sheet_feed(frames, out, mp4.name)
+        print(f'{out}  ({len(frames)} кадров)')
+        return 0
     out = Path(a.out) if a.out else mp4.parent / f'{mp4.stem}-phones.jpg'
     times = [float(x) for x in a.times.split(',') if x.strip()] if a.times else None
     ts = pick_times(mp4, times=times, plans=a.plans)
