@@ -282,6 +282,24 @@ def t_real_history_and_next_release_can_pass():
         assert e == [], (seed, e)
 
 
+def t_a23_18_added():
+    """Задача «приёмы → библиотека» 18.12: 4 приёма Duet A23.18.12 + 3 из уроков 17–18, без дублей, линия от руки ≥ 14 px."""
+    lib = mv.load_library()
+    by = {m['id']: m for m in lib['moves']}
+    ids = ['a23-scribble-circle', 'a23-photo-inside-title', 'a23-music-ducking', 'a23-typewriter-date',
+           'l17-final-window-no-facts', 'l17-memory-question-finale', 'l18-paper-card-offset-print']
+    assert all(i in by for i in ids), [i for i in ids if i not in by]
+    assert 'a23-photo-drop-stack' not in by and 'photo-drop-stack' not in by, 'дубль c-table-prints / c-v1-stack'
+    names = [m['name'] for m in lib['moves']]
+    assert len(names) == len(set(names)), 'имена приёмов не повторяются'
+    assert '≥ 14 px' in by['a23-scribble-circle']['does'] and 'strokeWidth 8' not in json.dumps(by['a23-scribble-circle'], ensure_ascii=False)
+    import re
+    for m in lib['moves']:
+        if m['id'].startswith(('a23-', 'l17-', 'l18-')):
+            for w in re.findall(r'(?:линия|линии|толщин\w*)[^;.,]{0,30}?(\d+)\s*px', m['does']):
+                assert int(w) >= 14, (m['id'], w)
+
+
 if __name__ == '__main__':
     bad = 0
     for k, f in list(globals().items()):
