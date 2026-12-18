@@ -343,7 +343,8 @@ class Scene:
                 ev.append(dict(t=p['a'] + 0.3, kind='cam', what=f'камера плана {i + 1}'))
                 ev.append(dict(t=p['a'] + (p['b'] - p['a']) * 0.45, kind='cam', what=f'камера плана {i + 1}, середина'))
             for c in p.get('cards') or []:
-                ev.append(dict(t=c['at'], kind='card_in', what=c['name']))
+                if not c.get('under'):                # подложка встаёт вместе со склейкой — её звук = звук склейки
+                    ev.append(dict(t=c['at'], kind='card_in', what=c['name']))
                 for m in c.get('moves') or []:
                     ev.append(dict(t=m['at'], kind='card_move', what=c['name']))
                 if c.get('grey_at') is not None:
@@ -939,6 +940,7 @@ def draw_scheme(fr, t, sm, rec):
     if t < sm['at'] - 0.001:
         return
     k = spring(t - sm['at'], 0.6)
+    ss = float(sm.get('s', 1.0))                          # масштаб схемы целиком (g-afrikyan v8: схема ≈ 820 px, как карточка)
     fx, fy = sm.get('from', (-900, 0))
     cx, cy, rot = sm['cx'] + fx * (1 - k), sm['cy'] + fy * (1 - k), sm.get('rot', 0) - 10 * (1 - k)
     src = scheme_src(t, sm)
@@ -947,8 +949,8 @@ def draw_scheme(fr, t, sm, rec):
         poses = []
         for j in range(5):
             kj = spring(t - (j / 4) * 0.5 / 60 - sm['at'], 0.6)
-            poses.append((sm['cx'] + fx * (1 - kj), sm['cy'] + fy * (1 - kj), sm.get('rot', 0) - 10 * (1 - kj), 1.0))
-    put_card(fr, src, cx, cy, rot, 1.0, blur=poses)
+            poses.append((sm['cx'] + fx * (1 - kj), sm['cy'] + fy * (1 - kj), sm.get('rot', 0) - 10 * (1 - kj), ss))
+    put_card(fr, src, cx, cy, rot, ss, blur=poses)
     busy = [sm['at'] + 0.6, sm['road_at'] + 0.6, sm['house_at'] + 0.5]
     if sm.get('dim_at') is not None:
         busy.append(sm['dim_at'] + 0.35)
@@ -957,16 +959,17 @@ def draw_scheme(fr, t, sm, rec):
     if sm.get('hit_at') is not None:
         busy.append(sm['hit_at'] + 0.3)
     moving = any(b - 1.0 <= t < b for b in busy)
-    rec.append(dict(kind='card', id='scheme@' + str(sm['at']), box=corners_box(src.width, src.height, cx, cy, rot, 1.0),
+    rec.append(dict(kind='card', id='scheme@' + str(sm['at']), box=corners_box(src.width, src.height, cx, cy, rot, ss),
                     important=bool(sm.get('main', True)) and not (sm.get('main_until') and t >= sm['main_until']), moving=moving,
-                    pos=[round(cx, 3), round(cy, 3), round(rot, 3), 1.0]))
+                    pos=[round(cx, 3), round(cy, 3), round(rot, 3), ss]))
 
 
 def scheme_to_screen(sm, x, y):
     """Точка схемы (пиксели карточки) → экран после посадки (для стрелок и булавки)."""
     w, h = int(sm.get('w', 700)), int(sm.get('h', 560))
     th = math.radians(sm.get('rot', 0))
-    px, py = x - w / 2, y - h / 2
+    ss = float(sm.get('s', 1.0))
+    px, py = (x - w / 2) * ss, (y - h / 2) * ss
     return sm['cx'] + px * math.cos(th) - py * math.sin(th), sm['cy'] + px * math.sin(th) + py * math.cos(th)
 
 
@@ -1290,13 +1293,17 @@ def render_frame(scene, t):
             draw_arrow(fr, t, ar, YEL, rec)
     else:
         fr = paper_bg().copy()
-    if view == 'card':
-        draw_hook_card(fr, p, t, scene, rec)
-    if p.get('scheme'):
-        draw_scheme(fr, t, p['scheme'], rec)
-    for c in p.get('cards') or []:
-        if t < c['at'] - 0.25 and t >= p['a']:
-            pass
+    # карточки-подложки (under: true) — под главной карточкой вида «карточка» (g-afrikyan v8: бумага не пустая)
+    cards = sorted(p.get('cards') or [], key=lambda c: not c.get('under'))
+    n_under = sum(1 for c in cards if c.get('under'))
+    for ci, c in enumerate(cards + [None]):
+        if ci == n_under:
+            if view == 'card':
+                draw_hook_card(fr, p, t, scene, rec)
+            if p.get('scheme'):
+                draw_scheme(fr, t, p['scheme'], rec)
+        if c is None:
+            break
         if t < c['at'] - 0.001 and not c.get('pre'):
             continue
         cx, cy, rot, s, grey, moving = card_pose(c, t, fps)
@@ -1360,6 +1367,8 @@ def render_frame(scene, t):
     if st and st['at'] <= t < st['at'] + 0.2:
         a = 7 * (1 - (t - st['at']) / 0.2)
         fr = fr.transform((W, H), Image.AFFINE, (1, 0, a * math.sin(t * 90), 0, 1, a * math.cos(t * 70)), Image.BICUBIC)
+        for e in rec:                    # тряска двигает весь кадр — в манифесте ничего не «стоит» (С65 не мерит удар печати)
+            e['moving'] = True
     return fr, rec
 
 

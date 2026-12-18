@@ -1,7 +1,7 @@
 {
   "name": "g-afrikyan",
   "look": "ac",
-  "note": "r32 «Дом Африкянов, Терьяна 11» v7 по правкам советника 18.12 03:15 — первый ролик на шаблоне вида A + C (tools/look_ac.py). Кадр 0 — НАСТОЯЩЕЕ фото стены с номерами afr_01 во весь экран (кроп [1000,100,1944,1778]), вопрос на плашке с кадра 0, обводы двух настоящих номеров. Номера кодом не рисуются: на плане 5 стена темнеет и места настоящих номеров высвечиваются группами, потом номера гаснут один за другим (ретушь маской по местам номеров + мазок кистью — явно графика). Дом целиком afr_03 — план 2; резьба (бык, маска, фриз) — во весь экран. Место сегодня не показывается. Финал — та же стена, номера снова светятся под девизом. Не публикуется.",
+  "note": "r32 «Дом Африкянов, Терьяна 11» v7 по правкам советника 18.12 03:15 — первый ролик на шаблоне вида A + C (tools/look_ac.py). Кадр 0 — НАСТОЯЩЕЕ фото стены с номерами afr_01 во весь экран (кроп [1000,100,1944,1778]), вопрос на плашке с кадра 0, обводы двух настоящих номеров. Номера кодом не рисуются: на плане 5 стена темнеет и места настоящих номеров высвечиваются группами, потом номера гаснут один за другим (ретушь маской по местам номеров + мазок кистью — явно графика). Дом целиком afr_03 — план 2; резьба (бык, маска, фриз) — во весь экран. Место сегодня не показывается. Финал — та же стена, номера снова светятся под девизом. Не публикуется. v8 (советник 18.12 утро): карточки коллажей крупно — главная 840–860 px, низ карточки над субтитром, центр «карточка + субтитр» ≈ 770, подложки уходят за край сверху и снизу, схема ×1,17.",
   "meta": {
     "release": "r32", "studio": true, "lessons": true, "format": "02",
     "hook_type": "вопрос", "hook_text": "Ինչո՞ւ են այս տան ամեն քարին թիվ գրել",
@@ -34,54 +34,16 @@
     {"file": "content/music/stone-and-light.mp3", "db": -2, "offset": 9.5, "from": 22.15, "to": 41.1, "fade_in": 0.2, "fade_out": 1.6}
   ],
   "plans": [
-    {"view": "full", "a": 0.0, "b": 3.55, "photo": "afr_01_afrikyanner_house_14_may_2012.jpg", "crop": [1000, 100, 1944, 1778], "cover": true,
-     "subject": [300, 300, 944, 1100], "at_xy": [711, 801], "zoom": [1.0, 1.05],
-     "hook": {"lines": [3, 3, 2], "size": 84, "bottom": 1236},
-     "rings": [{"at": 1.45, "out": 3.3, "box": [650, 516, 790, 568]}, {"at": 2.3, "out": 3.3, "box": [610, 580, 760, 686]}]},
-    {"view": "card", "a": 3.55, "b": 5.7, "photo": "afr_03_yerevan_house_of_afrikyans_panoramio.jpg", "hook": false, "zoom": [1.0, 1.04], "anchor": [0.5, 0.5],
-     "card": {"w": 800, "h": 430, "cx": 510, "cy": 720, "rot": 0.0},
-     "icons": [{"kind": "pin", "cx": 250, "cy": 470, "at": 4.3, "out": 5.3, "exit_dir": -1}]},
+    {"view": "full", "a": 0.0, "b": 3.55, "photo": "afr_01_afrikyanner_house_14_may_2012.jpg", "crop": [1000, 100, 1944, 1778], "cover": true, "subject": [300, 300, 944, 1100], "at_xy": [711, 801], "zoom": [1.0, 1.05], "hook": {"lines": [3, 3, 2], "size": 84, "bottom": 1236}, "rings": [{"at": 1.45, "out": 3.3, "box": [650, 516, 790, 568]}, {"at": 2.3, "out": 3.3, "box": [610, 580, 760, 686]}]},
+    {"view": "card", "a": 3.55, "b": 5.7, "photo": "afr_03_yerevan_house_of_afrikyans_panoramio.jpg", "hook": false, "zoom": [1.0, 1.04], "anchor": [0.5, 0.5], "card": {"w": 840, "h": 560, "cx": 530, "cy": 650, "rot": 0.0}, "icons": [{"kind": "pin", "cx": 252, "cy": 410, "at": 4.3, "out": 5.3, "exit_dir": -1}], "cards": [{"name": "afr_05_2.jpg", "w": 920, "h": 560, "cx": 640, "cy": 150, "rot": 4, "at": 3.55, "spin": 0, "dur": 0.3, "under": true, "from": [0, 0]}, {"name": "afr_04_1.jpg", "w": 800, "h": 640, "cx": 230, "cy": 1310, "rot": -8, "at": 3.55, "spin": 0, "dur": 0.3, "under": true, "from": [0, 0]}, {"name": "afr_07_4.jpg", "w": 800, "h": 640, "cx": 860, "cy": 1350, "rot": 6, "at": 3.55, "spin": 0, "dur": 0.3, "under": true, "from": [0, 0]}]},
     {"view": "full", "a": 5.7, "b": 7.25, "photo": "afr_08_5.jpg", "cover": true, "subject": [1000, 300, 2000, 1700], "zoom": [1.0, 1.07]},
-    {"view": "collage", "a": 7.25, "b": 15.3,
-     "scheme": {"at": 7.0, "cx": 510, "cy": 700, "w": 700, "h": 560, "rot": -1.5, "from": [-900, -100], "road_at": 7.05, "house_at": 7.95,
-                "widen_at": 8.55, "dim_at": 9.75, "hit_at": 10.39, "label": "Տերյան", "dim": "4 մ", "main_until": 11.65},
-     "cards": [
-      {"name": "afr_04_1.jpg", "w": 620, "h": 470, "cx": 510, "cy": 640, "rot": -3, "at": 11.65, "from": [-900, -150], "main": true, "main_until": 12.48,
-       "moves": [{"at": 12.48, "cx": 330, "cy": 430, "rot": -9, "s": 0.9}]},
-      {"name": "afr_07_4.jpg", "w": 620, "h": 470, "cx": 515, "cy": 700, "rot": 3, "at": 12.48, "from": [1000, 300], "spin": 12, "main": true, "main_until": 13.55,
-       "moves": [{"at": 13.55, "cx": 700, "cy": 470, "rot": 8, "s": 0.88}]},
-      {"name": "afr_06_3.jpg", "w": 620, "h": 470, "cx": 505, "cy": 760, "rot": -2, "at": 13.55, "from": [-1000, 500], "main": true, "main_until": 14.11,
-       "moves": [{"at": 14.11, "cx": 360, "cy": 980, "rot": -6, "s": 0.86}]},
-      {"name": "afr_11_8.jpg", "w": 640, "h": 480, "cx": 520, "cy": 700, "rot": 2, "at": 14.11, "from": [1000, -300], "spin": 10, "main": true}
-     ]},
-    {"view": "full", "a": 15.3, "b": 22.95, "photo": "afr_01_afrikyanner_house_14_may_2012.jpg", "crop": [1000, 100, 1944, 1778], "cover": true,
-     "subject": [300, 300, 944, 1100], "at_xy": [711, 801], "zoom": [1.0, 1.12],
-     "wall": {"exclude": [[640, 780, 944, 1678], [90, 1540, 450, 1678], [170, 0, 340, 840], [620, 300, 944, 490], [0, 180, 170, 380]], "dark": {"at": 15.3, "dur": 0.5, "level": 0.3},
-              "groups": {"n": 5, "from": 15.85, "every": 0.48, "dur": 0.35}, "erase": {"at": 20.1, "step": 0.04, "dur": 0.35, "ghost": 0.12, "brush": 0.85, "brush_w": 36}},
-     "icons": [{"kind": "clock", "cx": 720, "cy": 430, "at": 18.2, "out": 19.5, "exit_dir": -1}]},
-    {"view": "collage", "a": 22.95, "b": 25.45, "cards": [
-      {"name": "afr_03_yerevan_house_of_afrikyans_panoramio.jpg", "w": 760, "h": 400, "cx": 510, "cy": 700, "rot": -2, "at": 22.55, "from": [-900, -200], "main": true}
-     ],
-     "stamp": {"text": "ՔԱՆԴԵՑԻՆ", "at": 23.75, "out": 24.5, "cx": 510, "cy": 720, "rot": -8}},
-    {"view": "full", "a": 25.45, "b": 27.2, "photo": "afr_12_9.jpg", "cover": true, "subject": [1100, 300, 2100, 1700], "zoom": [1.0, 1.08],
-     "rings": [{"at": 26.3, "out": 27.1, "box": [1470, 680, 1720, 960]}]},
-    {"view": "collage", "a": 27.2, "b": 31.2, "cards": [
-      {"name": "afr_07_4.jpg", "w": 600, "h": 450, "cx": 510, "cy": 700, "rot": -2, "at": 26.85, "from": [-900, -200], "main": true, "main_until": 29.45,
-       "moves": [{"at": 29.45, "cx": 330, "cy": 450, "rot": -8, "s": 0.8}]},
-      {"name": "afr_11_8.jpg", "w": 600, "h": 450, "cx": 560, "cy": 820, "rot": 3, "at": 29.45, "from": [1000, 300], "spin": 12, "main": true, "grey_at": 30.3}
-     ],
-     "icons": [{"kind": "clock", "cx": 740, "cy": 420, "at": 27.6, "out": 28.9, "exit_dir": -1}]},
+    {"view": "collage", "a": 7.25, "b": 15.3, "scheme": {"at": 7.0, "cx": 540, "cy": 625, "w": 700, "h": 540, "rot": 0.0, "from": [-900, -100], "road_at": 7.05, "house_at": 7.95, "widen_at": 8.55, "dim_at": 9.75, "hit_at": 10.39, "label": "Տերյան", "dim": "4 մ", "main_until": 11.65, "s": 1.17}, "cards": [{"name": "afr_12_9.jpg", "w": 920, "h": 560, "cx": 640, "cy": 150, "rot": 4, "at": 7.25, "spin": 0, "dur": 0.3, "under": true, "from": [0, 0]}, {"name": "afr_03_yerevan_house_of_afrikyans_panoramio.jpg", "w": 800, "h": 640, "cx": 230, "cy": 1310, "rot": -7, "at": 7.25, "spin": 0, "dur": 0.3, "under": true, "fx": 0.3, "from": [0, 0]}, {"name": "afr_05_2.jpg", "w": 800, "h": 640, "cx": 860, "cy": 1350, "rot": 6, "at": 7.25, "spin": 0, "dur": 0.3, "under": true, "from": [0, 0]}, {"name": "afr_04_1.jpg", "w": 850, "h": 600, "cx": 540, "cy": 620, "rot": -1, "at": 11.65, "from": [-900, -150], "main": true, "main_until": 12.48, "moves": [{"at": 12.48, "cx": 230, "cy": 1300, "rot": -8, "s": 0.95}]}, {"name": "afr_07_4.jpg", "w": 850, "h": 600, "cx": 540, "cy": 625, "rot": 1, "at": 12.48, "from": [1000, 300], "spin": 12, "main": true, "main_until": 13.55, "moves": [{"at": 13.55, "cx": 870, "cy": 1340, "rot": 7, "s": 0.95}]}, {"name": "afr_06_3.jpg", "w": 850, "h": 600, "cx": 540, "cy": 620, "rot": -1, "at": 13.55, "from": [-1000, 500], "main": true, "main_until": 14.11, "moves": [{"at": 14.11, "cx": 200, "cy": 1360, "rot": -4, "s": 0.95}], "fy": 0.4}, {"name": "afr_11_8.jpg", "w": 860, "h": 600, "cx": 540, "cy": 625, "rot": 0.5, "at": 14.11, "from": [1000, -300], "spin": 10, "main": true}]},
+    {"view": "full", "a": 15.3, "b": 22.95, "photo": "afr_01_afrikyanner_house_14_may_2012.jpg", "crop": [1000, 100, 1944, 1778], "cover": true, "subject": [300, 300, 944, 1100], "at_xy": [711, 801], "zoom": [1.0, 1.12], "wall": {"exclude": [[640, 780, 944, 1678], [90, 1540, 450, 1678], [170, 0, 340, 840], [620, 300, 944, 490], [0, 180, 170, 380]], "dark": {"at": 15.3, "dur": 0.5, "level": 0.3}, "groups": {"n": 5, "from": 15.85, "every": 0.48, "dur": 0.35}, "erase": {"at": 20.1, "step": 0.04, "dur": 0.35, "ghost": 0.12, "brush": 0.85, "brush_w": 36}}, "icons": [{"kind": "clock", "cx": 720, "cy": 430, "at": 18.2, "out": 19.5, "exit_dir": -1}]},
+    {"view": "collage", "a": 22.95, "b": 25.45, "cards": [{"name": "afr_07_4.jpg", "w": 920, "h": 560, "cx": 440, "cy": 150, "rot": -4, "at": 22.95, "spin": 0, "dur": 0.3, "under": true, "from": [0, 0]}, {"name": "afr_04_1.jpg", "w": 800, "h": 640, "cx": 860, "cy": 1350, "rot": 6, "at": 22.95, "spin": 0, "dur": 0.3, "under": true, "from": [0, 0]}, {"name": "afr_11_8.jpg", "w": 800, "h": 640, "cx": 230, "cy": 1310, "rot": -7, "at": 22.95, "spin": 0, "dur": 0.3, "under": true, "from": [0, 0]}, {"name": "afr_03_yerevan_house_of_afrikyans_panoramio.jpg", "w": 850, "h": 540, "cx": 540, "cy": 630, "rot": -1, "at": 22.55, "from": [-900, -200], "main": true}], "stamp": {"text": "ՔԱՆԴԵՑԻՆ", "at": 23.75, "out": 24.5, "cx": 540, "cy": 650, "rot": -8}},
+    {"view": "full", "a": 25.45, "b": 27.2, "photo": "afr_12_9.jpg", "cover": true, "subject": [1100, 300, 2100, 1700], "zoom": [1.0, 1.08], "rings": [{"at": 26.3, "out": 27.1, "box": [1470, 680, 1720, 960]}]},
+    {"view": "collage", "a": 27.2, "b": 31.2, "cards": [{"name": "afr_03_yerevan_house_of_afrikyans_panoramio.jpg", "w": 920, "h": 560, "cx": 640, "cy": 150, "rot": 4, "at": 27.2, "spin": 0, "dur": 0.3, "under": true, "from": [0, 0]}, {"name": "afr_04_1.jpg", "w": 800, "h": 640, "cx": 230, "cy": 1310, "rot": -7, "at": 27.2, "spin": 0, "dur": 0.3, "under": true, "from": [0, 0]}, {"name": "afr_06_3.jpg", "w": 800, "h": 640, "cx": 860, "cy": 1350, "rot": 6, "at": 27.2, "spin": 0, "dur": 0.3, "under": true, "fy": 0.4, "from": [0, 0]}, {"name": "afr_07_4.jpg", "w": 850, "h": 600, "cx": 540, "cy": 620, "rot": -1, "at": 26.85, "from": [-900, -200], "main": true, "main_until": 29.45, "moves": [{"at": 29.45, "cx": 230, "cy": 1310, "rot": -8, "s": 0.95}]}, {"name": "afr_11_8.jpg", "w": 850, "h": 600, "cx": 540, "cy": 606, "rot": -1, "at": 29.45, "from": [1000, 300], "spin": 12, "main": true, "grey_at": 30.3}], "icons": [{"kind": "clock", "cx": 800, "cy": 410, "at": 27.6, "out": 28.9, "exit_dir": -1}]},
     {"view": "full", "a": 31.2, "b": 32.7, "photo": "afr_05_2.jpg", "cover": true, "subject": [1900, 900, 2900, 1700], "zoom": [1.0, 1.08]},
-    {"view": "collage", "a": 32.7, "b": 37.45, "cards": [
-      {"name": "afr_08_5.jpg", "w": 560, "h": 420, "cx": 510, "cy": 640, "rot": -3, "at": 32.4, "from": [-900, -200], "main": true, "main_until": 34.4,
-       "moves": [{"at": 34.4, "cx": 340, "cy": 470, "rot": -7, "s": 0.8}]},
-      {"name": "afr_03_yerevan_house_of_afrikyans_panoramio.jpg", "w": 640, "h": 360, "cx": 590, "cy": 850, "rot": 3, "at": 34.4, "from": [1000, 300], "spin": 10, "main": true,
-       "moves": [{"at": 36.2, "cx": 580, "cy": 830, "rot": 1, "s": 1.03}]}
-     ]},
-    {"view": "full", "a": 37.45, "b": 41.1, "photo": "afr_01_afrikyanner_house_14_may_2012.jpg", "crop": [1000, 100, 1944, 1778], "cover": true,
-     "subject": [300, 300, 944, 1100], "at_xy": [711, 801], "zoom": [1.05, 1.0],
-     "wall": {"exclude": [[640, 780, 944, 1678], [90, 1540, 450, 1678], [170, 0, 340, 840], [620, 300, 944, 490], [0, 180, 170, 380]], "dark": {"at": 37.45, "dur": 0.6, "level": 0.45},
-              "groups": {"n": 5, "from": 39.45, "every": 0.3, "dur": 0.35}},
-     "final": {"at": 37.75, "at2": 38.6, "site_at": 39.3, "motto": ["Չկա,", "բայց կա", "chka.am"], "size": 120, "site_size": 84, "y": 670}}
+    {"view": "collage", "a": 32.7, "b": 37.45, "cards": [{"name": "afr_12_9.jpg", "w": 920, "h": 560, "cx": 440, "cy": 150, "rot": -4, "at": 32.7, "spin": 0, "dur": 0.3, "under": true, "from": [0, 0]}, {"name": "afr_07_4.jpg", "w": 800, "h": 640, "cx": 860, "cy": 1350, "rot": 6, "at": 32.7, "spin": 0, "dur": 0.3, "under": true, "from": [0, 0]}, {"name": "afr_08_5.jpg", "w": 850, "h": 600, "cx": 540, "cy": 620, "rot": -1, "at": 32.4, "from": [-900, -200], "main": true, "main_until": 34.4, "moves": [{"at": 34.4, "cx": 230, "cy": 1310, "rot": -7, "s": 0.95}]}, {"name": "afr_03_yerevan_house_of_afrikyans_panoramio.jpg", "w": 850, "h": 540, "cx": 545, "cy": 635, "rot": 1, "at": 34.4, "from": [1000, 300], "spin": 10, "main": true, "moves": [{"at": 36.2, "cx": 540, "cy": 630, "rot": 0.5, "s": 1.015}]}]},
+    {"view": "full", "a": 37.45, "b": 41.1, "photo": "afr_01_afrikyanner_house_14_may_2012.jpg", "crop": [1000, 100, 1944, 1778], "cover": true, "subject": [300, 300, 944, 1100], "at_xy": [711, 801], "zoom": [1.05, 1.0], "wall": {"exclude": [[640, 780, 944, 1678], [90, 1540, 450, 1678], [170, 0, 340, 840], [620, 300, 944, 490], [0, 180, 170, 380]], "dark": {"at": 37.45, "dur": 0.6, "level": 0.45}, "groups": {"n": 5, "from": 39.45, "every": 0.3, "dur": 0.35}}, "final": {"at": 37.75, "at2": 38.6, "site_at": 39.3, "motto": ["Չկա,", "բայց կա", "chka.am"], "size": 120, "site_size": 84, "y": 670}}
   ]
 }
