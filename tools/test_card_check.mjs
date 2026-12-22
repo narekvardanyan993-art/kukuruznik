@@ -4,12 +4,13 @@
 //   красная (проверка НЕ ослаблена) — файла нет / не тот размер / не JPEG / два вызова share / share вызван без файла.
 // Запуск: node tools/test_card_check.mjs  (в облаке: PUPPETEER_EXECUTABLE_PATH=…/chrome). Код выхода 0 — всё как должно быть, 2 — нет Chrome (пропуск).
 // Пределы ожидания здесь: share — 15 с по событию (подделка сама сообщает «закончила»; красные идут быстро, зелёные не зависят от скорости машины), шрифты/бумага — 0,75 с (красный случай ждёт ровно столько); логика та же, что в боевых проверках.
-import puppeteer from 'puppeteer';
+import { needPkg, launchOrSkip } from './testenv.mjs';
 import http from 'http';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { SHARE_HOOK, CARD_DETERMINISM, DOWNLOAD_HOOK, phoneCardStep, desktopCardStep } from './card_check.mjs';
+const puppeteer = await needPkg('puppeteer');
 const ENGINE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'engine');
 
 // e1.28: нажатие «Открытка» открывает окно (body.card-open) с #cardGo, открытку отдаёт #cardGo; режим legacy — старая страница e1.27 (сразу share).
@@ -72,7 +73,7 @@ const srv = http.createServer((q, r) => {
 await new Promise((res) => srv.listen(0, '127.0.0.1', res));
 const port = srv.address().port;
 let browser;
-try { browser = await puppeteer.launch({ headless: 'new', args: ['--no-sandbox'] }); } catch (e) { console.log('ПРОПУЩЕНО: нет Chrome для puppeteer (' + String(e.message).slice(0, 80) + ')'); srv.close(); process.exit(2); }
+try { browser = await puppeteer.launch({ headless: 'new', args: ['--no-sandbox'] }); } catch (e) { console.log('пропущено: нет Chrome для puppeteer (' + String(e.message).slice(0, 80) + ')'); srv.close(); process.exit(0); }
 // CARD_TEST_CPU_SLOWDOWN=4 node tools/test_card_check.mjs — замедлить CPU страниц (как DevTools «CPU: 4× slowdown») и убедиться, что красные дают СВОЮ ошибку
 const SLOW = Number(process.env.CARD_TEST_CPU_SLOWDOWN || 1);
 if (SLOW > 1) { const np = browser.newPage.bind(browser); browser.newPage = async () => { const pg = await np(); const cdp = await pg.createCDPSession(); await cdp.send('Emulation.setCPUThrottlingRate', { rate: SLOW }); return pg; }; }

@@ -4,15 +4,16 @@
 // 200 раз: атомарно перезаписать data.js (временный файл → rename; каждый пятый раз — сначала недописанный файл без rename, как сбой),
 // попросить страницу подгрузить его и на каждом кадре (requestAnimationFrame) проверить, что содержимое на месте и фон не белый.
 // Код выхода 0 — белых кадров 0.
-import puppeteer from 'puppeteer';
+import { needPkg, launchOrSkip } from './testenv.mjs';
 import fs from 'fs';
 import path from 'path';
+const puppeteer = await needPkg('puppeteer');
 const dir = path.resolve(process.argv[2] || '/tmp/idle-white');
 const js = path.join(dir, 'data.js');
 const base = fs.readFileSync(js, 'utf8');
 const opts = { headless: 'new', args: ['--allow-file-access-from-files', '--disable-background-timer-throttling'] };
 if (process.env.CHKA_CHROME) opts.executablePath = process.env.CHKA_CHROME;
-const b = await puppeteer.launch(opts);
+const b = await launchOrSkip(puppeteer, opts);
 const pg = await b.newPage(); await pg.setViewport({ width: 1440, height: 900 });
 await pg.goto('file://' + path.join(dir, 'index.html'), { waitUntil: 'load' });
 await pg.evaluate(() => {

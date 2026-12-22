@@ -118,14 +118,21 @@ def t_look_ac_win_math():
 
 if __name__ == '__main__':
     tests = [v for k, v in sorted(globals().items()) if k.startswith('t_') and callable(v)]
-    bad = 0
+    bad = skipped = 0
     for t in tests:
         try:
             t()
             print(f'ok   {t.__name__}')
+        except ModuleNotFoundError as e:    # T12: нет пакета среды (scipy) — пропуск, а не красный
+            if e.name not in ('scipy',):
+                bad += 1
+                print(f'FAIL {t.__name__}: {type(e).__name__}: {e}')
+                continue
+            skipped += 1
+            print(f'пропущено {t.__name__}: нет модуля {e.name}')
         except Exception as e:      # noqa: BLE001
             bad += 1
             print(f'FAIL {t.__name__}: {type(e).__name__}: {e}')
     shutil.rmtree(TMP, ignore_errors=True)
-    print(f'{len(tests) - bad}/{len(tests)} зелёных')
+    print(f'{len(tests) - bad - skipped}/{len(tests)} зелёных' + (f', пропущено {skipped}' if skipped else ''))
     sys.exit(1 if bad else 0)

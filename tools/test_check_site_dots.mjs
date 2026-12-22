@@ -3,12 +3,13 @@
 // Требование: контейнер #hotspots прячется и возвращается (инлайн-стиль display как был), число точек и их transform/классы не меняются,
 // положение точки на экране остаётся тем же; страница без #hotspots — 0 и без ошибок (контроль: хук есть не везде).
 // Запуск: node tools/test_check_site_dots.mjs
-import puppeteer from 'puppeteer';
+import { needPkg, launchOrSkip } from './testenv.mjs';
 import { REFRESH_DOTS_SRC, refreshDots } from './check_site_settle.mjs';
+const puppeteer = await needPkg('puppeteer');
 let bad = 0;
 const rec = (n, ok, x = '') => { if (!ok) bad++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${n}${!ok && x ? ' — ' + x : ''}`); };
 const HTML = encodeURIComponent('<body style="margin:0"><div id="hotspots" style="position:absolute;inset:0"><button class="hs-dot show" style="position:absolute;transform:translate(120.37px,80.62px);width:22px;height:22px">a</button><button class="hs-dot" style="position:absolute;transform:translate(300.5px,50.25px);width:22px;height:22px">b</button></div></body>');
-const browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox'] });
+const browser = await launchOrSkip(puppeteer, { headless: true, args: ['--no-sandbox'] });
 try {
   const p = await browser.newPage(); await p.evaluateOnNewDocument(REFRESH_DOTS_SRC);
   await p.goto('data:text/html,' + HTML);

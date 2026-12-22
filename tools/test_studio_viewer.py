@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Тесты studio_viewer_a на синтетических роликах (ffmpeg lavfi). Запуск: python3 tools/test_studio_viewer.py"""
+"""Тесты паспорта studio_viewer (бывший studio_viewer_a, T12) на синтетических роликах (ffmpeg lavfi). Запуск: python3 tools/test_studio_viewer.py"""
 import json, os, subprocess, sys, tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import studio_viewer_a as V  # noqa: E402
+import studio_viewer as V  # noqa: E402
 
 T = tempfile.mkdtemp(prefix='sv-')
 ok = fail = 0
@@ -81,11 +81,11 @@ res = V.view(clip, out, ref=twos, final='Չկա, բայց կա')
 for f in ('viewer.jpg', 'viewer-ref.jpg', 'viewer.json', 'viewer.md'):
     check(f'out {f}', os.path.exists(f'{out}/{f}'))
 j = json.load(open(f'{out}/viewer.json'))
-check('json gates', set(j['gates']) >= {'R14-1 свайп', 'R14-3 пустота', 'R14-4 финал', 'техника'}, j['gates'])
+check('json gates', set(j['gates']) >= {'П76 свайп', 'П78 пустота', 'П79 финал', 'техника'}, j['gates'])
 check('json ref', j['ref']['plans'] >= 3, j.get('ref'))
-check('void flat plan not green', j['gates']['R14-3 пустота'] != 'green', j['void'])
+check('void flat plan not green', j['gates']['П78 пустота'] != 'green', j['void'])
 check('length 8 s yellow tech', any('длина' in w for w in j['tech']), j['tech'])
-check('motto final not green', j['gates']['R14-4 финал'] != 'green', j['gates'])
+check('motto final not green', j['gates']['П79 финал'] != 'green', j['gates'])
 md = open(f'{out}/viewer.md').read()
 check('md has summary', 'итог' in md and 'Рядом с образцом' in md, md[:200])
 from PIL import Image
@@ -99,11 +99,11 @@ check('twos col red', res2['col'] == 'red')
 check('given cuts kept', res2['cuts'] == [0, 2, 4, 6, 8])
 
 # CLI
-r = subprocess.run([sys.executable, os.path.join(HERE, 'studio_viewer_a.py'), clip, '--out', f'{T}/cli'],
+r = subprocess.run([sys.executable, os.path.join(HERE, 'studio_viewer.py'), 'passport', clip, '--out', f'{T}/cli'],
                    capture_output=True, text=True)
 check('cli runs', r.returncode in (0, 1) and 'Гейты' in r.stdout, r.stderr[-300:])
-r2 = subprocess.run([sys.executable, os.path.join(HERE, 'studio_viewer_a.py')], capture_output=True, text=True)
-check('cli help', r2.returncode == 2 and 'studio_viewer_a' in r2.stdout)
+r2 = subprocess.run([sys.executable, os.path.join(HERE, 'studio_viewer.py'), 'passport'], capture_output=True, text=True)
+check('cli help', r2.returncode == 2 and 'passport' in r2.stdout)
 
 print(f'test_studio_viewer: {ok}/{ok + fail}')
 sys.exit(1 if fail else 0)

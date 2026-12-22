@@ -3,12 +3,13 @@
 // Страница-подделка: конечная анимация 700 мс (как перо панели) и бесконечная пульсация. Требование: после ожидания конечных не осталось,
 // бесконечная не мешает и не держит ожидание; контроль: без ожидания конечная ещё идёт (тест ловит исходную ошибку); потолок ожидания срабатывает.
 // Запуск: node tools/test_check_site_anim.mjs
-import puppeteer from 'puppeteer';
+import { needPkg, launchOrSkip } from './testenv.mjs';
 import { settleAnimations, finiteAnimationsRunning } from './check_site_settle.mjs';
+const puppeteer = await needPkg('puppeteer');
 let bad = 0;
 const rec = (n, ok, x = '') => { if (!ok) bad++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${n}${!ok && x ? ' — ' + x : ''}`); };
 const PAGE = (fin, inf) => `data:text/html,<style>@keyframes a{from{opacity:0}to{opacity:1}}.f{animation:a ${fin}ms linear 100ms both}.i{animation:a 300ms linear infinite}</style><div class=f>f</div><div class=i>i</div>`;
-const browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox'] });
+const browser = await launchOrSkip(puppeteer, { headless: true, args: ['--no-sandbox'] });
 try {
   const p = await browser.newPage();
   await p.goto(PAGE(700));

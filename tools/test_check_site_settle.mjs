@@ -1,15 +1,16 @@
 #!/usr/bin/env node
 // Самопроверка ожидания подписи кадра (tools/check_site_settle.mjs): страница-подделка с тем же поведением, что capSet движка
 // (смена языка → класс on снимается, текст и on возвращаются через РЕАЛЬНЫЙ setTimeout 280 мс). Запуск: node tools/test_check_site_settle.mjs
-import puppeteer from 'puppeteer';
+import { needPkg, launchOrSkip } from './testenv.mjs';
 import crypto from 'crypto';
 import { settleCaption } from './check_site_settle.mjs';
+const puppeteer = await needPkg('puppeteer');
 let bad = 0;
 const rec = (n, ok, x = '') => { if (!ok) bad++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${n}${!ok && x ? ' — ' + x : ''}`); };
 const html = (txt) => `<body style="margin:0;background:#ccc"><style>#frameCap{position:absolute;left:20px;bottom:20px;padding:6px;background:#f8f1e0;font:13px sans-serif;opacity:0}#frameCap.on{opacity:1}</style><div id="frameCap"><span>x</span></div><script>
 var cap=document.getElementById('frameCap'),t=0;window.setLang=function(s){clearTimeout(t);cap.classList.remove('on');t=setTimeout(function(){cap.firstChild.textContent=s;cap.classList.add('on')},280)};
 cap.firstChild.textContent=${JSON.stringify(txt)};cap.classList.add('on');</script>`;
-const browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox'] });
+const browser = await launchOrSkip(puppeteer, { headless: true, args: ['--no-sandbox'] });
 async function shot(text, delay, settle) {
   const p = await browser.newPage(); await p.setViewport({ width: 400, height: 200 });
   await p.setContent(html('старт')); await p.evaluate((s) => window.setLang(s), text);

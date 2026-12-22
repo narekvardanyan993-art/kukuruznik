@@ -4,6 +4,8 @@
 import { spawnSync } from 'node:child_process';
 const IDLE = 'file:///Users/narekvardanyan/chka-helper/idle/index.html';
 const B = 'http://127.0.0.1:9222';
+import { needUrl } from './testenv.mjs';
+await needUrl(B + '/json/version', 'живого Chrome на 9222');
 const pages = async () => (await (await fetch(B + '/json/list')).json()).filter((t) => t.type === 'page');
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const clean = () => spawnSync('node', [new URL('./chrome_tabs_blank.mjs', import.meta.url).pathname], { encoding: 'utf8' }).stdout.trim();

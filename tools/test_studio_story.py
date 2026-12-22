@@ -168,6 +168,13 @@ class Story(unittest.TestCase):
         self.assertTrue(os.path.getsize(S.sheet(self.d)) > 10000)
 
 
+import testenv as E  # noqa: E402
+NO_CAST = E.missing_file(CAST, "content/vo/casting/casting.json (он вне git)")
+if NO_CAST:
+    print("пропущено: Casting —", NO_CAST)
+
+
+@unittest.skipIf(NO_CAST, "пропущено: " + str(NO_CAST))
 class Casting(unittest.TestCase):
     def setUp(self):
         self.c = jload(CAST)

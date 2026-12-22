@@ -8,6 +8,9 @@ sys.path.insert(0, str(ROOT / 'tools'))
 import build_video as bv
 
 OUT = ROOT / 'content/out'
+if not (OUT / 'g-r24-cover.jpg').exists():   # content/out вне git: на клоне без роликов — пропуск (T12)
+    print('пропущено: нет content/out/g-r24-cover.jpg (обложки вне git)')
+    sys.exit(0)
 bad = bv.cover_dup_errors('g-r24', OUT / 'g-r24-cover.jpg')
 assert bad and 'g-r12-cover.jpg' in ' '.join(bad), f'старая обложка r24 должна быть красной: {bad}'
 print('красное (ожидалось):', bad[0])

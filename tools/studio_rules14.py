@@ -16,12 +16,17 @@ R14-4 FINAL  финальная мысль не повторяет формул�
   python3 tools/studio_rules14.py content кадр.png      (R14-5: мало содержания)
   python3 tools/studio_rules14.py contentmp4 ролик.mp4 --cuts 0,2.6,...
   python3 tools/studio_rules14.py final  "финальная фраза" [--video имя] [--add]
+T12: свайп, пустота в ролике и финал для ролика смотрит паспорт `studio_viewer.py passport` гейтами книги
+(П76/П78/П75/П79); команды swipe/voidmp4/final здесь — для разбора по одной, это не второй гейт.
 Реестр финалов: content/studio/finals.json (последние 5 сравниваются; --add дописывает).
 Зависимости: numpy, scipy, Pillow, ffmpeg (для mp4). Без cv2.
 """
 import json, os, re, subprocess, sys
 import numpy as np
-from scipy import ndimage as nd
+try:   # T12: чтение кадров и поиск склеек (паспорт studio_viewer) работают и без scipy; вырез и пустота — только с ним
+    from scipy import ndimage as nd
+except ImportError:  # pragma: no cover
+    nd = None
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FINALS = os.path.join(ROOT, 'content', 'studio', 'finals.json')

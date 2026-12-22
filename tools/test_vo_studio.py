@@ -23,6 +23,12 @@ try:
     W.whole_settings(voice="roger", stability=0.3); T("stability 0,3 у Roger — ошибка", False)
 except RuntimeError:
     T("stability 0,3 у Roger — ошибка", True)
+import testenv as E
+why = E.missing_file(W.CASTING_FILE, 'content/vo/casting/casting.json (он вне git)')
+if why:
+    print("пропущено: сверка с casting.json —", why)
+    print(f"test_vo_studio: {ok}/{ok + bad}")
+    sys.exit(1 if bad else 0)
 c, err = W.load_casting()
 T("casting.json валиден", not err)
 T("в casting.json отклонены George/Bill/Brian/Lily/Hamurabi и creative",

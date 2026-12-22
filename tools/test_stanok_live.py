@@ -33,7 +33,8 @@ def ok(cond, title):
 def live_html():
     r = subprocess.run(['git', 'show', 'origin/main:%s/index.html' % SLUG], cwd=ROOT, capture_output=True, text=True)
     if r.returncode:
-        raise SystemExit('нет origin/main:%s/index.html (git fetch?): %s' % (SLUG, r.stderr.strip()))
+        import testenv as E   # noqa: E402  (T12: в клоне без main — пропуск, а не красный)
+        E.skip('нет origin/main:%s/index.html (клон без main)' % SLUG)
     return r.stdout
 
 

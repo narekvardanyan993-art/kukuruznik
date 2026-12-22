@@ -4,12 +4,13 @@
 // /buy — 4 шага (материал → место → имя → проверка и оплата), «Шаг N из 4», кнопки «Назад / Дальше», рисунок ничем не закрыт.
 // Копия: html — python3 tools/build_sale_pages.py --out (в т.ч. с --demo-sold B1 — проверка «продано»), assets/ — копия.
 // Каждый экран: окно ровно 390×844 (шире — iPhone уменьшил страницу), без прокрутки, кнопки на экране.
-import puppeteer from 'puppeteer';
+import { needPkg, launchOrSkip } from './testenv.mjs';
 import { execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { readFileSync, existsSync, mkdtempSync, cpSync, statSync } from 'node:fs';
 import { join, extname } from 'node:path';
 import { tmpdir } from 'node:os';
+const puppeteer = await needPkg('puppeteer');
 
 const ROOT = new URL('..', import.meta.url).pathname;
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.webp': 'image/webp', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
@@ -211,7 +212,7 @@ async function run(browser, base, sold, leftExpect) {
   await p.close();
 }
 
-const browser = await puppeteer.launch({ headless: 'new' });
+const browser = await launchOrSkip(puppeteer, { headless: 'new' });
 try {
   for (const sold of [[], ['B1']]) {
     console.log(`\n== сайт, проданные: ${sold.join(',') || 'нет'} ==`);

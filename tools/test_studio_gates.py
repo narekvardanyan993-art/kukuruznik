@@ -18,7 +18,7 @@ HAVE_FF = shutil.which('ffmpeg') and shutil.which('ffprobe')
 TEST = os.path.join(sg.REPO, 'content', 'studio', 'kukuruznik-test')
 
 
-def mp4(path, w=1080, h=1920, dur=25.0, gap=None, gain_db=0.0):
+def mp4(path, w=1080, h=1920, dur=50.0, gap=None, gain_db=0.0):   # T12: длина ролика 45–60 с
     """Ролик: цветной кадр + розовый шум, выровненный к −14 LUFS; gap=(от, до) — вставить цифровую тишину; gain_db — сдвиг громкости."""
     af = 'loudnorm=I=-14:TP=-2:LRA=5,volume=%gdB' % gain_db
     if gap:
@@ -84,10 +84,12 @@ class StoryBoard(unittest.TestCase):
             st = json.load(open(os.path.join(d, 'story.json'), encoding='utf-8'))
             st['beats'][0]['hy'] = st['beats'][0]['hy'].rstrip('։.') + '՞'   # первая фраза — вопрос
             st['beats'][-1]['hy'] = 'Վերջ։'                                  # девиза в конце нет
+            st['beats'][1]['facts'] = []                                      # фраза без факта (П4 действует)
             json.dump(st, open(os.path.join(d, 'story.json'), 'w', encoding='utf-8'), ensure_ascii=False)
             red = {a for a, lvl, _ in sg.check(d) if lvl == 'red'}
-            self.assertIn('П14', red)
-            self.assertIn('П2', red)
+            self.assertIn('П4', red)
+            self.assertNotIn('П14', red)          # T12: девиз голосом не обязателен (П14 снято)
+            self.assertNotIn('П2', red)           # T12: П2 снято, тип первой фразы — П82
         finally:
             shutil.rmtree(d)
 
@@ -97,10 +99,12 @@ class StoryBoard(unittest.TestCase):
             for f in ('facts.json', 'story.json', 'board.json'):
                 shutil.copy(os.path.join(TEST, f), d)
             b = json.load(open(os.path.join(d, 'board.json'), encoding='utf-8'))
-            b['scenes'][1]['dur'] = 9.0                                       # сцена длиннее 6 с
+            b['scenes'][1]['dur'] = 9.0                                       # сцена длиннее 6 с — П23 снято (T12), не красное
+            b['scenes'][1]['type'] = 'collage'                                # тип сцены не из грамматики — П20 действует
             json.dump(b, open(os.path.join(d, 'board.json'), 'w', encoding='utf-8'), ensure_ascii=False)
             red = {a for a, lvl, _ in sg.check(d) if lvl == 'red'}
-            self.assertIn('П23', red)
+            self.assertIn('П20', red)
+            self.assertNotIn('П23', red)
         finally:
             shutil.rmtree(d)
 
@@ -672,6 +676,54 @@ class Eval1416(unittest.TestCase):
         self.assertTrue({'П76', 'П77', 'П78', 'П79'} <= ids)
         for g in ('mp4_swipe_same', 'cut_edges', 'mp4_void', 'final_repeat'):
             self.assertIn(g, sg.GATES)
+
+class T12(unittest.TestCase):
+    """T12 (советник 22.12 23:10): 20 правил сняты, последний экран П92, длина П46 45–60 с."""
+
+    def _d(self, board=None, words=None):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d)
+        if board is not None:
+            with open(os.path.join(d, 'board.json'), 'w', encoding='utf-8') as fh:
+                json.dump(board, fh, ensure_ascii=False)
+        w = None
+        if words is not None:
+            w = os.path.join(d, 'w.json')
+            with open(w, 'w', encoding='utf-8') as fh:
+                json.dump(dict(phrases=[dict(text=t) for t in words], words=[]), fh, ensure_ascii=False)
+        return d, w
+
+    FIN = dict(type='final', p=dict(motto='Չկա, բայց կա', site='chka.am'))
+
+    def test_final_screen_voice_with_motto(self):
+        d, w = self._d(dict(scenes=[dict(type='map'), self.FIN]), ['Գմբեթ, ու ծիծաղ։', 'Ծիծաղը մնաց քաղաքում։', 'Չկա, բայց կա։'])
+        self.assertEqual(sg.GATES['final_screen'](d, words=w), [])
+
+    def test_final_screen_voice_without_motto(self):
+        d, w = self._d(dict(scenes=[dict(type='map'), self.FIN]), ['Գմբեթ, ու ծիծաղ։', 'Ծիծաղը մնաց քաղաքում։'])
+        self.assertEqual(sg.GATES['final_screen'](d, words=w), [])          # девиз голосом не обязателен
+
+    def test_final_screen_missing(self):
+        d, _ = self._d(dict(scenes=[dict(type='final', p=dict(motto='Չկա, բայց կա'))]))
+        self.assertTrue(any('chka.am' in m for m in sg.GATES['final_screen'](d)))
+        d, _ = self._d(dict(scenes=[dict(type='photo')]))
+        self.assertTrue(sg.GATES['final_screen'](d))
+
+    def test_dropped_twenty(self):
+        st = {r['id']: r['status'] for r in sg.RULES}
+        for k in sg.DROP_T12:
+            self.assertEqual(st[k], 'снято', k)
+        self.assertEqual(sum(v == 'снято' for v in st.values()), 20)   # 19 по T12 + П1 (снято раньше)
+        self.assertEqual(st['П92'], 'действует')
+
+    def test_dropped_not_red(self):
+        res = sg.check(TEST)
+        live = {r['id'] for r in sg.RULES if r['status'] == 'действует'}
+        self.assertEqual([x for x in res if x[1] == 'red' and x[0] not in live], [])
+
+    def test_length_45_60(self):
+        self.assertEqual(sg.LEN, (45.0, 60.0))
+
 
 if __name__ == '__main__':
     unittest.main(verbosity=1)

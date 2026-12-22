@@ -2,9 +2,11 @@
 """Тесты R14-5 CONTENT (Duet A, 21.12). Запуск: python3 tools/test_studio_rules14_content.py [ролик_звартноц_v2.mp4]"""
 import os, sys
 import numpy as np
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import testenv as E
+E.need_module('scipy')
 from scipy import ndimage as nd
 from PIL import Image, ImageDraw, ImageFont
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import studio_rules14 as R
 
 ok = bad = 0

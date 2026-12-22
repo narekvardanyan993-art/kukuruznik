@@ -4,6 +4,8 @@ import os, sys, tempfile
 import numpy as np
 from PIL import Image
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import testenv as E
+E.need_module('scipy')
 import studio_rules14 as R
 import cut_best as C
 

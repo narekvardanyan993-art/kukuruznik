@@ -42,7 +42,7 @@ check('md nothing moved', 'Ничего не перемещено' in md)
 # реальный репо: файлы есть, тесты не в списке, ключевые живые
 real = A.tool_files()
 check('real files', len(real) > 50 and not any(f.startswith('test_') for f in real), len(real))
-check('real has viewer', 'studio_viewer_a.py' in real)
+check('real has viewer', 'studio_viewer.py' in real)
 ages_real = A.last_change_days()
 check('git ages', isinstance(ages_real, dict))
 

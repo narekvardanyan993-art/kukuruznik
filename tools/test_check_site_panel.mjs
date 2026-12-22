@@ -3,12 +3,13 @@
 // Требование: #panel прячется и возвращается (инлайн-стиль display как был), прокрутка панели и вложенных элементов и их положение те же;
 // страница без #panel или без хука — 0 без ошибок. Контроль: простое скрытие display:none САМО по себе сбрасывает прокрутку (тест ловит, зачем нужно восстановление).
 // Запуск: node tools/test_check_site_panel.mjs
-import puppeteer from 'puppeteer';
+import { needPkg, launchOrSkip } from './testenv.mjs';
 import { REFRESH_PANEL_SRC, refreshPanel } from './check_site_settle.mjs';
+const puppeteer = await needPkg('puppeteer');
 let bad = 0;
 const rec = (n, ok, x = '') => { if (!ok) bad++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${n}${!ok && x ? ' — ' + x : ''}`); };
 const HTML = encodeURIComponent('<body style="margin:0"><div id="panel" style="position:absolute;left:10px;top:10px;width:200px;height:100px;overflow:auto"><div id="in" style="height:600px;position:relative"><i id="m" style="position:absolute;top:300px">m</i></div></div></body>');
-const browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox'] });
+const browser = await launchOrSkip(puppeteer, { headless: true, args: ['--no-sandbox'] });
 try {
   const p = await browser.newPage(); await p.evaluateOnNewDocument(REFRESH_PANEL_SRC); await p.goto('data:text/html,' + HTML);
   await p.evaluate(() => { document.getElementById('panel').scrollTop = 237; });

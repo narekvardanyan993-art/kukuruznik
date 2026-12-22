@@ -3,8 +3,9 @@
 // «событие» (гроздь листьев) пропускает, пока картинка не пришла — как leafStep движка. Скорость загрузки картинки (0 / 150 / 700 мс)
 // не должна менять итог при одинаковых файлах; без advanceSettled — меняет (тест ловит исходную ошибку); другая анимация — другой итог.
 // Запуск: node tools/test_check_site_images.mjs
-import puppeteer from 'puppeteer';
+import { needPkg, launchOrSkip } from './testenv.mjs';
 import { IMAGES_SRC, RANDOM_SRC, advanceSettled } from './check_site_settle.mjs';
+const puppeteer = await needPkg('puppeteer');
 let bad = 0;
 const rec = (n, ok, x = '') => { if (!ok) bad++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${n}${!ok && x ? ' — ' + x : ''}`); };
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64');
@@ -21,7 +22,7 @@ function frame(now) { frames++; if (!im) { im = new Image(); im.src = '/leaf.png
   if (frames === 40 && im.complete && im.naturalWidth) leaves = ${extra ? 9 : 5};
   requestAnimationFrame(frame); }
 frame(performance.now());</script>`;   // первая отрисовка при загрузке (как frame(performance.now()) в движке)
-const browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox'] });
+const browser = await launchOrSkip(puppeteer, { headless: true, args: ['--no-sandbox'] });
 async function leavesFor(delayMs, { settled, extra = false }) {
   const page = await browser.newPage();
   await page.evaluateOnNewDocument(RANDOM_SRC); await page.evaluateOnNewDocument(IMAGES_SRC); await page.evaluateOnNewDocument(INIT);

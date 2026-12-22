@@ -47,7 +47,7 @@ fi
 
 echo "5/6 линейка движения и паспорт ролика"
 python3 tools/studio_ruler.py compare "$OUT/$NAME.mp4" > "$OUT/$NAME-ruler.txt" 2>&1 || true
-python3 tools/studio_viewer_a.py "$OUT/$NAME.mp4" > "$OUT/$NAME-passport.txt" 2>&1 || echo "   паспорт не собран (нужен scipy): $OUT/$NAME-passport.txt"
+python3 tools/studio_viewer.py passport "$OUT/$NAME.mp4" > "$OUT/$NAME-passport.txt" 2>&1 || echo "   паспорт не собран: $OUT/$NAME-passport.txt"
 
 echo "6/6 обложка и подпись"
 ffmpeg -v error -y -ss 1.5 -i "$OUT/$NAME.mp4" -frames:v 1 -q:v 2 "$OUT/$NAME-cover.jpg"

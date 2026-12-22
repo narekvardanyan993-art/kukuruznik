@@ -16,9 +16,18 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import vo_eleven as V  # noqa: E402
 
 REAL_REPO = V.REPO
+BIN_FF = os.path.join(REAL_REPO, "_bin", "ffmpeg")
+
+
+def need_bin():
+    # _bin/ffmpeg лежит только на Маке (вне git): без него тест «пропущен», а не красный (T12)
+    if not os.path.exists(BIN_FF):
+        print("пропущено: нет _bin/ffmpeg")
+        raise unittest.SkipTest("пропущено: нет _bin/ffmpeg")
 
 
 def make_mp3(path):
+    need_bin()
     # тон 1 с · тишина 0,6 (ВНУТРИ фразы 1) · тон 1 с · тишина 0,2 (граница фраз) · тон 1 с
     fmt = "aformat=sample_rates=44100:channel_layouts=mono"
     af = (f"sine=f=440:r=44100:d=1,{fmt}[a];anullsrc=r=44100:cl=mono:d=0.6,{fmt}[s1];sine=f=440:r=44100:d=1,{fmt}[b];"
@@ -191,6 +200,7 @@ class Pron(unittest.TestCase):
         self.assertEqual(V.align_words(al2)[0], {"w": "Ab։", "start": 0, "end": 0.2})
 
     def test_phrases_markup_and_assembly(self):
+        need_bin()
         # M2: голос по фразам — разметка «фраза || пауза || интонация», тег интонации после первого слова, паузы точные
         import vo_phrases as P
         ph, err = P.parse(["# комментарий", "Ա Բ։ || 0.8 || утверждение", "Ո՞վ էր։ || 1.2 || вопрос", "Գ Դ։ || 0 || тихо"])
@@ -254,6 +264,7 @@ class Pron(unittest.TestCase):
         self.assertEqual(P.body(st, None, None, "eleven_v4", s)["language_code"], "hy")
 
     def test_phrases_reassemble_from_takes(self):
+        need_bin()
         # M5: убрали фразу и поменяли паузы — склейка из чистых дублей прошлой озвучки, без API; дубль ищется по словам
         import json
         import numpy as np

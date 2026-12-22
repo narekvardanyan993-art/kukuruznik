@@ -4,13 +4,14 @@
 // Требование: presented() возвращает управление только после ≥ 2 настоящих кадров, при этом виртуальная очередь кадров не двигается;
 // без presented() настоящих кадров между действиями нет (контроль: тест ловит исходную ошибку); страница без хука — не зависает.
 // Запуск: node tools/test_check_site_present.mjs
-import puppeteer from 'puppeteer';
+import { needPkg, launchOrSkip } from './testenv.mjs';
 import { PRESENT_SRC, presented } from './check_site_settle.mjs';
+const puppeteer = await needPkg('puppeteer');
 let bad = 0;
 const rec = (n, ok, x = '') => { if (!ok) bad++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${n}${!ok && x ? ' — ' + x : ''}`); };
 const COUNT = `(() => { window.__native = 0; const o = window.requestAnimationFrame.bind(window); window.requestAnimationFrame = (f) => o((t) => { window.__native++; f(t); }); })();`;
 const FAKE = `(() => { window.__virt = 0; window.requestAnimationFrame = () => { window.__virt++; return 0; }; })();`;
-const browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox'] });
+const browser = await launchOrSkip(puppeteer, { headless: true, args: ['--no-sandbox'] });
 try {
   const p = await browser.newPage();
   await p.evaluateOnNewDocument(COUNT); await p.evaluateOnNewDocument(PRESENT_SRC); await p.evaluateOnNewDocument(FAKE);
