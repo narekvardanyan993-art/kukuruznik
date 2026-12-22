@@ -5,50 +5,53 @@ export const W = 1080, H = 1920;
 // окно смысла (CLAUDE.md «РАЗМЕРЫ»): всё важное в x 120–880, y 300–1240
 export const WIN = { x0: 120, x1: 880, y0: 300, y1: 1240, cx: 500, cy: 770 };
 
+// v2 (заход 148, правило Нарека 22.12 «движение только со смыслом»): дрейфа и качания нет — приехало и стоит.
+// Город рисуется от места с кадра 0 и ведёт взгляд в кольцо; подлёт сразу; квартал рисуется ещё в подлёте;
+// название и подпись по очереди; год стоит 2026, чистый отсчёт по целым годам, один удар-печать; хвост 1 с.
 export const DEFAULT_TIMING = {
-  dur: 10.0,
-  city: 0.0,        // город сверху, медленный дрейф
-  fly: 1.25,        // начало подлёта
-  flyEnd: 3.35,     // конец подлёта
-  streets: 2.55,    // улицы квартала начинают прорисовываться (ещё в подлёте)
-  houses: 2.95,     // дома встают
-  pin: 3.55,        // метка падает
-  label: 3.95,      // плашка с названием
-  yearIn: 4.75,     // плашка года влетает
-  roll: 4.95,       // год крутится назад (круг 2: 2,0 с вместо 1,7 — ниже пик скорости)
-  rollEnd: 6.95,    // год сел
-  photo: 7.15,      // фото раскрывается из точки
-  photoEnd: 7.95,   // фото легло
-  credit: 8.4,     // подпись автора фото
+  dur: 8.4,
+  city: 0.0,        // город рисуется от места наружу, кольцо места — сразу
+  fly: 0.55,        // начало подлёта
+  flyEnd: 2.45,     // конец подлёта
+  streets: 1.3,     // улицы квартала прорисовываются (ещё в подлёте)
+  houses: 1.65,     // дома встают (круг 2: раньше — на 1,75 с кольцо стояло на пустом)
+  pin: 2.5,         // метка падает
+  label: 3.0,       // плашка с названием
+  sub: 3.5,         // подпись под названием — после названия
+  yearIn: 4.0,      // плашка года входит, на ней стоит год «сейчас»
+  roll: 4.45,       // год считает назад по целым годам
+  rollEnd: 6.05,    // последний год — удар-печать
+  photo: 6.4,       // фото раскрывается из метки
+  photoEnd: 7.15,   // фото легло
+  toCorner: 6.7,    // год ложится на угол фото
+  toCornerEnd: 7.4,
 };
 
 export function timing(place) { return { ...DEFAULT_TIMING, ...(place.timing || {}) }; }
 
-// Звук на каждое движение (файлы content/sfx). db — пик к 0 dBFS после выравнивания файла к −6 dB.
+// Звук на каждое движение (файлы content/sfx, «soft/…» — мягкие копии). db — пик к 0 dBFS после выравнивания файла к −6 dB.
 // at — секунда события; отрицательный lead — звук входит раньше картинки (J-cut).
+// soft — мягкий вход: срез верха (lp, Гц) и вход attack (с) вместо 20 мс — без щелчка в наушниках.
 export function cues(place) {
   const t = timing(place);
+  const S = { lp: 5200, attack: 0.03 };
   return [
-    { at: 0.0, file: 'amb_still-1', db: -27, len: t.dur, fadeIn: 0.25, fadeOut: 0.6, bed: true },
-    { at: 0.02, file: 'gal_pan-1', db: -21 },                     // кадр 0: карта уже плывёт
-    { at: t.fly - 0.12, file: 'air_move-1', db: -15 },            // подлёт (чуть раньше картинки)
-    { at: t.fly + 0.1, file: 'brush_swipe-1', db: -25 },          // подпись города уходит
-    { at: t.fly + 0.85, file: 'whoosh_simple', db: -24, rate: 0.9 }, // середина подлёта — второй слой воздуха
-    { at: t.streets, file: 'pencil_line-1', db: -19 },            // улицы рисуются
-    { at: t.streets + 0.45, file: 'pen_stroke-1', db: -22 },
-    { at: t.houses, file: 'soft_settle-1', db: -20 },             // дома встают
-    { at: t.houses + 0.35, file: 'stone_settle-1', db: -27 },
-    { at: t.pin - 0.04, file: 'pin_drop-1', db: -15 },            // метка
-    { at: t.pin + 0.32, file: 'gal_dot-1', db: -21 },             // кольцо от метки
-    { at: t.label, file: 'gal_label-2', db: -18 },                // плашка названия
-    { at: t.yearIn - 0.06, file: 'soft_plate-1', db: -17 },       // плашка года
-    { at: t.roll, file: 'counter_roll-1', db: -16 },              // год крутится
-    { at: t.roll + 0.36 * (t.rollEnd - t.roll), file: 'flap_board-1', db: -23 }, // «20 → 19» — вдох на границе века
-    { at: t.rollEnd - 0.03, file: 'mark_snap-1', db: -17 },       // год сел
-    { at: t.photo - 0.1, file: 'soft_bloom-1', db: -17 },         // фото раскрывается
-    { at: t.photo + 0.12, file: 'paper_slide-2', db: -20 },
-    { at: t.photoEnd - 0.05, file: 'paper_card-1', db: -17 },     // фото легло
-    { at: t.photo + 0.98, file: 'soft_tick-1', db: -22 },         // год-печать лёг в угол
-    { at: t.credit, file: 'tick_2', db: -27 },                    // подпись автора
+    { at: 0.0, file: 'amb_still-1', db: -27, len: t.dur, fadeIn: 0.25, fadeOut: 0.9, bed: true },
+    { at: 0.06, file: 'pencil_line-1', db: -24, ...S },                 // город рисуется от места
+    { at: 0.12, file: 'pen_circle-1', db: -25, ...S },                  // кольцо места
+    { at: t.fly - 0.12, file: 'air_move-1', db: -17, ...S },            // подлёт (чуть раньше картинки)
+    { at: t.fly + 0.1, file: 'brush_swipe-1', db: -27, ...S },          // подпись города уходит
+    { at: t.streets, file: 'pencil_line-1', db: -21, ...S },            // улицы квартала рисуются
+    { at: t.houses, file: 'soft_settle-1', db: -23, ...S },             // дома встают
+    { at: t.pin - 0.03, file: 'soft/soft_land-1', db: -27, lp: 4200, attack: 0.04 }, // метка (мягко, без «хлюпа»)
+    { at: t.pin + 0.3, file: 'gal_dot-1', db: -27, ...S },              // кольцо от метки
+    { at: t.label, file: 'soft/gal_label-2', db: -24, lp: 4500, attack: 0.04 }, // название
+    { at: t.sub, file: 'soft_paper-1', db: -28, ...S },                 // подпись под ним
+    { at: t.yearIn - 0.04, file: 'soft/soft_plate-1', db: -22, ...S },  // плашка года
+    { at: t.roll, file: 'counter_roll-1', db: -21, len: t.rollEnd - t.roll + 0.05, fadeIn: 0.12, fadeOut: 0.25, ...S }, // год считает
+    { at: t.rollEnd - 0.02, file: 'soft/stamp_1', db: -21, lp: 6000, attack: 0.012 }, // один удар-печать
+    { at: t.photo - 0.1, file: 'soft_bloom-1', db: -20, ...S },         // фото раскрывается
+    { at: t.photoEnd - 0.05, file: 'paper_card-1', db: -22, ...S },     // фото легло
+    { at: t.toCornerEnd - 0.08, file: 'soft_tick-1', db: -27, ...S },   // год лёг на угол
   ];
 }

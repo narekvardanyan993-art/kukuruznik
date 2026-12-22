@@ -78,10 +78,14 @@ function renderAudio(wav) {
     if (c.len) chain += `,atrim=0:${c.len}`;
     if (c.fadeIn) chain += `,afade=t=in:d=${c.fadeIn}`;
     if (c.fadeOut && c.len) chain += `,afade=t=out:st=${(c.len - c.fadeOut).toFixed(3)}:d=${c.fadeOut}`;
-    chain += `,afade=t=in:d=0.02,volume=${gain.toFixed(2)}dB,adelay=${delayMs}|${delayMs}[a${i}]`; // вход 20 мс — без щелчка (STUDIO §4б)
+    if (c.lp) chain += `,lowpass=f=${c.lp}:p=2,lowpass=f=${c.lp}:p=2`; // мягкий звук: срез верха (без резкого транзиента)
+    // вход 20 мс — без щелчка (STUDIO §4б); мягкий звук — свой вход (attack)
+    chain += `,afade=t=in:d=${c.attack ?? 0.02},volume=${gain.toFixed(2)}dB,adelay=${delayMs}|${delayMs}[a${i}]`;
     fl.push(chain);
   });
-  fl.push(`${list.map((_, i) => `[a${i}]`).join('')}amix=inputs=${list.length}:normalize=0:dropout_transition=0,lowpass=f=12000,atrim=0:${T.dur},apad=whole_dur=${T.dur}[mix]`);
+  // v2: в конце звук плавно гаснет (последние OUT с), а не обрывается
+  const OUT = 0.9;
+  fl.push(`${list.map((_, i) => `[a${i}]`).join('')}amix=inputs=${list.length}:normalize=0:dropout_transition=0,lowpass=f=12000,atrim=0:${T.dur},apad=whole_dur=${T.dur},afade=t=out:st=${(T.dur - OUT).toFixed(3)}:d=${OUT}:curve=qsin[mix]`);
   const mixWav = wav.replace(/\.wav$/, '.mix.wav');
   ff([...ins, '-filter_complex', fl.join(';'), '-map', '[mix]', '-ar', '48000', mixWav]);
   // громкость в два прохода, линейно: −20 LUFS (сцена без голоса), пик ≤ −1,5 dBTP
@@ -131,7 +135,10 @@ async function full() {
   const list = renderAudio(wav);
   ff(['-i', videoTmp, '-i', wav, '-map', '0:v', '-map', '1:a', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-shortest', '-movflags', '+faststart', out]);
   tmps.push(videoTmp); // временная картинка без звука
-  fs.writeFileSync(out.replace(/\.mp4$/, '-events.json'), JSON.stringify({ place: place.slug, fps: FPS, timing: T, sfx: list }, null, 1));
+  fs.writeFileSync(out.replace(/\.mp4$/, '-events.json'), JSON.stringify({ place: place.slug, fps: FPS, timing: T, sfx: list, post_credit: place.post_credit || null }, null, 1));
+  // авторы фото и карты в кадре не стоят — одной строкой в подпись поста (поле post_credit файла места)
+  if (place.post_credit) fs.writeFileSync(out.replace(/\.mp4$/, '-credits.txt'), place.post_credit + '\n');
+  else console.warn('ВНИМАНИЕ: в файле места нет post_credit — подписи авторов для поста нет');
   const meas = ff(['-i', out, '-af', 'ebur128=peak=true', '-f', 'null', '-']);
   const I = /I:\s+(-?[\d.]+) LUFS/.exec(meas.slice(meas.lastIndexOf('Summary'))), P = /Peak:\s+(-?[\d.]+) dBFS/.exec(meas.slice(meas.lastIndexOf('Summary')));
   log(`готово: ${path.relative(ROOT, out)} · громкость ${I ? I[1] : '?'} LUFS, пик ${P ? P[1] : '?'} dBFS`);

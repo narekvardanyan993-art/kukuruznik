@@ -15,6 +15,7 @@
     "credit": "Լուսանկարը՝ Կարեն Դեմիրճյանի թանգարան · CC BY-SA 4.0",
     "source": "https://commons.wikimedia.org/wiki/File:Youth_Palace_02.tif"
   },
+  "post_credit": "Լուսանկարը՝ Կարեն Դեմիրճյանի թանգարան · CC BY-SA 4.0 (Wikimedia Commons) · Քարտեզ՝ © OpenStreetMap contributors, ODbL 1.0 · OpenMapTiles · OpenFreeMap",
   "site_radius_m": 62,
   "camera": { "s0": 0.22, "s1": 1.6, "bearing0": 14, "bearing1": -12, "tilt0": 30, "tilt1": 48, "start_px": [600, 560] }
 }

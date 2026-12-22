@@ -47,7 +47,8 @@ const smoother = (x: number) => { x = clamp(x); return x * x * x * (x * (6 * x -
 // пружина с критическим затуханием (без перелёта), к концу ровно 1
 const CRIT_X = 7.4, CRIT_N = 1 - (1 + CRIT_X) * Math.exp(-CRIT_X);
 const crit = (t: number, dur: number) => { if (t <= 0) return 0; if (t >= dur) return 1; const x = (t / dur) * CRIT_X; return (1 - (1 + x) * Math.exp(-x)) / CRIT_N; };
-const flyEase = Easing.bezier(0.6, 0, 0.16, 1);
+// v2: быстрый старт подлёта, мягкая посадка (было 0.6,0 — медленный разгон 0–1,2 с)
+const flyEase = Easing.bezier(0.34, 0, 0.12, 1);
 // монотонная кубическая (Фритч — Карлсон): через точки без перелёта и без скачка скорости
 function monotone(xs: number[], ys: number[], x: number) {
   const n = xs.length; if (x <= xs[0]) return ys[0]; if (x >= xs[n - 1]) return ys[n - 1];
@@ -105,12 +106,10 @@ export const Karta: React.FC<KartaProps> = ({ place }) => {
 
   // ---------- камера ----------
   const e = flyEase(seg(t, T.fly, T.flyEnd));
-  // круг 2: город в начале не стоит — свой дрейф (поворот + наезд), плавно передаёт скорость подлёту (интеграл гладкого веса)
-  let D = 0; { const n = 40, tt = Math.min(t, T.fly + 1); for (let i = 0; i < n; i++) { const u = (i + 0.5) / n * tt; D += (1 - smoother(seg(u, T.fly - 0.35, T.fly + 0.9))) * tt / n; } }
-  const logS = lerp(Math.log(s0), Math.log(s1), e) + 0.03 * t + 0.07 * D; // никогда не стоит: медленный наезд весь план
-  const s = Math.exp(logS);
-  const bearing = lerp(b0, b1, e) - 0.9 * t - 3.2 * D;
-  const tilt = lerp(tilt0, tilt1, smoother(seg(t, T.fly, T.flyEnd + 0.4))) + 1.5 * Math.sin(t * 0.7);
+  // v2 (правило 22.12): камера движется только в подлёте — до него город рисуется, после — стоит; дрейфа и качания нет
+  const s = Math.exp(lerp(Math.log(s0), Math.log(s1), e));
+  const bearing = lerp(b0, b1, e);
+  const tilt = lerp(tilt0, tilt1, smoother(seg(t, T.fly, T.flyEnd + 0.3)));
   // смещение центра: место стартует в точке start (кадр до наклона) и приходит в ANCHOR
   const off0 = rot([(ANCHOR[0] - start[0]) / s0, (ANCHOR[1] - start[1]) / s0], -b0);
   const camC: Pt = [off0[0] * (1 - e), off0[1] * (1 - e)];
@@ -148,10 +147,11 @@ export const Karta: React.FC<KartaProps> = ({ place }) => {
 
   // ---------- такты ----------
   const kStreet = (x: { dmin: number }) => smoother(seg(t, T.streets + 0.85 * (x.dmin / NEAR), T.streets + 0.85 * (x.dmin / NEAR) + 0.55));
-  const yearK = seg(t, T.roll, T.rollEnd);
-  const [yX, yY] = yearPath(place.year_from, place.year_to);
-  const yearAt = (k: number) => monotone(yX, yY, Easing.bezier(0.3, 0, 0.3, 1)(k));
-  const yearY = yearAt(yearK);
+  // v2: чистый обратный отсчёт — на плашке всегда целый год (без барабанов и размытия, глифы не наезжают);
+  // медленно в начале (2026, 2025 читаются), быстро в середине, медленно к концу; счёт кончается до удара-печати
+  const countEnd = T.rollEnd - 0.22;
+  const yearK = seg(t, T.roll, countEnd);
+  const yearNow = Math.round(lerp(place.year_from, place.year_to, Easing.bezier(0.55, 0, 0.3, 1)(yearK)));
   const pastK = smoother(seg(t, T.roll, T.rollEnd)); // карта «стареет» вместе с годом
   // круг 3: большие перелёты — одна мягкая кривая (у пружины разгон за 0,08 с — линейка видит «резкое ускорение»)
   const bigEase = Easing.bezier(0.45, 0, 0.12, 1);
@@ -161,7 +161,9 @@ export const Karta: React.FC<KartaProps> = ({ place }) => {
   // ---------- плоскость карты (SVG; координаты мира в метрах, трансформ камеры на группе) ----------
   const W2 = (px: number) => px / s; // толщина в пикселях → метры
   const zoomW = Math.pow(s / s0, 0.42);
-  const nearVis = smoother(seg(s, s1 * 0.45, s1 * 0.85));
+  const nearVis = smoother(seg(s, s1 * 0.3, s1 * 0.7));
+  // тень дорог: сдвиг вниз-вправо в пикселях кадра → метры мира (рельеф бумаги, глубина с кадра 0)
+  const rsh = rot([5 / s, 6 / s], -bearing);
   const tr = `translate(${ANCHOR[0] - PL.left} ${ANCHOR[1] - PL.top}) rotate(${bearing}) scale(${s}) translate(${-camC[0]} ${-camC[1]})`;
 
   // дома: стены вверх по кадру (2,5D), тень вниз-вправо слоями
@@ -199,14 +201,16 @@ export const Karta: React.FC<KartaProps> = ({ place }) => {
     houses.sort((p, q) => p.y - q.y); // дальние (выше по кадру) раньше
   }
 
-  // место: кольцо прорисовывается, пульс от метки
-  const ringK = smoother(seg(t, T.pin + 0.05, T.pin + 0.65));
+  // место: кольцо рисуется с кадра 0 (ведёт взгляд, в него летим), на отлёте держит ~70 px кадра, к посадке — радиус места
+  const ringK = smoother(seg(t, -0.25, 0.45));
+  const ringR = Math.max(siteR, 70 / s);
+  const spotK = smoother(seg(t, T.pin + 0.05, T.pin + 0.65));
   const pulses = [0, 0.55].map((d) => seg(t, T.pin + 0.3 + d, T.pin + 1.6 + d));
 
   const sepia = 0.55 * pastK + 0.25 * photoK;
-  // город «проявляется» от места наружу: в кадре 0 уже больше половины, к 1,1 с — весь
-  const devK = smoother(seg(t, -0.55, 1.1));
-  const devR = lerp(900, 9000, devK);
+  // v2: город рисуется от места наружу с кадра 0 (в кадре 0 — пятно вокруг кольца), к 1,0 с — весь
+  const devK = smoother(seg(t, -0.25, 1.0));
+  const devR = lerp(1300, 9000, devK);
   const plane = (
     <div style={{
       position: 'absolute', left: PL.left, top: PL.top, width: PL.w, height: PL.h,
@@ -229,6 +233,12 @@ export const Karta: React.FC<KartaProps> = ({ place }) => {
           <path d={geo.waterPolys} fill={C.water} />
           <path d={geo.riverLines} fill="none" stroke={C.water} strokeWidth={W2(16 * zoomW)} />
           <path d={geo.riverLines} fill="none" stroke={C.water2} strokeWidth={W2(6 * zoomW)} />
+          {/* v2: мягкая тень дорог (два слоя) — дороги лежат на бумаге, не нарисованы плоско */}
+          <g transform={`translate(${rsh[0]} ${rsh[1]})`} fill="none">
+            <path d={geo.major} stroke="rgba(80,50,20,0.10)" strokeWidth={W2(17 * zoomW + 10)} />
+            <path d={geo.major} stroke="rgba(80,50,20,0.14)" strokeWidth={W2(17 * zoomW + 3)} />
+            <path d={geo.mid} stroke="rgba(80,50,20,0.10)" strokeWidth={W2(10 * zoomW + 3)} />
+          </g>
           {/* город: улицы второго ряда, потом главные — с кантом */}
           <path d={geo.mid} fill="none" stroke={C.casing} strokeWidth={W2(10 * zoomW)} opacity={0.75} />
           <path d={geo.minor} fill="none" stroke={C.casing} strokeWidth={W2(8 * zoomW)} opacity={0.5} />
@@ -245,8 +255,9 @@ export const Karta: React.FC<KartaProps> = ({ place }) => {
               <path key={'f' + i} d={x.d} pathLength={1} strokeDasharray="1 1" strokeDashoffset={1 - k} fill="none" stroke={x.r <= 2 ? C.major : C.road} strokeWidth={W2(x.r <= 2 ? 21 : 16)} />); })}
           </g>
           {/* место: мягкое пятно и толстое кольцо */}
-          <circle r={siteR} fill={C.accent} opacity={0.16 * ringK} />
-          <circle r={siteR} fill="none" stroke={C.accent} strokeWidth={W2(16)} pathLength={1} strokeDasharray="1 1" strokeDashoffset={1 - ringK} opacity={0.9} transform="rotate(-90)" />
+          <circle r={siteR} fill={C.accent} opacity={0.16 * spotK} />
+          <circle r={ringR} fill="none" stroke="rgba(80,30,10,0.22)" strokeWidth={W2(14)} pathLength={1} strokeDasharray="1 1" strokeDashoffset={1 - ringK} transform={`translate(${rsh[0] * 0.6} ${rsh[1] * 0.6}) rotate(-90)`} />
+          <circle r={ringR} fill="none" stroke={C.accent} strokeWidth={W2(lerp(10, 16, spotK))} pathLength={1} strokeDasharray="1 1" strokeDashoffset={1 - ringK} opacity={0.92} transform="rotate(-90)" />
           {pulses.map((k, i) => k > 0 && k < 1 ? <circle key={i} r={siteR * (1 + 1.6 * smoother(k))} fill="none" stroke={C.accent} strokeWidth={W2(14 * (1 - k * 0.6))} opacity={0.5 * (1 - k)} /> : null)}
           {/* дома */}
           {houses.map((h, i) => (
@@ -261,12 +272,14 @@ export const Karta: React.FC<KartaProps> = ({ place }) => {
           {pinK > 0 && photoK < 1 ? <ellipse rx={W2(34 * (0.4 + 0.6 * pinK))} ry={W2(22 * (0.4 + 0.6 * pinK))} fill="rgba(60,30,10,0.28)" opacity={pinK * (1 - photoK)} /> : null}
         </g>
       </svg>
+      {/* v2: фактура бумаги лежит на самой плоскости — уходит в перспективу вместе с картой */}
+      <div style={{ position: 'absolute', inset: 0, backgroundImage: `url(${staticFile('grain.png')})`, backgroundSize: '540px 960px', mixBlendMode: 'multiply', opacity: 0.2 }} />
     </div>
   );
 
   // ---------- метка (стоит вертикально над наклонной картой) ----------
   const siteP = proj(pre([0, 0]));
-  const pinScale = siteP.f * 0.95 * (1 - smoother(seg(t, T.photo, T.photo + 0.3)) * 0.9) * (1 + 0.018 * Math.sin((t - T.pin) * 3.1) * seg(t, T.pin + 0.6, T.pin + 1.2));
+  const pinScale = siteP.f * 0.95 * (1 - smoother(seg(t, T.photo, T.photo + 0.3)) * 0.9); // v2: без «дыхания» — метка села и стоит
   const pinDrop = (1 - pinK) * -340;
   const pinVis = pinK > 0 && t < T.photo + 0.36;
   const pinFade = 1 - smoother(seg(t, T.photo - 0.02, T.photo + 0.34));
@@ -275,24 +288,19 @@ export const Karta: React.FC<KartaProps> = ({ place }) => {
 
   // ---------- плашки ----------
   const cityIn = 0.7 + 0.3 * crit(t + 0.05, 0.35), cityOut = smoother(seg(t, T.fly + 0.1, T.fly + 0.5));
-  const labelIn = crit(t - T.label, 0.55), labelOut = smoother(seg(t, T.photo - 0.05, T.photo + 0.3));
-  const subIn = crit(t - T.label - 0.14, 0.5);
-  const yearIn = crit(t - T.yearIn, 0.6);
-  const toCorner = bigEase(seg(t, T.photo + 0.3, T.photo + 1.05)); // круг 3: начинается внутри раскрытия — скорость без провала
+  // v2: название и подпись по очереди: плашка целиком поднимается и проявляется (без обрезки), подпись — после неё
+  const labelIn = crit(t - T.label, 0.45), labelOut = smoother(seg(t, T.photo - 0.05, T.photo + 0.3));
+  const subIn = crit(t - (T.sub ?? T.label + 0.5), 0.45);
+  const yearIn = crit(t - T.yearIn, 0.5);
+  const toCorner = bigEase(seg(t, T.toCorner ?? T.photo + 0.3, T.toCornerEnd ?? T.photo + 1.05));
 
-  // одометр года
-  const digits = String(place.year_from).length;
-  const cols: number[] = [];
-  for (let i = 0; i < digits; i++) {
-    const p10 = Math.pow(10, digits - 1 - i);
-    if (p10 === 1) { cols.push(yearY); continue; }
-    // круг 3: перенос — гладкое окно у границы разряда B: [B − a, B + b] (десятки 0,9 + 3 года, сотни/тысячи 3 + 3) —
-    // широкое сверху, узкое снизу: последний год (…9) стоит ровно, а на скорости разряд катится, не прыгает
-    const a = p10 === 10 ? 0.9 : 3, b = 3;
-    const B = Math.round(yearY / p10) * p10, x = yearY - B;
-    cols.push(B / p10 - 1 + smoother((x + a) / (a + b)));
-  }
-  const yearVel = Math.abs(yearAt(seg(t + 1 / FPS, T.roll, T.rollEnd)) - yearY) * FPS;
+  // удар-печать: плашка чуть приподнимается (тень шире), падает с разгоном и садится с лёгким прижимом — один раз
+  const lift = smoother(seg(t, T.rollEnd - 0.2, T.rollEnd - 0.07));
+  const fall = seg(t, T.rollEnd - 0.07, T.rollEnd);
+  const press = crit(t - T.rollEnd, 0.26);
+  const stampS = t < T.rollEnd - 0.07 ? 1 + 0.05 * lift : t < T.rollEnd ? lerp(1.05, 0.985, fall * fall) : lerp(0.985, 1, press);
+  const stampH = t < T.rollEnd ? lift * (1 - fall * fall) : 0; // 0 — лежит, 1 — поднята
+  const hit = t >= T.rollEnd ? 1 - smoother(seg(t, T.rollEnd, T.rollEnd + 0.5)) : 0; // след удара: на миг темнее тень у края
   const DIG_H = 250;
 
   // ---------- фото ----------
@@ -306,12 +314,9 @@ export const Karta: React.FC<KartaProps> = ({ place }) => {
   const side = Math.min(cardW, cardH);
   const insX = (1 - photoK) * (cardW - side) / 2, insY = (1 - photoK) * (cardH - side) / 2;
   const rad = lerp(side / 2, 22, smoother(photoK));
-  const settle = seg(t, T.photoEnd, T.dur);
-  const cardRot = lerp(-7, -1.6, photoK) + 0.8 * settle;
-  const cardFloat = Math.sin((t - T.photoEnd) * 1.3) * 3 * seg(t, T.photoEnd, T.photoEnd + 0.6);
+  const cardRot = lerp(-7, -1.6, photoK); // v2: легло — стоит (без доворота и «плавания»)
   const focus = ph.focus ?? [0.5, 0.5];
   const dim = 0.4 * smoother(seg(t, T.photo - 0.2, T.photoEnd + 0.1));
-  const creditK = crit(t - T.credit, 0.5);
 
   const plate = (extra: React.CSSProperties, children: React.ReactNode) => (
     <div style={{ position: 'absolute', background: C.ink, color: C.cream, borderRadius: 20, boxShadow: SHADOW_STACK, ...extra }}>{children}</div>
@@ -323,7 +328,8 @@ export const Karta: React.FC<KartaProps> = ({ place }) => {
       {/* дымка к горизонту — глубина */}
       <AbsoluteFill style={{ background: `linear-gradient(180deg, ${C.paper} 0%, rgba(239,229,209,0.92) 9%, rgba(239,229,209,0.45) 22%, rgba(239,229,209,0) 38%)` }} />
       {/* свет сверху-слева и виньетка */}
-      <AbsoluteFill style={{ background: 'radial-gradient(120% 80% at 30% 20%, rgba(255,250,235,0.22) 0%, rgba(255,250,235,0) 55%), radial-gradient(140% 100% at 50% 55%, rgba(0,0,0,0) 55%, rgba(60,40,20,0.22) 100%)' }} />
+      {/* v2: свет сильнее и тёплый, низ кадра темнее — глубина с первого кадра */}
+      <AbsoluteFill style={{ background: 'radial-gradient(110% 70% at 28% 22%, rgba(255,247,225,0.34) 0%, rgba(255,247,225,0) 58%), linear-gradient(180deg, rgba(60,40,20,0) 55%, rgba(60,40,20,0.12) 100%), radial-gradient(140% 100% at 50% 52%, rgba(0,0,0,0) 50%, rgba(55,35,15,0.30) 100%)' }} />
       {dim > 0 ? <AbsoluteFill style={{ background: `rgba(42,28,16,${dim})` }} /> : null}
 
       {/* город — подпись в начале */}
@@ -345,10 +351,10 @@ export const Karta: React.FC<KartaProps> = ({ place }) => {
 
       {/* название места */}
       {labelIn > 0 && labelOut < 1 ? (
-        <div style={{ position: 'absolute', left: WIN.cx, top: 1010, transform: `translate(-50%, ${lerp(26, 0, labelIn) + 60 * labelOut}px)`, opacity: (1 - labelOut), textAlign: 'center' }}>
+        <div style={{ position: 'absolute', left: WIN.cx, top: 1010, transform: `translate(-50%, ${60 * labelOut}px)`, opacity: (1 - labelOut), textAlign: 'center' }}>
           {plate({ position: 'relative', display: 'inline-block', padding: '16px 34px 22px', fontFamily: 'KArmBlack', fontSize: 66, lineHeight: 1.05, whiteSpace: 'nowrap',
-            clipPath: `inset(-40px ${(1 - labelIn) * 100}% -80px -40px round 20px)` }, place.label.hy)}
-          {place.label.sub ? <div style={{ marginTop: 14, fontFamily: 'KArmMed', fontSize: 36, color: C.ink, opacity: subIn, transform: `translateY(${lerp(14, 0, subIn)}px)`,
+            opacity: clamp(labelIn * 2.2), transform: `translateY(${lerp(30, 0, labelIn)}px) scale(${lerp(0.94, 1, labelIn)})` }, place.label.hy)}
+          {place.label.sub ? <div style={{ marginTop: 14, fontFamily: 'KArmMed', fontSize: 36, color: C.ink, opacity: subIn, transform: `translateY(${lerp(16, 0, subIn)}px)`,
             textShadow: '0 1px 0 rgba(255,250,240,.9), 0 0 12px rgba(255,250,240,.95)' }}>{place.label.sub}</div> : null}
         </div>
       ) : null}
@@ -356,13 +362,12 @@ export const Karta: React.FC<KartaProps> = ({ place }) => {
       {/* фото раскрывается из точки */}
       {photoK > 0 ? (
         <div style={{ position: 'absolute', left: 0, top: 0, width: cardW, height: cardH,
-          // круг 2: всегда 3D-наклон ≥ 1,2° и сдвиг в transform — иначе Chrome прилипает к целому пикселю (скачок 1 px, рывки 8,27/8,43/9,72 с)
-          transform: `translate3d(${cx - cardW / 2}px, ${cy - cardH / 2 + cardFloat}px, 0) perspective(1800px) rotateX(${lerp(24, 1.2, photoK) + 0.5 * Math.sin(t * 0.9)}deg) rotateY(${0.8 * Math.sin(t * 0.6 + 1)}deg) rotateZ(${cardRot}deg) scale(${cScale})`,
+          // круг 2: 3D-наклон ≥ 1,2° и сдвиг в transform — в движении Chrome не прилипает к целому пикселю; v2: легло — стоит, качания нет
+          transform: `translate3d(${cx - cardW / 2}px, ${cy - cardH / 2}px, 0) perspective(1800px) rotateX(${lerp(24, 1.2, photoK)}deg) rotateZ(${cardRot}deg) scale(${cScale})`,
           opacity: clamp(photoK * 6), filter: `drop-shadow(0 ${lerp(4, 18, photoK)}px ${lerp(6, 22, photoK)}px rgba(40,25,10,.28)) drop-shadow(0 ${lerp(10, 60, photoK)}px ${lerp(14, 70, photoK)}px rgba(40,25,10,.30))` }}>
           <div style={{ position: 'absolute', inset: 0, background: C.cream, clipPath: `inset(${insY}px ${insX}px round ${rad}px)` }}>
             <div style={{ position: 'absolute', left: MAT, top: MAT, width: cardInnerW, height: cardInnerH, overflow: 'hidden', borderRadius: Math.max(8, rad - MAT) }}>
-              <Img src={staticFile('photo.jpg')} style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: `${focus[0] * 100}% ${focus[1] * 100}%`,
-                transform: `scale(${1.06 - 0.05 * seg(t, T.photo, T.dur)})`, transformOrigin: `${focus[0] * 100}% ${focus[1] * 100}%` }} />
+              <Img src={staticFile('photo.jpg')} style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: `${focus[0] * 100}% ${focus[1] * 100}%` }} />
               <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(125deg, rgba(255,255,255,.16) 0%, rgba(255,255,255,0) 38%, rgba(0,0,0,0) 70%, rgba(0,0,0,.10) 100%)' }} />
             </div>
           </div>
@@ -374,21 +379,15 @@ export const Karta: React.FC<KartaProps> = ({ place }) => {
         const sc = lerp(1, 0.44, toCorner);
         const x = lerp(WIN.cx, fin[0] - cardW / 2 + 150, toCorner), y = lerp(470, fin[1] - cardH / 2 + 70, toCorner);
         return (
-          <div style={{ position: 'absolute', left: x, top: y, transform: `translate(-50%, -50%) perspective(1400px) rotateX(${lerp(22, 0, yearIn)}deg) translateY(${lerp(70, 0, yearIn)}px) rotateZ(${lerp(0, -4, toCorner)}deg) scale(${lerp(1.08, 1, yearIn) * sc})`,
+          <div style={{ position: 'absolute', left: x, top: y, transform: `translate(-50%, -50%) perspective(1400px) rotateX(${lerp(22, 0, yearIn)}deg) translateY(${lerp(70, 0, yearIn)}px) rotateZ(${lerp(0, -4, toCorner)}deg) scale(${lerp(1.08, 1, yearIn) * sc * stampS})`,
             opacity: clamp(yearIn * 3) }}>
-            <div style={{ position: 'relative', background: C.cream, borderRadius: 26, padding: '22px 46px 34px', boxShadow: SHADOW_STACK }}>
-              <div style={{ display: 'flex', height: DIG_H, overflow: 'hidden', fontFamily: 'KSerif', fontWeight: 800, fontSize: DIG_H * 0.86, lineHeight: `${DIG_H}px`, color: C.ink, fontVariantNumeric: 'tabular-nums' }}>
-                {cols.map((pos, i) => {
-                  const base = Math.floor(pos), fr = pos - base;
-                  const blur = Math.min(10, yearVel * (i === digits - 1 ? 0.35 : 0.04));
-                  return (
-                    <div key={i} style={{ position: 'relative', width: DIG_H * 0.6, height: DIG_H, filter: blur > 0.4 ? `blur(${blur * 0.5}px)` : undefined }}>
-                      {[-1, 0, 1, 2].map((k) => (
-                        <div key={k} style={{ position: 'absolute', left: 0, right: 0, textAlign: 'center', top: (k - fr) * -DIG_H }}>{((base + k) % 10 + 10) % 10}</div>
-                      ))}
-                    </div>
-                  );
-                })}
+            <div style={{ position: 'relative', background: C.cream, borderRadius: 26, padding: '22px 46px 34px',
+              boxShadow: `0 ${1 + 3 * stampH}px ${1 + 4 * stampH}px rgba(40,25,10,${0.2 + 0.12 * hit}), 0 ${7 + 10 * stampH}px ${8 + 14 * stampH}px rgba(40,25,10,.16), 0 ${26 + 24 * stampH}px ${30 + 30 * stampH}px rgba(40,25,10,${0.2 - 0.06 * stampH}), 0 ${60 + 30 * stampH}px ${70 + 30 * stampH}px rgba(40,25,10,${0.24 - 0.08 * stampH})` }}>
+              {/* целый год, разряды фиксированной ширины — ничего не наезжает */}
+              <div style={{ display: 'flex', height: DIG_H, fontFamily: 'KSerif', fontWeight: 800, fontSize: DIG_H * 0.86, lineHeight: `${DIG_H}px`, color: C.ink }}>
+                {String(yearNow).split('').map((ch, i) => (
+                  <div key={i} style={{ width: DIG_H * 0.6, height: DIG_H, textAlign: 'center' }}>{ch}</div>
+                ))}
               </div>
               {/* полоса «назад во времени» — толстая, растёт с годом */}
               <div style={{ position: 'absolute', left: 46, bottom: 16, height: 14, borderRadius: 7, width: `calc((100% - 92px) * ${smoother(yearK)})`, background: C.accent }} />
@@ -397,15 +396,10 @@ export const Karta: React.FC<KartaProps> = ({ place }) => {
         );
       })() : null}
 
-      {/* подпись автора фото (лицензия) */}
-      {creditK > 0 && ph.credit ? (
-        <div style={{ position: 'absolute', left: WIN.cx, top: fin[1] + cardH / 2 + 22, transform: `translate(-50%, ${lerp(10, 0, creditK)}px)`, opacity: creditK,
-          fontFamily: 'KArmMed', fontSize: 24, color: C.cream, whiteSpace: 'nowrap', background: 'rgba(29,23,20,.72)', padding: '6px 16px 8px', borderRadius: 12 }}>{ph.credit}</div>
-      ) : null}
+      {/* v2: авторов фото и «© OpenStreetMap» в кадре нет — они в post_credit файла места (одна строка в подпись поста) */}
 
       {/* зерно бумаги */}
       <AbsoluteFill style={{ backgroundImage: `url(${staticFile('grain.png')})`, backgroundSize: '540px 960px', mixBlendMode: 'multiply', opacity: 0.1 }} />
-      <div style={{ position: 'absolute', left: 0, right: 0, bottom: 40, textAlign: 'center', fontFamily: 'KArmMed', fontSize: 19, color: 'rgba(29,23,20,.5)' }}>© OpenStreetMap</div>
     </AbsoluteFill>
   );
 };
