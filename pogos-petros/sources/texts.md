@@ -7,7 +7,7 @@
 - EN-wiki — https://en.wikipedia.org/wiki/Saints_Peter_and_Paul_Church,_Yerevan
 - HY-wiki — https://hy.wikipedia.org/wiki/Սուրբ_Պողոս-Պետրոս_եկեղեցի_(Երևան)
 - RU-wiki — https://ru.wikipedia.org/wiki/Церковь_Святых_Павла_и_Петра_(Ереван)
-- YHM (Музей истории Еревана) — https://yhm.am/archives/634?lang=en
+- YHM (Музей истории Еревана) — https://yhm.am/archives/634?lang=en (⚠ 07.12.2026: https не открывается — недействительный сертификат TLS; домен НЕ захвачен, снимок архива: https://web.archive.org/web/20260410201906/https://yhm.am/archives/634?lang=en)
 - EN-wiki «Moscow Cinema» — https://en.wikipedia.org/wiki/Moscow_Cinema
 - pastvu — https://pastvu.com/p/<номер>
 

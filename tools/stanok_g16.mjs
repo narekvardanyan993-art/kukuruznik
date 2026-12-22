@@ -48,7 +48,11 @@ await page.setViewport({ width: W, height: H, deviceScaleFactor: 1, isMobile: tr
 fs.mkdirSync(out, { recursive: true });
 
 const b64 = `(px) => { let s = ''; const C = 0x8000; for (let i = 0; i < px.length; i += C) s += String.fromCharCode.apply(null, px.subarray(i, i + C)); return btoa(s); }`;
-const adv = (ms) => page.evaluate((m) => window.__e2.advance(m), ms);
+// 17.12: часы — шагом 64 мс (было 32 по умолчанию). Все переходы движка от шага не зависят (E2.lerpK, абсолютное время; S.dt в stage.js
+// зажат ровно до 64 мс; ступень perf под ?vt=1 стоит), а каждый шаг — кадр в программном рендере Chrome (swiftshader): ~20 с ожидания на
+// сочетание × 9 сочетаний = ~5600 кадров на кадр здания упирались в потолок 180 с (16.12: кадр 206 с, WebKit на GPU — 15 с). --step 32 — как было.
+const STEP = +(opt.step || 64);
+const adv = (ms) => page.evaluate((m, s) => window.__e2.advance(m, s), ms, STEP);
 async function settle() {   // ролики героев встали на свой кадр (по настоящим часам, опрос раз в 200 мс — как G10)
   const t0 = Date.now();
   for (;;) {

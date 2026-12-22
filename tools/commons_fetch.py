@@ -70,9 +70,18 @@ def show(rows):
 
 
 def main(a):
-    if not a or a[0] not in ('list', 'info', 'get'):
+    if not a or a[0] not in ('list', 'info', 'get', 'search'):
         print(__doc__)
         return 1
+    if a[0] == 'search':   # search "<текст>" [--limit N] — файлы и категории Commons по тексту (советник 19.12)
+        lim = int(a[a.index('--limit') + 1]) if '--limit' in a else 30
+        d = call({'action': 'query', 'list': 'search', 'srsearch': a[1], 'srnamespace': '6|14', 'srlimit': lim, 'format': 'json'})
+        hits = [h['title'] for h in d.get('query', {}).get('search', [])]
+        for t in hits:
+            if t.startswith('Category:'): print(t)
+        files = [t for t in hits if t.startswith('File:')]
+        if files: show(infos(files))
+        return
     if a[0] == 'list':
         lim = int(a[a.index('--limit') + 1]) if '--limit' in a else 200
         show(infos(cat_files(a[1], lim)))

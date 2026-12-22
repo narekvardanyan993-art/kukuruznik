@@ -53,7 +53,23 @@ E2.effect({
         '      cw = mix(cw, cw * vec3(0.66, 0.70, 0.82), t * 0.7);',
         // тушь (e2.0.56): тёмный штрих рисунка чуть глубже — карта полудня вдвое мельче кадра и штрих не трогает, а на рисунке без
         // нависающих частей (Никольский a) полдень иначе выходит мягче заката (G18 «мыло» ×0,998); как у полудня внутри (noonIn)
-        '      cw *= mix(0.9, 1.0, smoothstep(0.15, 0.5, nl));'
+        '      cw *= mix(0.9, 1.0, smoothstep(0.15, 0.5, nl));',
+        // e2.0.100 — тушь штриха (G18 «мыло» ×0,88–0,99 на e2.0.92–0.98): глубина тона e2.0.92 (post, кривая с пиком на l = 1/3) углубляет
+        // тёмный закатный рисунок сильнее светлого дневного, и тушь e2.0.56 (только тёмное, множителем) её не перекрывает — яркостные кривые
+        // (шире, гамма) штрих от бумаги не отделяют и темнят кадр. Полдню — локальный контраст рисунка: точка против четырёх соседей на 1,5 px
+        // кадра (слой здания поверх земли, как в основе), ×(1 + 0,5·min(L − Lсоседей, 0)/L) — только темнит штрих, бумагу у линии не светлит
+        // (без белых ореолов, lessons §7). В прямоугольниках героев (hk) — нет: соседи берутся из рисунка, а в точке уже ролик героя,
+        // тушь «по чужому» рисунку сдвигала героя при наклоне (G23 c-aryk 0,82 → 4,43 px). ?break=noon-ink — как было (e2.0.98).
+        E2.brk('noon-ink') ? '' : [
+          '      { vec2 sd = vec2(' + glf(1.5 / FW) + ', ' + glf(1.5 / FH) + ');',
+          '        vec4 b1 = texture2D(bld, pb + vec2(sd.x, 0.0)), b2 = texture2D(bld, pb - vec2(sd.x, 0.0)), b3 = texture2D(bld, pb + vec2(0.0, sd.y)), b4 = texture2D(bld, pb - vec2(0.0, sd.y));',
+          '        vec3 n1 = b1.rgb + bgT(bg, atl, clamp(pc + vec2(sd.x, 0.0), 0.0, 1.0)).rgb * (1.0 - b1.a);',
+          '        vec3 n2 = b2.rgb + bgT(bg, atl, clamp(pc - vec2(sd.x, 0.0), 0.0, 1.0)).rgb * (1.0 - b2.a);',
+          '        vec3 n3 = b3.rgb + bgT(bg, atl, clamp(pc + vec2(0.0, sd.y), 0.0, 1.0)).rgb * (1.0 - b3.a);',
+          '        vec3 n4 = b4.rgb + bgT(bg, atl, clamp(pc - vec2(0.0, sd.y), 0.0, 1.0)).rgb * (1.0 - b4.a);',
+          '        float nL = 0.25 * dot(n1 + n2 + n3 + n4, vec3(0.299, 0.587, 0.114)), l0 = dot(cOrig, vec3(0.299, 0.587, 0.114));',
+          '        cw *= max(0.0, 1.0 + 0.5 * (1.0 - hk) * min(l0 - nL, 0.0) / max(l0, 0.02)); }'
+        ].join('\n')
       ].join('\n'),
       '      cw = mix(cw, skyCol * clamp(rel, 0.0, 1.06), nsw);'
     ].join('\n');
@@ -190,9 +206,16 @@ E2.effect({
       '    c = mix(c, dk, uSunsetPost);',
       '  }',
       // e2.0.92 (отзыв Нарека 09.12 «контрастности не помешало бы везде»): глубина тона — тёмное и средние тона чуть глубже, белое бумаги не трогается
-      // (кривая только темнит: l − k·l·(1−l)²·4, максимум у l = 1/3), цвет точки не меняется (умножение). Все состояния: день, закат, ночь, погода.
-      // ?tone=0 — без неё, 1 — умеренно (по умолчанию, k 0,10), 2 — сильнее (k 0,18).
-      this.toneK() > 0 ? '  { float tl = lum(c); float tk = ' + glf(this.toneK()) + ' * tl * (1.0 - tl) * (1.0 - tl) * 4.0; c *= (tl - tk) / max(tl, 0.001); }' : ''
+      // (кривая только темнит), цвет точки не меняется (умножение). Все состояния: день, закат, ночь, погода.
+      // ?tone=0 — без неё, 1 — умеренно (по умолчанию, γ 1,15), 2 — сильнее (γ 1,30).
+      // e2.0.103 (G18 «полдень мыльнее заката» ×0,91 Погос f, 15–17.12): у кривой l − k·4l(1−l)² относительный контраст штриха (d ln l′ / d ln l)
+      // зависит от яркости — ×1,21 у тёмного закатного рисунка (l ≈ 0,3–0,5) и ×1,10–1,17 у светлого дневного (l ≈ 0,7–0,85): закат становился
+      // чётче полудня (с ?tone=0 G18 зелёный: f 0,91 → 1,03). Теперь степень l^γ: d ln l′ / d ln l = γ при ЛЮБОЙ яркости — все состояния глубже
+      // поровну, тёмное и средние темнее, белое (l = 1) на месте, цвет точки тот же (умножение). γ 1,15 / 1,30 — то же затемнение середины (l = 0,5),
+      // что у k 0,10 / 0,18. ?break=tone-curve — прежняя кривая (красный случай G18).
+      this.toneK() > 0 ? (E2.brk('tone-curve')
+        ? '  { float tl = lum(c); float tk = ' + glf(this.toneK()) + ' * tl * (1.0 - tl) * (1.0 - tl) * 4.0; c *= (tl - tk) / max(tl, 0.001); }'
+        : '  { float tl = clamp(lum(c), 0.001, 1.0); c *= pow(tl, ' + glf(this.toneG() - 1) + '); }') : ''
     ].filter(function (l) { return l !== ''; }).join('\n');
     return {
       uniforms: ['uniform float uSunset; uniform float uSunMix; uniform float uNightMix; uniform vec2 uNightGS; uniform float uDayK; uniform float uNoonOn;'],     // uDayK: 0 — ?off=daylook (проверки G18: «день» = сам рисунок)     // uNightGS: ночь земли и неба 0..1 (для погоды и теней облаков)
@@ -241,7 +264,15 @@ E2.effect({
   NO_RECT: [-9, -9, -9, -9],
   // прямоугольники кадра, где полдень не кладёт тени от зенита: герои (до 3) и шоу, пока оно идёт на этом кадре
   heroRects: function (f) {
-    var fe = f.cfg.effects, R = ((fe.actors || {}).list || []).map(function (a) { return a.rect; }).filter(Boolean).slice(0, 3);
+    // e2.0.101: окно героя — объединение окон ВСЕХ его вариантов (rect и imageRect в media день/дождь/снег/ночь): в дождь зонт пары f
+    // шире дневного rect, и тушь полудня лезла в героя (G23 f-pair в дождь 0,14 → 1,82 px)
+    var fe = f.cfg.effects, R = ((fe.actors || {}).list || []).map(function (a) {
+      var u = a.rect ? a.rect.slice() : null;
+      Object.keys(a.media || {}).forEach(function (k) { (Array.isArray(a.media[k]) ? a.media[k] : [a.media[k]]).forEach(function (m) {
+        [m && m.rect, m && m.imageRect].forEach(function (r) { if (r) u = u ? [Math.min(u[0], r[0]), Math.min(u[1], r[1]), Math.max(u[2], r[2]), Math.max(u[3], r[3])] : r.slice(); });
+      }); });
+      return u;
+    }).filter(Boolean).slice(0, 3);
     var sh = E2.fxGet('show');
     if (sh && sh.run && sh.run.fr === f.idx && fe.show && fe.show.video && fe.show.video.rect) R.push(fe.show.video.rect);
     return R;
@@ -312,5 +343,6 @@ E2.effect({
   },
   needsPost: function (S) { return this.postAmount(S) > 0.001; },
   toneK: function () { var q = E2.query('tone'); return q === '0' ? 0 : (q === '2' ? 0.18 : 0.10); },
+  toneG: function () { return E2.query('tone') === '2' ? 1.30 : 1.15; },     // e2.0.103: степень глубины тона (l^γ), одинаковая для всех яркостей
   postUniforms: function (gl, U, S) { gl.uniform1f(U.uSunsetPost, this.postAmount(S)); }
 });

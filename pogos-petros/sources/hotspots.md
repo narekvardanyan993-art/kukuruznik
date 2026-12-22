@@ -1,7 +1,7 @@
 # Погос-Петрос — инфо-точки (заход 13, 31.10.2026)
 
 Тексты ru — только факты из sources.md (номер факта → ссылка). hy/en в building.json — «[заглушка]» до шага 5.
-Ссылки: EN-wiki https://en.wikipedia.org/wiki/Saints_Peter_and_Paul_Church,_Yerevan · HY-wiki https://hy.wikipedia.org/wiki/Սուրբ_Պողոս-Պետրոս_եկեղեցի_(Երևան) · YHM https://yhm.am/archives/634?lang=en · EN-wiki «Moscow Cinema» https://en.wikipedia.org/wiki/Moscow_Cinema · pastvu https://pastvu.com/p/1445782
+Ссылки: EN-wiki https://en.wikipedia.org/wiki/Saints_Peter_and_Paul_Church,_Yerevan · HY-wiki https://hy.wikipedia.org/wiki/Սուրբ_Պողոս-Պետրոս_եկեղեցի_(Երևան) · YHM https://yhm.am/archives/634?lang=en (⚠ 07.12.2026: https не открывается — недействительный сертификат TLS; домен НЕ захвачен, снимок архива: https://web.archive.org/web/20260410201906/https://yhm.am/archives/634?lang=en) · EN-wiki «Moscow Cinema» https://en.wikipedia.org/wiki/Moscow_Cinema · pastvu https://pastvu.com/p/1445782
 
 | ключ | кадры (что видно) | факт sources.md | ссылки |
 |---|---|---|---|

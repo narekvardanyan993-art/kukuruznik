@@ -37,15 +37,23 @@ E2.Card = (function () {
     fontsP = Promise.all(all).then(function () { fontsDone = true; });   // document.fonts.check на iOS может и после загрузки отвечать false (e1.36)
     return fontsP;
   }
-  function loadAll() { fontsLoad(); cfg.frames.forEach(function (f, i) { bldLoad(i); }); }   // в простое, когда кадры загружены
+  // A19 (G12 «длинные задачи loadAll под ×4»): маски зданий — не разом и не во время плашки: после её ухода (≥ 4,5 с часов движка), по одной через 250 мс
+  function loadAll() { fontsLoad(); cfg.frames.forEach(function (f, i) { E2.Clock.after(250 * i, function () { bldLoad(i); }); }); }
   function bldLoad(i) {   // альфа слоя здания кадра, 144 px по ширине (тот же файл, что у движка — из кэша)
     var u = (cfg.frames[i].files || {}).building;
     if (i in bld || !u) return;
     bld[i] = 'loading';
-    var im = new Image();
-    im.onload = function () { try { var c = document.createElement('canvas'); c.width = 144; c.height = Math.max(1, Math.round(144 * im.naturalHeight / im.naturalWidth)); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); bld[i] = c; } catch (e) { bld[i] = null; } };
-    im.onerror = function () { bld[i] = null; };
-    im.src = u;
+    function viaImg() {   // запасной путь (нет createImageBitmap с resize): декод в главном потоке
+      var im = new Image();
+      im.onload = function () { try { var c = document.createElement('canvas'); c.width = 144; c.height = Math.max(1, Math.round(144 * im.naturalHeight / im.naturalWidth)); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); bld[i] = c; } catch (e) { bld[i] = null; } };
+      im.onerror = function () { bld[i] = null; };
+      im.src = u;
+    }
+    if (!window.createImageBitmap || !window.fetch) { viaImg(); return; }
+    // A19: декод и уменьшение до 144 px вне главного потока (как миниатюры меню) — полный слой здания в главном потоке давал длинные задачи под ×4
+    fetch(u).then(function (r) { return r.blob(); }).then(function (b) { return createImageBitmap(b, { resizeWidth: 144, resizeQuality: 'medium' }); })
+      .then(function (bm) { var c = document.createElement('canvas'); c.width = bm.width; c.height = bm.height; c.getContext('2d').drawImage(bm, 0, 0); if (bm.close) bm.close(); bld[i] = c; })
+      .catch(viaImg);
   }
   var MW = 108, MH = 192;
   function mask() {   // карта «здание» 108×192 в координатах открытки: тот же «cover»-вырез экрана, что у снимка
@@ -68,7 +76,7 @@ E2.Card = (function () {
   }
   // зерно открытки (как e1.62): время + случайность; из него личный номер «4F2K» и «повезло» — редкая 1 из 15
   function rng(seed) { var a = (seed >>> 0) || 1; return function () { a = (a + 0x6D2B79F5) | 0; var t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
-  function newSeed() { return ((Date.now() & 0xffffff) ^ Math.floor(Math.random() * 0x1000000)) & 0xffffff; }
+  function newSeed() { return E2.Clock.seed(); }   // часы и случайность — только core/clock.js (G6а)
   var CODE_A = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';   // без 0/O, 1/I — номер читается однозначно
   function code(seed) { var r = rng(((seed >>> 0) ^ 0xc0de) >>> 0), s = ''; for (var i = 0; i < 4; i++) s += CODE_A[Math.floor(r() * 32)]; return s; }
   function luck(seed) { var r = rng(((seed >>> 0) ^ 0x9e3779b9) >>> 0); r(); return r() < 1 / 15; }
@@ -92,7 +100,7 @@ E2.Card = (function () {
     ru: ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'],
     en: ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'] };
   var LIGHT = '#fff8ec', LIGHT2 = 'rgba(255, 248, 236, 0.74)', LIGHT3 = 'rgba(255, 248, 236, 0.56)', GLOW = '#f2d39a', SHADE = 'rgba(14, 10, 6, ';
-  function dateStr(l) { var d = new Date(), m = (MON[l] || MON.en)[d.getMonth()]; return d.getDate() + ' ' + m + ' ' + d.getFullYear(); }
+  function dateStr(l) { var d = E2.Clock.date(), m = (MON[l] || MON.en)[d.getMonth()]; return d.getDate() + ' ' + m + ' ' + d.getFullYear(); }
   function pad2(n) { return (n < 10 ? '0' : '') + n; }
   function setF(x, px, ls) { x.font = '400 ' + px + 'px ' + FONT; try { x.letterSpacing = (ls ? Math.round(px * ls * 10) / 10 : 0) + 'px'; } catch (e) { /* без разрядки */ } }
   function tw(x, s) { return x.measureText(s).width; }
@@ -222,7 +230,7 @@ E2.Card = (function () {
     rr(x, sx + 1, sy + 1, sw - 2, sh - 2, 17); x.lineWidth = 1.5; x.strokeStyle = 'rgba(255, 248, 236, 0.7)'; x.stroke();
     LOG.stamp = [sx, sy, sx + sw, sy + sh];
     // штемпель на нижнем левом углу марки: два светлых волосяных кольца, «ԵՐԵՎԱՆ» и chka.am по дуге, дата и час в середине (у редкой — тёплый)
-    var pcx = sx + 6, pcy = sy + sh - 40, R = 112, ink = o.rare ? GLOW : LIGHT, d = new Date();
+    var pcx = sx + 6, pcy = sy + sh - 40, R = 112, ink = o.rare ? GLOW : LIGHT, d = E2.Clock.date();
     x.save(); x.shadowColor = 'rgba(6, 4, 2, 0.6)'; x.shadowBlur = 10;
     x.globalAlpha = 0.9; x.strokeStyle = ink; x.lineWidth = 2; x.beginPath(); x.arc(pcx, pcy, R, 0, 6.2832); x.stroke();
     x.lineWidth = 1; x.globalAlpha = 0.6; x.beginPath(); x.arc(pcx, pcy, R - 44, 0, 6.2832); x.stroke(); x.globalAlpha = 0.9;
@@ -372,7 +380,11 @@ E2.Card = (function () {
       texts();
       remake();     // окно открыто: предпросмотр пересобирается на новом языке
     },
-    after: function () { if (P && !fontsP && document.documentElement.getAttribute('data-e2') === 'all') loadAll(); }
+    after: function () {   // A19: маски и шрифт — когда все кадры пришли И плашка кадра уже ушла (появилась бирка; запас — 15 с часов движка), не во время плашки (G12)
+      if (!P || fontsP || document.documentElement.getAttribute('data-e2') !== 'all') return;
+      var tg = $('plateTag');
+      if ((tg && tg.classList.contains('on')) || E2.Clock.now() >= 15000) loadAll();
+    }
   };
 })();
 E2.effect({

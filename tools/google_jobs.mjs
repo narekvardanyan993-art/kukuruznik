@@ -306,14 +306,34 @@ async function flowSubmit(page, job, text) {
   }
   const chips = () => page.evaluate(() => document.querySelectorAll('button.empty-chip').length);
   if (job.want === 'image') return flowImageSubmit(page, job, text);
+  const tap = (src) => page.evaluate((s) => { const r = new RegExp(s, 'i'); const b = [...document.querySelectorAll('button,[role=menuitem],[role=option],[role=tab],[role=radio]')].filter((e) => e.offsetParent).find((e) => r.test(e.getAttribute('aria-label') || '') || r.test((e.innerText || '').replace(/\s+/g, ' ').trim())); if (b) b.click(); return !!b; }, src);
   if (job.image) { // кадр-вход: первый = последний = вырезка (загрузка → «Добавить в запрос»)
     const base = path.basename(job.image);
+    // 10.12: Flow помнит последний режим проекта; после картинок Nano Banana 3 (j083–j087) композер открывается в «Изображении»
+    // без слотов «Первый/Последний». Сначала — «Видео» в настройках, потом режим «Кадры», если он есть отдельным пунктом.
+    if (!(await chips())) {
+      if (await tap('^Триггер настроек$')) {
+        await page.waitForTimeout(900);
+        await tap('^(videocam )?Видео$|^(videocam )?Video$'); await page.waitForTimeout(900);
+        if (!(await chips())) { await tap('^(\\S+ )?Кадры( в видео)?$|^(\\S+ )?Frames( to video)?$'); await page.waitForTimeout(900); }
+        await page.keyboard.press('Escape'); await page.waitForTimeout(900);
+      }
+    }
     for (const slot of ['Первый', 'Последний']) {
-      await page.evaluate((n) => { const b = [...document.querySelectorAll('button.empty-chip')].find((e) => (e.innerText || '').trim() === n); if (!b) throw new Error('нет слота ' + n); b.click(); }, slot);
+      await page.evaluate((n) => {
+        const b = [...document.querySelectorAll('button.empty-chip')].find((e) => (e.innerText || '').trim() === n);
+        if (!b) throw new Error('нет слота ' + n + '; слоты: ' + [...document.querySelectorAll('button.empty-chip')].map((e) => (e.innerText || '').trim()).join(' | ') + '; кнопки: ' + [...document.querySelectorAll('button')].filter((e) => e.offsetParent).map((e) => (e.getAttribute('aria-label') || (e.innerText || '').replace(/\s+/g, ' ').trim()).slice(0, 40)).join(' | ').slice(0, 900));
+        b.click();
+      }, slot);
       await page.getByText('Выберите кадр').first().waitFor({ timeout: 15000 });
       if (slot === 'Первый') {
         const [fc] = await Promise.all([page.waitForEvent('filechooser', { timeout: 15000 }), page.getByRole('button', { name: 'Загрузить' }).click({ force: true })]);
         await fc.setFiles(path.resolve(job.image));
+        await page.waitForTimeout(3000);
+        if (/Права на использование этого изображения/.test(await page.evaluate(() => document.body.innerText))) { // 10.12: как у картинок — согласие без Нарека не принимаем
+          await page.getByRole('button', { name: 'Отмена' }).first().click().catch(() => {});
+          throw new Error('Flow: окно «Права на использование изображения» (первая загрузка на аккаунте) — согласие без Нарека не принимаем; взять аккаунт, где оно уже принято');
+        }
       }
       if (slot === 'Первый') await page.getByText(base).first().waitFor({ timeout: 40000 }); await page.waitForTimeout(1500); // файл загружен и виден в списке
       await page.waitForTimeout(3000);
@@ -329,14 +349,48 @@ async function flowSubmit(page, job, text) {
     [...document.querySelectorAll('button')].find((b) => /семейство моделей/.test(b.getAttribute('aria-label') || '')).click(); await w(900);
     const mi = [...document.querySelectorAll('[role=menuitem]')].find((m) => new RegExp(model).test(m.innerText)); if (!mi) throw new Error('нет модели ' + model); mi.click(); await w(900);
   }, job.model || 'Veo 3.1 - Lite');
+  // 10.12: Flow помнит соотношение сторон проекта (после картинок 9:16) — ролик j094 вышел 720×1280, кадр обрезан и дорисован.
+  // Видео — всегда явно: по умолчанию 16:9 (--aspect 9:16 — «весь кадр по пикселям»). В панели видео формат — кнопки «crop_16_9 16:9» /
+  // «crop_9_16 9:16» (выпадашки «Соотношение сторон» нет, j101); после — проверка по подписи «Триггер настроек» (… crop_16_9 x1).
+  {
+    const asp = job.aspect || '16:9', key = 'crop_' + asp.replace(':', '_');
+    const trig = () => page.evaluate(() => { const b = [...document.querySelectorAll('button')].find((e) => e.offsetParent && /Триггер настроек/.test(e.getAttribute('aria-label') || '')); return b ? (b.innerText || '').replace(/\s+/g, ' ') : ''; });
+    if (!(await trig()).includes(key)) {
+      const item = () => tap('^' + key + ' ' + asp.replace(':', '\\s*:\\s*') + '$');
+      if (!(await item())) { await tap('Триггер настроек'); await page.waitForTimeout(1200); if (!(await item())) throw new Error('Flow (видео): нет кнопки ' + asp + ' в панели'); }
+      await page.waitForTimeout(900);
+      if (!(await trig()).includes(key)) throw new Error('Flow (видео): соотношение не встало (' + (await trig()).slice(0, 60) + ', нужно ' + asp + ')');
+    }
+  }
   await page.keyboard.press('Escape'); await page.waitForTimeout(800);
+  // 10.12: окно «Что нового» (журнал изменений Flow) делает остальную страницу aria-hidden — поля «не видно». Это не согласие и не настройки: «Начать».
+  if (await page.locator('[role=dialog]').filter({ hasText: /Что нового|What's new/i }).count()) {
+    await page.locator('[role=dialog] button').filter({ hasText: /^\s*(Начать|Get started)\s*$/ }).first().click().catch(() => {});
+    await page.waitForTimeout(1200);
+  }
   const box = page.getByRole('textbox', { name: /что вы хотите создать|what do you want to create/i }).first();
+  if (!(await box.count())) { // 10.12: на #3/#5/#6 поля нет — что видно вместо него (текстом)
+    const seen = await page.evaluate(() => [...document.querySelectorAll('button,[role=textbox],textarea,[contenteditable=true],[role=dialog]')].filter((e) => e.offsetParent).map((e) => e.tagName + ' ' + (e.getAttribute('role') || '') + ' ' + (e.getAttribute('aria-label') || '') + ' :: ' + (e.innerText || e.getAttribute('placeholder') || '').replace(/\s+/g, ' ').trim().slice(0, 80)).join('\n'));
+    fs.mkdirSync(path.join(ROOT, 'report/veo-L'), { recursive: true });
+    fs.writeFileSync(path.join(ROOT, 'report/veo-L', 'flow-nobox-' + job.id + '.txt'), page.url() + '\n' + seen + '\n\n' + (await page.evaluate(() => document.body.innerText)).slice(0, 3000));
+    throw new Error('Flow: нет поля запроса — что видно: report/veo-L/flow-nobox-' + job.id + '.txt');
+  }
   await box.click({ force: true }); await box.fill(text); await page.waitForTimeout(1500);
   const sent = await page.evaluate(() => { const b = [...document.querySelectorAll('button')].find((e) => /arrow_forward/.test(e.innerText) && !e.disabled); if (b) b.click(); return !!b; });
   if (!sent) throw new Error('Flow: кнопка отправки неактивна');
   await page.waitForTimeout(5000);
   if (!(await chips())) throw new Error('Flow: композер не очистился — генерация не стартовала');
-  if (!/\d{1,3}\s?%/.test(await page.evaluate(() => document.body.innerText))) throw new Error('Flow: нет плитки с процентами — генерация не стартовала');
+  job.url = page.url(); // 10.12: адрес проекта — до проверки старта (j096/j102/j106 стартовали, а адрес потерялся)
+  // 10.12: плитка в Flow теперь без процентов: «play_circle» + текст запроса над композером. Старт = проценты ИЛИ плитка со своим запросом.
+  const started = async () => page.evaluate((head) => { const t = document.body.innerText; return /\d{1,3}\s?%/.test(t) || (t.includes(head) && /play_circle/.test(t)); }, text.slice(0, 60));
+  for (let k = 0; k < 6 && !(await started()); k++) await page.waitForTimeout(2500);
+  if (!(await started())) {
+    const body = await page.evaluate(() => document.body.innerText);
+    fs.mkdirSync(path.join(ROOT, 'report/veo-L'), { recursive: true });
+    fs.writeFileSync(path.join(ROOT, 'report/veo-L', 'flow-nostart-' + job.id + '.txt'), body); // 10.12: причина (бонусы, ошибка, очередь) — текстом, без скринов
+    const why = (body.match(/[^\n]*(бонус|кредит|лимит|ошибк|не удалось|недоступ|попробуйте)[^\n]*/i) || [''])[0].slice(0, 160);
+    throw new Error('Flow: нет плитки с процентами — генерация не стартовала' + (why ? ' («' + why + '»)' : '') + '; текст — report/veo-L/flow-nostart-' + job.id + '.txt');
+  }
   job.url = page.url(); job.note = 'отправлено';
 }
 // ---------- Flow: картинка Nano Banana 3 (09.12; 0 бонусов, «true transparency») ----------

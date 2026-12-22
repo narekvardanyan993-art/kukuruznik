@@ -209,7 +209,7 @@ SOURCES = [
     ('https://en.wikipedia.org/wiki/Saints_Peter_and_Paul_Church,_Yerevan', 'en.wikipedia.org', ' — «Saints Peter and Paul Church, Yerevan»'),
     ('https://hy.wikipedia.org/wiki/' + '%D5%8D%D5%B8%D6%82%D6%80%D5%A2_%D5%8A%D5%B8%D5%B2%D5%B8%D5%BD-%D5%8A%D5%A5%D5%BF%D6%80%D5%B8%D5%BD_%D5%A5%D5%AF%D5%A5%D5%B2%D5%A5%D6%81%D5%AB_(%D4%B5%D6%80%D6%87%D5%A1%D5%B6)', 'hy.wikipedia.org', ' — «Սուրբ Պողոս-Պետրոս եկեղեցի (Երևան)»'),
     ('https://ru.wikipedia.org/wiki/' + '%D0%A6%D0%B5%D1%80%D0%BA%D0%BE%D0%B2%D1%8C_%D0%A1%D0%B2%D1%8F%D1%82%D1%8B%D1%85_%D0%9F%D0%B0%D0%B2%D0%BB%D0%B0_%D0%B8_%D0%9F%D0%B5%D1%82%D1%80%D0%B0_(%D0%95%D1%80%D0%B5%D0%B2%D0%B0%D0%BD)', 'ru.wikipedia.org', ' — «Церковь Святых Павла и Петра (Ереван)»'),
-    ('https://yhm.am/archives/634?lang=en', 'yhm.am', ' — Музей истории Еревана (Yerevan History Museum)'),
+    ('https://web.archive.org/web/20260410201906/https://yhm.am/archives/634?lang=en', 'yhm.am (архив)', ' — Музей истории Еревана (Yerevan History Museum)'),
     ('https://en.wikipedia.org/wiki/Moscow_Cinema', 'en.wikipedia.org', ' — «Moscow Cinema»'),
     ('https://pastvu.com/p/1958878', 'pastvu.com', ' — архивные фото церкви (PastVu)'),
     ('https://commons.wikimedia.org/wiki/Category:Saints_Peter_and_Paul_Church,_Yerevan', 'commons.wikimedia.org', ' — Saints Peter and Paul Church, Yerevan'),

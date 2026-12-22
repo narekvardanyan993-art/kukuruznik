@@ -52,23 +52,10 @@
   body.orig-on #menuBtn .pb-ic.ic-menu { display: none; } body.orig-on:not(.show-on) #menuBtn .pb-ic.ic-x { display: block; }   /* открыт «Оригинал»: кнопка = «Закрыть» */
   #menuBtn .pb-txt { display: none; }   /* слово кнопки (Меню / Закрыть / Стоп) — только для aria и проверок (G20), на экране — значок */
   @keyframes mfIcIn { from { opacity: 0; transform: rotate(-90deg) scale(0.6); } to { opacity: 1; transform: none; } }
-  /* --- световые края (e2.0.70, вместо стрелок; Нарек 08.12): у левого и правого края рисунка мягкий БЕЛЫЙ свет (как у точек «Луч», e2.0.80) без значков (~17 % ширины сцены);
-         виден после касания, гаснет через 3 с без касаний (body.edges-idle), но зона нажатия остаётся; e2.0.91: кадры по кругу — свет и нажатие с обеих сторон на любом кадре.
-         Нажатие — «луч» (e2.0.80, Нарек 08.12 14:33): волна белого света на ВСЮ высоту экрана, с мягко размытыми краями во все стороны (многоступенчатый градиент, без срезов), идёт
-         ~760 мс и совпадает с перетеканием кадров (640 мс, Stage.go(i, ms)). Нажатие ловит сцена (core/ui.js edgeTap), сами края pointer-events: none --- */
+  /* --- зоны нажатия у краёв (~17 % ширины сцены): невидимые, касание ловит сцена (core/ui.js edgeTap) → соседний кадр, капли навигации (#nav) просыпаются.
+         Световых краёв и волны больше нет (e2.0.96: навигация — только «стеклянная капля»). --- */
   .edge { position: fixed; z-index: 5; top: 0; bottom: 0; width: calc(var(--e2-sw) * 0.17); pointer-events: none; }
   .edge.edge-l { left: var(--e2-sx); } .edge.edge-r { right: var(--e2-sx); }
-  .edge i { position: absolute; top: 0; bottom: 0; display: block; }
-  .edge .eg { left: 0; right: 0; opacity: 1; transition: opacity 600ms cubic-bezier(0.45, 0, 0.25, 1); }
-  .edge.edge-l .eg { background: linear-gradient(to right, rgba(255, 255, 255, 0.62), rgba(255, 255, 255, 0.4) 14%, rgba(255, 255, 255, 0.2) 38%, rgba(255, 255, 255, 0.07) 68%, rgba(255, 255, 255, 0)); }
-  .edge.edge-r .eg { background: linear-gradient(to left, rgba(255, 255, 255, 0.62), rgba(255, 255, 255, 0.4) 14%, rgba(255, 255, 255, 0.2) 38%, rgba(255, 255, 255, 0.07) 68%, rgba(255, 255, 255, 0)); }
-  body.edges-idle .edge .eg { opacity: 0; transition-duration: 900ms; }
-  .edge .ew { width: calc(var(--e2-sw) * 0.4); opacity: 0; will-change: transform, opacity;
-    background: linear-gradient(to right, rgba(255, 255, 255, 0), rgba(255, 255, 255, 0.05) 10%, rgba(255, 255, 255, 0.16) 24%, rgba(255, 255, 255, 0.34) 38%, rgba(255, 255, 255, 0.46) 50%, rgba(255, 255, 255, 0.34) 62%, rgba(255, 255, 255, 0.16) 76%, rgba(255, 255, 255, 0.05) 90%, rgba(255, 255, 255, 0)); }
-  .edge.edge-l .ew { left: 0; } .edge.edge-r .ew { right: 0; }
-  .edge.edge-l.wave .ew { animation: edgeWaveL 760ms cubic-bezier(0.35, 0.05, 0.25, 1) both; } .edge.edge-r.wave .ew { animation: edgeWaveR 760ms cubic-bezier(0.35, 0.05, 0.25, 1) both; }
-  @keyframes edgeWaveL { from { transform: translateX(-60%); opacity: 0; } 22% { opacity: 1; } 62% { opacity: 0.9; } to { transform: translateX(calc(var(--e2-sw) * 0.95)); opacity: 0; } }
-  @keyframes edgeWaveR { from { transform: translateX(60%); opacity: 0; } 22% { opacity: 1; } 62% { opacity: 0.9; } to { transform: translateX(calc(var(--e2-sw) * -0.95)); opacity: 0; } }
   #pnOrig[hidden] { display: none; }
   /* «Фото» (e2.0.90): значок-фотоаппарат рядом с «Ожить», слово — подписью при касании («Фото» / «Լուսանկար»); на кадре без снимка погашена (aria-disabled, а не disabled —
      касание всё равно показывает подпись «Фото нет») */
@@ -186,7 +173,7 @@
   body.panel-warm:not(.panel-open) #menuSkin { visibility: visible; opacity: 0.01; clip-path: inset(var(--mf-over) 8px calc(var(--mf-bar) + var(--mf-lift)) var(--mf-over) round var(--mf-r)); transition: none; }
   body.panel-warm:not(.panel-open) #menuShade { opacity: 0.01; transform: none; transition: none; }
   body.panel-warm:not(.panel-open) #panel { opacity: 0.01; pointer-events: none; transition: none; }
-  html.no-anim :is(#panel, #panelScrim, #menuSkin, #menuShade, #menuWrap, #stage, #gl, #plate, #plateTag, .mf-row, .seg-ind, .m-about-body, .m-about-in, .edge i, #menuBtn, #menuBtn .ic, #mfTip) { transition: none !important; animation: none !important; }
+  html.no-anim :is(#panel, #panelScrim, #menuSkin, #menuShade, #menuWrap, #stage, #gl, #plate, #plateTag, .mf-row, .seg-ind, .m-about-body, .m-about-in, #menuBtn, #menuBtn .ic, #mfTip) { transition: none !important; animation: none !important; }
   html[data-ui="0"] #menuWrap { display: none; }
   html[data-textsize="normal"] { --fs-body: 16px; --fs-small: 14px; --fs-card: 18px; }   /* «Классический» (e2.0.75: на 1 px крупнее прежнего «обычного») */
   @keyframes chipIn { 0% { opacity: 0; transform: translateY(8px) scale(0.86); } 70% { opacity: 1; transform: scale(1.04); } 100% { transform: none; } }
@@ -452,116 +439,51 @@
   :root body.immersive #immExit { border: 0; color: var(--lu-ink); background: linear-gradient(170deg, rgba(255, 252, 246, 0.78), rgba(246, 240, 230, 0.66)); -webkit-backdrop-filter: blur(14px) saturate(1.4); backdrop-filter: blur(14px) saturate(1.4);
     box-shadow: 0 8px 20px -10px rgba(20, 14, 6, 0.45), inset 0 0 0 0.75px rgba(255, 255, 255, 0.7), 0 0 0 0.5px rgba(40, 28, 14, 0.16); font-family: var(--font); font-weight: 400; }
   :root body.immersive #immExit svg { stroke-width: 1.6; }
-  /* --- навигация по кадрам: варианты на выбор (e2.0.91, отзыв Нарека 09.12 21:04) — ТОЛЬКО за ?nav=1|2|3 (html[data-nav], core/ui.js); без параметра всё как было.
-         Кадры по кругу во всех вариантах. Во время меню, фото, показа, открытки, чтения точки и «во весь экран» — прячется, как световые края. --- */
+  /* --- навигация по кадрам «стеклянная капля» (e2.0.96, выбор Нарека 10.12 ~20:30; был вариант ?nav=2d e2.0.94) — единственная, ?nav больше нет (core/ui.js, docs/ANIMATION.md «Навигация»).
+         У левого и правого края на середине высоты — вытянутая стеклянная капля 20×100 (на 7 px за край) с шевроном 14 px, зона нажатия 44×132. Кадры по кругу.
+         Вход: проявляется и один раз «дышит» (2,2 с); в покое еле видна (22 %). Через 2,4 с без касаний гаснет «Лучом» — стекло тает 1 с, свет под ним теплеет и гаснет последним (nxDusk).
+         Проявляется от касания сцены, края или капли: свет вспыхивает (nxBloom), стекло собирается пружиной, тушь — из размытости 2,5 px.
+         Нажатие: стекло проседает ×0,88 и упруго возвращается, от него расходится волосяная волна света. opacity/transform — только у самого стекла (.nx-v): у предка стекло бы «ослепло».
+         В меню, фото («Посмотреть оригинал»), показе, открытке, чтении точки и «во весь экран» капель нет. --- */
   #nav { position: fixed; left: 0; top: 0; width: 0; height: 0; z-index: 5; pointer-events: none; }
   #nav > * { pointer-events: auto; }
   body:is(.panel-open, .orig-on, .show-on, .card-open, .hs-reading, .immersive) #nav, html[data-ui="0"] #nav { visibility: hidden; opacity: 0; }
-  #nav .nav-cnt, #nav .nav-g, #nav .nav-hint { color: var(--lu-ink); font-family: var(--font); background: linear-gradient(170deg, rgba(255, 252, 246, 0.7), rgba(246, 240, 230, 0.56));
-    -webkit-backdrop-filter: blur(12px) saturate(1.4); backdrop-filter: blur(12px) saturate(1.4); box-shadow: 0 6px 16px -9px rgba(20, 14, 6, 0.45), inset 0 0 0 0.75px rgba(255, 255, 255, 0.6), 0 0 0 0.5px rgba(40, 28, 14, 0.14); }
-  /* 1 — края почти незаметные: свет ≤ 6 % (и волна ≤ 6 %), виден 1 с при входе и после касания; счётчик «2 / 5» мелко слева на высоте кнопки «Меню» */
-  html[data-nav="1"] .edge.edge-l .eg { background: linear-gradient(to right, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.035) 30%, rgba(255, 255, 255, 0.012) 65%, rgba(255, 255, 255, 0)); }
-  html[data-nav="1"] .edge.edge-r .eg { background: linear-gradient(to left, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.035) 30%, rgba(255, 255, 255, 0.012) 65%, rgba(255, 255, 255, 0)); }
-  html[data-nav="1"] .edge .ew { background: linear-gradient(to right, rgba(255, 255, 255, 0), rgba(255, 255, 255, 0.03) 30%, rgba(255, 255, 255, 0.06) 50%, rgba(255, 255, 255, 0.03) 70%, rgba(255, 255, 255, 0)); }
-  #nav .nav-cnt { position: fixed; left: calc(var(--e2-sx) + 14px); bottom: calc(env(safe-area-inset-bottom, 0px) + 10px + var(--mf-bar) / 2); transform: translateY(50%); pointer-events: none;
-    padding: 4px 10px 3px; border-radius: 12px; font-size: 12.5px; line-height: 1.25; letter-spacing: 0.06em; font-variant-numeric: tabular-nums; opacity: 0.86; }
-  /* 2 — тонкие стеклянные стрелки ‹ › у краёв на середине высоты: круг 30 px полупрозрачный, зона нажатия 44×64; через 3 с без касаний бледнеют (не исчезают). Света краёв нет */
-  html:is([data-nav="2"], [data-nav="3"]) .edge .eg, html:is([data-nav="2"], [data-nav="3"]) .edge .ew { display: none; }   /* 2 и 3 — без света; зона нажатия у края остаётся */
-  #nav .nav-arr { position: fixed; top: 50%; width: 44px; height: 64px; margin: -32px 0 0; padding: 0; border: 0; background: none; display: grid; place-items: center;
-    cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
-  #nav .nav-l { left: calc(var(--e2-sx) + 2px); } #nav .nav-r { right: calc(var(--e2-sx) + 2px); }
-  #nav .nav-g { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; opacity: 0.78; transition: opacity 600ms cubic-bezier(0.45, 0, 0.25, 1), transform 260ms var(--mf-kick); }
-  #nav .nav-g .ic { width: 17px; height: 17px; --ic-w: 1.6; }
-  #nav .nav-l .ic { transform: translateX(-0.8px); } #nav .nav-r .ic { transform: translateX(0.8px); }
-  body.edges-idle #nav .nav-g { opacity: 0.5; transition-duration: 900ms; }
-  #nav .nav-arr:active .nav-g { transform: scale(0.88); opacity: 1; transition-duration: 80ms; }
-  /* 3 — полоска кадров внизу (как в сторис): отрезок на кадр, текущий светлый; нажатие на отрезок — к этому кадру. Подсказка смахом пальца — один раз, над полоской */
-  #nav .nav-dots { position: fixed; left: calc(var(--e2-sx) + 16px); right: calc(var(--e2-sx) + 12px + var(--mf-bar) + 14px); bottom: calc(env(safe-area-inset-bottom, 0px) + 10px + var(--mf-bar) / 2); transform: translateY(50%);
-    display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 0; }   /* от левого края до кнопки «Меню»: отрезок = зона нажатия ≥ 44 px, зазор — внутренним отступом */
-  #nav .nav-dot { height: 44px; min-width: 0; padding: 0 2.5px; border: 0; background: none; display: flex; align-items: center; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
-  #nav .nav-dot i { display: block; width: 100%; height: 3px; border-radius: 2px; background: rgba(255, 255, 255, 0.42); box-shadow: 0 0 0 0.5px rgba(30, 20, 10, 0.22), 0 1px 5px rgba(20, 14, 6, 0.32);
-    transition: background-color 380ms cubic-bezier(0.45, 0, 0.25, 1), transform 380ms var(--mf-kick); }
-  #nav .nav-dot.on i { background: rgba(255, 255, 255, 0.97); transform: scaleY(1.34); }
-  #nav .nav-hint { position: fixed; left: calc(var(--e2-sx) + var(--e2-sw) / 2); bottom: calc(env(safe-area-inset-bottom, 0px) + 10px + var(--mf-bar) + 14px); transform: translate(-50%, 8px);
-    display: flex; align-items: center; gap: 8px; padding: 8px 15px 8px 11px; border-radius: 20px; white-space: nowrap; font-size: 14px; line-height: 1.2; pointer-events: none;
-    opacity: 0; visibility: hidden; transition: opacity 420ms cubic-bezier(0.45, 0, 0.25, 1), transform 420ms cubic-bezier(0.22, 0.61, 0.36, 1), visibility 0s linear 420ms; }
-  #nav .nav-hint.on { opacity: 1; visibility: visible; transform: translate(-50%, 0); transition: opacity 420ms cubic-bezier(0.22, 0.61, 0.36, 1), transform 520ms var(--mf-kick), visibility 0s; }
-  #nav .nh-hand { display: block; width: 24px; height: 24px; }
-  #nav .nh-hand .ic { width: 24px; height: 24px; --ic-w: 1.5; }
-  #nav .nav-hint.on .nh-hand { animation: nhSwipe 1150ms cubic-bezier(0.45, 0, 0.25, 1) 300ms 2 both; }
-  @keyframes nhSwipe { 0% { transform: translateX(7px); } 55% { transform: translateX(-9px); } 100% { transform: translateX(7px); } }
-  @media (prefers-reduced-motion: reduce) { #nav .nav-hint.on .nh-hand { animation: none; } }
-  html.no-anim :is(#nav .nav-g, #nav .nav-dot i, #nav .nav-hint, #nav .nh-hand) { transition: none !important; animation: none !important; }
-  /* --- e2.0.94 стрелки 2a…2d (Нарек 10.12 11:31 выбрал стрелки ?nav=2, «слишком простые»; 11:33 — не мешать, гаснуть «Лучом») — ТОЛЬКО за ?nav=2a|2b|2c|2d (#nav.nav-x, core/ui.js).
-         Проявление: тёплый свет под стрелкой вспыхивает и расходится (nxBloom), стекло собирается из 0,9 пружиной, тушь — из размытости 2,5 px.
-         Затухание через 2,4 с без касаний: стекло тает 1 с (opacity + scale 0,9), свет под ним на миг теплеет и гаснет последним (nxDusk). 2d в покое не исчезает, а еле видна (22 %).
-         Нажатие: стекло проседает ×0,88 и упруго возвращается, от него расходится волосяная волна света. opacity/transform — только у самого стекла (.nx-v): у предка стекло бы «ослепло». --- */
-  html[data-nav^="2"] .edge .eg, html[data-nav^="2"] .edge .ew { display: none; }
-  #nav.nav-x .nav-arr { --w: 42px; --h: 42px; --r: 50%; width: 56px; height: 56px; margin: -28px 0 0; color: var(--lu-ink); font-family: var(--font); }
-  #nav.nav-x .nav-arr > :not(.nx-halo) { grid-area: 1 / 1; }
-  #nav.nav-x .nx-v { position: relative; display: grid; place-items: center; box-sizing: border-box; width: var(--w); height: var(--h); border-radius: var(--r); color: var(--lu-ink);
+  #nav .nav-arr { --w: 20px; --h: 100px; --r: 10px; position: fixed; top: 50%; width: 44px; height: 132px; margin: -66px 0 0; padding: 0; border: 0; background: none; display: grid; place-items: center;
+    cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; color: var(--lu-ink); font-family: var(--font); }
+  #nav .nav-l { left: var(--e2-sx); } #nav .nav-r { right: var(--e2-sx); left: auto; }
+  #nav .nav-arr > :not(.nx-halo) { grid-area: 1 / 1; }
+  #nav .nx-v { position: relative; display: grid; place-items: center; box-sizing: border-box; width: var(--w); height: var(--h); border-radius: var(--r); color: var(--lu-ink);
     background: linear-gradient(170deg, rgba(255, 252, 246, 0.76), rgba(246, 240, 230, 0.6)); -webkit-backdrop-filter: blur(14px) saturate(1.45) brightness(1.06); backdrop-filter: blur(14px) saturate(1.45) brightness(1.06);
     box-shadow: 0 10px 24px -12px rgba(20, 14, 6, 0.5), inset 0 0 0 0.75px rgba(255, 255, 255, 0.66), 0 0 0 0.5px rgba(40, 28, 14, 0.16);
-    opacity: 0; transform: scale(0.9); transition: opacity 1000ms cubic-bezier(0.45, 0, 0.25, 1), transform 1100ms cubic-bezier(0.45, 0, 0.25, 1); will-change: transform, opacity; }
-  #nav.nav-x .nx-v .ic { filter: blur(2.5px); transition: filter 900ms cubic-bezier(0.45, 0, 0.25, 1); }
-  #nav.nav-x.nx-on .nx-v { opacity: 1; transform: none; transition: opacity 520ms cubic-bezier(0.22, 0.61, 0.36, 1) 80ms, transform 760ms var(--spring) 60ms; }
-  #nav.nav-x.nx-on .nx-v .ic { filter: blur(0); transition: filter 620ms cubic-bezier(0.22, 0.61, 0.36, 1) 160ms; }
-  #nav.nav-x .nx-halo { position: absolute; left: 50%; top: 50%; width: 96px; height: 96px; margin: -48px 0 0 -48px; border-radius: 50%; pointer-events: none; opacity: 0;
+    opacity: 0.22; transform: scale(0.94); transition: opacity 1000ms cubic-bezier(0.45, 0, 0.25, 1), transform 1100ms cubic-bezier(0.45, 0, 0.25, 1); will-change: transform, opacity; }
+  #nav .nx-v .ic { width: 14px; height: 14px; --ic-w: 1.6; filter: blur(2.5px); transition: filter 900ms cubic-bezier(0.45, 0, 0.25, 1); }
+  #nav .nx-ring { position: relative; width: var(--w); height: var(--h); border-radius: var(--r); pointer-events: none; opacity: 0; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.9), 0 0 12px rgba(255, 240, 205, 0.7); }
+  #nav .nav-l .nx-v, #nav .nav-l .nx-ring { left: -7px; } #nav .nav-r .nx-v, #nav .nav-r .nx-ring { left: 7px; }
+  #nav.nx-on .nx-v { opacity: 1; transform: none; transition: opacity 520ms cubic-bezier(0.22, 0.61, 0.36, 1) 80ms, transform 760ms var(--spring) 60ms; }
+  #nav.nx-on .nx-v .ic { filter: blur(0); transition: filter 620ms cubic-bezier(0.22, 0.61, 0.36, 1) 160ms; }
+  #nav .nx-halo { position: absolute; top: 50%; width: 64px; height: 170px; margin: -85px 0 0 -32px; border-radius: 50%; pointer-events: none; opacity: 0;
     background: radial-gradient(closest-side, rgba(255, 250, 236, 0.62) 0 16%, rgba(255, 240, 208, 0.3) 40%, rgba(255, 238, 200, 0.09) 68%, rgba(255, 238, 200, 0)); }
-  #nav.nav-x.nx-on .nx-halo { animation: nxBloom 1300ms cubic-bezier(0.22, 0.61, 0.36, 1) both; }
-  #nav.nav-x.nx-was:not(.nx-on) .nx-halo { animation: nxDusk 1500ms cubic-bezier(0.45, 0, 0.25, 1) both; }
+  #nav .nav-l .nx-halo { left: 14px; } #nav .nav-r .nx-halo { left: 30px; }
+  #nav.nx-on .nx-halo { animation: nxBloom 1300ms cubic-bezier(0.22, 0.61, 0.36, 1) both; }
+  #nav.nx-was:not(.nx-on) .nx-halo { animation: nxDusk 1500ms cubic-bezier(0.45, 0, 0.25, 1) both; }
+  #nav.nx-hello .nx-v { animation: nxBreathe 2200ms cubic-bezier(0.45, 0, 0.25, 1) 500ms both; }
+  #nav.nx-hello .nx-halo { animation: nxBloom 1300ms cubic-bezier(0.22, 0.61, 0.36, 1) both, nxBreatheL 2200ms cubic-bezier(0.45, 0, 0.25, 1) 500ms; }
+  #nav .nav-arr.press .nx-ring { animation: nxRing 720ms cubic-bezier(0.22, 0.61, 0.36, 1) both; }
+  #nav .nav-arr.press .nx-v { animation: nxPress 460ms cubic-bezier(0.3, 0.1, 0.2, 1) both; }
   @keyframes nxBloom { 0% { opacity: 0; transform: scale(0.4); } 36% { opacity: 1; transform: scale(1.06); } 100% { opacity: 0; transform: scale(1.22); } }
   @keyframes nxDusk { 0% { opacity: 0; transform: scale(1); } 30% { opacity: 0.6; transform: scale(0.96); } 100% { opacity: 0; transform: scale(0.55); } }
-  #nav.nav-x .nx-ring { width: var(--w); height: var(--h); border-radius: var(--r); pointer-events: none; opacity: 0; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.9), 0 0 12px rgba(255, 240, 205, 0.7); }
-  #nav.nav-x .nav-arr.press .nx-ring { animation: nxRing 720ms cubic-bezier(0.22, 0.61, 0.36, 1) both; }
-  #nav.nav-x .nav-arr.press .nx-v { animation: nxPress 460ms cubic-bezier(0.3, 0.1, 0.2, 1) both; }
-  @keyframes nxRing { 0% { opacity: 0.95; transform: scale(0.92); } 100% { opacity: 0; transform: scale(1.9); } }
-  @keyframes nxPress { 0% { transform: scale(1); } 22% { transform: scale(0.88); } 62% { transform: scale(1.035); } 100% { transform: scale(1); } }
-  #nav.nav-x .nav-l { left: calc(var(--e2-sx) + 4px); } #nav.nav-x .nav-r { right: calc(var(--e2-sx) + 4px); left: auto; }
-  /* 2a — стеклянный круг 42 px, тонкая стрелка тушью (линия 1,15 на сетке 24) */
-  #nav.nav-a .nx-v .ic { width: 21px; height: 21px; --ic-w: 1.15; }
-  /* 2b — превью соседнего кадра 44×56 (4:5) в стеклянной рамке 3 px; рамка на 12 px уходит за край — подглядывает; шеврон светлый на внутренней стороне превью */
-  #nav.nav-b .nav-arr { --w: 50px; --h: 62px; --r: 14px; width: 56px; height: 80px; margin-top: -40px; }
-  #nav.nav-b .nav-l { left: var(--e2-sx); } #nav.nav-b .nav-r { right: var(--e2-sx); }
-  #nav.nav-b .nav-l .nx-v, #nav.nav-b .nav-l .nx-ring { left: -9px; } #nav.nav-b .nav-r .nx-v, #nav.nav-b .nav-r .nx-ring { left: 9px; }
-  #nav.nav-b .nx-ring { position: relative; }
-  #nav.nav-b canvas { display: block; width: 44px; height: 56px; border-radius: 11px; background: rgba(246, 240, 230, 0.5); }
-  #nav.nav-b .nav-arr.nx-new canvas { animation: nxPic 480ms cubic-bezier(0.22, 0.61, 0.36, 1) both; }
-  @keyframes nxPic { from { opacity: 0; } to { opacity: 1; } }
-  #nav.nav-b .nx-ch { position: absolute; top: 50%; width: 18px; height: 18px; margin-top: -9px; color: #fffaf0; }
-  #nav.nav-b .nav-l .nx-ch { right: 5px; } #nav.nav-b .nav-r .nx-ch { left: 5px; }
-  #nav.nav-b .nx-ch .ic { width: 18px; height: 18px; --ic-w: 2; filter: blur(2.5px) drop-shadow(0 0.5px 1.5px rgba(10, 6, 2, 0.7)); }
-  #nav.nav-b.nx-on .nx-ch .ic { filter: blur(0) drop-shadow(0 0.5px 1.5px rgba(10, 6, 2, 0.7)); }
-  /* 2c — плашка «‹ Портал» / «Пять глав ›»: высота 34, кнопка 44, имя ≤ 42 % ширины сцены (многоточие) */
-  #nav.nav-c .nav-arr { --h: 34px; --r: 17px; width: auto; height: 44px; margin-top: -22px; }
-  #nav.nav-c .nx-v { width: auto; display: flex; gap: 3px; padding: 0 13px 0 8px; white-space: nowrap; }
-  #nav.nav-c .nav-r .nx-v { padding: 0 8px 0 13px; }
-  #nav.nav-c .nx-ring { width: 100%; }
-  #nav.nav-c .nx-t { display: block; max-width: calc(var(--e2-sw) * 0.42); overflow: hidden; text-overflow: ellipsis; font-size: 13.5px; line-height: 1; letter-spacing: 0.01em; font-weight: 400; padding-top: 1px;
-    transition: filter 900ms cubic-bezier(0.45, 0, 0.25, 1); filter: blur(2px); }
-  #nav.nav-c.nx-on .nx-t { filter: blur(0); transition: filter 620ms cubic-bezier(0.22, 0.61, 0.36, 1) 160ms; }
-  #nav.nav-c .nx-v .ic { width: 15px; height: 15px; --ic-w: 1.5; flex: none; }
-  /* 2d — вытянутая стеклянная капля 20×100 у самого края (на 5 px за край), шеврон 14 px; при входе один раз «дышит» (2,2 с), в покое еле видна */
-  #nav.nav-d .nav-arr { --w: 20px; --h: 100px; --r: 10px; width: 44px; height: 132px; margin-top: -66px; }
-  #nav.nav-d .nav-l { left: var(--e2-sx); } #nav.nav-d .nav-r { right: var(--e2-sx); }
-  #nav.nav-d .nav-l .nx-v, #nav.nav-d .nav-l .nx-ring { position: relative; left: -7px; } #nav.nav-d .nav-r .nx-v, #nav.nav-d .nav-r .nx-ring { position: relative; left: 7px; }
-  #nav.nav-d .nx-v .ic { width: 14px; height: 14px; --ic-w: 1.6; }
-  #nav.nav-d .nx-v { opacity: 0.22; transform: scale(0.94); }
-  #nav.nav-d .nx-halo { width: 64px; height: 170px; margin: -85px 0 0 -32px; }
-  #nav.nav-d .nav-l .nx-halo { left: 14px; } #nav.nav-d .nav-r .nx-halo { left: 30px; }
-  #nav.nav-d.nx-on .nx-v { opacity: 1; transform: none; }
-  #nav.nav-d.nx-hello .nx-v { animation: nxBreathe 2200ms cubic-bezier(0.45, 0, 0.25, 1) 500ms both; }
-  #nav.nav-d.nx-hello .nx-halo { animation: nxBloom 1300ms cubic-bezier(0.22, 0.61, 0.36, 1) both, nxBreatheL 2200ms cubic-bezier(0.45, 0, 0.25, 1) 500ms; }
   @keyframes nxBreathe { 0% { transform: scale(1); } 45% { transform: scale(1.1, 1.07); } 100% { transform: scale(1); } }
   @keyframes nxBreatheL { 0% { opacity: 0; } 45% { opacity: 0.85; } 100% { opacity: 0; } }
+  @keyframes nxRing { 0% { opacity: 0.95; transform: scale(0.92); } 100% { opacity: 0; transform: scale(1.9); } }
+  @keyframes nxPress { 0% { transform: scale(1); } 22% { transform: scale(0.88); } 62% { transform: scale(1.035); } 100% { transform: scale(1); } }
   #nav.nx-cut, #nav.nx-cut * { transition: none !important; animation: none !important; }
-  @media (prefers-reduced-motion: reduce) { #nav.nav-x .nx-v { transform: none !important; animation: none !important; } #nav.nav-x .nx-halo { animation: none !important; } }
-  html.no-anim :is(#nav.nav-x .nx-v, #nav.nav-x .nx-halo, #nav.nav-x .nx-ring, #nav.nav-x .ic, #nav.nav-x .nx-t, #nav.nav-x canvas) { transition: none !important; animation: none !important; }
+  @media (prefers-reduced-motion: reduce) { #nav .nx-v { transform: none !important; animation: none !important; } #nav .nx-halo { animation: none !important; } }
+  html.no-anim :is(#nav .nx-v, #nav .nx-halo, #nav .nx-ring, #nav .ic) { transition: none !important; animation: none !important; }
 </style>
 </head>
 <body>
 <div id="stage"></div>
-<div class="edge edge-l" aria-hidden="true"><i class="eg"></i><i class="ew"></i></div><div class="edge edge-r" aria-hidden="true"><i class="eg"></i><i class="ew"></i></div>
+<div class="edge edge-l" aria-hidden="true"></div><div class="edge edge-r" aria-hidden="true"></div>
 <div id="bar">
   <button type="button" id="menuBtn" aria-label="menu" aria-expanded="false" aria-controls="panel"><i data-ic="menu" class="pb-ic ic-menu"></i><i data-ic="x" class="pb-ic ic-x"></i><i data-ic="stop" class="pb-ic ic-stop"></i><span class="pb-txt"></span></button>
 </div>

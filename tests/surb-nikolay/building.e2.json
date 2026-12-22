@@ -97,6 +97,7 @@
    "effects": {
     "tod": {
      "sky": {
+      "crown": 0,
       "end": 0.659,
       "ref": 0.753
      },
@@ -378,6 +379,9 @@
        "v": 0.52
       }
      ]
+    },
+    "parallax": {
+     "tilt": 0.7
     }
    }
   },
@@ -613,6 +617,9 @@
        "v": 0.1
       }
      ]
+    },
+    "parallax": {
+     "tilt": 0.7
     }
    }
   },
@@ -944,6 +951,9 @@
        "v": 0.52
       }
      ]
+    },
+    "parallax": {
+     "tilt": 0.7
     }
    }
   },
@@ -1057,30 +1067,30 @@
         ],
         "rain": [
          {
-          "name": "vid_e_photographer_rain",
+          "name": "vid_e_photographer",
           "rect": [
-           0.2487,
-           0.73114,
-           0.70443,
-           0.87546
+           0.05208,
+           0.67253,
+           0.81641,
+           0.91429
           ],
-          "video": "vid_e_photographer_rain.mp4",
-          "mask": "vid_e_photographer_rain_mask.png",
-          "end": 7.92
+          "video": "vid_e_photographer.mp4",
+          "mask": "vid_e_photographer_mask.png",
+          "end": 7.51
          }
         ],
         "snow": [
          {
-          "name": "vid_e_photographer_snow",
+          "name": "vid_e_photographer",
           "rect": [
-           0.2487,
-           0.73114,
-           0.70443,
-           0.87546
+           0.05208,
+           0.67253,
+           0.81641,
+           0.91429
           ],
-          "video": "vid_e_photographer_snow.mp4",
-          "mask": "vid_e_photographer_snow_mask.png",
-          "end": 7.17
+          "video": "vid_e_photographer.mp4",
+          "mask": "vid_e_photographer_mask.png",
+          "end": 7.51
          }
         ]
        }
@@ -1140,6 +1150,9 @@
        "v": 0.38
       }
      ]
+    },
+    "parallax": {
+     "tilt": 0.5
     }
    }
   }

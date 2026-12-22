@@ -1,0 +1,83 @@
+{
+ "words": [
+  {
+   "w": "հազար",
+   "start": 0.0,
+   "end": 0.4
+  },
+  {
+   "w": "ինը",
+   "start": 0.48,
+   "end": 0.68
+  },
+  {
+   "w": "հարյուր",
+   "start": 0.72,
+   "end": 1.02
+  },
+  {
+   "w": "քսան-ականներին",
+   "start": 1.04,
+   "end": 2.08
+  },
+  {
+   "w": "մատուռը",
+   "start": 2.24,
+   "end": 2.747
+  },
+  {
+   "w": "տեղը",
+   "start": 2.773,
+   "end": 3.067
+  },
+  {
+   "w": "զիջեց",
+   "start": 3.093,
+   "end": 3.68
+  },
+  {
+   "w": "Opera-յին։",
+   "start": 3.707,
+   "end": 4.24
+  }
+ ],
+ "phrases": [
+  {
+   "text": "հազար ինը հարյուր քսան-ականներին մատուռը տեղը զիջեց Opera-յին։",
+   "tone": "с нажимом",
+   "start": 0.0,
+   "end": 4.24,
+   "pause": 0.0
+  }
+ ],
+ "source": "ElevenLabs with-timestamps, одним куском (tools/vo_whole.py)",
+ "voice": "George (JBFqnCBsd6RMkjVDRZzb)",
+ "model": "eleven_v3",
+ "settings": {
+  "stability": 0.3,
+  "similarity_boost": 0.75,
+  "speed": 1.06
+ },
+ "language_code": "hy",
+ "file": "g-opera-b.mp3",
+ "takes": {
+  "dir": "content/vo/_whole/g-opera-b-20261219-144239",
+  "clean": [
+   1,
+   2
+  ],
+  "chosen": 2
+ },
+ "melody": {
+  "phrases": [
+   {
+    "f0": 117.9,
+    "db": -18.2,
+    "tail": 108.6,
+    "peak_q": null,
+    "faults": []
+   }
+  ],
+  "even": []
+ }
+}

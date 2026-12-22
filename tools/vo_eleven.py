@@ -900,12 +900,31 @@ def main():
     ap.add_argument("--retake", metavar="ДУБЛЬ.mp3", help="голос целиком без API: готовый дубль content/vo/_whole/<…>/takeN.mp3 (+ takeN-words.json) "
                     "→ content/vo/<имя>.mp3 по текущей разметке .txt (поменялась только разбивка на фразы); те же проверки чистоты")
     ap.add_argument("--lang",help="language_code для TTS (hy), только флаг: ставит VO_LANG")
+    ap.add_argument("--cast", nargs="?", const="", metavar="CASTING.json",
+                    help="19.12: кастинг голоса из файла (по умолчанию content/vo/casting/casting.json) → casting/<метка>/NN.mp3 + key.json; с --dry-run — только план")
     a = ap.parse_args()
     if a.lang:
         os.environ["VO_LANG"] = a.lang
 
     if a.pron_add:
         pron_add(a.pron_add, a.pron_note)
+        return
+
+    if a.cast is not None:
+        import vo_whole as VW
+        path = a.cast or VW.CASTING_FILE
+        if a.dry_run:
+            txt, err = VW.casting_dry_run(path)
+            print(txt)
+            sys.exit(3 if err else 0)
+        key = read_key()
+        if not key:
+            no_key()
+        try:
+            out, rec = VW.casting_run(key, path)
+        except RuntimeError as e:
+            die(str(e).replace(key, "***"))
+        print(f"кастинг: {os.path.relpath(out, REPO)} — файлов {sum(1 for r in rec if r.get('file'))} из {len(rec)}; ключ номеров — key.json (Нареку не показывать до выбора)")
         return
 
     if a.transcribe or a.heard:

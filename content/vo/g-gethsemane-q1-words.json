@@ -1,0 +1,98 @@
+{
+ "words": [
+  {
+   "w": "Ի՞նչ",
+   "start": 0.0,
+   "end": 0.267
+  },
+  {
+   "w": "է",
+   "start": 0.293,
+   "end": 0.36
+  },
+  {
+   "w": "մատուռը՝",
+   "start": 0.4,
+   "end": 0.86
+  },
+  {
+   "w": "իր",
+   "start": 1.6,
+   "end": 1.787
+  },
+  {
+   "w": "քարե՞րը…",
+   "start": 1.813,
+   "end": 2.64
+  },
+  {
+   "w": "թե՞",
+   "start": 3.04,
+   "end": 3.088
+  },
+  {
+   "w": "տեղը,",
+   "start": 3.2,
+   "end": 3.52
+  },
+  {
+   "w": "որտեղ",
+   "start": 3.88,
+   "end": 4.14
+  },
+  {
+   "w": "մարդիկ",
+   "start": 4.2,
+   "end": 4.54
+  },
+  {
+   "w": "աղոթում",
+   "start": 4.6,
+   "end": 5.067
+  },
+  {
+   "w": "էին։",
+   "start": 5.093,
+   "end": 5.28
+  }
+ ],
+ "phrases": [
+  {
+   "text": "Ի՞նչ է մատուռը՝ իր քարե՞րը… թե՞ տեղը, որտեղ մարդիկ աղոթում էին։",
+   "tone": "тихо",
+   "start": 0.0,
+   "end": 5.28,
+   "pause": 0.0
+  }
+ ],
+ "source": "ElevenLabs with-timestamps, одним куском (tools/vo_whole.py)",
+ "voice": "George (JBFqnCBsd6RMkjVDRZzb)",
+ "model": "eleven_v3",
+ "settings": {
+  "stability": 0.3,
+  "similarity_boost": 0.75,
+  "speed": 1.06
+ },
+ "language_code": "hy",
+ "file": "g-gethsemane-q1.mp3",
+ "takes": {
+  "dir": "content/vo/_whole/g-gethsemane-q1-20261220-063540",
+  "clean": [
+   1,
+   2
+  ],
+  "chosen": 1
+ },
+ "melody": {
+  "phrases": [
+   {
+    "f0": 114.0,
+    "db": -19.3,
+    "tail": 94.4,
+    "peak_q": 308.4,
+    "faults": []
+   }
+  ],
+  "even": []
+ }
+}

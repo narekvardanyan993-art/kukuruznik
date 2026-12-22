@@ -66,9 +66,11 @@ const gray = (im) => { const g = new Float32Array(im.w * im.h); for (let i = 0; 
 function shiftOf(A, B, w, h, P, R, c0) {
   const cx = c0 ? c0[0] : 0, cy = c0 ? c0[1] : 0;
   let best = Infinity, bx = 0, by = 0;
-  const cost = (dx, dy, stp) => { let s = 0, n = 0; for (let k = 0; k < P.length; k += stp) { const i = P[k], x = i % w + dx, y = (i / w | 0) + dy; if (x < 0 || y < 0 || x >= w || y >= h) continue; const d = B[y * w + x] - A[i]; s += d * d; n++; } return n ? s / n : Infinity; };
+  // bound (17.12, G23 упирался в 900 с на одном кадре): сумма только растёт, n ≤ всех точек N → как только s / N > bound, среднее s / n
+  // заведомо > bound — кандидат не лучший, считать дальше незачем. Победитель и его число — те же, что при полном переборе
+  const cost = (dx, dy, stp, bound) => { const lim = bound === undefined || bound === Infinity ? Infinity : bound * Math.ceil(P.length / stp); let s = 0, n = 0; for (let k = 0; k < P.length; k += stp) { const i = P[k], x = i % w + dx, y = (i / w | 0) + dy; if (x < 0 || y < 0 || x >= w || y >= h) continue; const d = B[y * w + x] - A[i]; s += d * d; n++; if (s > lim) return Infinity; } return n ? s / n : Infinity; };
   const stp = c0 || P.length < 40000 * DSF * DSF ? 1 : 2;     // грубый поиск по всем точкам: по прореженным у двери свечи (доски) ловился чужой минимум
-  for (let dy = cy - R; dy <= cy + R; dy++) for (let dx = cx - R; dx <= cx + R; dx++) { const c = cost(dx, dy, stp); if (c < best) { best = c; bx = dx; by = dy; } }
+  for (let dy = cy - R; dy <= cy + R; dy++) for (let dx = cx - R; dx <= cx + R; dx++) { const c = cost(dx, dy, stp, best); if (c < best) { best = c; bx = dx; by = dy; } }
   if (!c0) return shiftOf(A, B, w, h, P, 2, [bx, by]);
   const par = (m, z, p) => { const d = m - 2 * z + p; return d > 1e-9 ? 0.5 * (m - p) / d : 0; };
   const z = cost(bx, by, 1);

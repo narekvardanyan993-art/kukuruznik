@@ -41,8 +41,14 @@ PROFILES = {
                "trim_pauses": True},   # между предложениями держит 1,0–1,4 с тишины (все 3 дубля Конда v7) → trim_long_pauses
     "hamurabi": {"name": "Hamurabi", "id": "ULlyiBIVySRj9BO5Aiue",
                  "settings": {"stability": 0.45, "similarity_boost": 0.75, "speed": 1.06}, "stab_range": (0.40, 0.55)},
+    # Голос СТУДИИ (Монтажёр): кастинг 20261219-200815, Нарек выбрал №09 (19.12 20:21) — Roger, eleven_v3, «natural»
+    # + подача в скобках перед текстом; запись одним куском. Остальные 11 проб отклонены («фигня»).
+    "roger": {"name": "Roger", "id": "CwhRBWXzGAHq8TQ4Fs17",
+              "settings": {"stability": 0.50, "similarity_boost": 0.75, "speed": 1.00}, "stab_range": (0.45, 0.55),
+              "delivery": "[calm storyteller, warm and quiet, like telling a friend]"},
 }
-DEFAULT_PROFILE, BACKUP_PROFILE = "george", "hamurabi"
+DEFAULT_PROFILE, BACKUP_PROFILE = "george", "hamurabi"   # старые ролики (V1/V2) — как было; новые ролики студии — STUDIO_PROFILE
+STUDIO_PROFILE = "roger"
 VOICE_NAME = PROFILES[DEFAULT_PROFILE]["name"]
 VOICE_ID = PROFILES[DEFAULT_PROFILE]["id"]
 MODEL = "eleven_v3"
@@ -60,7 +66,7 @@ for _p in PROFILES.values():
 
 
 def resolve_voice(voice):
-    """--voice: имя профиля (george / hamurabi, без регистра) → voice_id; voice_id — как есть; None → по умолчанию."""
+    """--voice: имя профиля (george / hamurabi / roger, без регистра) → voice_id; voice_id — как есть; None → по умолчанию."""
     if not voice:
         return VOICE_ID
     p = PROFILES.get(str(voice).strip().lower())
@@ -93,6 +99,34 @@ def whole_settings(stability=None, speed=None, log=print, narrator=False, voice=
     for k in NO_SEND:
         s.pop(k, None)
     return s
+
+
+def studio_voice(path=None):
+    """Голос студии по умолчанию: профиль STUDIO_PROFILE, сверенный с casting.json → studio_default (один источник выбора).
+    → {name, id, model, settings, delivery}. Расхождение файла и профиля — RuntimeError (выбор Нарека не должен разъехаться)."""
+    prof = PROFILES[STUDIO_PROFILE]
+    c = {}
+    try:
+        with open(path or CASTING_FILE, encoding="utf-8") as f:
+            c = json.load(f)
+    except FileNotFoundError:
+        pass
+    d = c.get("studio_default") or {}
+    if d:
+        if resolve_voice(d.get("id")) != prof["id"]:
+            raise RuntimeError(f"casting.json studio_default ({d.get('name')}) ≠ профиль студии {prof['name']}")
+        for k in ("stability", "similarity_boost", "speed"):
+            if k in d and abs(float(d[k]) - prof["settings"][k]) > 1e-9:
+                raise RuntimeError(f"casting.json studio_default.{k} = {d[k]} ≠ профиль {prof['settings'][k]}")
+        if d.get("delivery") and d["delivery"] != prof["delivery"]:
+            raise RuntimeError("casting.json studio_default.delivery ≠ профиль студии")
+    return {"name": prof["name"], "id": prof["id"], "model": d.get("model", MODEL), "settings": dict(prof["settings"]),
+            "delivery": prof["delivery"], "whole": True}
+
+
+def studio_text(text):
+    """Текст для голоса студии: подача в скобках + текст (одним куском)."""
+    return f"{PROFILES[STUDIO_PROFILE]['delivery']} {str(text).strip()}"
 
 
 def phrases_of(name, scene=None):
@@ -404,3 +438,121 @@ def is_v2(scene, name):
             return any("||" in l and not l.lstrip().startswith("#") for l in f)
     return False
 
+
+
+# ---------- КАСТИНГ ГОЛОСА ИЗ ФАЙЛА (план Монтажёра 19.12, шаг 1) ----------
+# content/vo/casting/casting.json: одна фраза-эталон (2 предложения с поворотом, армянский) × 4–6 голосов × 2 настройки eleven_v3
+# с описанием подачи в скобках. Голос в этом файле только описан; генерация — `vo_eleven.py --cast` на Маке, где есть ключ.
+# Выход: content/vo/casting/<метка>/01.mp3 … NN.mp3 без имён (Нарек выбирает на слух номер) + key.json «номер → голос, настройка».
+CASTING_FILE = os.path.join(V.REPO, "content", "vo", "casting", "casting.json")
+CAST_VOICES = (4, 6)
+CAST_SETTINGS = 2
+CAST_SPEED = (0.95, 1.10)          # правило голоса Монтажёра (АРХИТЕКТУРА §6.3)
+CAST_ID_RE = re.compile(r"^[A-Za-z0-9]{20}$")
+DELIVERY_RE = re.compile(r"^\[[^\[\]]{3,80}\]$")
+
+
+def _sentences(text):
+    return [s for s in re.split(r"(?<=[։.!?])\s+", str(text).strip()) if s.strip()]
+
+
+def load_casting(path=None):
+    """casting.json → (данные, [ошибки]). Голос задаётся id или именем профиля (george / hamurabi)."""
+    path = path or CASTING_FILE
+    with open(path, encoding="utf-8") as f:
+        c = json.load(f)
+    err = []
+    phrase = str(c.get("phrase") or "").strip()
+    if len(_sentences(phrase)) != 2:
+        err.append(f"фраза-эталон: нужно 2 предложения, сейчас {len(_sentences(phrase))}")
+    if not re.search(r"[\u0531-\u0587]", phrase):
+        err.append("фраза-эталон не армянская")
+    if V.TAG_RE.search(phrase) or "[" in phrase:
+        err.append("в фразе-эталоне не должно быть скобок — подача задаётся в settings[].delivery")
+    if (c.get("model") or MODEL) != "eleven_v3":
+        err.append("кастинг — только eleven_v3 (описание подачи в скобках работает в v3)")
+    vs = c.get("voices") or []
+    if not CAST_VOICES[0] <= len(vs) <= CAST_VOICES[1]:
+        err.append(f"голосов {len(vs)}, нужно {CAST_VOICES[0]}–{CAST_VOICES[1]}")
+    seen = set()
+    for i, v in enumerate(vs, 1):
+        vid = resolve_voice(v.get("id"))
+        if not CAST_ID_RE.match(str(vid)):
+            err.append(f"голос {i} ({v.get('name')}): id «{v.get('id')}» не похож на voice_id ElevenLabs")
+        if vid in seen:
+            err.append(f"голос {i} ({v.get('name')}) повторяется")
+        seen.add(vid)
+        if not v.get("name") or not v.get("role"):
+            err.append(f"голос {i}: нужны name и role")
+    ss = c.get("settings") or []
+    if len(ss) != CAST_SETTINGS:
+        err.append(f"настроек {len(ss)}, нужно {CAST_SETTINGS}")
+    for s in ss:
+        k = s.get("key") or "?"
+        st, sp = s.get("stability"), s.get("speed")
+        if not isinstance(st, (int, float)) or not 0 <= st <= 1:
+            err.append(f"настройка {k}: stability 0–1")
+        if not isinstance(sp, (int, float)) or not CAST_SPEED[0] <= sp <= CAST_SPEED[1]:
+            err.append(f"настройка {k}: speed {CAST_SPEED[0]:g}–{CAST_SPEED[1]:g}")
+        if not DELIVERY_RE.match(str(s.get("delivery") or "")):
+            err.append(f"настройка {k}: delivery — описание подачи в квадратных скобках, например [calm storyteller, softly]")
+        if "style" in s:
+            err.append(f"настройка {k}: style не шлём (решение Нарека 12.12)")
+    return c, err
+
+
+def casting_jobs(c):
+    """Список прогонов: номер (голос по порядку × настройка), тело запроса. Текст идёт через словарь произношения (цифры словами)."""
+    texts, _notes = V.pron_rules([c["phrase"]])
+    jobs, n = [], 0
+    for v in c["voices"]:
+        for s in c["settings"]:
+            n += 1
+            st = {"stability": float(s["stability"]), "similarity_boost": float(s.get("similarity_boost", 0.75)),
+                  "speed": float(s["speed"])}
+            jobs.append({"n": f"{n:02d}", "voice": v["name"], "id": resolve_voice(v["id"]), "role": v["role"],
+                         "setting": s["key"], "body": body(f"{s['delivery']} {texts[0]}", c.get("model") or MODEL, st)})
+    return jobs
+
+
+def casting_dry_run(path=None):
+    c, err = load_casting(path)
+    lines = ["DRY-RUN — кастинг голоса из casting.json, в API ничего не уходит"]
+    lines += [f"ОШИБКА: {e}" for e in err]
+    if not err:
+        for j in casting_jobs(c):
+            lines.append(f"{j['n']}: {j['voice']} ({j['id']}, {j['role']}) · {j['setting']} · " + json.dumps(j["body"], ensure_ascii=False))
+    lines.append("ключ: " + ("файл есть" if os.path.exists(V.KEY_FILE) else "файла нет (без него настоящий запуск выйдет с кодом 2)"))
+    return "\n".join(lines), err
+
+
+def casting_run(key, path=None, log=print):
+    """Все прогоны кастинга → content/vo/casting/<метка>/NN.mp3 + key.json. Один дубль на прогон (выбор — на слух)."""
+    import base64
+    c, err = load_casting(path)
+    if err:
+        raise RuntimeError("casting.json: " + "; ".join(err))
+    out = os.path.join(V.REPO, "content", "vo", "casting", time.strftime("%Y%m%d-%H%M%S"))
+    os.makedirs(out, exist_ok=True)
+    rec = []
+    for j in casting_jobs(c):
+        b = dict(j["body"])
+        try:
+            J = json.loads(V.api("POST", f"/v1/text-to-speech/{j['id']}/with-timestamps?output_format={V.FORMAT}", key, b))
+        except RuntimeError as e:
+            if "language" in str(e) and "language_code" in b:
+                b.pop("language_code")
+                J = json.loads(V.api("POST", f"/v1/text-to-speech/{j['id']}/with-timestamps?output_format={V.FORMAT}", key, b))
+            else:
+                log(f"{j['n']} {j['voice']}: не вышло — {e}")
+                rec.append({**{k: j[k] for k in ("n", "voice", "id", "role", "setting")}, "error": str(e)[:200]})
+                continue
+        f = os.path.join(out, f"{j['n']}.mp3")
+        with open(f, "wb") as fh:
+            fh.write(base64.b64decode(J["audio_base64"]))
+        rec.append({**{k: j[k] for k in ("n", "voice", "id", "role", "setting")}, "file": os.path.basename(f),
+                    "settings": b.get("voice_settings"), "text": b["text"]})
+        log(f"{j['n']}.mp3 готов")
+    with open(os.path.join(out, "key.json"), "w", encoding="utf-8") as fh:
+        json.dump({"phrase": c["phrase"], "model": c.get("model") or MODEL, "takes": rec}, fh, ensure_ascii=False, indent=1)
+    return out, rec

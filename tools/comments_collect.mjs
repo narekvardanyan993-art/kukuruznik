@@ -244,12 +244,23 @@ function parseInstagramPanel(text, post) {
   return res;
 }
 async function readMeta(page, kind) {
-  await page.goto(META_INBOX, { waitUntil: 'domcontentloaded' });
+  const assetId = '1522328487622761';
+  const mailboxId = '1522328487622761';
+  const url = `https://business.facebook.com/latest/inbox/${kind}?asset_id=${assetId}&mailbox_id=${mailboxId}`;
+  await page.goto(url, { waitUntil: 'domcontentloaded' });
   if (/\/login|loginpage/.test(page.url())) throw new Error('вход в Meta потерян — пароли не вводим');
-  const tab = kind === 'facebook' ? 'Комментарии на Facebook' : 'Комментарии в Instagram';
-  const tabBtn = page.getByText(tab, { exact: true }).first();
-  await tabBtn.waitFor({ state: 'visible', timeout: 45000 }).catch(() => { throw new Error('нет вкладки «' + tab + '» во «Входящих»'); });
-  await tabBtn.click();
+  try {
+    await page.locator(ROWS).first().waitFor({ state: 'visible', timeout: 45000 });
+  } catch {
+    const tabLink = page.locator(`a[href*="/latest/inbox/${kind}"]`).first();
+    try {
+      await tabLink.waitFor({ state: 'visible', timeout: 5000 });
+      await tabLink.click();
+      await page.locator(ROWS).first().waitFor({ state: 'visible', timeout: 30000 });
+    } catch {
+      throw new Error('нет списка комментариев ' + kind + ' во «Входящих»');
+    }
+  }
   await page.waitForTimeout(6000);
   const n = await page.locator(ROWS).count();
   log(`${kind}: постов в списке — ${n}`);
@@ -347,6 +358,21 @@ async function collect() {
   console.log(`\nновых комментариев: ${fresh.length} → ${fn}` + (errors.length ? `\nне прочитано: ${errors.join('; ')}` : ''));
   console.log('по площадкам: ' + PLATFORMS.map(p => `${p} ${fresh.filter(c => c.platform === p).length}`).join(', '));
   process.exit(errors.length ? 1 : 0);
+}
+
+// Очередь не копит сделанное: строки, уже обработанные (DUP/SENT/WRONGPLACE/LIKED/ALREADY), убираем из файла; # и пустые строки остаются.
+// Убранное дописываем в <файл>.done.md (ничего не теряем). --dry-run файл не трогает.
+function pruneQueue(file, doneIds) {
+  if (opt.dry || !file || !fs.existsSync(file) || !doneIds.size) return;
+  const keep = [], gone = [];
+  for (const raw of fs.readFileSync(file, 'utf8').split('\n')) {
+    const l = raw.trim(), id = (/#c=(\w+)/.exec(l) || [])[1];
+    if (l && !l.startsWith('#') && id && doneIds.has(id)) gone.push(raw); else keep.push(raw);
+  }
+  if (!gone.length) return;
+  const tmp = file + '.tmp'; fs.writeFileSync(tmp, keep.join('\n')); fs.renameSync(tmp, file);   // атомарно
+  fs.appendFileSync(file.replace(/\.txt$/, '') + '.done.md', gone.map(g => `- ${new Date().toISOString()} ${g}`).join('\n') + '\n');
+  console.log(`очередь ${path.basename(file)}: убрано сделанного — ${gone.length}`);
 }
 
 // ---------- ответы (только из файла) ----------
@@ -484,6 +510,7 @@ async function reply() {
         const r = await sendReply(page, t.c, t.text, opt.dry);
         rows.push({ link: t.link, r });
         if (r === 'WRONGPLACE') fs.appendFileSync(path.join(DIR, 'replies-log.md'), `- ${new Date().toISOString()} ${t.c.platform} ${t.c.author} ${t.link} | WRONGPLACE (ушёл не веткой — проверить и удалить) | ${t.text.replace(/\n/g, ' ')}\n`);
+        if (r === 'WRONGPLACE') { seen.replies[t.c.id] = { at: new Date().toISOString(), text: t.text, status: 'WRONGPLACE' }; writeSeen(seen); }   // 18.12: текст уже ушёл — больше НЕ повторять (было 286 повторов за 6 дней)
         if (r.startsWith('SENT')) {
           seen.replies[t.c.id] = { at: new Date().toISOString(), text: t.text, status: r };
           seen.items[t.c.id].replied = true; writeSeen(seen);
@@ -499,6 +526,7 @@ async function reply() {
   }
   console.log('\nИТОГ ' + (opt.dry ? 'DRY-RUN' : 'ОТВЕТЫ'));
   for (const x of rows) console.log(`- ${x.link} → ${x.r}${x.msg ? ' · ' + x.msg : ''}`);
+  pruneQueue(replyFile, new Set(rows.filter(x => ['DUP', 'WRONGPLACE'].includes(x.r) || x.r.startsWith('SENT')).map(x => (/#c=(\w+)/.exec(x.link) || [])[1]).filter(Boolean)));
   process.exit(rows.some(x => ['ERR', 'NOTFOUND', 'NOREPLYBOX', 'WRONGPLACE'].includes(x.r)) ? 1 : 0);
 }
 
@@ -686,6 +714,8 @@ async function like() {
   }
   console.log('\nИТОГ ' + (opt.dry ? 'DRY-RUN ЛАЙКОВ' : 'ЛАЙКИ'));
   for (const x of rows) console.log(`- ${x.c ? x.c.platform + ' ' + x.c.author : ''} #c=${x.id} → ${x.r}${x.msg ? ' · ' + x.msg : ''}`);
+  const doneL = new Set(rows.filter(x => ['DUP', 'ALREADY'].includes(x.r) || x.r.startsWith('LIKED')).map(x => x.id));
+  for (const f of likeFiles) pruneQueue(f, doneL);
   process.exit(rows.some(x => ['ERR', 'NOTFOUND', 'NOBTN'].includes(x.r)) ? 1 : 0);
 }
 

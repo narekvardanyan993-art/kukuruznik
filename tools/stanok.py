@@ -56,7 +56,8 @@
   G17 (check, Chrome) — герои и шоу «Ожить» в закат/ночь непрозрачны, как днём (по альфе снимка: со слоем и без × тон вкл/выкл), без тени,
         которой нет днём (tools/stanok_g17.mjs); красные случаи ?break=show-nightdiff (e2.0.20), ?break=actors-nightclip (e2.0.19)
   G18 (check, Chrome) — «День» не ярче и не мыльнее самого рисунка (?off=daylook — тот же конвейер без дневной обработки): яркость, белое,
-        контраст штриха против «Заката» того же кадра (tools/stanok_g18.mjs); красный случай ?break=noon-flat (полдень без теней, ×1,05)
+        контраст штриха против «Заката» того же кадра (tools/stanok_g18.mjs); красные случаи ?break=noon-flat (полдень без теней, ×1,05), ?break=noon-ink (без туши штриха e2.0.100),
+        ?break=tone-curve (глубина тона прежней кривой — закат чётче полудня, e2.0.103)
   G19 (check, Chrome) — третья волна по iPhone (21.11): ПК 1440×900 вписан по высоте, ступень качества не падает от разовых подвисаний,
         герой ночью в своём цвете (как ночной рисунок), шоу ночью не дороже ×5 дня и без «тени снесённого» (tools/stanok_g19.mjs);
         красные случаи ?break=fit-cover, perf-mean, actors-ratio, show-slow, show-ghost (всё — e2.0.25)
@@ -944,6 +945,7 @@ def run_node(args, label=None, cap=None):
         print('     готово за %d с (код %d)' % (time.monotonic() - t0, p.returncode), flush=True)
         return subprocess.CompletedProcess(args, p.returncode, out, err)
     except subprocess.TimeoutExpired:
+        out, err = '', ''     # 18.12: группа уже вышла (ProcessLookupError на первом killpg) → out не было — UnboundLocalError ронял весь check
         for sig, wait in ((signal.SIGTERM, 10), (signal.SIGKILL, 5)):
             try:
                 os.killpg(p.pid, sig)
@@ -1255,7 +1257,9 @@ def g18_run(site, page, chrome, out, frames=None, query=None):
 
 
 # красный случай G18 (отзыв Нарека 20.11 на e2.0.23: «полдень слишком ярко и размазано, глаз режет»)
-G18_CASES = [('break=noon-flat', 'пересвет|мыло', '?break=noon-flat — полдень без теней от зенита и туши, ×1,05')]
+G18_CASES = [('break=noon-flat', 'пересвет|мыло', '?break=noon-flat — полдень без теней от зенита и туши, ×1,05'),
+             ('break=noon-ink', 'мыло', '?break=noon-ink — полдень e2.0.98 без туши штриха (e2.0.100) после глубины тона e2.0.92'),
+             ('break=tone-curve', 'мыло', '?break=tone-curve — глубина тона кривой l − k·4l(1−l)² (e2.0.92–0.102): закат чётче полудня')]
 
 
 def selftest_g18(bdir, site, page, chrome):
@@ -1370,8 +1374,9 @@ def tilt_run(site, page, chrome, out, frames=None, query=None, states=None, png=
         if v:
             args += ['--' + k, str(v)]
     r = run_node(args, 'G23' + (' ?' + query if query else ''))
-    if r.returncode == 124:
-        return [r.stdout.strip().split('\n')[0]]
+    if r.returncode == 124:     # 17.12: первая строка stdout — прогресс кадра («a-old 0.13»), выглядела как замер; в итог — строка таймаута
+        lines = [l for l in (r.stdout + '\n' + r.stderr).strip().split('\n') if l.strip()]
+        return [next((l for l in lines if 'ТАЙМАУТ' in l), 'ТАЙМАУТ: G23 не закончил — Chrome закрыт') + ' (успел: ' + '; '.join(l for l in lines if ' (depthFix ' in l) + ')']
     jp = out / 'tilt.json'
     if not jp.is_file():
         return ['прогон G23 не дал отчёта: ' + (r.stdout + r.stderr).strip()[-300:]]
@@ -1385,7 +1390,12 @@ def gate_g23(bdir, site, page, chrome, out, frames=None):
         return [], ' (ПРОПУЩЕНО: нет Chrome)'
     # 5 шагов на диагональ: −1, −0,5, 0, 0,5, 1 по обеим диагоналям — крайние ±max всегда в замере (съезд растёт с наклоном линейно);
     # 16 шагов на кадр с героем — ~4 мин в программном рендере, 4 кадра × 2 состояния не влезали в 900 с (10.12)
-    return tilt_run(site, page, chrome, Path(out), frames, states='day,rain', steps='5'), ' (наклон ±max, день и дождь: %s/tilt.json)' % out
+    # 17.12: день и дождь — отдельными запусками (у каждого свой потолок 900 с, бюджет гейта общий): у Погоса 4 кадра × 2 состояния
+    # одним запуском не влезали даже после ускорения перебора (6 из 8 за 895 с)
+    probs = []
+    for st in ('day', 'rain'):
+        probs += tilt_run(site, page, chrome, Path(out) / st, frames, states=st, steps='5')
+    return probs, ' (наклон ±max, день и дождь: %s/{day,rain}/tilt.json)' % out
 
 
 def cmd_tilt(bdir, opt):
@@ -2985,7 +2995,10 @@ def cmd_menus(pos, opt, chrome):
             subprocess.run([ff, '-v', 'error', '-y', '-framerate', fps, '-i', str(out / 'photo' / 'f%04d.png'), '-vf', 'scale=780:-2:flags=lanczos',
                             '-c:v', 'libx264', '-preset', 'slow', '-crf', '18', '-pix_fmt', 'yuv420p', '-r', fps, '-movflags', '+faststart', str(out / 'photo-slider.mp4')], check=True)
             print('   ' + str(out / 'photo-slider.mp4'))
-    if opt.get('nav', '0') != '0':     # e2.0.91 навигация по кадрам, варианты ?nav=1|2|3: ролики 390×844 → OUT/1.mp4 2.mp4 3.mp4 + снимки ru/hy → OUT/compare.jpg
+    if opt.get('nav', '0') != '0':     # A19 (12.12): варианты 1|2|3 убраны из движка (e2.0.96) — навигация одна, «стеклянная капля» (--navx 1)
+        print('СТОП --nav: варианты навигации 1|2|3 убраны из движка (e2.0.96, A19); ролик и снимки капли — --navx 1')
+        code |= 1
+    if opt.get('nav', '0') == 'old-variants':     # e2.0.91 навигация по кадрам, варианты ?nav=1|2|3 (только для истории; режим nav в stanok_menu.mjs теперь красный): ролики 390×844 → OUT/1.mp4 2.mp4 3.mp4 + снимки ru/hy → OUT/compare.jpg
         fps = str(opt.get('fps', 30))
         ff = shutil.which('ffmpeg', path=str(ROOT / '_bin') + os.pathsep + os.environ.get('PATH', ''))
         r = run_node(base + ['--mode', 'nav', '--fps', fps, '--langs', str(opt.get('langs', 'ru,hy'))], 'MENU-nav')
@@ -3008,7 +3021,7 @@ def cmd_menus(pos, opt, chrome):
     if opt.get('navx', '0') != '0':    # e2.0.94 стрелки ?nav=2a|2b|2c|2d: ролики 390×844 → OUT/2a.mp4…2d.mp4 (кадры после mp4 убираются) + OUT/compare.jpg (4 колонки × день / ночь / затухла)
         fps = str(opt.get('fps', 30))
         ff = shutil.which('ffmpeg', path=str(ROOT / '_bin') + os.pathsep + os.environ.get('PATH', ''))
-        vs = str(opt.get('navs', '2a,2b,2c,2d')).split(',')
+        vs = str(opt.get('navs', '2d')).split(',')     # A19: в движке только капля 2d
         r = run_node(base + ['--mode', 'navx', '--fps', fps, '--navs', ','.join(vs)], 'MENU-navx')
         print((r.stdout + r.stderr).strip()[-1500:])
         code |= r.returncode

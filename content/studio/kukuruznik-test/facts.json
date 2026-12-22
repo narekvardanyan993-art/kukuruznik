@@ -1,0 +1,399 @@
+{
+ "name": "kukuruznik-test",
+ "building": "Кукурузник (Дворец молодёжи), Ереван, 1979–2006",
+ "about": "Тестовая история Монтажёра (план 19.12). Факты — только со страницы chka.am/kukuruznik/history.html (пересказ её источников). Авторы фото — из content/scenes/g-r12.json source; verified=false: на странице Commons не сверено (Commons API из облака закрыт). Рамки предмета (subject_box) — в шаге 2.",
+ "facts": [
+  {
+   "id": "f01",
+   "type": "место",
+   "ru": "Дворец молодёжи стоял на холме у улицы Абовяна, почти в центре Еревана.",
+   "place": "Абовяна",
+   "place_hy": "Աբովյան",
+   "source": {
+    "url": "https://chka.am/kukuruznik/history.html",
+    "chapter": 1,
+    "local": "kukuruznik/history.html, глава 1",
+    "refs": [
+     "https://tarkhanyancenter.am/youth-palace/",
+     "https://evnreport.com",
+     "https://armenianbd.com",
+     "https://architectuul.com/architecture/youth-palace"
+    ]
+   },
+   "surprise": 1
+  },
+  {
+   "id": "f02",
+   "type": "дата",
+   "ru": "В середине 1970-х решили строить дворцы молодёжи во всех столицах союзных республик.",
+   "years": [
+    "1970-е"
+   ],
+   "source": {
+    "url": "https://chka.am/kukuruznik/history.html",
+    "chapter": 1,
+    "local": "kukuruznik/history.html, глава 1",
+    "refs": [
+     "https://tarkhanyancenter.am/youth-palace/",
+     "https://evnreport.com",
+     "https://armenianbd.com",
+     "https://architectuul.com/architecture/youth-palace"
+    ]
+   },
+   "surprise": 1
+  },
+  {
+   "id": "f03",
+   "type": "предмет",
+   "ru": "Денег на показ проекта не было: макет собрали из крышек от консервных банок и бумаги, и проект утверждали по фотографии этого макета.",
+   "source": {
+    "url": "https://chka.am/kukuruznik/history.html",
+    "chapter": 2,
+    "local": "kukuruznik/history.html, глава 2",
+    "refs": [
+     "https://tarkhanyancenter.am/youth-palace/",
+     "https://evnreport.com",
+     "https://armenianbd.com",
+     "https://architectuul.com/architecture/youth-palace"
+    ]
+   },
+   "surprise": 3
+  },
+  {
+   "id": "f04",
+   "type": "человек",
+   "ru": "Архитекторы — Артур Тарханян, Грач Погосян, Спартак Хачикян.",
+   "named": true,
+   "use_in_story": false,
+   "why": "правило 10.12 / 17.12: людей в сценарии не называем",
+   "source": {
+    "url": "https://chka.am/kukuruznik/history.html",
+    "chapter": 2,
+    "local": "kukuruznik/history.html, глава 2",
+    "refs": [
+     "https://tarkhanyancenter.am/youth-palace/",
+     "https://evnreport.com",
+     "https://armenianbd.com",
+     "https://architectuul.com/architecture/youth-palace"
+    ]
+   },
+   "surprise": 1
+  },
+  {
+   "id": "f05",
+   "type": "число",
+   "ru": "Башня — около 58 м в высоту и 24 м в диаметре.",
+   "numbers": [
+    58,
+    24
+   ],
+   "unit": "м",
+   "source": {
+    "url": "https://chka.am/kukuruznik/history.html",
+    "chapter": 3,
+    "local": "kukuruznik/history.html, глава 3",
+    "refs": [
+     "https://tarkhanyancenter.am/youth-palace/",
+     "https://evnreport.com",
+     "https://armenianbd.com",
+     "https://architectuul.com/architecture/youth-palace"
+    ]
+   },
+   "surprise": 2
+  },
+  {
+   "id": "f06",
+   "type": "число",
+   "ru": "Верхний этаж вращался вокруг оси — один оборот в час; там было кафе «Седьмое небо» примерно на 100 мест.",
+   "numbers": [
+    1,
+    100
+   ],
+   "source": {
+    "url": "https://chka.am/kukuruznik/history.html",
+    "chapter": 3,
+    "local": "kukuruznik/history.html, глава 3",
+    "refs": [
+     "https://tarkhanyancenter.am/youth-palace/",
+     "https://evnreport.com",
+     "https://armenianbd.com",
+     "https://architectuul.com/architecture/youth-palace"
+    ]
+   },
+   "surprise": 3
+  },
+  {
+   "id": "f07",
+   "type": "дата",
+   "ru": "Двери открылись в апреле 1979 года.",
+   "numbers": [
+    1979
+   ],
+   "source": {
+    "url": "https://chka.am/kukuruznik/history.html",
+    "chapter": 3,
+    "local": "kukuruznik/history.html, глава 3",
+    "refs": [
+     "https://tarkhanyancenter.am/youth-palace/",
+     "https://evnreport.com",
+     "https://armenianbd.com",
+     "https://architectuul.com/architecture/youth-palace"
+    ]
+   },
+   "surprise": 1
+  },
+  {
+   "id": "f08",
+   "type": "предмет",
+   "ru": "Вокруг башни — гостиница, ресторан, бассейн, ночной клуб, спортзал, загс с витражами, концертные залы.",
+   "source": {
+    "url": "https://chka.am/kukuruznik/history.html",
+    "chapter": 3,
+    "local": "kukuruznik/history.html, глава 3",
+    "refs": [
+     "https://tarkhanyancenter.am/youth-palace/",
+     "https://evnreport.com",
+     "https://armenianbd.com",
+     "https://architectuul.com/architecture/youth-palace"
+    ]
+   },
+   "surprise": 1
+  },
+  {
+   "id": "f09",
+   "type": "предмет",
+   "ru": "Здесь работала первая официально разрешённая дискотека в СССР.",
+   "claim": "по данным страницы и её источников",
+   "source": {
+    "url": "https://chka.am/kukuruznik/history.html",
+    "chapter": 4,
+    "local": "kukuruznik/history.html, глава 4",
+    "refs": [
+     "https://tarkhanyancenter.am/youth-palace/",
+     "https://evnreport.com",
+     "https://armenianbd.com",
+     "https://architectuul.com/architecture/youth-palace"
+    ]
+   },
+   "surprise": 3
+  },
+  {
+   "id": "f10",
+   "type": "дата",
+   "ru": "После землетрясения 1988 года и событий 1990-го здание несколько лет было убежищем для пострадавших и беженцев.",
+   "numbers": [
+    1988,
+    1990
+   ],
+   "source": {
+    "url": "https://chka.am/kukuruznik/history.html",
+    "chapter": 5,
+    "local": "kukuruznik/history.html, глава 5",
+    "refs": [
+     "https://tarkhanyancenter.am/youth-palace/",
+     "https://evnreport.com",
+     "https://armenianbd.com",
+     "https://architectuul.com/architecture/youth-palace"
+    ]
+   },
+   "surprise": 2
+  },
+  {
+   "id": "f11",
+   "type": "решение",
+   "ru": "В 2004 году здание продали частному инвестору.",
+   "numbers": [
+    2004
+   ],
+   "sensitive": "владелец узнаваем: только нейтрально, без оценок (правило 17.12)",
+   "source": {
+    "url": "https://chka.am/kukuruznik/history.html",
+    "chapter": 6,
+    "local": "kukuruznik/history.html, глава 6",
+    "refs": [
+     "https://tarkhanyancenter.am/youth-palace/",
+     "https://evnreport.com",
+     "https://armenianbd.com",
+     "https://architectuul.com/architecture/youth-palace"
+    ]
+   },
+   "surprise": 1
+  },
+  {
+   "id": "f12",
+   "type": "решение",
+   "ru": "В октябре 2005-го мэрия постановлением №40 разрешила снос; официальная причина — аварийное (плохое техническое) состояние.",
+   "numbers": [
+    2005,
+    40
+   ],
+   "sensitive": "только как официальная формулировка",
+   "source": {
+    "url": "https://chka.am/kukuruznik/history.html",
+    "chapter": 6,
+    "local": "kukuruznik/history.html, глава 6",
+    "refs": [
+     "https://tarkhanyancenter.am/youth-palace/",
+     "https://evnreport.com",
+     "https://armenianbd.com",
+     "https://architectuul.com/architecture/youth-palace"
+    ]
+   },
+   "surprise": 1
+  },
+  {
+   "id": "f13",
+   "type": "решение",
+   "ru": "Часть специалистов и жителей была против сноса.",
+   "source": {
+    "url": "https://chka.am/kukuruznik/history.html",
+    "chapter": 6,
+    "local": "kukuruznik/history.html, глава 6",
+    "refs": [
+     "https://tarkhanyancenter.am/youth-palace/",
+     "https://evnreport.com",
+     "https://armenianbd.com",
+     "https://architectuul.com/architecture/youth-palace"
+    ]
+   },
+   "surprise": 1
+  },
+  {
+   "id": "f14",
+   "type": "дата",
+   "ru": "В 2006 году здание снесли.",
+   "numbers": [
+    2006
+   ],
+   "source": {
+    "url": "https://chka.am/kukuruznik/history.html",
+    "chapter": 6,
+    "local": "kukuruznik/history.html, глава 6",
+    "refs": [
+     "https://tarkhanyancenter.am/youth-palace/",
+     "https://evnreport.com",
+     "https://armenianbd.com",
+     "https://architectuul.com/architecture/youth-palace"
+    ]
+   },
+   "surprise": 1
+  },
+  {
+   "id": "f15",
+   "type": "сегодня",
+   "ru": "Обещанная гостиница не появилась; участок долго стоял пустым.",
+   "sensitive": "«не построили» звучит как упрёк владельцу — в тестовой истории только «место долго пустое»",
+   "source": {
+    "url": "https://chka.am/kukuruznik/history.html",
+    "chapter": 6,
+    "local": "kukuruznik/history.html, глава 6",
+    "refs": [
+     "https://tarkhanyancenter.am/youth-palace/",
+     "https://evnreport.com",
+     "https://armenianbd.com",
+     "https://architectuul.com/architecture/youth-palace"
+    ]
+   },
+   "surprise": 2
+  },
+  {
+   "id": "f16",
+   "type": "сегодня",
+   "ru": "В 2023 году общественная инициатива (с Центром Артура Тарханяна) заявила о намерении восстановить дворец на том же месте; стадия предварительная, свежих данных нет.",
+   "numbers": [
+    2023
+   ],
+   "source": {
+    "url": "https://chka.am/kukuruznik/history.html",
+    "chapter": 7,
+    "local": "kukuruznik/history.html, глава 7",
+    "refs": [
+     "https://tarkhanyancenter.am/youth-palace/",
+     "https://evnreport.com",
+     "https://armenianbd.com",
+     "https://architectuul.com/architecture/youth-palace"
+    ]
+   },
+   "surprise": 2
+  },
+  {
+   "id": "f17",
+   "type": "сегодня",
+   "ru": "На chka.am Кукурузник — живой рисунок, его можно повернуть на 360°.",
+   "source": {
+    "url": "https://chka.am/kukuruznik/",
+    "local": "kukuruznik/scene3d.html; content/scripts/r12.md шаг 8",
+    "refs": []
+   },
+   "surprise": 1
+  }
+ ],
+ "photos": [
+  {
+   "file": "work/archive-pool/kukuruznik/kukuruznik_19_raffi_kojian_tower_2002.jpg",
+   "author": "Raffi Kojian",
+   "license": "CC BY 4.0",
+   "year": 2002,
+   "what": "башня за 4 года до сноса",
+   "subject_box": null,
+   "verified": false
+  },
+  {
+   "file": "work/archive-pool/kukuruznik/kukuruznik_18_raffi_kojian_entrance_1999.jpg",
+   "author": "Raffi Kojian",
+   "license": "CC BY 4.0",
+   "year": 1999,
+   "what": "вход",
+   "subject_box": null,
+   "verified": false
+  },
+  {
+   "file": "work/archive-pool/kukuruznik/kukuruznik_04_architectural_blueprint.jpg",
+   "author": "Karen Demirchyan Museum",
+   "license": "CC BY-SA 4.0",
+   "year": "1970-е",
+   "what": "чертёж проекта",
+   "subject_box": null,
+   "verified": false
+  },
+  {
+   "file": "work/archive-pool/kukuruznik/kukuruznik_07_wedding_palace_entrance_1981.jpg",
+   "author": "PastVu (автор неизвестен)",
+   "license": "PD",
+   "year": 1981,
+   "what": "молодожёны у загса",
+   "subject_box": null,
+   "verified": false
+  },
+  {
+   "file": "work/archive-pool/kukuruznik/kukuruznik_21_panoramio_view_2000s.jpg",
+   "author": "Panoramio — имя автора уточнить на странице Commons",
+   "license": "CC BY-SA 3.0",
+   "year": 2005,
+   "what": "здание перед сносом",
+   "subject_box": null,
+   "verified": false
+  },
+  {
+   "file": "work/today-places/kukuruznik-site/01_kukuruznik_site_saralanj_vertical_2015.jpg",
+   "author": "23artashes",
+   "license": "CC BY-SA 4.0",
+   "year": 2015,
+   "what": "пустой склон сегодня",
+   "subject_box": null,
+   "verified": false
+  },
+  {
+   "file": "work/today-places/kukuruznik-site/02_kukuruznik_hill_saralanj_street_2019.jpg",
+   "author": "Preacher lad",
+   "license": "CC BY-SA 4.0",
+   "year": 2019,
+   "what": "холм 2019, пусто",
+   "subject_box": null,
+   "verified": false
+  }
+ ],
+ "missing": [
+  "фото самого макета из крышек: свободного не нашёл — кандидат commons Youth_Palace_design_plan.jpg (Музей Демирчяна, CC BY-SA 4.0), проверить, что на нём"
+ ]
+}

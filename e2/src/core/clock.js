@@ -46,6 +46,13 @@ E2.Clock = (function () {
       if (virtual) return 12;
       var d = new Date(); return d.getHours() + d.getMinutes() / 60;
     },
+    seed: function () {                                     // зерно «один раз на действие» (открытка: личный номер, редкая): настоящие часы + случайность; ?vt=1 — постоянное (проверки воспроизводимы)
+      if (virtual) return 0x5eed42;
+      return ((Date.now() & 0xffffff) ^ Math.floor(Math.random() * 0x1000000)) & 0xffffff;
+    },
+    date: function () {                                     // сегодняшняя дата зрителя (подпись и штемпель открытки); ?vt=1 — 01.01.2026 12:00 (проверки воспроизводимы)
+      return virtual ? new Date(2026, 0, 1, 12, 0, 0) : new Date();
+    },
     real: function () { return performance.now(); },        // настоящие часы — ТОЛЬКО для замера fps (core/perf.js), на картинку не влияют
     pause: function () { return new Promise(function (r) { setTimeout(r, 0); }); }   // уступить поток при загрузке кадров (не движение)
   };

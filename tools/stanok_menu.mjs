@@ -493,44 +493,39 @@ try {
         await sleep(300); await settle(page);
         if (await page.evaluate(() => document.body.classList.contains('panel-open'))) await closeMenu(page);
         await page.evaluate(() => window.__e2.advance(800)); await settle(page);
-        // световые края (e2.0.70, вместо стрелок): две зоны ~17 % у краёв сцены, без значков и кнопок; видны после касания, через 3 с гаснут (зона нажатия остаётся);
-        // e2.0.91: кадры ПО КРУГУ — на первом кадре свет и нажатие с обеих сторон; нажатие у правого края — волна и следующий кадр; свайп влево — тоже; нажатие у левого края на кадре 1 — назад;
-        // на кадре 0 нажатие слева и свайп вправо — последний кадр, с последнего нажатие справа и свайп влево — снова кадр 0
+        // навигация «стеклянная капля» (e2.0.96, единственная; ?nav не читается): у краёв сцены две капли (кнопки ≥ 44 px) и невидимые зоны нажатия ~17 % без света;
+        // при входе капли проявляются, через 2,4 с без касаний притихают до 10–30 %, от касания рисунка проявляются снова; нажатие у правого края — следующий кадр, у левого — назад;
+        // кадры ПО КРУГУ: на кадре 0 нажатие слева и свайп вправо — последний кадр, с последнего нажатие справа и свайп влево — снова кадр 0
         const tapAt = (x, y, id) => page.evaluate((x, y, id) => { const sg = document.getElementById('stage');
           sg.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch', isPrimary: true, pointerId: id, clientX: x, clientY: y }));
           sg.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerType: 'touch', isPrimary: true, pointerId: id, clientX: x, clientY: y })); }, x, y, id);
         const waitFrame = async (n) => { for (let k = 0; k < 40; k++) { await page.evaluate(() => window.__e2.advance(100)); if (await page.evaluate((n) => window.__e2.state().frame === n, n)) break; } return page.evaluate(() => window.__e2.state().frame); };
         const edgeInfo = () => page.evaluate(() => {
           const H = innerHeight, sg = document.getElementById('stage'), L = sg.offsetLeft, W = sg.offsetWidth;
-          const e = ['l', 'r'].map((k) => { const el = document.querySelector('.edge.edge-' + k), r = el.getBoundingClientRect(), g = el.querySelector('.eg'), cs = getComputedStyle(el);
-            return { k, w: r.width / W, top: r.top, bottom: r.bottom, left: r.left - L, right: L + W - r.right, shown: cs.display !== 'none', op: +getComputedStyle(g).opacity, pe: cs.pointerEvents, txt: el.textContent.trim(), btns: el.querySelectorAll('button, svg, img').length }; });
-          return { e, H, idle: document.body.classList.contains('edges-idle'), arrows: document.querySelectorAll('.side-arrow, .arrow-btn, .nav-btn').length };
+          const e = ['l', 'r'].map((k) => { const el = document.querySelector('.edge.edge-' + k), r = el.getBoundingClientRect(), cs = getComputedStyle(el);
+            const light = [el, ...el.querySelectorAll('*')].some((x) => { const c = getComputedStyle(x); return c.backgroundImage !== 'none' || !/rgba\(0, 0, 0, 0\)|transparent/.test(c.backgroundColor); });
+            return { k, w: r.width / W, top: r.top, bottom: r.bottom, left: r.left - L, right: L + W - r.right, shown: cs.display !== 'none', light, pe: cs.pointerEvents, txt: el.textContent.trim(), btns: el.querySelectorAll('button, svg, img').length }; });
+          const nav = window.__e2.nav(), drops = [...document.querySelectorAll('#nav .nav-arr')].map((b) => { const r = b.getBoundingClientRect(); return { w: r.width, h: r.height, cx: r.left + r.width / 2 - L, cy: r.top + r.height / 2 }; });
+          return { e, H, W, nav, drops, dataNav: document.documentElement.hasAttribute('data-nav'),
+            old: document.querySelectorAll('.edge .eg, .edge .ew, #nav .nav-dot, #nav .nav-cnt, #nav .nav-hint, #nav .nav-g, .side-arrow, .arrow-btn, .nav-btn').length };
         });
-        await tapAt(300, 500, 6); await page.evaluate(() => window.__e2.advance(900)); await settle(page);   // касание рисунка — свет виден
+        await tapAt(300, 500, 6); await page.evaluate(() => window.__e2.advance(900)); await settle(page);   // касание рисунка — капли видны
         const ar = await edgeInfo();
         await page.evaluate(() => window.__e2.advance(3200)); await settle(page);
         ar.idleOp = await edgeInfo();
         await page.screenshot({ path: path.join(od, ftag + '-edges-idle.png') });
-        await tapAt(300, ar.H * 0.6, 8);   // касание рисунка (в середине, вне зон) — свет возвращается
-        ar.wake = await page.evaluate(() => !document.body.classList.contains('edges-idle'));
+        await tapAt(300, ar.H * 0.6, 8);   // касание рисунка (в середине, вне зон) — капли проявляются
+        ar.wake = await page.evaluate(() => window.__e2.nav().awake);
         await page.evaluate(() => window.__e2.advance(900)); await settle(page);
         await page.screenshot({ path: path.join(od, ftag + '-edges-on.png') });
         ar.firstOn = await page.evaluate(() => ({ l: getComputedStyle(document.querySelector('.edge.edge-l')).display !== 'none', r: getComputedStyle(document.querySelector('.edge.edge-r')).display !== 'none' }));
-        // нажатие в зоне погасшего правого края → волна → кадр 1
-        await page.evaluate(() => window.__e2.advance(3200)); ar.idle1 = await page.evaluate(() => document.body.classList.contains('edges-idle'));
+        // нажатие в зоне у правого края (капли притихли) → кадр 1
+        await page.evaluate(() => window.__e2.advance(3200)); ar.idle1 = await page.evaluate(() => !window.__e2.nav().awake);
         const sw0 = await page.evaluate(() => document.getElementById('stage').offsetWidth + document.getElementById('stage').offsetLeft);
         await tapAt(sw0 - 22, ar.H * 0.45, 9);
-        ar.waveOn = await page.evaluate(() => document.querySelector('.edge.edge-r').classList.contains('wave'));
-        await page.evaluate(() => window.__e2.advance(120)); await page.evaluate(() => { for (const a of document.querySelector('.edge.edge-r .ew').getAnimations()) a.pause(); });
-        await page.evaluate(() => { for (const a of document.querySelector('.edge.edge-r .ew').getAnimations()) a.currentTime = 150; });
-        ar.waveOp = await page.evaluate(() => +getComputedStyle(document.querySelector('.edge.edge-r .ew')).opacity);
-        await page.screenshot({ path: path.join(od, ftag + '-edges-wave.png') });
-        await page.evaluate(() => { for (const a of document.querySelector('.edge.edge-r .ew').getAnimations()) a.play(); });
-        ar.wave = await page.evaluate(() => { const w = document.querySelector('.edge.edge-r .ew'), r = w.getBoundingClientRect(), g = getComputedStyle(document.querySelector('.edge.edge-r .eg')).backgroundImage, wb = getComputedStyle(w).backgroundImage, an = w.getAnimations()[0];
-          return { top: r.top, bottom: r.bottom, H: innerHeight, glow: g, waveBg: wb, dur: an ? an.effect.getTiming().duration : 0, warm: /rgba?\(255, (1\d\d|20\d), /.test(g + wb) }; });
         ar.tapFrame = await waitFrame(1);
-        await page.evaluate(() => window.__e2.advance(600)); ar.waveOff = await page.evaluate(() => !document.querySelector('.edge.edge-r').classList.contains('wave'));
-        // нажатие у левого края (теперь кадр 1 → свет слева есть) — назад, кадр 0
+        await page.evaluate(() => window.__e2.advance(600));
+        // нажатие у левого края — назад, кадр 0
         ar.leftGeo = (await edgeInfo()).e[0];
         await tapAt(20, ar.H * 0.45, 10); await page.evaluate(() => window.__e2.advance(300)); ar.fadeMid = await page.evaluate(() => window.__e2.state().fading);
         await page.evaluate(() => window.__e2.advance(450)); ar.fadeEnd = await page.evaluate(() => window.__e2.state().fading);   // кадр перетекает 640 мс: к 300 мс ещё идёт, к 750 мс — закончилось
@@ -551,27 +546,25 @@ try {
           sg.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch', isPrimary: true, pointerId: 7, clientX: 300, clientY: y }));
           sg.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerType: 'touch', isPrimary: true, pointerId: 7, clientX: 160, clientY: y + 10 })); });
         ar.frame = await waitFrame(1);
-        await page.evaluate(() => window.__e2.advance(3200)); ar.idle2 = await page.evaluate(() => document.body.classList.contains('edges-idle'));
+        await page.evaluate(() => window.__e2.advance(3200)); ar.idle2 = await page.evaluate(() => !window.__e2.nav().awake);
         res.m[tag + ':edges'] = ar;
-        if (ar.arrows) bad(tag + ': стрелки остались (' + ar.arrows + ')');
-        if (ar.e.some((x) => x.btns || x.txt || x.pe !== 'none')) bad(tag + ': в световых краях есть значок / текст / кнопка');
-        if ([ar.e[1], ar.leftGeo].some((x) => !x.shown || x.w < 0.14 || x.w > 0.2 || x.top > 1 || x.bottom < ar.H - 1 || (x.k === 'l' ? x.left > 2 : x.right > 2))) bad(tag + ': световые края не 15–18 % ширины / не на всю высоту экрана: ' + JSON.stringify(ar.e));
-        if (ar.firstOn.l !== true || ar.firstOn.r !== true) bad(tag + ': на первом кадре нет края слева или справа (кадры по кругу) ' + JSON.stringify(ar.firstOn));
+        if (ar.old || ar.dataNav) bad(tag + ': остались старые варианты навигации (световые края / стрелки / счётчик / полоска / подсказка: ' + ar.old + ', data-nav: ' + ar.dataNav + ')');
+        if (ar.nav.arrows !== 2 || ar.drops.length !== 2) bad(tag + ': капель навигации ' + ar.drops.length + ' (нужно 2, без параметра ?nav)');
+        if (ar.drops.some((d) => Math.min(d.w, d.h) < 44)) bad(tag + ': капля меньше 44 px: ' + JSON.stringify(ar.drops));
+        if (ar.drops.length === 2 && (ar.drops[0].cx > 30 || ar.drops[1].cx < ar.W - 30 || ar.drops.some((d) => Math.abs(d.cy - ar.H / 2) > 2))) bad(tag + ': капли не у краёв на середине высоты: ' + JSON.stringify(ar.drops));
+        if (ar.e.some((x) => x.btns || x.txt || x.pe !== 'none' || x.light)) bad(tag + ': в зонах нажатия у краёв есть свет / значок / текст / кнопка');
+        if ([ar.e[1], ar.leftGeo].some((x) => !x.shown || x.w < 0.14 || x.w > 0.2 || x.top > 1 || x.bottom < ar.H - 1 || (x.k === 'l' ? x.left > 2 : x.right > 2))) bad(tag + ': зоны нажатия у краёв не 15–18 % ширины / не на всю высоту экрана: ' + JSON.stringify(ar.e));
+        if (ar.firstOn.l !== true || ar.firstOn.r !== true) bad(tag + ': на первом кадре нет зоны слева или справа (кадры по кругу) ' + JSON.stringify(ar.firstOn));
         if (nLast > 0 && (ar.loop.tapBack !== nLast || ar.loop.tapFwd !== 0 || ar.loop.swBack !== nLast || ar.loop.swFwd !== 0)) bad(tag + ': кадры не по кругу (0 ←: ' + ar.loop.tapBack + ', последний →: ' + ar.loop.tapFwd + ', свайп 0 →: ' + ar.loop.swBack + ', свайп последний ←: ' + ar.loop.swFwd + ', нужно ' + nLast + '/0/' + nLast + '/0)');
-        if (ar.e[1].op < 0.5) bad(tag + ': правый край не виден при открытии (прозрачность ' + ar.e[1].op + ')');
-        if (!ar.idleOp.idle || ar.idleOp.e[1].op > 0.02) bad(tag + ': световые края не погасли через 3 с без касаний');
-        if (!ar.wake) bad(tag + ': касание рисунка не вернуло свет краёв');
-        if (!ar.idle1) bad(tag + ': перед нажатием края не погасли');
-        if (!ar.waveOn || !(ar.waveOp > 0.15)) bad(tag + ': нажатие в погасшей зоне — нет волны (класс ' + ar.waveOn + ', прозрачность ' + ar.waveOp + ')');
+        if (!ar.nav.awake || !(ar.nav.vis >= 0.95)) bad(tag + ': капли не видны после касания (видимость ' + ar.nav.vis + ')');
+        if (ar.idleOp.nav.awake || !(ar.idleOp.nav.vis >= 0.1 && ar.idleOp.nav.vis <= 0.3)) bad(tag + ': через 3,2 с без касаний капли не притихли до 10–30 % (видимость ' + ar.idleOp.nav.vis + ')');
+        if (!ar.wake) bad(tag + ': касание рисунка не вернуло капли');
+        if (!ar.idle1) bad(tag + ': перед нажатием капли не притихли');
         if (ar.tapFrame !== 1) bad(tag + ': нажатие у правого края не перелистнуло кадр (кадр ' + ar.tapFrame + ')');
-        if (!ar.waveOff) bad(tag + ': волна не закончилась за 1 с');
-        if (ar.wave.warm || !/rgba\(255, 255, 255, 0\.[1-9]/.test(ar.wave.glow) || !/rgba\(255, 255, 255/.test(ar.wave.waveBg)) bad(tag + ': свет краёв и волны не белый: ' + ar.wave.glow.slice(0, 120));
-        if (ar.wave.top > 1 || ar.wave.bottom < ar.wave.H - 1) bad(tag + ': волна не на всю высоту экрана (' + Math.round(ar.wave.top) + '…' + Math.round(ar.wave.bottom) + ' из ' + ar.wave.H + ')');
-        if (ar.wave.dur < 650 || ar.wave.dur > 900) bad(tag + ': волна идёт ' + ar.wave.dur + ' мс (нужно ≈ 700–800, в такт перетеканию 500–700 мс)');
         if (!ar.fadeMid || ar.fadeEnd) bad(tag + ': перетекание кадра при нажатии края не ≈ 500–700 мс (на 300 мс идёт: ' + ar.fadeMid + ', на 750 мс идёт: ' + ar.fadeEnd + ')');
         if (ar.backFrame !== 0) bad(tag + ': нажатие у левого края не вернуло кадр 0 (кадр ' + ar.backFrame + ')');
         if (ar.frame !== 1) bad(tag + ': свайп влево не перелистнул кадр (кадр ' + ar.frame + ')');
-        if (!ar.idle2) bad(tag + ': после свайпа свет краёв не погас снова');
+        if (!ar.idle2) bad(tag + ': после свайпа капли не притихли снова');
         await page.evaluate(() => window.__e2.go(0)); for (let k = 0; k < 30; k++) { await page.evaluate(() => window.__e2.advance(100)); if (await page.evaluate(() => window.__e2.state().frame === 0)) break; }
         await page.evaluate(() => window.__e2.advance(1500));
         // кадр-интерьер: кнопки погоды неактивны
@@ -637,7 +630,7 @@ try {
     if (page.__errs.length) bad('ошибки JS (ролик): ' + page.__errs.slice(0, 3).join('; '));
     await page.close();
   } else if (MODE === 'edges') {
-    // ролик нажатия у края (e2.0.70): касание рисунка — свет краёв, пауза, нажатие у правого края — волна и следующий кадр → OUT/edges/f0000.png… (mp4 собирает stanok.py)
+    // ролик навигации «стеклянная капля» (e2.0.96): касание рисунка — капли проявляются, через 2,4 с притихают, нажатие в зоне у правого края — следующий кадр → OUT/edges/f0000.png… (mp4 собирает stanok.py)
     const DT = 1000 / FPS, fdir = path.join(out, 'edges'); fs.mkdirSync(fdir, { recursive: true });
     for (const f of fs.readdirSync(fdir)) if (/^f\d+\.png$/.test(f)) fs.renameSync(path.join(fdir, f), path.join(fdir, 'old-' + f));
     const page = await load({ width: 390, height: 844 }, opt.lang || 'ru');
@@ -651,7 +644,7 @@ try {
         d.animate([{ opacity: 0, transform: 'scale(.6)' }, { opacity: 1, transform: 'scale(1)', offset: 0.25 }, { opacity: 0, transform: 'scale(1.15)' }], { duration: 650, easing: 'ease-out', fill: 'forwards' });
         for (const t of ['pointerdown', 'pointerup']) sg.dispatchEvent(new PointerEvent(t, { bubbles: true, pointerType: 'touch', isPrimary: true, pointerId: 5, clientX: x, clientY: y })); };
     });
-    const steps = [[300, 250, 520], [4300, 366, 400]];   // [мс, x, y]: касание рисунка (в середине) → через 4 с (края погасли) нажатие у правого края
+    const steps = [[300, 250, 520], [4300, 366, 400]];   // [мс, x, y]: касание рисунка (в середине) → через 4 с (капли притихли) нажатие у правого края
     let k = 0, si = 0;
     for (let T = 0; T <= 5400.1; T += DT, k++) {
       const t = Math.round(T), fire = [];
@@ -668,112 +661,15 @@ try {
     if (page.__errs.length) bad('ошибки JS (ролик краёв): ' + page.__errs.slice(0, 3).join('; '));
     await page.close();
   } else if (MODE === 'nav') {
-    // e2.0.91 навигация по кадрам — три варианта на выбор Нареку (отзыв 09.12 21:04), только за ?nav=1|2|3: ролик 390×844 на каждый вариант
-    // (касания — белое пятно) → OUT/nav<v>/f0000.png… (mp4 собирает ffmpeg); снимки OUT/nav<v>-<lang>.png (ru, hy) после смены кадра, OUT/nav3-<lang>-hint.png;
-    // проверки: элементы варианта есть, кадры ПО КРУГУ (с первого назад — последний, с последнего вперёд — первый), подсказка варианта 3 на языке страницы,
-    // в варианте 1 свет края ≤ 6 % и гаснет через ~1 с, в 2 и 3 света нет; кнопки вариантов 2 и 3 ≥ 44 px.
-    const DT = 1000 / FPS, W = 390, H = 844, langs = (opt.langs || 'ru,hy').split(','), vars = (opt.navs || '1,2,3').split(',');
-    const prep = async (page) => page.evaluate(() => {
-      const st = document.createElement('style');
-      st.textContent = '.tapdot{position:fixed;z-index:99;width:46px;height:46px;margin:-23px;border-radius:50%;pointer-events:none;background:radial-gradient(circle,rgba(255,255,255,.8) 0,rgba(255,255,255,.5) 45%,rgba(255,255,255,0) 70%)}';
-      document.head.appendChild(st);
-      window.__an = new Map();
-      window.__tick = (T) => { for (const a of document.getAnimations()) { if (!window.__an.has(a)) { window.__an.set(a, T); a.pause(); } try { a.currentTime = Math.max(0, T - window.__an.get(a)); } catch (e) { /* снята */ } } };
-      const dot = document.createElement('div'); dot.className = 'tapdot'; dot.style.opacity = '0'; document.body.appendChild(dot);
-      window.__fing = (x, y, on) => { dot.style.left = x + 'px'; dot.style.top = y + 'px'; dot.style.opacity = on ? '1' : '0'; };
-      const sg = document.getElementById('stage'), pe = (t, x, y, id) => sg.dispatchEvent(new PointerEvent(t, { bubbles: true, pointerType: 'touch', isPrimary: true, pointerId: id, clientX: x, clientY: y }));
-      window.__tap = (x, y) => { pe('pointerdown', x, y, 5); pe('pointerup', x, y, 5); };
-      window.__swipe = (x0, x1, y) => { pe('pointerdown', x0, y, 6); pe('pointerup', x1, y + 6, 6); };   // взмах одной парой событий: timeStamp — настоящее время, а ролик идёт медленнее
-      window.__btn = (sel) => { const b = document.querySelector(sel), r = b.getBoundingClientRect(); b.click(); return [r.left + r.width / 2, r.top + r.height / 2]; };
-    });
-    const N = await (async () => { const p = await load({ width: W, height: H }, 'ru', '&nav=1'); const n = await p.evaluate(() => window.E2_BUILDING.frames.length); await p.close(); return n; })();
-    const L = N - 1, ry = 0.47 * H;
-    // сценарии: [мс, действие, …]; tap — касание сцены, edgeR / edgeL — нажатие у края, btn — кнопка, swipe — взмах x0 → x1, hint — подсказка, end — конец
-    const SC = {
-      1: [[400, 'tap', 200, 560], [2600, 'edgeR'], [4200, 'edgeR'], [5800, 'swipe', 120, 300], [7400, 'edgeL'], [8900, 'edgeL'], [10600, 'end']],
-      2: [[700, 'btn', '#nav .nav-r'], [2300, 'btn', '#nav .nav-r'], [3900, 'swipe', 120, 300], [5500, 'btn', '#nav .nav-l'], [7100, 'btn', '#nav .nav-l'], [8900, 'end']],
-      3: [[200, 'hint'], [3600, 'swipe', 300, 120], [5300, 'btn', '#nav .nav-dot:last-child'], [6900, 'swipe', 300, 120], [8600, 'end']]
-    };
-    const WANT = { 1: [0, 1, 2, 1, 0, L], 2: [0, 1, 2, 1, 0, L], 3: [0, 1, L, 0] };
-    for (const v of vars) {
-      const page = await load({ width: W, height: H }, langs[0], '&nav=' + v + '&navhint=1');
-      await prep(page);
-      const fdir = path.join(out, 'nav' + v); fs.mkdirSync(fdir, { recursive: true });
-      for (const f of fs.readdirSync(fdir)) if (/^f\d+\.png$/.test(f)) fs.renameSync(path.join(fdir, f), path.join(fdir, 'old-' + f));
-      const st = { frames: [], hintSeen: false, edgeMax: 0, edgeLate: null };
-      const sc = SC[v].slice(), endT = sc[sc.length - 1][0];
-      let k = 0, si = 0, swipeAnim = null, lastFr = await page.evaluate(() => window.__e2.state().frame);
-      st.frames.push(lastFr);
-      for (let T = 0; T <= endT + 0.1; T += DT, k++) {
-        const t = Math.round(T), fire = [];
-        while (si < sc.length && t >= sc[si][0]) fire.push(sc[si++]);
-        for (const q of fire) if (q[1] === 'swipe') swipeAnim = { t0: t, x0: q[2], x1: q[3] };
-        const r = await page.evaluate((args) => { const [t, dt, fire, sw, RY] = args;
-          if (t > 0) window.__e2.advance(dt); else window.__e2.redraw();
-          const SW = document.getElementById('stage').offsetWidth;
-          for (const q of fire) {
-            if (q[1] === 'tap') { window.__fing(q[2], q[3], 1); window.__tap(q[2], q[3]); }
-            if (q[1] === 'edgeR') { window.__fing(SW - 22, RY, 1); window.__tap(SW - 22, RY); }
-            if (q[1] === 'edgeL') { window.__fing(22, RY, 1); window.__tap(22, RY); }
-            if (q[1] === 'btn') { const xy = window.__btn(q[2]); window.__fing(xy[0], xy[1], 1); }
-            if (q[1] === 'hint') window.__e2.nav('hint');
-          }
-          if (sw) { const k = Math.min(1, (t - sw.t0) / 260), x = sw.x0 + (sw.x1 - sw.x0) * (k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2); window.__fing(x, RY + 40, k < 1); if (k >= 1) window.__swipe(sw.x0, sw.x1, RY + 40); }
-          else if (!fire.length) window.__fing(0, 0, 0);
-          void document.body.offsetWidth; window.__tick(t); window.__e2.redraw();
-          const eg = [...document.querySelectorAll('.edge .eg')].map((e) => { const cs = getComputedStyle(e), m = cs.display === 'none' || getComputedStyle(e.parentNode).display === 'none' ? [] : (cs.backgroundImage.match(/rgba?\([^)]*\)/g) || []);
-            return Math.max(0, ...m.map((c) => { const p = c.match(/[\d.]+/g); return p.length > 3 ? +p[3] : 1; })) * +cs.opacity; });
-          return { frame: window.__e2.state().frame, fading: window.__e2.state().fading, nav: window.__e2.nav(), edge: Math.max(0, ...eg) };
-        }, [t, DT, fire, swipeAnim, ry]);
-        if (swipeAnim && t - swipeAnim.t0 >= 260) swipeAnim = null;
-        if (!r.fading && r.frame !== lastFr) { lastFr = r.frame; st.frames.push(r.frame); }
-        if (r.nav.hint) { st.hintSeen = true; st.hintText = r.nav.hintText; }
-        st.edgeMax = Math.max(st.edgeMax, r.edge);
-        if (v === '1' && t >= 400 + 1000 + 900 + 50 && t < 2600 && st.edgeLate === null) st.edgeLate = r.edge;   // 1 с видно + 0,9 с гаснет
-        st.last = r.nav;
-        await page.screenshot({ path: path.join(fdir, 'f' + String(k).padStart(4, '0') + '.png') });
-        if (v === '3' && Math.abs(t - 1600) < DT / 2 + 0.1) await page.screenshot({ path: path.join(out, 'nav3-' + langs[0] + '-hint.png') });
-        if (Math.abs(t - (v === '3' ? 4900 : 3200)) < DT / 2 + 0.1) await page.screenshot({ path: path.join(out, 'nav' + v + '-' + langs[0] + '.png') });
-      }
-      st.frameN = k;
-      res.m['nav' + v] = st;
-      if (JSON.stringify(st.frames) !== JSON.stringify(WANT[v])) bad('nav' + v + ': кадры шли ' + st.frames.join('→') + ' (нужно ' + WANT[v].join('→') + ', по кругу)');
-      if (v === '1') { if (st.edgeMax > 0.0605) bad('nav1: свет края ' + st.edgeMax.toFixed(3) + ' > 6 %'); if (st.edgeLate > 0.005) bad('nav1: свет края не погас после касания (' + st.edgeLate + ')'); if (!/^\d+ \/ \d+$/.test(st.last.count)) bad('nav1: нет счётчика «2 / 5» (' + st.last.count + ')'); }
-      if (v !== '1' && st.edgeMax > 0.001) bad('nav' + v + ': у краёв виден свет (' + st.edgeMax.toFixed(3) + ')');
-      if (v === '2' && st.last.arrows !== 2) bad('nav2: стрелок ' + st.last.arrows);
-      if (v === '3') { if (st.last.dots !== N) bad('nav3: отрезков ' + st.last.dots + ' из ' + N); if (!st.hintSeen) bad('nav3: подсказки смахом не было'); }
-      const sz = await page.evaluate(() => [...document.querySelectorAll('#nav button')].map((b) => { const r = b.getBoundingClientRect(); return Math.min(r.width, r.height); }));
-      if (sz.some((x) => x < 44)) bad('nav' + v + ': кнопка меньше 44 px (' + sz.map((x) => x.toFixed(0)).join(',') + ')');
-      const sw = await page.evaluate(() => [document.scrollingElement.scrollWidth, innerWidth]); if (sw[0] > sw[1]) bad('nav' + v + ': страница шире экрана');
-      if (page.__errs.length) bad('nav' + v + ': ошибки JS: ' + page.__errs.slice(0, 3).join('; '));
-      await page.close();
-      for (const lang of langs.slice(1)) {     // снимки других языков: тот же вариант после смены кадра (и подсказка варианта 3)
-        const p2 = await load({ width: W, height: H }, lang, '&nav=' + v + '&navhint=1');
-        await prep(p2);
-        if (v === '3') {
-          await p2.evaluate(() => { window.__e2.nav('hint'); window.__e2.advance(200); window.__tick(0); });
-          await p2.evaluate(() => { window.__e2.advance(1100); window.__tick(1100); window.__e2.redraw(); });
-          const h = await p2.evaluate(() => window.__e2.nav()); res.m['nav3-' + lang] = h;
-          const HT = { hy: 'Սահեցրեք՝ թերթելու համար', ru: 'Смахните, чтобы листать', en: 'Swipe to browse' }[lang];
-          if (h.hintText !== HT) bad('nav3 ' + lang + ': подсказка «' + h.hintText + '» (нужно «' + HT + '»)');
-          await p2.screenshot({ path: path.join(out, 'nav3-' + lang + '-hint.png') });
-        }
-        await p2.evaluate(() => window.__e2.go(1));
-        for (let i = 0; i < 30; i++) { await p2.evaluate(() => window.__e2.advance(100)); if (await p2.evaluate(() => !window.__e2.state().fading && window.__e2.state().frame === 1)) break; }
-        await p2.evaluate(() => { window.__e2.advance(3200); window.__tick(6000); window.__e2.redraw(); });
-        await p2.screenshot({ path: path.join(out, 'nav' + v + '-' + lang + '.png') });
-        if (p2.__errs.length) bad('nav' + v + ' ' + lang + ': ошибки JS: ' + p2.__errs.slice(0, 3).join('; '));
-        await p2.close();
-      }
-    }
-    res.fps = FPS;
+    // варианты ?nav=1|2|3 убраны в e2.0.96 (навигация одна — «стеклянная капля», ?nav не читается); проверка навигации — shots и --mode navx
+    bad('режим nav убран в e2.0.96: вариантов ?nav=1|2|3 больше нет — проверка навигации: stanok.py menus … --navx 1 --navs 2d');
   } else if (MODE === 'navx') {
-    // e2.0.94 стрелки 2a…2d (Нарек 10.12 11:31 «слишком простые», 11:33 «не мешать, гаснуть красиво»), только за ?nav=2a|2b|2c|2d:
-    // ролик 390×844 на вариант: стрелки погашены → касание сцены (появление «Лучом») → касание правой стрелки (нажатие, волна, переход) → 2,4 с без касаний → затухание
+    // навигация «стеклянная капля» (e2.0.96, выбор Нарека 10.12; бывший ?nav=2d — варианты 2a/2b/2c и сам ?nav убраны, файлы по-прежнему с меткой «2d»):
+    // ролик 390×844: капли погашены → касание сцены (появление «Лучом») → касание правой стрелки (нажатие, волна, переход) → 2,4 с без касаний → затухание
     // → OUT/nav2x/f0000.png… (mp4 и удаление кадров — stanok.py menus --navx 1); снимки OUT/navx-<v>-day.png (видны, после перехода), -fade.png (≈ 3,6 с после касания),
-    // -night.png (ночь, видны). Проверки: 2 стрелки ≥ 44 px, кадр 0 → 1 нажатием, видны ≥ 95 % после касания, погасли (2d — еле видна 10–30 %), без света краёв,
-    // в меню/фото/показе/открытке/«во весь экран» стрелок нет и после них не всплывают сами; 2b — превью соседей, 2c — имена соседей (ru и hy).
-    const DT = 1000 / FPS, W = 390, H = 844, vars = (opt.navs || '2a,2b,2c,2d').split(','), T_TAP = 1000, T_SHOT = 2000, T_END = 4600;
+    // -night.png (ночь, видны). Проверки: 2 капли ≥ 44 px, кадр 0 → 1 нажатием, видны ≥ 95 % после касания, притихли до 10–30 %, без света краёв,
+    // ?nav=2a в адресе ничего не меняет; в меню/фото/показе/открытке/«во весь экран» капель нет и после них не всплывают сами.
+    const DT = 1000 / FPS, W = 390, H = 844, asked = (opt.navs || '2d').split(','), vars = ['2d'], T_TAP = 1000, T_SHOT = 2000, T_END = 4600;
     const prep = async (page) => page.evaluate(() => {
       const st = document.createElement('style');
       st.textContent = '.tapdot{position:fixed;z-index:99;width:46px;height:46px;margin:-23px;border-radius:50%;pointer-events:none;background:radial-gradient(circle,rgba(255,255,255,.8) 0,rgba(255,255,255,.5) 45%,rgba(255,255,255,0) 70%)}';
@@ -786,7 +682,8 @@ try {
       window.__tap = (x, y) => { pe(sg, 'pointerdown', x, y, 5); pe(sg, 'pointerup', x, y, 5); };
       window.__btn = (sel) => { const b = document.querySelector(sel), r = b.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2; pe(b, 'pointerdown', x, y, 6); pe(b, 'pointerup', x, y, 6); b.click(); return [x, y]; };
     });
-    const edgeLight = () => Math.max(0, ...[...document.querySelectorAll('.edge .eg')].map((e) => { const cs = getComputedStyle(e), m = cs.display === 'none' || getComputedStyle(e.parentNode).display === 'none' ? [] : (cs.backgroundImage.match(/rgba?\([^)]*\)/g) || []);
+    if (asked.some((v) => v !== '2d')) res.m.navsIgnored = 'варианты ' + asked.filter((v) => v !== '2d').join(',') + ' убраны в e2.0.96 — снята только капля (2d, по умолчанию)';
+    const edgeLight = () => Math.max(0, ...[...document.querySelectorAll('.edge, .edge *')].map((e) => { const cs = getComputedStyle(e), m = getComputedStyle(e.closest('.edge')).display === 'none' ? [] : (cs.backgroundImage.match(/rgba?\([^)]*\)/g) || []);
       return Math.max(0, ...m.map((c) => { const p = c.match(/[\d.]+/g); return p.length > 3 ? +p[3] : 1; })) * +cs.opacity; }));
     const run = async (page, t0, t1, tStart, fdir, k0, onT) => {   // виртуальное время t0 → t1 шагами DT; кадры ролика — если fdir
       let k = k0;
@@ -799,13 +696,12 @@ try {
       return k;
     };
     for (const v of vars) {
-      const L = v.charAt(1), st = { vis: null, fade: null, frames: [], edgeMax: 0 };
-      const page = await load({ width: W, height: H }, 'ru', '&nav=' + v);
+      const st = { vis: null, fade: null, frames: [], edgeMax: 0 };
+      const page = await load({ width: W, height: H }, 'ru', '&nav=2a');   // ?nav больше не читается: и с чужим вариантом в адресе — капля
       await prep(page);
       const fdir = path.join(out, 'nav' + v); fs.mkdirSync(fdir, { recursive: true });
       for (const f of fs.readdirSync(fdir)) if (/^f\d+\.png$/.test(f)) fs.renameSync(path.join(fdir, f), path.join(fdir, 'old-' + f));
       await page.evaluate(() => { window.__e2.nav('sleep'); window.__tick(0); window.__e2.redraw(); });
-      await sleep(900);   // 2b: превью соседей разбираются в настоящем времени
       st.frames.push(await page.evaluate(() => window.__e2.state().frame));
       let k = 0, lastFr = st.frames[0], shot = false;
       const fired = {};
@@ -825,16 +721,16 @@ try {
       k = await run(page, 0, T_END, 0, fdir, 0, onT);
       st.fade = st.last.vis; st.frameN = k;
       await page.screenshot({ path: path.join(out, 'navx-' + v + '-fade.png') });
-      if (JSON.stringify(st.frames) !== '[0,1]') bad('nav' + v + ': кадры шли ' + st.frames.join('→') + ' (нужно 0→1 нажатием стрелки)');
-      if (st.shot && st.shot.arrows !== 2) bad('nav' + v + ': стрелок ' + st.shot.arrows);
-      if (!(st.vis >= 0.95)) bad('nav' + v + ': после касания стрелки не видны (' + st.vis + ')');
-      if (L === 'd' ? !(st.fade >= 0.1 && st.fade <= 0.3) : !(st.fade <= 0.02)) bad('nav' + v + ': через 3,6 с без касаний видимость ' + st.fade + (L === 'd' ? ' (нужно 10–30 %)' : ' (нужно погаснуть)'));
+      if (JSON.stringify(st.frames) !== '[0,1]') bad('nav' + v + ': кадры шли ' + st.frames.join('→') + ' (нужно 0→1 нажатием капли)');
+      if (st.shot && st.shot.arrows !== 2) bad('nav' + v + ': капель ' + st.shot.arrows);
+      if (!(st.vis >= 0.95)) bad('nav' + v + ': после касания капли не видны (' + st.vis + ')');
+      if (!(st.fade >= 0.1 && st.fade <= 0.3)) bad('nav' + v + ': через 3,6 с без касаний видимость ' + st.fade + ' (нужно 10–30 %)');
+      const cls0 = await page.evaluate(() => [document.getElementById('nav').className, document.documentElement.getAttribute('data-nav')]);
+      if (cls0[0] !== 'nav' || cls0[1] !== null) bad('nav' + v + ': ?nav=2a в адресе изменил навигацию (' + JSON.stringify(cls0) + ')');
       if (st.edgeMax > 0.001) bad('nav' + v + ': у краёв виден свет (' + st.edgeMax.toFixed(3) + ')');
-      if (L === 'b' && st.shot && JSON.stringify(st.shot.pics) !== JSON.stringify([0, 2])) bad('nav2b: превью соседей ' + JSON.stringify(st.shot.pics) + ' (нужно [0,2])');
-      if (L === 'c' && st.shot && !(st.shot.names.length === 2 && st.shot.names.every((n) => n && !/^\d+$/.test(n)))) bad('nav2c: имена соседей ' + JSON.stringify(st.shot.names));
       const sz = await page.evaluate(() => [...document.querySelectorAll('#nav button')].map((b) => { const r = b.getBoundingClientRect(); return Math.min(r.width, r.height); }));
       if (sz.some((x) => x < 44)) bad('nav' + v + ': кнопка меньше 44 px (' + sz.map((x) => x.toFixed(0)).join(',') + ')');
-      for (const cls of ['panel-open', 'orig-on', 'show-on', 'card-open', 'immersive']) {     // стрелок нет совсем — и после закрытия не всплывают сами
+      for (const cls of ['panel-open', 'orig-on', 'show-on', 'card-open', 'immersive']) {     // капель нет совсем — и после закрытия не всплывают сами
         // show-on движок ставит и снимает сам каждый тик (core/ui.js) — шоу запускаем настоящее (кадр с шоу, __e2.show), остальное — классом
         const h = await page.evaluate(async (c) => {
           const E = window.__e2, n = 8;
@@ -849,13 +745,13 @@ try {
           const a = E.nav(); document.body.classList.remove(c); E.advance(300); E.redraw(); const b = E.nav(); return [a.hidden, b.awake]; }, cls);
         if (h[0] === 'nobshow') { res.m['nav' + v + '-show'] = 'в здании нет шоу — show-on не проверялся'; continue; }
         if (h[0] === 'noshow') { bad('nav' + v + ': шоу не запустилось ни на одном кадре — проверка show-on невозможна'); continue; }
-        if (!h[0]) bad('nav' + v + ': стрелки видны при ' + cls); if (h[1]) bad('nav' + v + ': после ' + cls + ' стрелки всплыли без касания');
+        if (!h[0]) bad('nav' + v + ': капли видны при ' + cls); if (h[1]) bad('nav' + v + ': после ' + cls + ' капли всплыли без касания');
       }
       const sw = await page.evaluate(() => [document.scrollingElement.scrollWidth, innerWidth]); if (sw[0] > sw[1]) bad('nav' + v + ': страница шире экрана');
       if (page.__errs.length) bad('nav' + v + ': ошибки JS: ' + page.__errs.slice(0, 3).join('; '));
       await page.close();
-      // ночь: тот же кадр 1, стрелки видны
-      const p2 = await load({ width: W, height: H }, 'ru', '&nav=' + v);
+      // ночь: тот же кадр 1, капли видны
+      const p2 = await load({ width: W, height: H }, 'ru', '');
       await prep(p2);
       await p2.evaluate(() => { window.__e2.go(1); window.__e2.advance(1500); document.querySelector('[data-tod=night]').click(); window.__e2.advance(2600); window.__e2.redraw(); window.__e2.nav('sleep'); window.__tick(0); });
       await sleep(900);
@@ -864,13 +760,6 @@ try {
       await p2.screenshot({ path: path.join(out, 'navx-' + v + '-night.png') });
       if (p2.__errs.length) bad('nav' + v + ' ночь: ошибки JS: ' + p2.__errs.slice(0, 3).join('; '));
       await p2.close();
-      if (L === 'c') {     // имена соседей на армянском
-        const p3 = await load({ width: W, height: H }, 'hy', '&nav=' + v);
-        const nm = await p3.evaluate(() => { window.__e2.advance(300); return window.__e2.nav().names; });
-        res.m['nav2c-hy'] = nm;
-        if (!(nm.length === 2 && nm.every((n) => /[Ա-և]/.test(n)))) bad('nav2c hy: имена соседей не по-армянски ' + JSON.stringify(nm));
-        await p3.close();
-      }
       res.m['nav' + v] = st;
     }
     res.fps = FPS;

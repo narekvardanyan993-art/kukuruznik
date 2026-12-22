@@ -471,7 +471,10 @@ E2.effect({
         dd.fill(0); dl.fill(0);
         var lp = !px1 && !!AC;
         var BB = self.ib(st) && st.bb, IB = st.ibb;
-        if (lp) dn3.set(slow ? D : D.subarray(BB[1] * w * 3, BB[3] * w * 3), slow ? 0 : BB[1] * w * 3);      // вне маски шоу день после ролика = дневной рисунок (размытие у края маски не тянет чужое); e2.0.26 — только строки рамки
+        // A19 (G19 WebKit «Ожить» b ночью ×5,5): dn3 (Float32) ← D (Uint8) — РАЗНЫЕ типы, в WebKit .set идёт поэлементно (как e2.0.27, lessons);
+        // D переводится в Float32 один раз на кадр (st.Df), дальше копия одного типа — память. Значения те же (байт → float точно). ?break=show-wkset — по-старому.
+        var Ds = E2.brk('show-wkset') ? D : (st.Df || (st.Df = Float32Array.from(D)));
+        if (lp) dn3.set(slow ? Ds : Ds.subarray(BB[1] * w * 3, BB[3] * w * 3), slow ? 0 : BB[1] * w * 3);     // вне маски шоу день после ролика = дневной рисунок (размытие у края маски не тянет чужое); e2.0.26 — только строки рамки
         for (k = 0, n = idx.length; k < n; k++) {
           p = idx[k]; p3 = p * 3; var p4 = p * 4, ia = 1 - o[p4 + 3] / 255, mx = 0;
           for (c = 0; c < 3; c++) { var v = o[p4 + c] + G[p3 + c] * ia; dn3[p3 + c] = v; mx = Math.max(mx, Math.abs(v - D[p3 + c])); }

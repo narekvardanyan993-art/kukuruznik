@@ -1,0 +1,444 @@
+{
+ "note": "Реестр всех автоматизаций chka.am (B30). Читает tools/tech_watch.py (сторож без ИИ) и заставка «Музей сегодня». Пути: без префикса — от корня репозитория, «~/» — домашняя папка, «{tmp}/» — /tmp. schedule — для людей; every_min / times / weekday — для сторожа. watch.ts: full — строки «ГГГГ-ММ-ДД ЧЧ:ММ:СС», hms — «ЧЧ:ММ:СС» в начале строки, hm — «ЧЧ:ММ» в начале строки, mtime — только время изменения файла. weekday — как в Python: понедельник 0, воскресенье 6 (в launchd воскресенье — 0). heartbeat:false — лог молчит, когда делать нечего (опоздание проверяется, только если busy_glob не пуст).",
+ "updated": "2026-12-18",
+ "items": [
+  {
+   "id": "comments",
+   "name": "Сбор комментариев",
+   "kind": "launchd",
+   "label": "am.chka.comments",
+   "what": "Читает новые комментарии под роликами в TikTok, YouTube, Instagram и Facebook и складывает их в файл дня",
+   "schedule": "9 раз в сутки в :40 — 01:40 и с 09:40 до 23:40 каждые 2 часа",
+   "times": [
+    "01:40",
+    "09:40",
+    "11:40",
+    "13:40",
+    "15:40",
+    "17:40",
+    "19:40",
+    "21:40",
+    "23:40"
+   ],
+   "script": "tools/comments_collect.mjs",
+   "log": "_private/runs/comments-collect.log",
+   "err": "{tmp}/am.chka.comments.err",
+   "ok_hint": "в логе у каждой площадки «прочитано N», нет строк «ОШИБКА»",
+   "outputs": [
+    "_private/comments/<день>.md",
+    "_private/comments/seen.json"
+   ],
+   "watch": {
+    "ts": "hms",
+    "late_grace_min": 20,
+    "error_re": "^\\S+ (\\w+): ОШИБКА",
+    "ok_re": "^\\S+ (\\w+): прочитано",
+    "subject": true,
+    "subject_names": {
+     "instagram": "Instagram",
+     "facebook": "Facebook",
+     "tiktok": "TikTok",
+     "youtube": "YouTube"
+    }
+   }
+  },
+  {
+   "id": "replies",
+   "name": "Ответы и лайки под комментариями",
+   "kind": "launchd",
+   "label": "am.chka.replies",
+   "what": "Отправляет одобренные ответы из очереди веткой под комментарием и ставит лайки от музея",
+   "schedule": "каждые 30 минут",
+   "every_min": 30,
+   "script": "tools/comments_collect.mjs reply|like",
+   "log": "_private/runs/replies.log",
+   "err": "{tmp}/am.chka.replies.err",
+   "ok_hint": "в «ИТОГ ОТВЕТЫ» строки «→ SENT», очереди после отправки пустеют",
+   "outputs": [
+    "_private/comments/seen.json",
+    "_private/comments/replies-log.md",
+    "_private/comments/likes-log.md"
+   ],
+   "queues": [
+    "_private/comments/replies-queue.txt",
+    "_private/comments/likes-queue.txt"
+   ],
+   "watch": {
+    "ts": "mtime",
+    "late_grace_min": 15,
+    "tail_lines": 80,
+    "alarm_re": "→ (WRONGPLACE|ERR|NOTFOUND|NOREPLYBOX)\\b",
+    "repeat_re": "→ (DUP|WRONGPLACE|ERR|NOTFOUND|NOREPLYBOX)\\b",
+    "repeat_reset_re": "^нечего лайкать",
+    "repeat_min": 3
+   }
+  },
+  {
+   "id": "hypolish",
+   "name": "Вычитка армянских ответов",
+   "kind": "launchd",
+   "label": "am.chka.hypolish",
+   "what": "Забирает готовые задания Google и отдаёт черновики ответов на вычитку армянского в веб-Gemini",
+   "schedule": "каждые 30 минут",
+   "every_min": 30,
+   "script": "tools/google_jobs.mjs collect; tools/hy_polish.mjs run",
+   "log": "_private/runs/hypolish.log",
+   "err": "{tmp}/am.chka.hypolish.err",
+   "ok_hint": "каждые 30 минут строка «collect: …»; задания доходят до «done»",
+   "outputs": [
+    "_private/comments/replies-queue.txt",
+    "_private/google-jobs.json"
+   ],
+   "watch": {
+    "ts": "mtime",
+    "late_grace_min": 15,
+    "error_re": "(Error|ОШИБКА|Traceback)"
+   }
+  },
+  {
+   "id": "geminipump",
+   "name": "Насос веб-Gemini",
+   "kind": "launchd",
+   "label": "am.chka.geminipump",
+   "what": "По одному отправляет запросы из очереди в веб-Gemini и раскладывает ответы",
+   "schedule": "каждые 10 минут (пишет в лог, только когда в очереди что-то есть)",
+   "every_min": 10,
+   "script": "tools/gemini_pump.sh → tools/gemini_pump.mjs",
+   "log": "_private/runs/gemini-pump.log",
+   "err": "{tmp}/am.chka.geminipump.err",
+   "ok_hint": "запросы уходят из очереди в done/, в логе «готово: …»; failed/ не растёт",
+   "outputs": [
+    "_private/gemini-in/done/",
+    "_private/gemini-out/ или путь OUT из запроса (например report/lessons-yt/)"
+   ],
+   "watch": {
+    "ts": "full",
+    "heartbeat": false,
+    "busy_glob": "_private/gemini-in/*.md",
+    "late_grace_min": 25,
+    "alarm_re": "КАПЧА",
+    "error_re": "сдались:",
+    "ok_re": "готово:",
+    "off_file": "_private/gemini-pump.off"
+   }
+  },
+  {
+   "id": "idleboard",
+   "name": "Заставка «Музей сегодня»",
+   "kind": "launchd",
+   "label": "am.chka.idleboard",
+   "what": "Собирает эту страницу из файлов проекта",
+   "schedule": "каждые 10 минут и при входе",
+   "every_min": 10,
+   "script": "tools/idle_board.py --build",
+   "log": "_private/runs/idle-board.log",
+   "err": "{tmp}/am.chka.idleboard.err",
+   "ok_hint": "каждые 10 минут строка «собрано …»",
+   "outputs": [
+    "~/chka-helper/idle/index.html",
+    "~/chka-helper/idle/data.js"
+   ],
+   "watch": {
+    "ts": "line_hms",
+    "late_grace_min": 10,
+    "error_re": "(Error|Traceback|idle_tech:|idle_simple:)",
+    "ok_re": "^собрано"
+   }
+  },
+  {
+   "id": "techwatch",
+   "name": "Техработник",
+   "kind": "launchd",
+   "label": "am.chka.techwatch",
+   "what": "Сторож без ИИ: сверяет каждую автоматизацию с расписанием и ищет ошибки в логах",
+   "schedule": "каждые 15 минут",
+   "every_min": 15,
+   "script": "tools/tech_watch.py",
+   "log": "_private/runs/tech-watch.log",
+   "err": "{tmp}/am.chka.techwatch.err",
+   "ok_hint": "_private/tech-status.json свежее 15 минут",
+   "outputs": [
+    "_private/tech-status.json",
+    "_private/tech-alerts.md"
+   ],
+   "watch": {
+    "ts": "full",
+    "late_grace_min": 10,
+    "self": true
+   }
+  },
+  {
+   "id": "stats",
+   "name": "Сбор просмотров",
+   "kind": "launchd",
+   "label": "am.chka.stats",
+   "what": "Раз в день снимает просмотры роликов на площадках",
+   "schedule": "каждый день в 09:30",
+   "times": [
+    "09:30"
+   ],
+   "script": "tools/stats_collect.mjs",
+   "log": "_private/runs/stats-collect.log",
+   "err": "{tmp}/am.chka.stats.err",
+   "ok_hint": "_private/content-stats.json обновлён сегодня после 09:30",
+   "outputs": [
+    "_private/content-stats.json",
+    "_private/content-stats.md"
+   ],
+   "watch": {
+    "ts": "mtime",
+    "late_grace_min": 40,
+    "error_re": "(ОШИБКА|Error)",
+    "out": "_private/content-stats.json",
+    "out_max_h": 26
+   }
+  },
+  {
+   "id": "digest",
+   "name": "Утренняя сводка",
+   "kind": "launchd",
+   "label": "am.chka.digest",
+   "what": "Собирает утреннюю сводку: просмотры, сайт, продажи, комментарии, диск",
+   "schedule": "каждый день в 10:15",
+   "times": [
+    "10:15"
+   ],
+   "script": "tools/morning_digest.py",
+   "log": "_private/runs/morning-digest.log",
+   "err": "{tmp}/am.chka.digest.err",
+   "ok_hint": "есть report/digest/<сегодня>.md",
+   "outputs": [
+    "report/digest/<день>.md",
+    "_private/digest-state.json"
+   ],
+   "watch": {
+    "ts": "mtime",
+    "late_grace_min": 40,
+    "error_re": "(Traceback|Error)",
+    "out": "report/digest/{today}.md",
+    "out_after": "10:15"
+   }
+  },
+  {
+   "id": "metadue",
+   "name": "Напоминание о публикации в Meta",
+   "kind": "launchd",
+   "label": "am.chka.metadue",
+   "what": "Вечером проверяет, всё ли готово к выходу в Instagram и Facebook (скрипт есть только на Маке)",
+   "schedule": "каждый день в 20:00",
+   "times": [
+    "20:00"
+   ],
+   "script": "tools/meta_due.sh",
+   "log": "{tmp}/am.chka.metadue.err",
+   "err": "{tmp}/am.chka.metadue.err",
+   "ok_hint": "файл ошибок пустой",
+   "outputs": [],
+   "watch": {
+    "ts": "none",
+    "err_only": true
+   }
+  },
+  {
+   "id": "optimize",
+   "name": "Уборка Мака",
+   "kind": "launchd",
+   "label": "am.chka.optimize",
+   "what": "Убирает старые временные файлы и сборки, пишет свободное место на диске",
+   "schedule": "каждый день в 05:00 и при входе",
+   "times": [
+    "05:00"
+   ],
+   "script": "tools/mac_optimize.sh",
+   "log": "_private/runs/mac-optimize.log",
+   "err": "{tmp}/am.chka.optimize.err",
+   "ok_hint": "в логе сегодняшняя строка «== старт; свободно N ГБ»",
+   "outputs": [
+    "_private/runs/mac-free.txt"
+   ],
+   "watch": {
+    "ts": "full",
+    "late_grace_min": 60,
+    "error_re": "(ошибка|Error)"
+   }
+  },
+  {
+   "id": "speedcheck",
+   "name": "Ночная проверка скорости сайта",
+   "kind": "launchd",
+   "label": "am.chka.speedcheck",
+   "what": "Меряет, как быстро открываются страницы сайта на телефоне",
+   "schedule": "каждый день в 03:30",
+   "times": [
+    "03:30"
+   ],
+   "script": "tools/speed_check.mjs",
+   "log": "report/speed/launchd.log",
+   "err": "{tmp}/am.chka.speedcheck.err",
+   "ok_hint": "есть report/speed/<сегодня>.md",
+   "outputs": [
+    "report/speed/<день>.md",
+    "report/speed/<день>.json"
+   ],
+   "watch": {
+    "ts": "mtime",
+    "late_grace_min": 60,
+    "error_re": "(Error|не смогли)",
+    "out": "report/speed/{today}.md",
+    "out_after": "03:30"
+   }
+  },
+  {
+   "id": "backup",
+   "name": "Недельная копия",
+   "kind": "launchd",
+   "label": "am.chka.backup",
+   "what": "Раз в неделю делает резервную копию проекта (скрипт есть только на Маке)",
+   "schedule": "по воскресеньям в 04:00",
+   "times": [
+    "04:00"
+   ],
+   "weekday": 6,
+   "script": "tools/backup_weekly.sh",
+   "log": "{tmp}/chka-backup.out",
+   "err": "{tmp}/am.chka.backup.err",
+   "ok_hint": "файл ошибок пустой, вывод обновлён в воскресенье",
+   "outputs": [],
+   "watch": {
+    "ts": "mtime",
+    "late_grace_min": 120
+   }
+  },
+  {
+   "id": "runner_c",
+   "name": "«C» — основная дорожка",
+   "short": "«C»",
+   "kind": "runner",
+   "what": "Раннер берёт большие дела из очереди и запускает на них Claude",
+   "schedule": "сам, пока в очереди есть дела; при лимите ждёт по 30 минут",
+   "log": "_private/runs/_runner.out",
+   "ok_hint": "строки «старт» и «готово»; при непустой очереди лог не молчит дольше 2 часов",
+   "outputs": [
+    "_private/runs/<дело>.log"
+   ],
+   "queues": [
+    "_private/queue/*.task"
+   ],
+   "watch": {
+    "ts": "hm",
+    "heartbeat": false,
+    "busy_glob": "_private/queue/*.task",
+    "silent_max_min": 120,
+    "loop_re": "^\\d\\d:\\d\\d старт (\\S+) \\(opus\\)",
+    "loop_min": 4,
+    "board": false
+   }
+  },
+  {
+   "id": "runner_c_fast",
+   "name": "«C» — вторая дорожка",
+   "short": "Вторая дорожка «C»",
+   "kind": "runner",
+   "what": "Быстрые мелкие дела параллельно основной дорожке",
+   "schedule": "сам, пока в быстрой очереди есть дела",
+   "log": "_private/runs/_runner.out",
+   "ok_hint": "строки «fast старт»",
+   "outputs": [
+    "_private/runs/<дело>.log"
+   ],
+   "queues": [
+    "_private/queue-fast/*.task"
+   ],
+   "watch": {
+    "ts": "hm",
+    "heartbeat": false,
+    "busy_glob": "_private/queue-fast/*.task",
+    "silent_max_min": 120,
+    "board": false
+   }
+  },
+  {
+   "id": "helper",
+   "name": "Помощник на Маке",
+   "kind": "helper",
+   "what": "Выполняет поручения: чистка временных файлов, отправка ветки, отчёт о памяти, вторая дорожка, запуск «G», подъём Chrome",
+   "schedule": "по поручениям (папка ~/chka-helper/inbox)",
+   "commands": [
+    "clean-tmp",
+    "git-push-branch",
+    "mem-report",
+    "fast-lane",
+    "g-run",
+    "g-plan",
+    "agent-chrome"
+   ],
+   "script": "~/chka-helper/helper.sh",
+   "log": "~/chka-helper/helper.log",
+   "ok_hint": "после каждого поручения строка «код=0»",
+   "outputs": [],
+   "watch": {
+    "ts": "full",
+    "heartbeat": false,
+    "error_re": "код=[1-9]",
+    "ok_re": "код=0|social-sched \\S+ код=3"
+   }
+  },
+  {
+   "id": "chromeguard",
+   "name": "Сторож рабочего Chrome",
+   "kind": "tool",
+   "what": "Проверяет, что рабочий Chrome отвечает, и закрывает лишние вкладки",
+   "schedule": "часто, по вызову помощника и раннера (обычно каждые 5–10 минут)",
+   "every_min": 10,
+   "script": "tools/chrome_guard.sh",
+   "log": "_private/runs/chrome-guard.log",
+   "ok_hint": "строки «ok: 9222 отвечает»",
+   "outputs": [],
+   "watch": {
+    "ts": "full",
+    "late_grace_min": 20,
+    "error_re": "(молчит|не поднялся)",
+    "ok_re": "(ok:|поднят за)"
+   }
+  },
+  {
+   "id": "google_jobs",
+   "name": "Задания Google",
+   "kind": "tool",
+   "what": "Отправляет и собирает задания для Gemini, Flow и NotebookLM; своего расписания нет, его зовут вычитка и насос",
+   "schedule": "вместе с вычиткой (30 мин) и насосом (10 мин)",
+   "script": "tools/google_jobs.mjs",
+   "log": "_private/google-jobs.json",
+   "ok_hint": "задания доходят до «done», не копятся в «waiting»",
+   "outputs": [
+    "_private/google-jobs.json"
+   ],
+   "watch": {
+    "ts": "none",
+    "board": false
+   }
+  },
+  {
+   "id": "nemo",
+   "name": "Насос Nemotron (NVIDIA, бесплатно)",
+   "kind": "helper",
+   "label": "nemo",
+   "what": "Отправляет задания из _private/nemo-in в бесплатный Nemotron и кладёт ответы в _private/nemo-out; зовётся командой помощника «nemo»",
+   "log": "_private/runs/nemo.log",
+   "schedule": "по команде",
+   "script": "tools/nemo_pump.py",
+   "ok_hint": "задания уходят из nemo-in в done/, в логе «готово за N с»; failed/ не растёт; HTTP 429 — лимит минуты, не поломка",
+   "outputs": [
+    "_private/nemo-in/done/",
+    "_private/nemo-out/"
+   ],
+   "watch": {
+    "ts": "none",
+    "heartbeat": false,
+    "busy_glob": "_private/nemo-in/*.md",
+    "error_re": "HTTP 4[0-9][0-9]|ошибка",
+    "ok_re": "готово за"
+   }
+  }
+ ]
+}

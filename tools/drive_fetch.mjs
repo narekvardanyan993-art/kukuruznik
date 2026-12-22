@@ -1,5 +1,5 @@
 // Файл с Google Диска через рабочий Chrome «C» (CDP 9222, вход Google уже есть) — без паролей, без чтения cookies.
-//   node tools/drive_fetch.mjs <fileId> <путь> [<fileId> <путь> …]
+//   node tools/drive_fetch.mjs [--doc] <fileId> <путь> [<fileId> <путь> …]   (--doc — Google Doc как текст)
 // Путь Duet → Мак: облако кладёт файл на Диск, Мак забирает его этим скриптом (CLAUDE.md §8: фон, без кражи фокуса).
 // Как: запрос контекста браузера (те же права, что у вкладки) к drive.google.com/uc?export=download&id=… ;
 //   большой файл → страница «не проверен на вирусы» → берём ссылку подтверждения из неё;
@@ -12,7 +12,8 @@ import { chromium } from 'playwright-core';
 import { bgCtx, bgFinish } from './bg_chrome.mjs';
 import { connectCDP } from './cdp_connect.mjs';
 
-const args = process.argv.slice(2);
+const DOC = process.argv.includes('--doc'); // Google Doc → text/plain через docs.google.com/document/d/<id>/export?format=txt
+const args = process.argv.slice(2).filter((a) => a !== '--doc');
 if (!args.length || args.length % 2) { console.error('usage: drive_fetch.mjs <fileId> <path> [<fileId> <path> …]'); process.exit(1); }
 const pairs = [];
 for (let i = 0; i < args.length; i += 2) pairs.push([args[i], args[i + 1]]);
@@ -41,7 +42,7 @@ const noAccess = (html) => /accounts\.google\.com\/(ServiceLogin|signin)|Request
 async function fetchOne(ctx, id) {
   let sawNoAccess = false;
   for (let u = 0; u <= 5; u++) {
-    const base = `https://drive.google.com/uc?export=download&id=${id}&authuser=${u}`;
+    const base = DOC ? `https://docs.google.com/document/d/${id}/export?format=txt&authuser=${u}` : `https://drive.google.com/uc?export=download&id=${id}&authuser=${u}`;
     let r = await ctx.request.get(base, { timeout: 60000, maxRedirects: 10 });
     let buf = Buffer.from(await r.body());
     if (r.ok() && isHtml(buf)) {

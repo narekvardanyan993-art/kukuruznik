@@ -1,7 +1,7 @@
-/* chka.am — движок e2 e2.0.95. СОБРАННЫЙ ФАЙЛ: не править. Исходники — e2/src/, сборка — tools/build_engine.py. */
+/* chka.am — движок e2 e2.0.103. СОБРАННЫЙ ФАЙЛ: не править. Исходники — e2/src/, сборка — tools/build_engine.py. */
 (function () {
 'use strict';
-var E2 = { version: 'e2.0.95', fx: [], effect: function (e) { E2.fx.push(e); return e; } };
+var E2 = { version: 'e2.0.103', fx: [], effect: function (e) { E2.fx.push(e); return e; } };
 window.E2 = E2;
 
 // ===== core/util.js =====
@@ -105,6 +105,13 @@ E2.Clock = (function () {
       if (q) return +q[1];
       if (virtual) return 12;
       var d = new Date(); return d.getHours() + d.getMinutes() / 60;
+    },
+    seed: function () {                                     // зерно «один раз на действие» (открытка: личный номер, редкая): настоящие часы + случайность; ?vt=1 — постоянное (проверки воспроизводимы)
+      if (virtual) return 0x5eed42;
+      return ((Date.now() & 0xffffff) ^ Math.floor(Math.random() * 0x1000000)) & 0xffffff;
+    },
+    date: function () {                                     // сегодняшняя дата зрителя (подпись и штемпель открытки); ?vt=1 — 01.01.2026 12:00 (проверки воспроизводимы)
+      return virtual ? new Date(2026, 0, 1, 12, 0, 0) : new Date();
     },
     real: function () { return performance.now(); },        // настоящие часы — ТОЛЬКО для замера fps (core/perf.js), на картинку не влияют
     pause: function () { return new Promise(function (r) { setTimeout(r, 0); }); }   // уступить поток при загрузке кадров (не движение)
@@ -692,8 +699,6 @@ E2.ICON = (function () {
     'chev-l': '<path d="M14.5 5.5 8 12l6.5 6.5"/>',
     'chev-r': '<path d="M9.5 5.5 16 12l-6.5 6.5"/>',
     'chev-d': '<path d="M6.5 9.5 12 15l5.5-5.5"/>',
-    'arr-l': '<path d="M19.5 12H4.8M9.6 7.2 4.8 12l4.8 4.8"/>',   // e2.0.94 ?nav=2a: тонкая стрелка тушью (длинное древко, короткий наконечник)
-    'arr-r': '<path d="M4.5 12h14.7M14.4 7.2l4.8 4.8-4.8 4.8"/>',
     'day': '<circle cx="12" cy="12" r="4"/><path d="M12 2.8v2.1M12 19.1v2.1M2.8 12h2.1M19.1 12h2.1M5.5 5.5 7 7M17 17l1.5 1.5M5.5 18.5 7 17M17 7l1.5-1.5"/>',
     'sunset': '<path d="M7 16.5a5 5 0 0 1 10 0M3 16.5h18M7.5 20h9M12 7v2.4M5.4 10.1l1.6 1.4M18.6 10.1 17 11.5"/>',
     'night': '<path d="M18.6 14.6A7.4 7.4 0 1 1 9.4 5.4a6 6 0 0 0 9.2 9.2z"/><path d="M17.5 3.6v2.8M16.1 5h2.8"/>',
@@ -710,7 +715,6 @@ E2.ICON = (function () {
     'card': '<rect x="3" y="5.5" width="18" height="13" rx="1.6"/><path d="M12 8.2v7.6"/><rect x="15" y="7.8" width="3.6" height="4" rx=".5"/><path d="M14.4 14.4h4.6M14.4 16.4h3.2M5.8 9.4l1.2-.6 1.2.6 1.2-.6 1.2.6M5.8 12.2h4.4M5.8 14.6h3.2"/>',   // «Открытка»: оборот — марка, адрес, строки
     'info': '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.4"/><circle class="dot" cx="12" cy="7.9" r="1.05"/>',
     'book': '<path d="M12 6.6C10 5.2 7.2 4.8 4 5.4v12.4c3.2-.6 6-.2 8 1.2 2-1.4 4.8-1.8 8-1.2V5.4c-3.2-.6-6-.2-8 1.2zM12 6.6V19"/>',
-    'swipe': '<path d="M9.2 20.4 5.6 15.6a1.5 1.5 0 0 1 2.3-1.9l1.6 1.8V7.2a1.55 1.55 0 0 1 3.1 0v5.2l4.4.9a2 2 0 0 1 1.6 2.2l-.6 4.9"/><path d="M3.5 5h6M3.5 5l2-2M3.5 5l2 2M20.5 5h-5.2"/>',   // e2.0.91 подсказка «смахните» (?nav=3): палец и стрелка влево
     'home': '<path d="M4.5 11.4 12 5l7.5 6.4M6.6 9.8V19h4.1v-4.8h2.6V19h4.1V9.8"/>'
   };
   return function (name, cls) {
@@ -1069,6 +1073,9 @@ E2.UI = {
       plate.querySelector('span').style.display = cap(fr) ? '' : 'none';
       place(plate, '');
       plateOn = true; plateUntil = E2.Clock.now() + PLATE_MS;
+      // A19 (G12 «плашка 2,95 с на границе»): уход — по часам движка на своём кадре, а не на следующем 10-герцовом tick (под ×4 он опаздывал на 100–400 мс)
+      var until = plateUntil;
+      E2.Clock.after(PLATE_MS, function () { if (plateOn && plateUntil === until && E2.Clock.now() >= plateUntil) { plateOn = false; if (!showCapNow) plate.classList.remove('on'); } });
     }
     // ---------- время суток, погода, шоу ----------
     var tod = fx.filter(function (e) { return e.name === 'tod'; })[0];
@@ -1216,7 +1223,7 @@ E2.UI = {
       var st = html.getAttribute('data-e2'), ready = st === 'first' || st === 'all', fr = E2.Stage.frame(), fading = E2.Stage.fading();
       var wl = window.__wl && document.querySelector('.wl');   // e2.0.30: пока виден экран загрузки — плашка кадра ждёт (её 2,4 с начинаются после него)
       if (wl && !wl.hidden && !wl.classList.contains('out')) ready = false;
-      if (ready && !arrWoke) { arrWoke = true; edgesWake(); }   // световые края видны 3 с после того, как зритель впервые увидел сцену
+      if (ready && !arrWoke) { arrWoke = true; edgesWake(); }   // капли навигации проявляются и «дышат», когда зритель впервые увидел сцену
       if (ready) edgesSync(fr);
       if (ready && !fading) {
         if (fr !== plateFr) {
@@ -1285,157 +1292,63 @@ E2.UI = {
     [panel, $('cardCfg')].forEach(function (host) {   // окно открытки (fx/postcard.js) — то же «Стекло» и та же подпись при касании
       if (host) host.addEventListener('pointerdown', function (e) { var b = e.target.closest && e.target.closest('[data-tip]'); if (b && host.contains(b)) tipShow(b); });
     });
-    // ---------- световые края вместо стрелок (e2.0.70): виден после касания, гаснет через 3 с без касаний (зона нажатия остаётся); нажатие у края — волна света и соседний кадр; свайп по рисунку листает кадры ----------
-    // ---------- навигация по кадрам: три варианта на выбор Нареку (e2.0.91, отзыв 09.12 21:04 «края сильно светятся, непонятно, куда нажимать») ----------
-    // ТОЛЬКО за ?nav=1|2|3 — без параметра страница как была (световые края e2.0.70). Внешний вид — page.html, html[data-nav]; docs/ANIMATION.md «Навигация по кадрам».
-    //   1 — края почти незаметные (свет ≤ 6 %, виден 1 с при входе и при касании) + маленький счётчик «2 / 5» у левого нижнего угла;
-    //   2 — тонкие стеклянные стрелки ‹ › у краёв на середине высоты (полупрозрачные, кнопки 44 px), света краёв нет — нажатие у края по-прежнему листает;
-    //   3 — полоска кадров внизу (как в сторис: отрезок на кадр, текущий светлый) + при первом заходе подсказка смахом пальца (один раз, память chka-navhint).
-    // e2.0.94 (Нарек 10.12 11:31 выбрал стрелки ?nav=2, «слишком простые») — ещё четыре вида стрелок, ТОЛЬКО за ?nav=2a|2b|2c|2d (класс #nav.nav-x, NAVX = буква):
-    //   2a — стеклянный круг с тонкой стрелкой тушью, при касании нажатие и волна; 2b — стрелка на крошечном превью соседнего кадра в стеклянной рамке, подглядывает из-за края;
-    //   2c — стеклянная плашка с коротким названием соседнего кадра («‹ Портал»); 2d — вытянутая стеклянная капля у края с шевроном: при входе один раз «дышит», в покое еле видна.
-    //   Общее (Нарек 11:33): видны при входе и после касания сцены/края/стрелки, через 2,4 с без касаний гаснут «Лучом» — стекло тает, свет под ним гаснет последним;
-    //   проявляются так же: свет вспыхивает, стекло собирается, тушь из лёгкой размытости. В меню, фото («Посмотреть оригинал»), показе, открытке и «во весь экран» стрелок нет.
-    var NAV = /^([123]|2[abcd])$/.test(E2.query('nav') || '') ? E2.query('nav') : '', NAVX = NAV.length === 2 ? NAV.charAt(1) : '', NX_IDLE = 2400, navEl = null, navCnt = null, navDots = [], navHint = null, navFr = -1, hintAt = 0, hintDone = false, hintK = 0;
-    var NAVTX = { hint: { hy: 'Սահեցրեք՝ թերթելու համար', ru: 'Смахните, чтобы листать', en: 'Swipe to browse' } };
-    function navTx(k) { return NAVTX[k][lg()] || NAVTX[k].en; }
+    // ---------- навигация по кадрам «стеклянная капля» (e2.0.96, выбор Нарека 10.12 ~20:30; бывший ?nav=2d e2.0.94) — единственная, параметр ?nav не читается ----------
+    // У краёв на середине высоты — стеклянные капли ‹ › (#nav, вид — page.html, docs/ANIMATION.md «Навигация»). Кадры по кругу (E2.Stage.go берёт по модулю).
+    // Вход: капли проявляются и один раз «дышат» (nx-hello); в покое еле видны; через 2,4 с без касаний гаснут «Лучом»; от касания сцены/края/капли проявляются снова.
+    // В меню, фото («Посмотреть оригинал»), показе, открытке, чтении точки и «во весь экран» капель нет; после них — только от касания.
+    // Касание у края (невидимая зона .edge) и быстрый смах вбок тоже листают кадры.
+    var NX_IDLE = 2400, navFr = -1, nxHello = false, arrT = 0, edgeBusy = false;
+    var navEl = document.createElement('div'); navEl.id = 'nav'; navEl.className = 'nav'; document.body.appendChild(navEl);
     function navGo(d) { E2.Stage.go(E2.Stage.frame() + d, 640); edgesWake(); }
-    if (NAV) {
-      html.setAttribute('data-nav', NAV);
-      var n0 = cfg.frames.length;
-      navEl = document.createElement('div'); navEl.id = 'nav'; navEl.className = 'nav nav-' + NAV; document.body.appendChild(navEl);
-      if (NAV === '1') { navCnt = document.createElement('div'); navCnt.className = 'nav-cnt'; navCnt.setAttribute('aria-live', 'polite'); navEl.appendChild(navCnt); }
-      if (NAV === '2') [[-1, 'chev-l', 'prev'], [1, 'chev-r', 'next']].forEach(function (q) {
-        var b = document.createElement('button'); b.type = 'button'; b.className = 'nav-arr ' + (q[0] < 0 ? 'nav-l' : 'nav-r'); b.setAttribute('data-go', String(q[0]));
-        b.setAttribute('aria-label', tx(q[2])); b.innerHTML = '<span class="nav-g">' + E2.ICON(q[1]) + '</span>';
-        b.addEventListener('click', function () { navGo(q[0]); }); navEl.appendChild(b);
+    [[-1, 'l', 'prev'], [1, 'r', 'next']].forEach(function (q) {
+      var b = document.createElement('button'), s = q[1];
+      b.type = 'button'; b.className = 'nav-arr nav-' + s; b.setAttribute('data-go', String(q[0])); b.setAttribute('aria-label', tx(q[2]));
+      b.innerHTML = '<span class="nx-halo"></span><span class="nx-v">' + E2.ICON('chev-' + s) + '</span><span class="nx-ring"></span>';
+      b.addEventListener('pointerdown', function () { edgesWake(); }, { passive: true });
+      b.addEventListener('click', function () {   // нажатие: стекло проседает и упруго возвращается, от него расходится тонкая волна света
+        b.classList.remove('press'); void b.offsetWidth; b.classList.add('press');
+        var k = ++b._pk; E2.Clock.after(760, function () { if (k === b._pk) b.classList.remove('press'); });
+        navGo(q[0]);
       });
-      if (NAV === '3') {
-        var bar3 = document.createElement('div'); bar3.className = 'nav-dots'; bar3.style.setProperty('--n', n0); navEl.appendChild(bar3);
-        for (var j = 0; j < n0; j++) (function (j) {
-          var b = document.createElement('button'); b.type = 'button'; b.className = 'nav-dot'; b.setAttribute('aria-label', (j + 1) + ' / ' + n0); b.innerHTML = '<i></i>';
-          b.addEventListener('click', function () { E2.Stage.go(j, 640); }); bar3.appendChild(b); navDots.push(b);
-        })(j);
-        navHint = document.createElement('div'); navHint.className = 'nav-hint'; navHint.setAttribute('aria-hidden', 'true');
-        navHint.innerHTML = '<span class="nh-hand">' + E2.ICON('swipe') + '</span><span class="nh-t"></span>'; navEl.appendChild(navHint);
-        hintDone = lsGet('chka-navhint') === '1' && E2.query('navhint') !== '1';   // ?navhint=1 — показать снова (снимки и ролик)
-      }
-      if (NAVX) {
-        navEl.className += ' nav-x nav-' + NAVX;   // #nav.nav-x.nav-a…d (page.html)
-        [[-1, 'l', 'prev'], [1, 'r', 'next']].forEach(function (q) {
-          var b = document.createElement('button'), s = q[1], ch = E2.ICON('chev-' + s), inner;
-          b.type = 'button'; b.className = 'nav-arr nav-' + s; b.setAttribute('data-go', String(q[0])); b.setAttribute('aria-label', tx(q[2]));
-          if (NAVX === 'a') inner = '<span class="nx-v">' + E2.ICON('arr-' + s) + '</span>';
-          else if (NAVX === 'b') inner = '<span class="nx-v"><canvas width="4" height="5"></canvas><span class="nx-ch">' + ch + '</span></span>';
-          else if (NAVX === 'c') inner = '<span class="nx-v">' + (s === 'l' ? ch + '<span class="nx-t"></span>' : '<span class="nx-t"></span>' + ch) + '</span>';
-          else inner = '<span class="nx-v">' + ch + '</span>';
-          b.innerHTML = '<span class="nx-halo"></span>' + inner + '<span class="nx-ring"></span>';
-          b.addEventListener('pointerdown', function () { edgesWake(); }, { passive: true });
-          b.addEventListener('click', function () {   // нажатие: стекло проседает и упруго возвращается, от него расходится тонкая волна света
-            b.classList.remove('press'); void b.offsetWidth; b.classList.add('press');
-            var k = ++b._pk; E2.Clock.after(760, function () { if (k === b._pk) b.classList.remove('press'); });
-            navGo(q[0]);
-          });
-          b._pk = 0; navEl.appendChild(b);
-        });
-      }
-    }
-    // 2c: короткое имя кадра — поле frames[i].short {hy, ru, en}, если есть; иначе из подписи: часть после « · », до запятой/тире, не больше двух слов,
-    // без висящих коротких слов в конце («Портал и ступени собора» → «Портал», «Крепостная улица, собор…» → «Крепостная улица»)
-    function navShort(i) {
-      var f = cfg.frames[i] || {}, L = lg(), o = f.short && (f.short[L] || f.short.en);
-      if (o) return o;
-      var c = f.caption ? (typeof f.caption === 'string' ? f.caption : (f.caption[L] || f.caption.en || '')) : '';
-      c = c.split(' · ').pop().split(/[,—–:]/)[0].trim();
-      var w = c.split(/\s+/).slice(0, 2);
-      if (w.length > 1 && (w.join(' ').length > 18)) w = w.slice(0, 1);
-      while (w.length > 1 && w[w.length - 1].length <= 3) w.pop();
-      c = w.join(' ');
-      return c ? c.charAt(0).toUpperCase() + c.slice(1) : String(i + 1);
-    }
-    // 2b: превью соседних кадров — тот же файл кадра, уменьшенный на разборе до 120 px (как миниатюры меню), один раз на кадр
-    var nxPics = {}, nxLg = '';
-    function nxPic(i, cb) {
-      var f = cfg.frames[i], u = f && f.files && f.files.color; if (!u) return;
-      if (nxPics[i]) { if (nxPics[i].w) cb(nxPics[i]); else nxPics[i].q.push(cb); return; }
-      var rec = nxPics[i] = { q: [cb] };
-      var done = function (src, w, h) { rec.src = src; rec.w = w; rec.h = h; rec.q.forEach(function (fn) { fn(rec); }); rec.q = []; };
-      u = new URL(u, location.href).href;
-      var fallback = function () { var im = new Image(); im.decoding = 'async'; im.onload = function () { done(im, im.naturalWidth, im.naturalHeight); }; im.src = u; };
-      if (!window.createImageBitmap || !window.fetch) return fallback();
-      fetch(u).then(function (r) { return r.blob(); }).then(function (bl) { return createImageBitmap(bl, { resizeWidth: 120, resizeQuality: 'medium' }); })
-        .then(function (bm) { done(bm, bm.width, bm.height); }).catch(fallback);
-    }
-    function nxDraw(btn, i) {
-      var cv = btn.querySelector('canvas'); if (!cv || cv._i === i) return; cv._i = i;
-      nxPic(i, function (p) {
-        if (cv._i !== i) return;
-        var W = 92, H = 116, s = Math.max(W / p.w, H / p.h); cv.width = W; cv.height = H;
-        cv.getContext('2d').drawImage(p.src, (W - p.w * s) / 2, (H - p.h * s) / 2, p.w * s, p.h * s);
-        btn.classList.remove('nx-new'); void btn.offsetWidth; btn.classList.add('nx-new');   // новое превью проявляется мягко
-      });
-    }
-    function nxSync(fr) {
-      var n = cfg.frames.length, bs = navEl.querySelectorAll('.nav-arr');
-      for (var k = 0; k < bs.length; k++) {
-        var i = ((fr + (+bs[k].getAttribute('data-go'))) % n + n) % n;
-        if (NAVX === 'b') nxDraw(bs[k], i);
-        if (NAVX === 'c') { var t = bs[k].querySelector('.nx-t'), nm = navShort(i); if (t.textContent !== nm) t.textContent = nm; bs[k].setAttribute('aria-label', tx(k ? 'next' : 'prev') + ': ' + nm); }
-      }
-    }
-    function navSync(fr) {
-      if (!NAV) return;
-      if (NAVX && (fr !== navFr || lg() !== nxLg)) { nxLg = lg(); nxSync(fr); }
-      if (NAVX && navEl.classList.contains('nx-on') && getComputedStyle(navEl).visibility === 'hidden') nxSleep();   // меню/фото/показ/открытка/весь экран: стрелок нет, после них — только от касания
-      if (fr !== navFr) {
-        navFr = fr;
-        if (navCnt) navCnt.textContent = (fr + 1) + ' / ' + cfg.frames.length;
-        navDots.forEach(function (b, i) { b.classList.toggle('on', i === fr); b.setAttribute('aria-current', i === fr ? 'true' : 'false'); });
-      }
-      if (navHint && !hintDone) {     // подсказка: после ухода плашки (≈ 2,6 с от первого кадра), 2,8 с — рука дважды ведёт влево; касание сцены гасит её сразу
-        if (!hintAt) hintAt = E2.Clock.now() + 2600;
-        if (E2.Clock.now() >= hintAt && !busy()) {
-          hintDone = true; lsSet('chka-navhint', '1');
-          navHint.querySelector('.nh-t').textContent = navTx('hint');
-          navHint.classList.remove('on'); void navHint.offsetWidth; navHint.classList.add('on');
-          var hk = ++hintK; E2.Clock.after(2800, function () { if (hk === hintK) navHint.classList.remove('on'); });
-        }
-      }
-    }
-    var arrT = 0, edgeL = document.querySelector('.edge.edge-l'), edgeR = document.querySelector('.edge.edge-r'), edgeBusy = false;
+      b._pk = 0; navEl.appendChild(b);
+    });
     function edgesWake() {
-      var k = ++arrT; body.classList.remove('edges-idle');
-      if (NAVX) { if (!navEl.classList.contains('nx-on')) navEl.classList.add('nx-on', 'nx-was'); if (!nxHello) { nxHello = true; navEl.classList.add('nx-hello'); } }
-      E2.Clock.after(NAV === '1' ? 1000 : NAVX ? NX_IDLE : 3000, function () { if (k === arrT) { body.classList.add('edges-idle'); if (NAVX) navEl.classList.remove('nx-on', 'nx-hello'); } });
+      var k = ++arrT;
+      if (!navEl.classList.contains('nx-on')) navEl.classList.add('nx-on', 'nx-was');
+      if (!nxHello) { nxHello = true; navEl.classList.add('nx-hello'); }
+      E2.Clock.after(NX_IDLE, function () { if (k === arrT) navEl.classList.remove('nx-on', 'nx-hello'); });
     }
-    var nxHello = false;
-    function nxSleep() {   // проверки и ролик: погасить стрелки сразу, без перехода (дальше — «появление» от касания)
-      arrT++; body.classList.add('edges-idle');
+    function nxSleep() {   // проверки и ролик: погасить капли сразу, без перехода (дальше — «появление» от касания)
+      arrT++;
       navEl.classList.add('nx-cut'); navEl.classList.remove('nx-on', 'nx-was', 'nx-hello'); void navEl.offsetWidth; navEl.classList.remove('nx-cut');
     }
-    function edgesSync(fr) {   // e2.0.91 (Нарек 09.12 21:04): кадры по кругу — с последнего вперёд снова первый, с первого назад последний (E2.Stage.go берёт по модулю);
-      navSync(fr);              // свет и нажатие есть с обеих сторон на любом кадре (прежние edge-l-off / edge-r-off больше не ставятся)
+    var NAV_OFF = ['panel-open', 'orig-on', 'show-on', 'card-open', 'hs-reading', 'immersive'];   // те же режимы, что прячут #nav в page.html — классами, без замера стиля 10 раз в секунду (G12)
+    function navHidden() { return html.getAttribute('data-ui') === '0' || NAV_OFF.some(function (c) { return body.classList.contains(c); }); }
+    function edgesSync(fr) {
+      navFr = fr;
+      if (navEl.classList.contains('nx-on') && navHidden()) nxSleep();   // меню/фото/показ/открытка/весь экран: капель нет, после них — только от касания
     }
-    function edgeTap(x, y) {   // касание у края: точка внутри светящейся зоны (она не покрывает кнопки меню) → волна от края и через ~220 мс соседний кадр
+    var edgeL = document.querySelector('.edge.edge-l'), edgeR = document.querySelector('.edge.edge-r');
+    function edgeTap(x, y) {   // касание у края: точка внутри невидимой зоны (она не покрывает кнопки меню) → соседний кадр (перетекает 640 мс) и капли просыпаются
       if (edgeBusy) return false;
-      var d = 0, el = null;
+      var d = 0;
       [[edgeL, -1], [edgeR, 1]].forEach(function (q) {
         var e = q[0]; if (!e || d || getComputedStyle(e).display === 'none') return;
-        var r = e.getBoundingClientRect(); if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) { d = q[1]; el = e; }
+        var r = e.getBoundingClientRect(); if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) d = q[1];
       });
       if (!d) return false;
-      edgeBusy = true; el.classList.remove('wave'); void el.offsetWidth; el.classList.add('wave');
-      E2.Stage.go(E2.Stage.frame() + d, 640);     // e2.0.80: кадр перетекает 640 мс одновременно с волной света (760 мс), без ожидания
-      E2.Clock.after(800, function () { el.classList.remove('wave'); edgeBusy = false; });
+      edgeBusy = true;
+      E2.Stage.go(E2.Stage.frame() + d, 640);
+      E2.Clock.after(700, function () { edgeBusy = false; });
       return true;
     }
     var stageEl = $('stage'), sw = null;
     function swipeOff() { return panelOn() || body.classList.contains('orig-on') || body.classList.contains('card-open') || body.classList.contains('hs-reading') || !!(show0 && show0.run); }
     stageEl.addEventListener('pointerdown', function (e) {
-      edgesWake(); if (navHint) { hintDone = true; hintK++; navHint.classList.remove('on'); }
+      edgesWake();
       sw = e.isPrimary && !swipeOff() ? { x: e.clientX, y: e.clientY, t: e.timeStamp, id: e.pointerId } : null;
     }, { passive: true });
-    stageEl.addEventListener('pointerup', function (e) {   // быстрый взмах вбок (≥ 50 px, ≤ 600 мс, ≥ 0,25 px/мс, вбок больше, чем вверх-вниз) — кадр; медленная протяжка — наклон, как было; короткое касание у края — «луч»
+    stageEl.addEventListener('pointerup', function (e) {   // быстрый взмах вбок (≥ 50 px, ≤ 600 мс, ≥ 0,25 px/мс, вбок больше, чем вверх-вниз) — кадр; медленная протяжка — наклон, как было; короткое касание у края — соседний кадр
       var s = sw; sw = null; if (!s || e.pointerId !== s.id || swipeOff()) return;
       var dx = e.clientX - s.x, dy = e.clientY - s.y, dt = Math.max(1, e.timeStamp - s.t);
       if (Math.abs(dx) >= 50 && Math.abs(dy) < Math.abs(dx) * 0.6 && dt <= 600 && Math.abs(dx) / dt >= 0.25) E2.Stage.go(E2.Stage.frame() + (dx < 0 ? 1 : -1));
@@ -1510,16 +1423,12 @@ E2.UI = {
         if (cmd === 'open') return E2.Orig.open(); if (cmd === 'close') return E2.Orig.close(); if (cmd === 'set') return E2.Orig.set(x);
         return E2.Orig.state();
       },
-      nav: function (cmd) {   // e2.0.91 варианты ?nav=1|2|3: состояние; 'hint' — показать подсказку смахом ещё раз (ролик)
-        if (cmd === 'hint' && navHint) { hintDone = false; hintAt = E2.Clock.now(); return true; }
-        if (cmd === 'sleep' && NAVX) { nxSleep(); return true; }     // e2.0.94: 2a–2d погасить сразу (ролик начинается с «появления»)
-        if (cmd === 'wake' && NAVX) { edgesWake(); return true; }
-        var xs = NAVX ? [].map.call(navEl.querySelectorAll('.nav-arr .nx-v'), function (v) { return +getComputedStyle(v).opacity; }) : [];
-        return { mode: NAV, awake: NAVX ? navEl.classList.contains('nx-on') : null, vis: xs.length ? Math.max.apply(null, xs) : null,
-          names: NAVX === 'c' ? [].map.call(navEl.querySelectorAll('.nx-t'), function (t) { return t.textContent; }) : [],
-          pics: NAVX === 'b' ? [].map.call(navEl.querySelectorAll('canvas'), function (c) { return c.width > 4 ? c._i : -1; }) : [],
-          hidden: !!navEl && getComputedStyle(navEl).visibility === 'hidden', frame: navFr, count: navCnt ? navCnt.textContent : '', dots: navDots.length, on: navDots.map(function (b) { return b.classList.contains('on') ? 1 : 0; }).join(''),
-          hint: !!navHint && navHint.classList.contains('on'), hintText: navHint ? navHint.textContent : '', arrows: navEl ? navEl.querySelectorAll('.nav-arr').length : 0 };
+      nav: function (cmd) {   // навигация «стеклянная капля»: состояние; 'sleep' — погасить сразу (ролик начинается с «появления»), 'wake' — как от касания
+        if (cmd === 'sleep') { nxSleep(); return true; }
+        if (cmd === 'wake') { edgesWake(); return true; }
+        var xs = [].map.call(navEl.querySelectorAll('.nav-arr .nx-v'), function (v) { return +getComputedStyle(v).opacity; });
+        return { awake: navEl.classList.contains('nx-on'), vis: xs.length ? Math.max.apply(null, xs) : null, hidden: getComputedStyle(navEl).visibility === 'hidden',
+          frame: navFr, arrows: navEl.querySelectorAll('.nav-arr').length };
       },
       skyT: function (s) { var e = E2.fxGet('sky'); if (e) e.state.pin = (s === null || s === undefined) ? null : +s; return !!e; }   // время неба, с (null — снова по часам): паритет с e1.62
     };
@@ -1661,7 +1570,23 @@ E2.effect({
         '      cw = mix(cw, cw * vec3(0.66, 0.70, 0.82), t * 0.7);',
         // тушь (e2.0.56): тёмный штрих рисунка чуть глубже — карта полудня вдвое мельче кадра и штрих не трогает, а на рисунке без
         // нависающих частей (Никольский a) полдень иначе выходит мягче заката (G18 «мыло» ×0,998); как у полудня внутри (noonIn)
-        '      cw *= mix(0.9, 1.0, smoothstep(0.15, 0.5, nl));'
+        '      cw *= mix(0.9, 1.0, smoothstep(0.15, 0.5, nl));',
+        // e2.0.100 — тушь штриха (G18 «мыло» ×0,88–0,99 на e2.0.92–0.98): глубина тона e2.0.92 (post, кривая с пиком на l = 1/3) углубляет
+        // тёмный закатный рисунок сильнее светлого дневного, и тушь e2.0.56 (только тёмное, множителем) её не перекрывает — яркостные кривые
+        // (шире, гамма) штрих от бумаги не отделяют и темнят кадр. Полдню — локальный контраст рисунка: точка против четырёх соседей на 1,5 px
+        // кадра (слой здания поверх земли, как в основе), ×(1 + 0,5·min(L − Lсоседей, 0)/L) — только темнит штрих, бумагу у линии не светлит
+        // (без белых ореолов, lessons §7). В прямоугольниках героев (hk) — нет: соседи берутся из рисунка, а в точке уже ролик героя,
+        // тушь «по чужому» рисунку сдвигала героя при наклоне (G23 c-aryk 0,82 → 4,43 px). ?break=noon-ink — как было (e2.0.98).
+        E2.brk('noon-ink') ? '' : [
+          '      { vec2 sd = vec2(' + glf(1.5 / FW) + ', ' + glf(1.5 / FH) + ');',
+          '        vec4 b1 = texture2D(bld, pb + vec2(sd.x, 0.0)), b2 = texture2D(bld, pb - vec2(sd.x, 0.0)), b3 = texture2D(bld, pb + vec2(0.0, sd.y)), b4 = texture2D(bld, pb - vec2(0.0, sd.y));',
+          '        vec3 n1 = b1.rgb + bgT(bg, atl, clamp(pc + vec2(sd.x, 0.0), 0.0, 1.0)).rgb * (1.0 - b1.a);',
+          '        vec3 n2 = b2.rgb + bgT(bg, atl, clamp(pc - vec2(sd.x, 0.0), 0.0, 1.0)).rgb * (1.0 - b2.a);',
+          '        vec3 n3 = b3.rgb + bgT(bg, atl, clamp(pc + vec2(0.0, sd.y), 0.0, 1.0)).rgb * (1.0 - b3.a);',
+          '        vec3 n4 = b4.rgb + bgT(bg, atl, clamp(pc - vec2(0.0, sd.y), 0.0, 1.0)).rgb * (1.0 - b4.a);',
+          '        float nL = 0.25 * dot(n1 + n2 + n3 + n4, vec3(0.299, 0.587, 0.114)), l0 = dot(cOrig, vec3(0.299, 0.587, 0.114));',
+          '        cw *= max(0.0, 1.0 + 0.5 * (1.0 - hk) * min(l0 - nL, 0.0) / max(l0, 0.02)); }'
+        ].join('\n')
       ].join('\n'),
       '      cw = mix(cw, skyCol * clamp(rel, 0.0, 1.06), nsw);'
     ].join('\n');
@@ -1798,9 +1723,16 @@ E2.effect({
       '    c = mix(c, dk, uSunsetPost);',
       '  }',
       // e2.0.92 (отзыв Нарека 09.12 «контрастности не помешало бы везде»): глубина тона — тёмное и средние тона чуть глубже, белое бумаги не трогается
-      // (кривая только темнит: l − k·l·(1−l)²·4, максимум у l = 1/3), цвет точки не меняется (умножение). Все состояния: день, закат, ночь, погода.
-      // ?tone=0 — без неё, 1 — умеренно (по умолчанию, k 0,10), 2 — сильнее (k 0,18).
-      this.toneK() > 0 ? '  { float tl = lum(c); float tk = ' + glf(this.toneK()) + ' * tl * (1.0 - tl) * (1.0 - tl) * 4.0; c *= (tl - tk) / max(tl, 0.001); }' : ''
+      // (кривая только темнит), цвет точки не меняется (умножение). Все состояния: день, закат, ночь, погода.
+      // ?tone=0 — без неё, 1 — умеренно (по умолчанию, γ 1,15), 2 — сильнее (γ 1,30).
+      // e2.0.103 (G18 «полдень мыльнее заката» ×0,91 Погос f, 15–17.12): у кривой l − k·4l(1−l)² относительный контраст штриха (d ln l′ / d ln l)
+      // зависит от яркости — ×1,21 у тёмного закатного рисунка (l ≈ 0,3–0,5) и ×1,10–1,17 у светлого дневного (l ≈ 0,7–0,85): закат становился
+      // чётче полудня (с ?tone=0 G18 зелёный: f 0,91 → 1,03). Теперь степень l^γ: d ln l′ / d ln l = γ при ЛЮБОЙ яркости — все состояния глубже
+      // поровну, тёмное и средние темнее, белое (l = 1) на месте, цвет точки тот же (умножение). γ 1,15 / 1,30 — то же затемнение середины (l = 0,5),
+      // что у k 0,10 / 0,18. ?break=tone-curve — прежняя кривая (красный случай G18).
+      this.toneK() > 0 ? (E2.brk('tone-curve')
+        ? '  { float tl = lum(c); float tk = ' + glf(this.toneK()) + ' * tl * (1.0 - tl) * (1.0 - tl) * 4.0; c *= (tl - tk) / max(tl, 0.001); }'
+        : '  { float tl = clamp(lum(c), 0.001, 1.0); c *= pow(tl, ' + glf(this.toneG() - 1) + '); }') : ''
     ].filter(function (l) { return l !== ''; }).join('\n');
     return {
       uniforms: ['uniform float uSunset; uniform float uSunMix; uniform float uNightMix; uniform vec2 uNightGS; uniform float uDayK; uniform float uNoonOn;'],     // uDayK: 0 — ?off=daylook (проверки G18: «день» = сам рисунок)     // uNightGS: ночь земли и неба 0..1 (для погоды и теней облаков)
@@ -1849,7 +1781,15 @@ E2.effect({
   NO_RECT: [-9, -9, -9, -9],
   // прямоугольники кадра, где полдень не кладёт тени от зенита: герои (до 3) и шоу, пока оно идёт на этом кадре
   heroRects: function (f) {
-    var fe = f.cfg.effects, R = ((fe.actors || {}).list || []).map(function (a) { return a.rect; }).filter(Boolean).slice(0, 3);
+    // e2.0.101: окно героя — объединение окон ВСЕХ его вариантов (rect и imageRect в media день/дождь/снег/ночь): в дождь зонт пары f
+    // шире дневного rect, и тушь полудня лезла в героя (G23 f-pair в дождь 0,14 → 1,82 px)
+    var fe = f.cfg.effects, R = ((fe.actors || {}).list || []).map(function (a) {
+      var u = a.rect ? a.rect.slice() : null;
+      Object.keys(a.media || {}).forEach(function (k) { (Array.isArray(a.media[k]) ? a.media[k] : [a.media[k]]).forEach(function (m) {
+        [m && m.rect, m && m.imageRect].forEach(function (r) { if (r) u = u ? [Math.min(u[0], r[0]), Math.min(u[1], r[1]), Math.max(u[2], r[2]), Math.max(u[3], r[3])] : r.slice(); });
+      }); });
+      return u;
+    }).filter(Boolean).slice(0, 3);
     var sh = E2.fxGet('show');
     if (sh && sh.run && sh.run.fr === f.idx && fe.show && fe.show.video && fe.show.video.rect) R.push(fe.show.video.rect);
     return R;
@@ -1920,6 +1860,7 @@ E2.effect({
   },
   needsPost: function (S) { return this.postAmount(S) > 0.001; },
   toneK: function () { var q = E2.query('tone'); return q === '0' ? 0 : (q === '2' ? 0.18 : 0.10); },
+  toneG: function () { return E2.query('tone') === '2' ? 1.30 : 1.15; },     // e2.0.103: степень глубины тона (l^γ), одинаковая для всех яркостей
   postUniforms: function (gl, U, S) { gl.uniform1f(U.uSunsetPost, this.postAmount(S)); }
 });
 
@@ -3590,7 +3531,10 @@ E2.effect({
         dd.fill(0); dl.fill(0);
         var lp = !px1 && !!AC;
         var BB = self.ib(st) && st.bb, IB = st.ibb;
-        if (lp) dn3.set(slow ? D : D.subarray(BB[1] * w * 3, BB[3] * w * 3), slow ? 0 : BB[1] * w * 3);      // вне маски шоу день после ролика = дневной рисунок (размытие у края маски не тянет чужое); e2.0.26 — только строки рамки
+        // A19 (G19 WebKit «Ожить» b ночью ×5,5): dn3 (Float32) ← D (Uint8) — РАЗНЫЕ типы, в WebKit .set идёт поэлементно (как e2.0.27, lessons);
+        // D переводится в Float32 один раз на кадр (st.Df), дальше копия одного типа — память. Значения те же (байт → float точно). ?break=show-wkset — по-старому.
+        var Ds = E2.brk('show-wkset') ? D : (st.Df || (st.Df = Float32Array.from(D)));
+        if (lp) dn3.set(slow ? Ds : Ds.subarray(BB[1] * w * 3, BB[3] * w * 3), slow ? 0 : BB[1] * w * 3);     // вне маски шоу день после ролика = дневной рисунок (размытие у края маски не тянет чужое); e2.0.26 — только строки рамки
         for (k = 0, n = idx.length; k < n; k++) {
           p = idx[k]; p3 = p * 3; var p4 = p * 4, ia = 1 - o[p4 + 3] / 255, mx = 0;
           for (c = 0; c < 3; c++) { var v = o[p4 + c] + G[p3 + c] * ia; dn3[p3 + c] = v; mx = Math.max(mx, Math.abs(v - D[p3 + c])); }
@@ -4131,15 +4075,23 @@ E2.Card = (function () {
     fontsP = Promise.all(all).then(function () { fontsDone = true; });   // document.fonts.check на iOS может и после загрузки отвечать false (e1.36)
     return fontsP;
   }
-  function loadAll() { fontsLoad(); cfg.frames.forEach(function (f, i) { bldLoad(i); }); }   // в простое, когда кадры загружены
+  // A19 (G12 «длинные задачи loadAll под ×4»): маски зданий — не разом и не во время плашки: после её ухода (≥ 4,5 с часов движка), по одной через 250 мс
+  function loadAll() { fontsLoad(); cfg.frames.forEach(function (f, i) { E2.Clock.after(250 * i, function () { bldLoad(i); }); }); }
   function bldLoad(i) {   // альфа слоя здания кадра, 144 px по ширине (тот же файл, что у движка — из кэша)
     var u = (cfg.frames[i].files || {}).building;
     if (i in bld || !u) return;
     bld[i] = 'loading';
-    var im = new Image();
-    im.onload = function () { try { var c = document.createElement('canvas'); c.width = 144; c.height = Math.max(1, Math.round(144 * im.naturalHeight / im.naturalWidth)); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); bld[i] = c; } catch (e) { bld[i] = null; } };
-    im.onerror = function () { bld[i] = null; };
-    im.src = u;
+    function viaImg() {   // запасной путь (нет createImageBitmap с resize): декод в главном потоке
+      var im = new Image();
+      im.onload = function () { try { var c = document.createElement('canvas'); c.width = 144; c.height = Math.max(1, Math.round(144 * im.naturalHeight / im.naturalWidth)); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); bld[i] = c; } catch (e) { bld[i] = null; } };
+      im.onerror = function () { bld[i] = null; };
+      im.src = u;
+    }
+    if (!window.createImageBitmap || !window.fetch) { viaImg(); return; }
+    // A19: декод и уменьшение до 144 px вне главного потока (как миниатюры меню) — полный слой здания в главном потоке давал длинные задачи под ×4
+    fetch(u).then(function (r) { return r.blob(); }).then(function (b) { return createImageBitmap(b, { resizeWidth: 144, resizeQuality: 'medium' }); })
+      .then(function (bm) { var c = document.createElement('canvas'); c.width = bm.width; c.height = bm.height; c.getContext('2d').drawImage(bm, 0, 0); if (bm.close) bm.close(); bld[i] = c; })
+      .catch(viaImg);
   }
   var MW = 108, MH = 192;
   function mask() {   // карта «здание» 108×192 в координатах открытки: тот же «cover»-вырез экрана, что у снимка
@@ -4162,7 +4114,7 @@ E2.Card = (function () {
   }
   // зерно открытки (как e1.62): время + случайность; из него личный номер «4F2K» и «повезло» — редкая 1 из 15
   function rng(seed) { var a = (seed >>> 0) || 1; return function () { a = (a + 0x6D2B79F5) | 0; var t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
-  function newSeed() { return ((Date.now() & 0xffffff) ^ Math.floor(Math.random() * 0x1000000)) & 0xffffff; }
+  function newSeed() { return E2.Clock.seed(); }   // часы и случайность — только core/clock.js (G6а)
   var CODE_A = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';   // без 0/O, 1/I — номер читается однозначно
   function code(seed) { var r = rng(((seed >>> 0) ^ 0xc0de) >>> 0), s = ''; for (var i = 0; i < 4; i++) s += CODE_A[Math.floor(r() * 32)]; return s; }
   function luck(seed) { var r = rng(((seed >>> 0) ^ 0x9e3779b9) >>> 0); r(); return r() < 1 / 15; }
@@ -4186,7 +4138,7 @@ E2.Card = (function () {
     ru: ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'],
     en: ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'] };
   var LIGHT = '#fff8ec', LIGHT2 = 'rgba(255, 248, 236, 0.74)', LIGHT3 = 'rgba(255, 248, 236, 0.56)', GLOW = '#f2d39a', SHADE = 'rgba(14, 10, 6, ';
-  function dateStr(l) { var d = new Date(), m = (MON[l] || MON.en)[d.getMonth()]; return d.getDate() + ' ' + m + ' ' + d.getFullYear(); }
+  function dateStr(l) { var d = E2.Clock.date(), m = (MON[l] || MON.en)[d.getMonth()]; return d.getDate() + ' ' + m + ' ' + d.getFullYear(); }
   function pad2(n) { return (n < 10 ? '0' : '') + n; }
   function setF(x, px, ls) { x.font = '400 ' + px + 'px ' + FONT; try { x.letterSpacing = (ls ? Math.round(px * ls * 10) / 10 : 0) + 'px'; } catch (e) { /* без разрядки */ } }
   function tw(x, s) { return x.measureText(s).width; }
@@ -4316,7 +4268,7 @@ E2.Card = (function () {
     rr(x, sx + 1, sy + 1, sw - 2, sh - 2, 17); x.lineWidth = 1.5; x.strokeStyle = 'rgba(255, 248, 236, 0.7)'; x.stroke();
     LOG.stamp = [sx, sy, sx + sw, sy + sh];
     // штемпель на нижнем левом углу марки: два светлых волосяных кольца, «ԵՐԵՎԱՆ» и chka.am по дуге, дата и час в середине (у редкой — тёплый)
-    var pcx = sx + 6, pcy = sy + sh - 40, R = 112, ink = o.rare ? GLOW : LIGHT, d = new Date();
+    var pcx = sx + 6, pcy = sy + sh - 40, R = 112, ink = o.rare ? GLOW : LIGHT, d = E2.Clock.date();
     x.save(); x.shadowColor = 'rgba(6, 4, 2, 0.6)'; x.shadowBlur = 10;
     x.globalAlpha = 0.9; x.strokeStyle = ink; x.lineWidth = 2; x.beginPath(); x.arc(pcx, pcy, R, 0, 6.2832); x.stroke();
     x.lineWidth = 1; x.globalAlpha = 0.6; x.beginPath(); x.arc(pcx, pcy, R - 44, 0, 6.2832); x.stroke(); x.globalAlpha = 0.9;
@@ -4466,7 +4418,11 @@ E2.Card = (function () {
       texts();
       remake();     // окно открыто: предпросмотр пересобирается на новом языке
     },
-    after: function () { if (P && !fontsP && document.documentElement.getAttribute('data-e2') === 'all') loadAll(); }
+    after: function () {   // A19: маски и шрифт — когда все кадры пришли И плашка кадра уже ушла (появилась бирка; запас — 15 с часов движка), не во время плашки (G12)
+      if (!P || fontsP || document.documentElement.getAttribute('data-e2') !== 'all') return;
+      var tg = $('plateTag');
+      if ((tg && tg.classList.contains('on')) || E2.Clock.now() >= 15000) loadAll();
+    }
   };
 })();
 E2.effect({

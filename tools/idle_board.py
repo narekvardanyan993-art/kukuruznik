@@ -3,7 +3,7 @@
 
 Только чтение уже существующих файлов: без сети, без ИИ, без новых сборщиков цифр.
   python3 tools/idle_board.py --data               # что собрано (JSON в stdout)
-  python3 tools/idle_board.py --build [--shot png]  # боевая страница ~/chka-helper/idle/index.html (launchd am.chka.idleboard, каждые 10 мин)
+  python3 tools/idle_board.py --build [--shot png]  # боевая страница ~/chka-helper/idle/index.html + data.js (launchd am.chka.idleboard, каждые 10 мин; с B30 — tools/idle_tech.py)
   python3 tools/idle_board.py --variants           # report/idle/variants/V1..V4.html + .png 1440×900 + compare.jpg
 
 Источники: report/digest/<сегодня>.md, _private/content-stats.json, _private/digest-state.json,
@@ -720,31 +720,49 @@ await pg.screenshot({ path: out }); await b.close();
 
 
 def build(shot=None, size=(1440, 900)):
-    """Боевая страница: ~/chka-helper/idle/index.html (неподвижная, обновляет себя meta refresh 5 мин). Только файлы проекта: без сети и ИИ.
-    С B15 — tools/idle_simple.py (один экран без прокрутки); если он упал или CHKA_IDLE_OLD=1 — idle_todo, затем V3."""
-    d = collect()
+    """Боевая страница: ~/chka-helper/idle/index.html. Только файлы проекта: без сети и ИИ.
+    С B30 — tools/idle_tech.py: постоянная оболочка index.html (без meta refresh) + data.js, который она подгружает раз в минуту
+    и меняет содержимое на месте (против белого экрана). Если idle_tech упал или CHKA_IDLE_OLD=1 — прежний путь:
+    idle_simple (B15) → idle_todo → V3, страница с meta refresh."""
     IDLE_DIR.mkdir(parents=True, exist_ok=True)
+    try:   # попросить помощника обновить время сдач Агентов 1/2 с Диска (к следующей сборке)
+        (Path.home() / 'chka-helper' / 'inbox' / 'duet-scan').touch()
+    except Exception:
+        pass
     f = IDLE_DIR / 'index.html'
     old = IDLE_DIR / 'index-s10-image.html'
-    if f.exists() and not old.exists() and 'meta http-equiv="refresh"' not in f.read_text(encoding='utf-8', errors='replace'):
+    if f.exists() and not old.exists() and 'meta http-equiv="refresh"' not in f.read_text(encoding='utf-8', errors='replace') \
+            and 'window.__board' not in f.read_text(encoding='utf-8', errors='replace'):
         f.rename(old)   # картинка-заставка s10 — не удаляем, откладываем рядом
     fonts = (ROOT / 'engine' / 'fonts').as_uri() + '/'
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-    html_ = None
-    if os.environ.get('CHKA_IDLE_OLD') != '1':   # B15: простой вид в один экран; CHKA_IDLE_OLD=1 — прежний
+    done = False
+    if os.environ.get('CHKA_IDLE_OLD') != '1':
         try:
-            import idle_simple
-            html_ = idle_simple.render(idle_simple.collect(d['now']), fonts)
+            import idle_tech
+            idle_tech.publish(IDLE_DIR, idle_tech.collect(), fonts)
+            done = True
         except Exception as e:
-            print('idle_simple:', e)
-    if html_ is None:
-        try:
-            import idle_todo
-            html_ = idle_todo.render(d, fonts)
-        except Exception as e:   # запасной вид — прежний V3
-            print('idle_todo:', e); html_ = v3(d, None, base=fonts)
-    tmp = IDLE_DIR / 'index.html.tmp'
-    tmp.write_text(html_, encoding='utf-8'); os.replace(tmp, f)
+            print('idle_tech:', e)
+    if not done:
+        d = collect()
+        html_ = None
+        if os.environ.get('CHKA_IDLE_OLD') != '1':   # B15: простой вид в один экран
+            try:
+                import idle_simple
+                html_ = idle_simple.render(idle_simple.collect(d['now']), fonts)
+            except Exception as e:
+                print('idle_simple:', e)
+        if html_ is None:
+            try:
+                import idle_todo
+                html_ = idle_todo.render(d, fonts)
+            except Exception as e:   # запасной вид — прежний V3
+                print('idle_todo:', e); html_ = v3(d, None, base=fonts)
+        tmp = IDLE_DIR / ('.index.html.%d.tmp' % os.getpid())
+        with open(tmp, 'w', encoding='utf-8') as fh:
+            fh.write(html_); fh.flush(); os.fsync(fh.fileno())
+        os.replace(tmp, f)
     print('собрано', f, dt.datetime.now().strftime('%H:%M:%S'))
     if shot:
         out = Path(shot); out.parent.mkdir(parents=True, exist_ok=True)

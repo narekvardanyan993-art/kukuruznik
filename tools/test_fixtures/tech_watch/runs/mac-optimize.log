@@ -1,0 +1,59 @@
+2026-12-17 03:06:19 == старт; свободно 25 ГБ
+2026-12-17 03:06:19 клоны Chrome: Chrome запущен — пропуск (28.11 уборка при открытом Chrome сломала расширение Claude)
+2026-12-17 03:06:19 временные файлы сборок: убрано 0 (старше 1 суток)
+2026-12-17 03:06:19 ролики mp4 (вышли ≥ 3 дней назад): 0
+2026-12-17 03:06:19 промежуточные сборки (_v2/<имя>, _prev) старше 2 дней: 0
+2026-12-17 03:06:20 report/: папок старше 7 дней: 0
+  диск: свободно 25 ГБ (до чистки 25)
+  своп: total = 0.00M  used = 0.00M  free = 0.00M  (encrypted)
+  топ-5 по памяти:
+    212 МБ  claude
+    190 МБ  Claude Helper (Renderer)
+    132 МБ  Claude
+    100 МБ  com.apple.Virtualization.VirtualMachine
+    83 МБ  OtherUsersStorageExtension
+2026-12-17 05:00:04 == старт; свободно 20 ГБ
+2026-12-17 05:00:04 клоны Chrome: Chrome запущен — пропуск (28.11 уборка при открытом Chrome сломала расширение Claude)
+2026-12-17 05:00:04 временные файлы сборок: убрано 0 (старше 1 суток)
+2026-12-17 05:00:04 ролики mp4 (вышли ≥ 3 дней назад): 0
+2026-12-17 05:00:04 промежуточные сборки (_v2/<имя>, _prev) старше 2 дней: 0
+2026-12-17 05:00:04   удалено: /Users/user/chka.am/report/pin-cleanup (33.9 МБ)
+2026-12-17 05:00:04 report/: папок старше 7 дней: 1
+  диск: свободно 20 ГБ (до чистки 20)
+  своп: total = 2048.00M  used = 885.38M  free = 1162.62M  (encrypted)
+  топ-5 по памяти:
+    810 МБ  node
+    224 МБ  mediaanalysisd
+    205 МБ  claude
+    157 МБ  chrome-headless-shell
+    157 МБ  chrome-headless-shell
+2026-12-18 05:00:04 == старт; свободно 17 ГБ
+2026-12-18 05:00:04 клоны Chrome: Chrome запущен — пропуск (28.11 уборка при открытом Chrome сломала расширение Claude)
+2026-12-18 05:00:04   удалено: /var/folders/d_/vhb856bd7xxgmqv3h053zrlw0000gn/T/chka-gate-60flsjhm (4.6 МБ)
+2026-12-18 05:00:04   удалено: /var/folders/d_/vhb856bd7xxgmqv3h053zrlw0000gn/T/chka-gate-5lzc0cwj (4.6 МБ)
+2026-12-18 05:00:04   удалено: /var/folders/d_/vhb856bd7xxgmqv3h053zrlw0000gn/T/chka-gate-5pfgew9c (4.6 МБ)
+2026-12-18 05:00:04   удалено: /var/folders/d_/vhb856bd7xxgmqv3h053zrlw0000gn/T/chka-gate-7pd9ieqe (4.6 МБ)
+2026-12-18 05:00:04   удалено: /var/folders/d_/vhb856bd7xxgmqv3h053zrlw0000gn/T/chka-gate-ur61mddu (4.6 МБ)
+2026-12-18 05:00:04   удалено: /var/folders/d_/vhb856bd7xxgmqv3h053zrlw0000gn/T/chka-gate-t1lmv62s (4.6 МБ)
+2026-12-18 05:00:04 временные файлы сборок: убрано 6 (старше 1 суток)
+2026-12-18 05:00:04 ролики mp4 (вышли ≥ 3 дней назад): 0
+2026-12-18 05:00:04 промежуточные сборки (_v2/<имя>, _prev) старше 2 дней: 0
+2026-12-18 05:00:05   удалено: /Users/user/chka.am/report/browser-c (23.7 МБ)
+2026-12-18 05:00:05   удалено: /Users/user/chka.am/report/clarity (0.7 МБ)
+2026-12-18 05:00:05   удалено: /Users/user/chka.am/report/duet (0.1 МБ)
+2026-12-18 05:00:05   удалено: /Users/user/chka.am/report/fb-1209 (56.1 МБ)
+2026-12-18 05:00:05   удалено: /Users/user/chka.am/report/pin (19.5 МБ)
+2026-12-18 05:00:05   удалено: /Users/user/chka.am/report/pogos-alive (28.2 МБ)
+2026-12-18 05:00:05   удалено: /Users/user/chka.am/report/r25 (0.6 МБ)
+2026-12-18 05:00:05   удалено: /Users/user/chka.am/report/r26 (13.5 МБ)
+2026-12-18 05:00:05   удалено: /Users/user/chka.am/report/r27 (11.4 МБ)
+2026-12-18 05:00:05   удалено: /Users/user/chka.am/report/veo-L (15.7 МБ)
+2026-12-18 05:00:05 report/: папок старше 7 дней: 10
+  диск: свободно 17 ГБ (до чистки 17)
+  своп: total = 4096.00M  used = 2561.56M  free = 1534.44M  (encrypted)
+  топ-5 по памяти:
+    1050 МБ  dota2
+    65 МБ  Steam Helper
+    46 МБ  Google Chrome
+    44 МБ  Claude
+    38 МБ  Google Chrome Helper (Aperitif Renderer)
