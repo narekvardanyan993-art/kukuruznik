@@ -1,0 +1,17 @@
+{
+ "owner": "A",
+ "date": "2026-12-19",
+ "version": "studio-v0 (до первой метки)",
+ "section": "голос",
+ "id": "voice-lily",
+ "title": "Голос Lily",
+ "status": "отклонён",
+ "what": "Нарек 19.12: фигня",
+ "source": "кастинг 20261219-200815 (content/vo/casting/casting.json), выбор Нарека 19.12 20:21",
+ "voice_id": "pFZP5JQG7iQjIQuC4Bku",
+ "demo": "content/vo/casting/20261219-200815/ (на Маке)",
+ "measure": "слух Нарека",
+ "conflicts": [],
+ "code": "tools/vo_whole.py PROFILES / STUDIO_PROFILE / studio_voice()",
+ "reason": "Нарек 19.12 20:21 выбрал на слух Roger №09 (кастинг 20261219-200815); этот голос не выбран — «фигня»"
+}

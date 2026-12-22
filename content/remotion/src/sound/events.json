@@ -1,0 +1,471 @@
+{
+  "about": "Монтажёр (Duet B, 19.12): звуковая карта событий — ЕДИНЫЙ источник времени события и для кадра (timing.mjs Duet A), и для звука. Правила П60–П61 книги docs/STUDIO-RULES.md: звук на КАЖДОЕ рисованное событие, синхронно с кадром ±1 кадр; громкость — пик относительно голоса от −18 до −12 (С71), не громче −9 (С43); вход 20 мс и срез верха — style/tokens.ts. Сцена сдвигает событие под слово голоса: scene.at = {событие: с} (или «событие1» для первого из серии). Новые типы number, wasis, detail, scheme, type, grid перенесены из events_a.json Duet A (19.12). Финал: девиз — аккорд, адрес chka.am — звуковой логотип.",
+  "categories": {
+    "pen": {
+      "what": "перо: линия, обвод, подпись, маркер",
+      "files": [
+        "pencil_line-1",
+        "pen_draw-1",
+        "pen_stroke-1",
+        "pen_circle-1",
+        "pen_dot-1",
+        "pen_sign-1",
+        "brush_swipe-1",
+        "ink_bleed-1",
+        "soft_type-1",
+        "lib_writing_pen_write-1",
+        "lib_writing_pen_draw-1",
+        "lib_writing_pen_tick-1",
+        "lib_writing_pencil_write-1",
+        "lib_writing_pencil_draw-1",
+        "lib_writing_scribble-1",
+        "lib_writing_highlighter-1",
+        "lib_writing_eraser-1"
+      ]
+    },
+    "paper": {
+      "what": "бумага: фото ложится, полоса въезжает",
+      "files": [
+        "paper_card-1",
+        "paper_slide-1",
+        "paper_slide-2",
+        "paper_tear-1",
+        "paper_turn-1",
+        "lib_foley_paper_slide-1",
+        "lib_foley_paper_touch-1",
+        "lib_props_page_turn-1",
+        "lib_props_book_close-1",
+        "lib_props_tape-1",
+        "lib_click_clip_soft-1"
+      ]
+    },
+    "swish": {
+      "what": "свист: перетекание линии, наезд",
+      "files": [
+        "soft_swish-1",
+        "soft_transit-1",
+        "air_move-1",
+        "lib_swish_soft-1",
+        "lib_swish_medium-1",
+        "lib_whoosh_fast_soft-1",
+        "lib_whoosh_medium_soft-1",
+        "lib_whoosh_slow_soft-1",
+        "lib_reverse_whoosh_short_soft-1"
+      ]
+    },
+    "rise": {
+      "what": "подъём: к повороту и к раскрытию",
+      "files": [
+        "soft_glow-1",
+        "soft_dreamy-1",
+        "soft_enter-1",
+        "lib_riser_short_soft-1",
+        "lib_riser_long_soft-1"
+      ]
+    },
+    "hit": {
+      "what": "удар (только мягкий): счётчик встал, точка на карте",
+      "files": [
+        "soft_land-1",
+        "pop_drop-1",
+        "pop_drop-2",
+        "impact_soft-1",
+        "lib_impact_light_soft-1",
+        "lib_impact_medium_soft-1",
+        "lib_impact_heavy_soft-1",
+        "lib_boom_hit_soft-1"
+      ]
+    },
+    "count": {
+      "what": "счётчик лет крутится",
+      "files": [
+        "counter_roll-1",
+        "lib_data_countup_short-1",
+        "lib_data_countup_medium-1",
+        "lib_data_decrease_short-1",
+        "lib_data_tick-1"
+      ]
+    },
+    "final": {
+      "what": "финальный аккорд под девиз",
+      "files": [
+        "final_chord-1",
+        "final_chord-2",
+        "lib_sting_minimal_long-1",
+        "lib_sting_airy_short-1"
+      ]
+    },
+    "logo": {
+      "what": "звуковой логотип chka.am — финал (пока колокол final_bell-1; свой логотип-звук — в «ВОПРОС для советника»)",
+      "files": [
+        "lib_sting_warm_short-1",
+        "final_bell-1"
+      ]
+    }
+  },
+  "db": {
+    "pen": -17,
+    "paper": -15,
+    "swish": -16,
+    "rise": -16,
+    "hit": -13,
+    "count": -16,
+    "final": -12,
+    "logo": -12
+  },
+  "schedule": {
+    "map": [
+      [
+        "streets",
+        0.0,
+        "pen",
+        "file:pencil_line-1"
+      ],
+      [
+        "dot",
+        1.15,
+        "hit",
+        "file:pen_dot-1"
+      ],
+      [
+        "ring",
+        1.4,
+        "pen",
+        "file:pen_circle-1"
+      ],
+      [
+        "label",
+        1.5,
+        "pen",
+        "file:soft_type-1|pen_draw-1"
+      ]
+    ],
+    "timeline": [
+      [
+        "axis",
+        0.0,
+        "pen",
+        "file:pencil_line-1"
+      ],
+      [
+        "marks",
+        "marks",
+        "pen"
+      ],
+      [
+        "span",
+        1.25,
+        "pen",
+        "if:span",
+        "file:brush_swipe-1|ink_bleed-1"
+      ],
+      [
+        "counter",
+        1.25,
+        "count",
+        "if:counter"
+      ],
+      [
+        "land",
+        2.15,
+        "hit",
+        "if:counter"
+      ],
+      [
+        "cross",
+        2.45,
+        "pen",
+        "if:cross",
+        "file:pen_stroke-1"
+      ]
+    ],
+    "photo": [
+      [
+        "lands",
+        0.0,
+        "paper"
+      ],
+      [
+        "ring",
+        0.6,
+        "pen",
+        "file:pen_circle-1"
+      ],
+      [
+        "arrow",
+        1.25,
+        "pen",
+        "file:pen_stroke-1"
+      ],
+      [
+        "label",
+        1.5,
+        "pen",
+        "file:soft_type-1|pen_draw-1"
+      ]
+    ],
+    "document": [
+      [
+        "strip",
+        0.0,
+        "paper",
+        "file:paper_tear-1"
+      ],
+      [
+        "marker",
+        "marked",
+        "pen",
+        "file:brush_swipe-1|ink_bleed-1"
+      ]
+    ],
+    "final": [
+      [
+        "lead",
+        0.0,
+        "pen",
+        "if:lead"
+      ],
+      [
+        "motto",
+        0.55,
+        "final"
+      ],
+      [
+        "underline",
+        1.2,
+        "pen",
+        "file:pen_sign-1"
+      ],
+      [
+        "site",
+        1.9,
+        "logo",
+        "if:site"
+      ]
+    ],
+    "number": [
+      [
+        "cap",
+        0.0,
+        "pen",
+        "if:caption",
+        "file:soft_type-1"
+      ],
+      [
+        "roll",
+        0.0,
+        "count"
+      ],
+      [
+        "land",
+        0.9,
+        "hit",
+        "file:soft_land-1"
+      ],
+      [
+        "spin",
+        1.05,
+        "pen",
+        "if:spin",
+        "file:pen_circle-1"
+      ],
+      [
+        "unit",
+        1.25,
+        "pen",
+        "file:soft_type-1|pen_draw-1"
+      ]
+    ],
+    "wasis": [
+      [
+        "lands",
+        0.0,
+        "paper",
+        "file:paper_card-1"
+      ],
+      [
+        "wipe",
+        0.8,
+        "swish",
+        "file:soft_transit-1"
+      ],
+      [
+        "ghost",
+        1.1,
+        "pen",
+        "file:pencil_line-1"
+      ],
+      [
+        "label",
+        1.45,
+        "pen",
+        "file:soft_type-1|pen_draw-1"
+      ]
+    ],
+    "detail": [
+      [
+        "lands",
+        0.0,
+        "paper",
+        "file:paper_slide-1"
+      ],
+      [
+        "loupe",
+        0.35,
+        "pen",
+        "file:pen_circle-1"
+      ],
+      [
+        "inset",
+        0.8,
+        "swish",
+        "file:air_move-1"
+      ],
+      [
+        "label",
+        1.3,
+        "pen",
+        "file:soft_type-1|pen_draw-1"
+      ]
+    ],
+    "scheme": [
+      [
+        "n1",
+        0.0,
+        "pen",
+        "file:pencil_line-1"
+      ],
+      [
+        "a1",
+        0.55,
+        "pen",
+        "file:pen_stroke-1"
+      ],
+      [
+        "n2",
+        0.85,
+        "pen",
+        "file:pen_draw-1"
+      ],
+      [
+        "cross",
+        1.25,
+        "pen",
+        "if:cross",
+        "file:pen_stroke-1"
+      ],
+      [
+        "a2",
+        1.45,
+        "pen",
+        "if:third",
+        "file:pen_stroke-1"
+      ],
+      [
+        "n3",
+        1.75,
+        "pen",
+        "if:third",
+        "file:pencil_line-1"
+      ]
+    ],
+    "type": [
+      [
+        "w1",
+        0.0,
+        "pen",
+        "file:soft_type-1"
+      ],
+      [
+        "w2",
+        0.6,
+        "pen",
+        "if:w2",
+        "file:pen_draw-1"
+      ],
+      [
+        "w3",
+        1.2,
+        "pen",
+        "if:w3",
+        "file:soft_type-1"
+      ],
+      [
+        "accent",
+        1.5,
+        "pen",
+        "if:accent",
+        "file:brush_swipe-1|ink_bleed-1"
+      ]
+    ],
+    "grid": [
+      [
+        "cards",
+        0.0,
+        "paper",
+        "file:paper_slide-2"
+      ],
+      [
+        "pick",
+        1.2,
+        "pen",
+        "file:pen_circle-1"
+      ],
+      [
+        "label",
+        1.6,
+        "pen",
+        "file:soft_type-1|pen_draw-1"
+      ]
+    ]
+  },
+  "transition": {
+    "ink": [
+      "swish",
+      -0.2
+    ],
+    "push": [
+      "lead",
+      -0.2
+    ],
+    "cut": [
+      "lead",
+      -0.2
+    ]
+  },
+  "music": {
+    "about": "музыка по дуге истории: уровень подложки 0–1 по ролям рамки (library/cards/frame-*); под голосом ниже на 8 dB (С17), без вокала (С40)",
+    "arc": {
+      "hook": 0.55,
+      "chain": 0.65,
+      "turn": 0.35,
+      "fallout": 0.75,
+      "reveal": 0.9,
+      "motto": 0.7
+    },
+    "riseBefore": [
+      "turn",
+      "reveal"
+    ]
+  },
+  "limits": {
+    "minGap": 0.15,
+    "sameMax": 2,
+    "hitShare": 0.3,
+    "jcutMin": 2,
+    "rates": [
+      1.0,
+      0.97,
+      1.03,
+      0.95,
+      1.05
+    ],
+    "cover": 0.15,
+    "dbRange": [
+      -18,
+      -12
+    ],
+    "sync": 1
+  },
+  "libNote": "lib_* — library/ready/sfx-wyzowl (CC0), mp3 собирает tools/sfx_import_ready.py"
+}

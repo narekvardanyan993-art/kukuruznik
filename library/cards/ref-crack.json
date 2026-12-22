@@ -1,0 +1,19 @@
+{
+ "owner": "A",
+ "date": "2026-12-19",
+ "version": "studio-v0 (до первой метки)",
+ "section": "обводка",
+ "id": "ref-crack",
+ "title": "Трещины по фото на слове «снесли»",
+ "status": "на пробе",
+ "what": "В момент сноса по фото здания расходятся 5 трещин за 0,22 с (тёмная линия + светлый блик). Только фото и только со сценой-фактом о сносе.",
+ "source": "эталон Нарека t2 (@clean.creator, 00:01,5–00:03 «трещина на логотипе», разбор t2-moves-gemini.md)",
+ "how": "fx.crack {center, at, len}",
+ "demo": "content/studio/kukuruznik-test/board-refs.json (A/B с board.json; лист и немой черновик — preview.mjs)",
+ "measure": "FX8: только photo и только с фактом",
+ "conflicts": [],
+ "code": "content/remotion/src/scenes/fx.tsx + grammar.mjs checkFx/fxCues; тест test_fx.mjs",
+ "rule_conflicts": [
+  "здание кодом не рисуем (CLAUDE.md §4) — трещина поверх настоящего фото, не рисунок здания"
+ ]
+}

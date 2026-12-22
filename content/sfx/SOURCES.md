@@ -66,3 +66,21 @@
 # 17.12 hero-sound — звуки иконок-героев (ElevenLabs Sound Effects, sfx_eleven.py, тот же тариф), по 2 варианта: hero_<смысл>-1|2.mp3
 - смыслы: family, house, build, question, time, loss, photo, place, year, attention; таблица — docs/STUDIO.md §13, код — tools/layouts.py ICON_SOUND
 - hero_photo-1/2, hero_time-1/2, hero_year-2 шипели (hiss 0,15–0,99) → lowpass 2,6 кГц ×2, +9 dB, лимитер; исходники — _old/hero_*_prelowpass.mp3; hero_time-1 после lowpass тихий (пик −30 dB) — запасной
+
+# 20.12 библиотека готового — SFX Kit (Wyzowl), CC0: любое использование, без указания автора
+Исходники FLAC: library/ready/sfx-wyzowl (SOURCE.md, LICENSE). mp3 собирает tools/sfx_import_ready.py (пик −6 dB). Тип по категории events.json.
+- pen: lib_writing_pen_write-1.mp3 ← writing-pen-write; lib_writing_pen_draw-1.mp3 ← writing-pen-draw; lib_writing_pen_tick-1.mp3 ← writing-pen-tick; lib_writing_pencil_write-1.mp3 ← writing-pencil-write; lib_writing_pencil_draw-1.mp3 ← writing-pencil-draw; lib_writing_scribble-1.mp3 ← writing-scribble; lib_writing_highlighter-1.mp3 ← writing-highlighter; lib_writing_eraser-1.mp3 ← writing-eraser
+- paper: lib_foley_paper_slide-1.mp3 ← foley-paper-slide; lib_foley_paper_touch-1.mp3 ← foley-paper-touch; lib_props_page_turn-1.mp3 ← props-page-turn; lib_props_book_close-1.mp3 ← props-book-close; lib_props_tape-1.mp3 ← props-tape; lib_click_clip_soft-1.mp3 ← click-clip-soft
+- swish: lib_swish_soft-1.mp3 ← swish-soft; lib_swish_medium-1.mp3 ← swish-medium; lib_whoosh_fast_soft-1.mp3 ← whoosh-fast-soft; lib_whoosh_medium_soft-1.mp3 ← whoosh-medium-soft; lib_whoosh_slow_soft-1.mp3 ← whoosh-slow-soft; lib_reverse_whoosh_short_soft-1.mp3 ← reverse-whoosh-short-soft
+- rise: lib_riser_short_soft-1.mp3 ← riser-1s-soft; lib_riser_long_soft-1.mp3 ← riser-2s-soft
+- count: lib_data_countup_short-1.mp3 ← data-countup-short; lib_data_countup_medium-1.mp3 ← data-countup-medium; lib_data_decrease_short-1.mp3 ← data-decrease-short; lib_data_tick-1.mp3 ← data-tick
+- hit: lib_impact_light_soft-1.mp3 ← impact-light-soft; lib_impact_medium_soft-1.mp3 ← impact-medium-soft; lib_impact_heavy_soft-1.mp3 ← impact-heavy-soft; lib_boom_hit_soft-1.mp3 ← boom-hit-soft
+- final: lib_sting_warm_short-1.mp3 ← sting-warm-short; lib_sting_minimal_long-1.mp3 ← sting-minimal-long; lib_sting_airy_short-1.mp3 ← sting-airy-short
+- archive: lib_mechanical_shutter_heavy-1.mp3 ← mechanical-shutter-heavy; lib_mechanical_shutter_light-1.mp3 ← mechanical-shutter-light; lib_keyboard_typing_steady_short-1.mp3 ← keyboard-typing-steady-short; lib_time_clock-1.mp3 ← time-clock; lib_money_notes-1.mp3 ← money-notes; lib_money_coin_drop-1.mp3 ← money-coin-drop; lib_props_shop_bell-1.mp3 ← props-shop-bell
+
+# 20.12 B-ПОВТОР «Гефсимания» — ElevenLabs Sound Effects (сгенерировал советник, платный тариф ElevenLabs: свои ролики и посты можно; пик выровнен до −6 dB)
+- crack_stone-1.mp3 — старая каменная плита трескается, сухой хруст и мелкая осыпь (0,6 с)
+- stones_scatter-1.mp3 — десятки туфовых камней раскатываются по камню и затихают (1,4 с)
+- film_projector-1.mp3 — тихий стрекот старого кинопроектора, петля (2,0 с)
+- map_pin-1.mp3 — булавка с мягким щелчком входит в пробковую доску (0,5 с)
+- Музыка: content/music/bed_archive-1.mp3 — Eleven Music, фортепиано и низкие струнные ≈70 уд/мин, 22 с (максимум генератора), хвост зацикливает tools/b_povtor_geth_mix.py

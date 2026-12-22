@@ -1,0 +1,262 @@
+{
+ "name": "studio-types-demo",
+ "fps": 60,
+ "release": false,
+ "about": "Монтажёр шаг 3 (Duet A): демо 6 новых типов сцен по одной (лист). Не ролик.",
+ "scenes": [
+  {
+   "id": "d1",
+   "type": "detail",
+   "facts": [
+    "f05"
+   ],
+   "dur": 2.4,
+   "p": {
+    "src": "repo:kukuruznik/gallery-source/hillview.jpg",
+    "iw": 2178,
+    "ih": 3186,
+    "detail": [
+     1078,
+     1089,
+     1498,
+     1509
+    ],
+    "label": "Վերևի մասը",
+    "credit": "Լուսանկարը՝ Karen Demirchyan Museum, CC BY-SA 4.0"
+   }
+  },
+  {
+   "id": "d2",
+   "type": "number",
+   "beats": [
+    "b4"
+   ],
+   "facts": [
+    "f06"
+   ],
+   "dur": 3.04,
+   "p": {
+    "value": 1,
+    "from": 0,
+    "unit": "պտույտ / ժամ",
+    "caption": "Վերևի մասը",
+    "spin": true
+   },
+   "at": {
+    "spin": 0.807,
+    "roll": 1.74,
+    "unit": 2.03,
+    "land": 2.22
+   }
+  },
+  {
+   "id": "d3",
+   "type": "scheme",
+   "beats": [
+    "b2"
+   ],
+   "facts": [
+    "f03"
+   ],
+   "dur": 3.373,
+   "p": {
+    "nodes": [
+     {
+      "text": "Փող",
+      "cross": true
+     },
+     {
+      "text": "կափարիչներ"
+     },
+     {
+      "text": "մակետ"
+     }
+    ],
+    "third": true,
+    "cross": true
+   },
+   "at": {
+    "n1": 0.06,
+    "cross": 0.433,
+    "a1": 1.133,
+    "n2": 1.473,
+    "a2": 1.893,
+    "n3": 2.153
+   }
+  },
+  {
+   "id": "d4",
+   "type": "type",
+   "beats": [
+    "b1"
+   ],
+   "facts": [
+    "f03"
+   ],
+   "dur": 2.747,
+   "p": {
+    "words": [
+     {
+      "w": "պահածոյի"
+     },
+     {
+      "w": "կափարիչներից",
+      "accent": true
+     },
+     {
+      "w": "սկսվեց"
+     }
+    ],
+    "w2": true,
+    "w3": true,
+    "accent": true
+   },
+   "at": {
+    "w1": 0.06,
+    "w2": 0.86,
+    "w3": 1.66,
+    "accent": 1.2
+   }
+  },
+  {
+   "id": "d5",
+   "type": "wasis",
+   "beats": [
+    "b6"
+   ],
+   "facts": [
+    "f15"
+   ],
+   "dur": 2.4,
+   "p": {
+    "src": "repo:kukuruznik/gallery-source/hillview.jpg",
+    "iw": 2178,
+    "ih": 3186,
+    "subject": [
+     531,
+     1089,
+     2151,
+     2550
+    ],
+    "outline": [
+     [
+      1078,
+      1089
+     ],
+     [
+      1498,
+      1089
+     ],
+     [
+      1498,
+      1923
+     ],
+     [
+      2151,
+      1923
+     ],
+     [
+      2151,
+      2550
+     ],
+     [
+      531,
+      2550
+     ],
+     [
+      531,
+      1923
+     ],
+     [
+      1078,
+      1923
+     ]
+    ],
+    "wasLabel": "Էր",
+    "isLabel": "դատարկ",
+    "credit": "Լուսանկարը՝ Karen Demirchyan Museum, CC BY-SA 4.0"
+   },
+   "at": {
+    "wipe": 0.38,
+    "ghost": 0.62,
+    "label": 0.78
+   }
+  },
+  {
+   "id": "d6",
+   "type": "grid",
+   "beats": [
+    "b7"
+   ],
+   "facts": [
+    "f17"
+   ],
+   "dur": 3.6,
+   "p": {
+    "cells": [
+     {
+      "src": "repo:kukuruznik/gallery-source/facade.jpg",
+      "iw": 768,
+      "ih": 688
+     },
+     {
+      "src": "repo:kukuruznik/gallery-source/hillview.jpg",
+      "iw": 2178,
+      "ih": 3186
+     },
+     {
+      "src": "repo:kukuruznik/gallery-source/design-plan.jpg",
+      "iw": 1189,
+      "ih": 1326
+     },
+     {
+      "src": "repo:kukuruznik/gallery-source/sculpture.jpg",
+      "iw": 2162,
+      "ih": 3228
+     }
+    ],
+    "pick": 0,
+    "label": "chka.am",
+    "credit": "Լուսանկարները՝ Karen Demirchyan Museum, CC BY-SA 4.0"
+   },
+   "at": {
+    "pick": 1.66,
+    "label": 2.46
+   }
+  },
+  {
+   "id": "d7",
+   "type": "number",
+   "facts": [
+    "f05"
+   ],
+   "dur": 2.4,
+   "p": {
+    "value": 58,
+    "from": 0,
+    "unit": "մետր",
+    "caption": "Աշտարակը"
+   }
+  },
+  {
+   "id": "d8",
+   "type": "final",
+   "beats": [
+    "b8"
+   ],
+   "facts": [],
+   "dur": 2.62,
+   "p": {
+    "motto": "Չկա, բայց կա",
+    "site": "chka.am",
+    "stack": true
+   },
+   "at": {
+    "motto1": 0.06,
+    "motto2": 1.14,
+    "motto3": 1.42,
+    "underline": 1.76
+   }
+  }
+ ]
+}

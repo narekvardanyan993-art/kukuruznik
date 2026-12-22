@@ -1,0 +1,47 @@
+{
+ "about": "Монтажёр, шаг 2 (Duet B, 19.12): переходы по парам «откуда → куда». Правило П65 книги docs/STUDIO-RULES.md. Два вида: ink (линия уходящей сцены перетекает в первую линию следующей) и push (сцена въезжает с инерцией) — прямого реза нет (Нарек 20.12: переход 0,3–0,5 с с инерцией). Пары главнее (советник 19.12: С11 и С12 сняты), переход 0,3–0,5 с. Новый вид — карточкой через входную дверь. Новые типы number, wasis, detail, scheme, type, grid — из pairs_a.json Duet A (19.12). Чёрного кадра и затемнения в переходах нет (П71).",
+ "kinds": {
+  "push": {
+   "dur": 0.35,
+   "what": "следующая сцена въезжает с инерцией: движение уходящей сцены (направление, скорость) продолжается, 0,35 с, без наплыва и чёрного"
+  },
+  "ink": {
+   "dur": 0.4,
+   "what": "последний штрих уходящей сцены перетекает в первый штрих следующей (interpolatePath), 0,4 с вокруг склейки"
+  }
+ },
+ "exit": {
+  "map": "ring",
+  "timeline": "axis",
+  "photo": "ring",
+  "document": "marker",
+  "final": null,
+  "number": "ring",
+  "wasis": "ring",
+  "detail": "ring",
+  "scheme": "line",
+  "type": "marker",
+  "grid": "ring"
+ },
+ "entry": {
+  "map": "street",
+  "timeline": "axis",
+  "photo": "frame",
+  "document": "strip",
+  "final": "underline",
+  "number": "digit",
+  "wasis": "frame",
+  "detail": "frame",
+  "scheme": "box",
+  "type": "word",
+  "grid": "cards"
+ },
+ "lineEntries": [
+  "axis",
+  "box",
+  "street",
+  "underline"
+ ],
+ "jLead": 0.2,
+ "override": {}
+}

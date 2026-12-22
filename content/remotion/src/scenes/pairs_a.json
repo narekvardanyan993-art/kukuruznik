@@ -1,0 +1,6 @@
+{
+ "about": "Монтажёр шаг 3 (Duet A, 19.12): выход/вход НОВЫХ типов сцен для переходов по парам (формат transitions/pairs.json Duet B). Сливается с pairs.json (у B приоритет); когда B перенесёт строки к себе — файл удаляется. Новый вход-линия: box (первый блок схемы чертится рамкой).",
+ "exit": { "number": "ring", "wasis": "ring", "detail": "ring", "scheme": "line", "type": "marker", "grid": "ring" },
+ "entry": { "number": "digit", "wasis": "frame", "detail": "frame", "scheme": "box", "type": "word", "grid": "cards" },
+ "lineEntries": ["box"]
+}

@@ -1,0 +1,18 @@
+{
+ "owner": "A",
+ "date": "2026-12-19",
+ "version": "studio-v0 (до первой метки)",
+ "section": "голос",
+ "id": "voice-roger",
+ "title": "Голос Roger",
+ "status": "принят",
+ "what": "№09: natural (stability 0,5, similarity 0,75, speed 1,0) + [calm storyteller, warm and quiet, like telling a friend], одним куском; Roger + creative — отклонён",
+ "source": "кастинг 20261219-200815 (content/vo/casting/casting.json), выбор Нарека 19.12 20:21",
+ "voice_id": "CwhRBWXzGAHq8TQ4Fs17",
+ "demo": "content/vo/casting/20261219-200815/ (на Маке)",
+ "measure": "слух Нарека",
+ "conflicts": [],
+ "code": "tools/vo_whole.py PROFILES / STUDIO_PROFILE / studio_voice()",
+ "note": "голос студии по умолчанию",
+ "decided_by": "Нарек 19.12 20:21 (выбор на слух), перенёс Duet A"
+}

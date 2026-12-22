@@ -1,0 +1,16 @@
+{
+ "owner": "A",
+ "date": "2026-12-19",
+ "version": "studio-v0 (до первой метки)",
+ "section": "глубина",
+ "id": "ref-bokeh",
+ "title": "Огромное размытое слово ближе камеры",
+ "status": "на пробе",
+ "what": "Ключевое слово/год (300 px, акцент, «размыт» копиями, 33 %) у самого низа кадра (под зоной текста) и плывёт в 1,6 раза быстрее камеры — кадр как через объектив.",
+ "source": "эталоны Нарека narek-1/narek-2 (@marvix.motion), разбор narek-README.md в duet-pack/narek-refs.zip — приём 5а (narek-2 2,03 размытое authority)",
+ "how": "fx.bokeh {text}",
+ "demo": "content/studio/kukuruznik-test/board-refs.json (A/B с board.json; лист и немой черновик — preview.mjs)",
+ "measure": "FX4: одно слово, не больше 2 сцен",
+ "conflicts": [],
+ "code": "content/remotion/src/scenes/fx.tsx + grammar.mjs checkFx/fxCues; тест test_fx.mjs"
+}

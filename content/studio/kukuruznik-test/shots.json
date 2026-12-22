@@ -1,0 +1,491 @@
+{
+ "name": "kukuruznik-test",
+ "fps": 60,
+ "story": "story.json",
+ "about": "Монтажёр шаг 3 (Duet A, 19.12): тестовый Кукурузник целиком — голос Roger №09 (eleven_v3 natural, одним куском, текст вычитан носителем), раскадровка по словам голоса (storyboard.mjs → board.json), 9 сцен 8 типов, переходы по парам, звук по sound/events.json. Карта не взята: OSM-улиц из облака нет (заглушка хуже, чем без карты). A-СТ3.2 (правки Gemini-зрителя 19.12 23:15): графика на 0,18 с раньше слова (ahead), склейка за 0,15 с; движение доски motion3.mjs (удар с кадра 0, дрейф, инерция на склейках, без чёрного); схема без рамок; линия времени на светлом листе; коллаж 3 кадра с воздухом; фирменный финал (обводка «կա» + штамп chka.am со звуком). A-СТ4 (Нарек 20.12 01:20): плавно 60 к/с без «на двойках», входы 0,25–0,45 с экспонентой, склейки 0,42 с с инерцией 30 %, motion blur, субтитры целыми фразами — верхний слой, без подписей авторов в кадре.",
+ "voice": {
+  "mp3": "content/vo/kukuruznik-test.mp3",
+  "words": "content/vo/kukuruznik-test-words.json",
+  "who": "Roger №09 eleven_v3 natural"
+ },
+ "lead": 0.15,
+ "tail": 1.5,
+ "credits": [
+  "Լուսանկարները՝ Karen Demirchyan Museum / Wikimedia Commons, CC BY-SA 4.0 (Youth_Palace_01.jpg, Youth_Palace_02.tif, Youth_Palace_design_plan.jpg, Youth_Palace_sculpture.tif)"
+ ],
+ "shots": [
+  {
+   "id": "s1",
+   "type": "photo",
+   "beats": [
+    "b1"
+   ],
+   "facts": [
+    "f01",
+    "f05"
+   ],
+   "at": {
+    "ring": {
+     "word": 1,
+     "say": "հիսունութ"
+    },
+    "arrow": {
+     "word": 2,
+     "say": "մետրանոց"
+    },
+    "label": {
+     "word": 2,
+     "say": "մետրանոց",
+     "plus": 0.15
+    }
+   },
+   "p": {
+    "src": "repo:kukuruznik/gallery-source/facade.jpg",
+    "iw": 768,
+    "ih": 688,
+    "subject": [
+     130,
+     15,
+     768,
+     670
+    ],
+    "detail": [
+     380,
+     15,
+     600,
+     470
+    ],
+    "label": "58 մ",
+    "labelSide": "left",
+    "zoom": 1.0,
+    "credit": "Լուսանկարը՝ Karen Demirchyan Museum, CC BY-SA 4.0"
+   }
+  },
+  {
+   "id": "s2",
+   "type": "type",
+   "beats": [
+    "b1"
+   ],
+   "facts": [
+    "f03"
+   ],
+   "start": {
+    "word": 4,
+    "say": "պահածոյի"
+   },
+   "at": {
+    "w1": {
+     "word": 4,
+     "say": "պահածոյի"
+    },
+    "w2": {
+     "word": 5,
+     "say": "կափարիչներից"
+    },
+    "w3": {
+     "word": 6,
+     "say": "սկսվեց"
+    },
+    "accent": {
+     "word": 5,
+     "say": "կափարիչներից",
+     "plus": 0.3
+    }
+   },
+   "p": {
+    "words": [
+     {
+      "w": "պահածոյի"
+     },
+     {
+      "w": "կափարիչներից",
+      "accent": true
+     },
+     {
+      "w": "սկսվեց"
+     }
+    ],
+    "w2": true,
+    "w3": true,
+    "accent": true
+   },
+   "fx": {
+    "snap": true
+   }
+  },
+  {
+   "id": "s3",
+   "type": "scheme",
+   "beats": [
+    "b2"
+   ],
+   "facts": [
+    "f03"
+   ],
+   "start": {
+    "word": 7,
+    "say": "Փող"
+   },
+   "at": {
+    "n1": {
+     "word": 7,
+     "say": "Փող"
+    },
+    "cross": {
+     "word": 8,
+     "say": "չկար"
+    },
+    "a1": {
+     "word": 9,
+     "say": "մակետը",
+     "plus": 0.1
+    },
+    "n2": {
+     "word": 10,
+     "say": "կափարիչներից"
+    },
+    "a2": {
+     "word": 11,
+     "say": "հավաքեցին",
+     "plus": -0.02
+    },
+    "n3": {
+     "word": 11,
+     "say": "հավաքեցին"
+    }
+   },
+   "p": {
+    "nodes": [
+     {
+      "text": "Փող",
+      "cross": true
+     },
+     {
+      "text": "կափարիչներ"
+     },
+     {
+      "text": "մակետ"
+     }
+    ],
+    "third": true,
+    "cross": true,
+    "boxes": false
+   }
+  },
+  {
+   "id": "s4",
+   "type": "document",
+   "beats": [
+    "b3"
+   ],
+   "facts": [
+    "f03"
+   ],
+   "start": {
+    "word": 12,
+    "say": "Ու"
+   },
+   "at": {
+    "marker1": {
+     "word": 15,
+     "say": "նկարով"
+    },
+    "marker2": {
+     "word": 16,
+     "say": "հաստատեցին"
+    }
+   },
+   "p": {
+    "heading": "Նախագիծ",
+    "size": 72,
+    "source": "chka.am · Կուկուռուզնիկի պատմություն",
+    "lines": [
+     {
+      "text": "Մակետի նկարով",
+      "mark": true
+     },
+     {
+      "text": "նախագիծը"
+     },
+     {
+      "text": "հաստատեցին։",
+      "mark": true
+     }
+    ]
+   }
+  },
+  {
+   "id": "s5",
+   "type": "number",
+   "beats": [
+    "b4"
+   ],
+   "facts": [
+    "f06"
+   ],
+   "start": {
+    "word": 17,
+    "say": "Վերևի"
+   },
+   "at": {
+    "spin": {
+     "word": 19,
+     "say": "պտտվում"
+    },
+    "roll": {
+     "word": 21,
+     "say": "ժամում"
+    },
+    "unit": {
+     "word": 21,
+     "say": "ժամում",
+     "plus": 0.25
+    },
+    "land": {
+     "word": 22,
+     "say": "մեկ"
+    }
+   },
+   "p": {
+    "value": 1,
+    "from": 0,
+    "unit": "պտույտ / ժամ",
+    "caption": "Վերևի մասը",
+    "spin": true
+   }
+  },
+  {
+   "id": "s6",
+   "type": "timeline",
+   "beats": [
+    "b5"
+   ],
+   "facts": [
+    "f07",
+    "f14"
+   ],
+   "start": {
+    "word": 23,
+    "say": "երկու"
+   },
+   "at": {
+    "marks1": 0.12,
+    "marks2": {
+     "word": 24,
+     "say": "հազար"
+    },
+    "span": {
+     "word": 25,
+     "say": "վեցին"
+    },
+    "cross": {
+     "word": 27,
+     "say": "քանդեցին"
+    }
+   },
+   "p": {
+    "from": 1975,
+    "to": 2012,
+    "marks": [
+     {
+      "year": 1979,
+      "label": "բացվեց"
+     },
+     {
+      "year": 2006,
+      "label": "քանդեցին"
+     }
+    ],
+    "span": [
+     1979,
+     2006
+    ],
+    "cross": 2006
+   }
+  },
+  {
+   "id": "s7",
+   "type": "wasis",
+   "beats": [
+    "b6"
+   ],
+   "facts": [
+    "f15"
+   ],
+   "start": {
+    "word": 28,
+    "say": "Տեղը"
+   },
+   "at": {
+    "wipe": {
+     "word": 29,
+     "say": "երկար"
+    },
+    "ghost": {
+     "word": 29,
+     "say": "երկար",
+     "plus": 0.2
+    },
+    "label": {
+     "word": 30,
+     "say": "դատարկ"
+    }
+   },
+   "p": {
+    "src": "repo:kukuruznik/gallery-source/hillview.jpg",
+    "iw": 2178,
+    "ih": 3186,
+    "subject": [
+     531,
+     1089,
+     2151,
+     2550
+    ],
+    "outline": [
+     [
+      1078,
+      1089
+     ],
+     [
+      1498,
+      1089
+     ],
+     [
+      1498,
+      1923
+     ],
+     [
+      2151,
+      1923
+     ],
+     [
+      2151,
+      2550
+     ],
+     [
+      531,
+      2550
+     ],
+     [
+      531,
+      1923
+     ],
+     [
+      1078,
+      1923
+     ]
+    ],
+    "wasLabel": "Էր",
+    "isLabel": "դատարկ",
+    "credit": "Լուսանկարը՝ Karen Demirchyan Museum, CC BY-SA 4.0"
+   }
+  },
+  {
+   "id": "s8",
+   "type": "grid",
+   "beats": [
+    "b7"
+   ],
+   "facts": [
+    "f17"
+   ],
+   "start": {
+    "word": 32,
+    "say": "Մակետից"
+   },
+   "at": {
+    "pick": {
+     "word": 36,
+     "say": "պտտվում"
+    },
+    "label": {
+     "word": 38,
+     "say": "մեր"
+    }
+   },
+   "p": {
+    "cells": [
+     {
+      "src": "repo:kukuruznik/gallery-source/facade.jpg",
+      "iw": 768,
+      "ih": 688
+     },
+     {
+      "src": "repo:kukuruznik/gallery-source/hillview.jpg",
+      "iw": 2178,
+      "ih": 3186
+     },
+     {
+      "src": "repo:kukuruznik/gallery-source/design-plan.jpg",
+      "iw": 1189,
+      "ih": 1326
+     }
+    ],
+    "pick": 0,
+    "label": "chka.am",
+    "credit": "Լուսանկարները՝ Karen Demirchyan Museum, CC BY-SA 4.0"
+   }
+  },
+  {
+   "id": "s9",
+   "type": "final",
+   "beats": [
+    "b8"
+   ],
+   "facts": [],
+   "start": {
+    "word": 40,
+    "say": "Չկա"
+   },
+   "at": {
+    "motto1": {
+     "word": 40,
+     "say": "Չկա"
+    },
+    "motto2": {
+     "word": 41,
+     "say": "բայց"
+    },
+    "motto3": {
+     "word": 42,
+     "say": "կա"
+    },
+    "underline": {
+     "word": 42,
+     "say": "կա",
+     "plus": 0.3
+    },
+    "ring": {
+     "word": 42,
+     "say": "կա",
+     "plus": 0.45
+    },
+    "stamp": {
+     "word": 42,
+     "say": "կա",
+     "plus": 0.8
+    }
+   },
+   "p": {
+    "motto": "Չկա, բայց կա",
+    "site": "chka.am",
+    "stack": true
+   }
+  }
+ ],
+ "ahead": 0.18,
+ "display": [
+  "Աբովյանի 58 մետրանոց աշտարակը պահածոյի կափարիչներից սկսվեց։",
+  "Փող չկար, մակետը կափարիչներից հավաքեցին։",
+  "Ու հենց այդ նկարով հաստատեցին։",
+  "Վերևի մասը պտտվում էր՝ ժամում մեկ։",
+  "2006-ին բայց քանդեցին։",
+  "Տեղը երկար դատարկ մնաց։",
+  "Մակետից սկսվեց ու նորից պտտվում է՝ մեր մոտ։",
+  "Չկա, բայց կա։"
+ ],
+ "subsSkip": [
+  7
+ ]
+}

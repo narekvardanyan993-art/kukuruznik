@@ -1,0 +1,17 @@
+{
+ "owner": "A",
+ "date": "2026-12-19",
+ "version": "studio-v0 (до первой метки)",
+ "section": "раскладка",
+ "id": "ref-split-bridge",
+ "title": "Сплит тогда/сейчас, здание прорывает шов",
+ "status": "кандидат",
+ "what": "Верх светлый, низ тёмный, вырезанное здание (слой станка) торчит через линию раздела. Нужен вырез здания — в облаке нет, ждёт слои станка.",
+ "source": "эталоны Нарека narek-1/narek-2 (@marvix.motion), разбор narek-README.md в duet-pack/narek-refs.zip — приём 9 (narek-1 13,87)",
+ "how": "—",
+ "demo": "content/studio/kukuruznik-test/board-refs.json (A/B с board.json; лист и немой черновик — preview.mjs)",
+ "measure": "—",
+ "conflicts": [],
+ "code": "content/remotion/src/scenes/fx.tsx + grammar.mjs checkFx/fxCues; тест test_fx.mjs",
+ "blocked": "демо ждёт вырез здания (слои станка) — в облаке нет"
+}

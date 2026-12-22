@@ -1,0 +1,16 @@
+{
+ "owner": "A",
+ "date": "2026-12-19",
+ "version": "studio-v0 (до первой метки)",
+ "section": "фон сцены",
+ "id": "ref-grid",
+ "title": "Чертёжная сетка и музейная метка на стене",
+ "status": "на пробе",
+ "what": "Тонкая сетка 1,6 px (≈11 %), два круга, крестики по углам безопасного кадра и метка «ԱՐԽԻՎ · ԵՐԵՎԱՆ · 1:1» над кадром. Чертится за 0,45 с — событие с кадра 0. На фото не заходит (дырка по окну фото).",
+ "source": "эталоны Нарека narek-1/narek-2 (@marvix.motion), разбор narek-README.md в duet-pack/narek-refs.zip — приём 1 (narek-1 7,67–11,73; narek-2 0,00–2,03)",
+ "how": "fx.grid {kind: draft|plate, label}",
+ "demo": "content/studio/kukuruznik-test/board-refs.json (A/B с board.json; лист и немой черновик — preview.mjs)",
+ "measure": "FX3: не больше половины сцен; метка ≤ 28 знаков",
+ "conflicts": [],
+ "code": "content/remotion/src/scenes/fx.tsx + grammar.mjs checkFx/fxCues; тест test_fx.mjs"
+}

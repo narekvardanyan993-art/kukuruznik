@@ -1,0 +1,19 @@
+{
+ "owner": "A",
+ "date": "2026-12-19",
+ "version": "studio-v0 (до первой метки)",
+ "section": "обводка",
+ "id": "ref-select-box",
+ "title": "Пунктирная рамка выделения с 8 ручками + Г-выноска",
+ "status": "на пробе",
+ "what": "Вместо овала от руки — рамка «как в редакторе» вокруг детали (пунктир 10/8, ручки 14 px, ×1,08 → 1 за 0,25 с) и выноска с прямыми углами и точками на концах; подпись пишется на плашке. Идёт за камерой фото.",
+ "source": "эталоны Нарека narek-1/narek-2 (@marvix.motion), разбор narek-README.md в duet-pack/narek-refs.zip — приём 7 (narek-1 0,00 рамка; narek-2 4,70 Г-выноски)",
+ "how": "photo.p.mark: select (+ fx.select / fx.ortho отдельно)",
+ "demo": "content/studio/kukuruznik-test/board-refs.json (A/B с board.json; лист и немой черновик — preview.mjs)",
+ "measure": "FX6: выноска и рамка в безопасном кадре, подпись ≤ 16 знаков",
+ "conflicts": [],
+ "code": "content/remotion/src/scenes/fx.tsx + grammar.mjs checkFx/fxCues; тест test_fx.mjs",
+ "rule_conflicts": [
+  "рисованный стиль студии (овал от руки) — это второй, «чертёжный» голос обводки; спорит с «всё рисуется рукой»"
+ ]
+}

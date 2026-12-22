@@ -1,0 +1,362 @@
+[
+ {
+  "id": "writing-pen-write",
+  "cat": "pen",
+  "file": "sounds/pen/writing-pen-write.flac",
+  "duration": 1.328,
+  "sync": 0,
+  "lufs": -27,
+  "what": "A pen on paper, writing a word or two."
+ },
+ {
+  "id": "writing-pen-draw",
+  "cat": "pen",
+  "file": "sounds/pen/writing-pen-draw.flac",
+  "duration": 1.269,
+  "sync": 0,
+  "lufs": -27,
+  "what": "A pen on paper, drawing a few long strokes."
+ },
+ {
+  "id": "writing-pen-tick",
+  "cat": "pen",
+  "file": "sounds/pen/writing-pen-tick.flac",
+  "duration": 0.242,
+  "sync": 0.155,
+  "lufs": -27,
+  "what": "A pen on paper, ticking a box."
+ },
+ {
+  "id": "writing-pencil-write",
+  "cat": "pen",
+  "file": "sounds/pen/writing-pencil-write.flac",
+  "duration": 1.191,
+  "sync": 0,
+  "lufs": -26,
+  "what": "A pencil on paper, writing a word or two."
+ },
+ {
+  "id": "writing-pencil-draw",
+  "cat": "pen",
+  "file": "sounds/pen/writing-pencil-draw.flac",
+  "duration": 1.448,
+  "sync": 0,
+  "lufs": -26,
+  "what": "A pencil on paper, drawing a few long strokes."
+ },
+ {
+  "id": "writing-scribble",
+  "cat": "pen",
+  "file": "sounds/pen/writing-scribble.flac",
+  "duration": 0.997,
+  "sync": 0,
+  "lufs": -25,
+  "what": "A quick, busy pencil scribble."
+ },
+ {
+  "id": "writing-highlighter",
+  "cat": "pen",
+  "file": "sounds/pen/writing-highlighter.flac",
+  "duration": 0.381,
+  "sync": 0,
+  "lufs": -27,
+  "what": "A highlighter swept across a line of text."
+ },
+ {
+  "id": "writing-eraser",
+  "cat": "pen",
+  "file": "sounds/pen/writing-eraser.flac",
+  "duration": 0.764,
+  "sync": 0,
+  "lufs": -27,
+  "what": "A rubber eraser rubbing out pencil on paper."
+ },
+ {
+  "id": "foley-paper-slide",
+  "cat": "paper",
+  "file": "sounds/paper/foley-paper-slide.flac",
+  "duration": 0.492,
+  "sync": 0.006,
+  "lufs": -25,
+  "what": "Paper sliding across a desk: a soft, dry hiss."
+ },
+ {
+  "id": "foley-paper-touch",
+  "cat": "paper",
+  "file": "sounds/paper/foley-paper-touch.flac",
+  "duration": 0.31,
+  "sync": 0.022,
+  "lufs": -24,
+  "what": "A sheet of paper handled: a quick crinkle and rustle."
+ },
+ {
+  "id": "props-page-turn",
+  "cat": "paper",
+  "file": "sounds/paper/props-page-turn.flac",
+  "duration": 0.54,
+  "sync": 0,
+  "lufs": -26,
+  "what": "A page turning: lifted at the corner, swung over and falling flat."
+ },
+ {
+  "id": "props-book-close",
+  "cat": "paper",
+  "file": "sounds/paper/props-book-close.flac",
+  "duration": 0.204,
+  "sync": 0.052,
+  "lufs": -24,
+  "what": "A book closing: a puff of air and a thud of its cover."
+ },
+ {
+  "id": "props-tape",
+  "cat": "paper",
+  "file": "sounds/paper/props-tape.flac",
+  "duration": 0.608,
+  "sync": 0,
+  "lufs": -24,
+  "what": "Sticky tape peeled off its roll in a quick, rising rip."
+ },
+ {
+  "id": "click-clip-soft",
+  "cat": "paper",
+  "file": "sounds/paper/click-clip-soft.flac",
+  "duration": 0.046,
+  "sync": 0.009,
+  "lufs": -29,
+  "what": "A small clip closing gently on paper."
+ },
+ {
+  "id": "swish-soft",
+  "cat": "swish",
+  "file": "sounds/swish/swish-soft.flac",
+  "duration": 0.223,
+  "sync": 0.085,
+  "lufs": -24,
+  "what": "A soft, thin swish: something light flicked past."
+ },
+ {
+  "id": "swish-medium",
+  "cat": "swish",
+  "file": "sounds/swish/swish-medium.flac",
+  "duration": 0.201,
+  "sync": 0.076,
+  "lufs": -21,
+  "what": "A quick, clean swish through the air, with a little whistle."
+ },
+ {
+  "id": "whoosh-fast-soft",
+  "cat": "swish",
+  "file": "sounds/swish/whoosh-fast-soft.flac",
+  "duration": 0.25,
+  "sync": 0.099,
+  "lufs": -24,
+  "what": "A quick, gentle puff of air with a soft edge and no weight."
+ },
+ {
+  "id": "whoosh-medium-soft",
+  "cat": "swish",
+  "file": "sounds/swish/whoosh-medium-soft.flac",
+  "duration": 0.543,
+  "sync": 0.229,
+  "lufs": -24,
+  "what": "A smooth, gentle sweep of air that rises and fades without an edge."
+ },
+ {
+  "id": "whoosh-slow-soft",
+  "cat": "swish",
+  "file": "sounds/swish/whoosh-slow-soft.flac",
+  "duration": 1.049,
+  "sync": 0.452,
+  "lufs": -24,
+  "what": "A long, soft breath of air drifting past."
+ },
+ {
+  "id": "reverse-whoosh-short-soft",
+  "cat": "swish",
+  "file": "sounds/swish/reverse-whoosh-short-soft.flac",
+  "duration": 0.509,
+  "sync": 0.336,
+  "lufs": -24,
+  "what": "A short soft reverse whoosh: air drawn in, building to a sudden stop."
+ },
+ {
+  "id": "riser-1s-soft",
+  "cat": "rise",
+  "file": "sounds/rise/riser-1s-soft.flac",
+  "duration": 1.19,
+  "sync": 0.982,
+  "lufs": -24,
+  "what": "A 1-second soft, airy rise that builds to its peak at the end."
+ },
+ {
+  "id": "riser-2s-soft",
+  "cat": "rise",
+  "file": "sounds/rise/riser-2s-soft.flac",
+  "duration": 2.189,
+  "sync": 1.994,
+  "lufs": -24,
+  "what": "A 2-second soft, airy rise that builds to its peak at the end."
+ },
+ {
+  "id": "data-countup-short",
+  "cat": "count",
+  "file": "sounds/count/data-countup-short.flac",
+  "duration": 0.621,
+  "sync": 0,
+  "lufs": -25,
+  "what": "A short count-up: ticks that speed up and settle, about 0.6 seconds."
+ },
+ {
+  "id": "data-countup-medium",
+  "cat": "count",
+  "file": "sounds/count/data-countup-medium.flac",
+  "duration": 1.222,
+  "sync": 0,
+  "lufs": -25,
+  "what": "A count-up of about 1.2 seconds: ticks that speed up and settle."
+ },
+ {
+  "id": "data-decrease-short",
+  "cat": "count",
+  "file": "sounds/count/data-decrease-short.flac",
+  "duration": 0.62,
+  "sync": 0,
+  "lufs": -25,
+  "what": "A short count-down: ticks that speed up and settle, falling a little, about 0.6 seconds."
+ },
+ {
+  "id": "data-tick",
+  "cat": "count",
+  "file": "sounds/count/data-tick.flac",
+  "duration": 0.018,
+  "sync": 0.008,
+  "lufs": -28,
+  "what": "A single soft, woody tick: one step of a number changing."
+ },
+ {
+  "id": "impact-light-soft",
+  "cat": "hit",
+  "file": "sounds/hit/impact-light-soft.flac",
+  "duration": 0.166,
+  "sync": 0.012,
+  "lufs": -25,
+  "what": "A light, muffled landing: something small dropping onto a cushion."
+ },
+ {
+  "id": "impact-medium-soft",
+  "cat": "hit",
+  "file": "sounds/hit/impact-medium-soft.flac",
+  "duration": 0.21,
+  "sync": 0.013,
+  "lufs": -22,
+  "what": "A soft, padded thud: something landing on fabric."
+ },
+ {
+  "id": "impact-heavy-soft",
+  "cat": "hit",
+  "file": "sounds/hit/impact-heavy-soft.flac",
+  "duration": 0.32,
+  "sync": 0.018,
+  "lufs": -19,
+  "what": "A heavy, muffled thump: weight landing on something soft."
+ },
+ {
+  "id": "boom-hit-soft",
+  "cat": "hit",
+  "file": "sounds/hit/boom-hit-soft.flac",
+  "duration": 1.02,
+  "sync": 0.031,
+  "lufs": -27,
+  "what": "A soft, deep boom: a big drum struck gently in a hall."
+ },
+ {
+  "id": "sting-warm-short",
+  "cat": "final",
+  "file": "sounds/final/sting-warm-short.flac",
+  "duration": 1.672,
+  "sync": 0.107,
+  "lufs": -23,
+  "what": "A warm marimba sting: a quick roll up into a rich, rounded chord."
+ },
+ {
+  "id": "sting-minimal-long",
+  "cat": "final",
+  "file": "sounds/final/sting-minimal-long.flac",
+  "duration": 2.222,
+  "sync": 0.797,
+  "lufs": -24,
+  "what": "A minimal sting: a breath of air into a single bell over a soft low note."
+ },
+ {
+  "id": "sting-airy-short",
+  "cat": "final",
+  "file": "sounds/final/sting-airy-short.flac",
+  "duration": 3.14,
+  "sync": 0.148,
+  "lufs": -24,
+  "what": "An airy sting: a breath into a soft bell over hanging glass tones."
+ },
+ {
+  "id": "mechanical-shutter-heavy",
+  "cat": "archive",
+  "file": "sounds/archive/mechanical-shutter-heavy.flac",
+  "duration": 0.184,
+  "sync": 0.01,
+  "lufs": -22.5,
+  "what": "A camera's mirror and shutter: a fuller, slower ka-chunk."
+ },
+ {
+  "id": "mechanical-shutter-light",
+  "cat": "archive",
+  "file": "sounds/archive/mechanical-shutter-light.flac",
+  "duration": 0.11,
+  "sync": 0.01,
+  "lufs": -25,
+  "what": "A compact camera shutter: a quick ka-chik."
+ },
+ {
+  "id": "keyboard-typing-steady-short",
+  "cat": "archive",
+  "file": "sounds/archive/keyboard-typing-steady-short.flac",
+  "duration": 0.788,
+  "sync": 0,
+  "lufs": -27,
+  "what": "A short burst of steady typing: a word or two."
+ },
+ {
+  "id": "time-clock",
+  "cat": "archive",
+  "file": "sounds/archive/time-clock.flac",
+  "duration": 3.037,
+  "sync": 0,
+  "lufs": -27,
+  "what": "A clock ticking: tick, tock, once a second."
+ },
+ {
+  "id": "money-notes",
+  "cat": "archive",
+  "file": "sounds/archive/money-notes.flac",
+  "duration": 0.808,
+  "sync": 0,
+  "lufs": -25,
+  "what": "Banknotes being counted, flicked through one by one."
+ },
+ {
+  "id": "money-coin-drop",
+  "cat": "archive",
+  "file": "sounds/archive/money-coin-drop.flac",
+  "duration": 0.681,
+  "sync": 0.01,
+  "lufs": -24,
+  "what": "A coin dropped on a table: it rings, bounces and rattles flat."
+ },
+ {
+  "id": "props-shop-bell",
+  "cat": "archive",
+  "file": "sounds/archive/props-shop-bell.flac",
+  "duration": 1.415,
+  "sync": 0,
+  "lufs": -23,
+  "what": "A shop door bell: a small brass bell jingling on its spring."
+ }
+]

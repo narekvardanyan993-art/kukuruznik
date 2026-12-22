@@ -16,6 +16,7 @@ import { SPEC as LOOK_B } from './kit/looks/look-B';
 import { SPEC as LOOK_C } from './kit/looks/look-C';
 import { SPEC as LOOK_D } from './kit/looks/look-D';
 import { Table, Kinetic, Split } from './layouts';
+import { StudioBoard, studioMeta } from './scenes/Studio';
 
 const empty: PromoProps = {
   fps: 30, width: 1080, height: 1920, durationInFrames: 30, safe: [250, 600, 160],
@@ -65,6 +66,9 @@ export const Root: React.FC = () => (
     fps={30} width={1080} height={1920} durationInFrames={60} calculateMetadata={spMeta} />
     {/* B8: 4 вида «нового вида» — демо 5,6 с, 60 к/с */}
     {[LOOK_A, LOOK_B, LOOK_C, LOOK_D].map((L) => <Composition key={L.id} id={`look-${L.id}`} component={LookDemo as any} defaultProps={{ spec: L } as any} fps={LOOK_FPS} width={1080} height={1920} durationInFrames={Math.round(LOOK_FPS * LOOK_SEC)} />)}
+  {/* Монтажёр шаг 2 (19.12): доска сцен грамматики — props.board = content/studio/ИМЯ/board.json */}
+  <Composition id="studio" component={StudioBoard as any} defaultProps={{ board: { name: 'empty', fps: 30, scenes: [] } } as any}
+    fps={30} width={1080} height={1920} durationInFrames={30} calculateMetadata={studioMeta} />
   <Composition id="photomoves-demo" component={PhotoMovesDemo as any} fps={PM_FPS} width={1080} height={1920} durationInFrames={PM_FPS * PM_SEC} />
   <Composition id="kit-demo"component={withKitAudit(KitDemo as any) as any} defaultProps={{ sound: 'good' }} fps={KIT_DEMO_FPS} width={1080} height={1920} durationInFrames={KIT_DEMO_FPS * KIT_DEMO_SEC} />
   <Composition

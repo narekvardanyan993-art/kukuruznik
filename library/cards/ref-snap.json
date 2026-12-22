@@ -1,0 +1,19 @@
+{
+ "owner": "A",
+ "date": "2026-12-19",
+ "version": "studio-v0 (до первой метки)",
+ "section": "переход",
+ "id": "ref-snap",
+ "title": "Вход рывком 0,18 с",
+ "status": "на пробе",
+ "what": "Сцена влетает: поворот 6° → 0, ×1,08 → 1 и след-копия за 0,18 с, без затухания старой. Для 1–2 главных склеек, остальные — встык.",
+ "source": "эталоны Нарека narek-1/narek-2 (@marvix.motion), разбор narek-README.md в duet-pack/narek-refs.zip — приём 8 (narek-2 2,03 слайд 0,10 с, 3,33 наклон 35°)",
+ "how": "fx.snap: true",
+ "demo": "content/studio/kukuruznik-test/board-refs.json (A/B с board.json; лист и немой черновик — preview.mjs)",
+ "measure": "FX5: не больше 2 на ролик, не на первой сцене",
+ "conflicts": [],
+ "code": "content/remotion/src/scenes/fx.tsx + grammar.mjs checkFx/fxCues; тест test_fx.mjs",
+ "rule_conflicts": [
+  "С11 (≤ 1 вида перехода, ≤ 0,8 с) — рывок короче и считается видом"
+ ]
+}

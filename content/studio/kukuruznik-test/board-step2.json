@@ -1,0 +1,343 @@
+{
+ "name": "kukuruznik-test",
+ "fps": 30,
+ "release": false,
+ "about": "Монтажёр шаг 2 (Duet A, 19.12): тестовый ролик через 4 рисованных типа сцен. Голоса нет (кастинг у советника). Карта — ЗАГЛУШКА-схема (source placeholder): улицы OSM из облака не скачать, ждём osm.json с Мака. Армянский — черновик story.json, не вычитан.",
+ "story": "story.json",
+ "credits": [
+  "Լուսանկարը՝ Karen Demirchyan Museum / Wikimedia Commons, CC BY-SA 4.0 (Youth_Palace_02.tif)"
+ ],
+ "scenes": [
+  {
+   "id": "s1",
+   "type": "photo",
+   "beats": [
+    "b1"
+   ],
+   "facts": [
+    "f05"
+   ],
+   "dur": 3.0,
+   "p": {
+    "src": "repo:kukuruznik/gallery-source/hillview.jpg",
+    "iw": 2178,
+    "ih": 3186,
+    "subject": [
+     531,
+     1089,
+     2151,
+     2550
+    ],
+    "detail": [
+     1078,
+     1089,
+     1498,
+     1923
+    ],
+    "label": "58 մ",
+    "labelSide": "left",
+    "zoom": 1.03,
+    "credit": "Լուսանկարը՝ Karen Demirchyan Museum, CC BY-SA 4.0"
+   }
+  },
+  {
+   "id": "s2",
+   "type": "map",
+   "beats": [
+    "b1"
+   ],
+   "facts": [
+    "f01"
+   ],
+   "dur": 2.6,
+   "p": {
+    "source": "placeholder",
+    "bbox": [
+     0,
+     0,
+     10,
+     10
+    ],
+    "zoom": 1.2,
+    "target": {
+     "lon": 5.6,
+     "lat": 5.4,
+     "label": "Աբովյան"
+    },
+    "streetLabel": {
+     "name": "abovyan",
+     "text": "Աբովյան փ."
+    },
+    "streets": [
+     {
+      "name": "abovyan",
+      "kind": "major",
+      "pts": [
+       [
+        1.0,
+        1.4
+       ],
+       [
+        3.2,
+        3.0
+       ],
+       [
+        5.0,
+        4.6
+       ],
+       [
+        6.6,
+        6.2
+       ],
+       [
+        8.8,
+        8.6
+       ]
+      ]
+     },
+     {
+      "kind": "major",
+      "pts": [
+       [
+        0.6,
+        6.8
+       ],
+       [
+        3.4,
+        6.2
+       ],
+       [
+        6.0,
+        5.9
+       ],
+       [
+        9.4,
+        4.8
+       ]
+      ]
+     },
+     {
+      "kind": "major",
+      "pts": [
+       [
+        2.2,
+        9.4
+       ],
+       [
+        2.8,
+        6.0
+       ],
+       [
+        3.6,
+        2.6
+       ],
+       [
+        4.4,
+        0.4
+       ]
+      ]
+     },
+     {
+      "kind": "minor",
+      "pts": [
+       [
+        4.6,
+        9.2
+       ],
+       [
+        5.2,
+        7.4
+       ],
+       [
+        6.4,
+        5.6
+       ],
+       [
+        7.8,
+        3.2
+       ]
+      ]
+     },
+     {
+      "kind": "minor",
+      "pts": [
+       [
+        0.4,
+        4.2
+       ],
+       [
+        3.0,
+        4.4
+       ],
+       [
+        5.4,
+        3.6
+       ],
+       [
+        9.2,
+        2.4
+       ]
+      ]
+     },
+     {
+      "kind": "minor",
+      "pts": [
+       [
+        6.8,
+        9.6
+       ],
+       [
+        7.4,
+        7.6
+       ],
+       [
+        8.2,
+        6.0
+       ]
+      ]
+     },
+     {
+      "kind": "minor",
+      "pts": [
+       [
+        1.2,
+        8.4
+       ],
+       [
+        4.0,
+        8.2
+       ],
+       [
+        6.2,
+        8.8
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "s3",
+   "type": "document",
+   "beats": [
+    "b2",
+    "b3"
+   ],
+   "facts": [
+    "f03"
+   ],
+   "dur": 5.0,
+   "p": {
+    "heading": "Մակետ",
+    "size": 64,
+    "source": "chka.am · Կուկուռուզնիկի պատմություն",
+    "lines": [
+     {
+      "text": "Փող չկար։"
+     },
+     {
+      "text": "Մակետը՝ պահածոյի",
+      "mark": true
+     },
+     {
+      "text": "կափարիչներից։",
+      "mark": true
+     },
+     {
+      "text": "Նախագիծը հաստատեցին"
+     },
+     {
+      "text": "լուսանկարով։",
+      "mark": true
+     }
+    ]
+   }
+  },
+  {
+   "id": "s4",
+   "type": "photo",
+   "beats": [
+    "b4"
+   ],
+   "facts": [
+    "f06"
+   ],
+   "dur": 2.6,
+   "p": {
+    "src": "repo:kukuruznik/gallery-source/hillview.jpg",
+    "iw": 2178,
+    "ih": 3186,
+    "subject": [
+     1078,
+     1089,
+     1498,
+     1923
+    ],
+    "detail": [
+     1115,
+     1089,
+     1477,
+     1328
+    ],
+    "label": "1 պտույտ / ժամ",
+    "labelSide": "left",
+    "zoom": 1.6,
+    "credit": "Լուսանկարը՝ Karen Demirchyan Museum, CC BY-SA 4.0"
+   }
+  },
+  {
+   "id": "s5",
+   "type": "timeline",
+   "beats": [
+    "b5",
+    "b6"
+   ],
+   "facts": [
+    "f07",
+    "f14"
+   ],
+   "dur": 5.8,
+   "p": {
+    "from": 1975,
+    "to": 2012,
+    "marks": [
+     {
+      "year": 1979,
+      "label": "բացվեց"
+     },
+     {
+      "year": 2006,
+      "label": "քանդեցին"
+     }
+    ],
+    "span": [
+     1979,
+     2006
+    ],
+    "counter": {
+     "from": 0,
+     "to": 27,
+     "suffix": "տարի"
+    },
+    "cross": 2006
+   }
+  },
+  {
+   "id": "s6",
+   "type": "final",
+   "beats": [
+    "b7",
+    "b8"
+   ],
+   "facts": [
+    "f17"
+   ],
+   "dur": 4.0,
+   "p": {
+    "lead": "Նորից պտտվում է",
+    "motto": "Չկա, բայց կա",
+    "site": "chka.am"
+   }
+  }
+ ]
+}

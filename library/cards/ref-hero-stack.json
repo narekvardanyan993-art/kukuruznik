@@ -1,0 +1,16 @@
+{
+ "owner": "A",
+ "date": "2026-12-19",
+ "version": "studio-v0 (до первой метки)",
+ "section": "типографика",
+ "id": "ref-hero-stack",
+ "title": "Девиз «3 шрифта в одной стопке»",
+ "status": "на пробе",
+ "what": "Финал: подводка тонким Sans 500 серым, девиз огромным Black акцентом (слова проявляются по одному из размытия, 0,2 с шаг), chka.am — Serif курсивом, наезжает снизу на подчёркивание.",
+ "source": "эталоны Нарека narek-1/narek-2 (@marvix.motion), разбор narek-README.md в duet-pack/narek-refs.zip — приёмы 3 и 6 (narek-1 0,00 AURA/is; 13,87 DECISION SHAPE/story)",
+ "how": "final.p.stack: true",
+ "demo": "content/studio/kukuruznik-test/board-refs.json (A/B с board.json; лист и немой черновик — preview.mjs)",
+ "measure": "гейт G10 (финал ≤ 5 слов) как был; глаз — читается ли курсив на телефоне",
+ "conflicts": [],
+ "code": "content/remotion/src/scenes/fx.tsx + grammar.mjs checkFx/fxCues; тест test_fx.mjs"
+}

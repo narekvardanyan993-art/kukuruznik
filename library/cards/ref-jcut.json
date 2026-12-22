@@ -1,0 +1,19 @@
+{
+ "owner": "A",
+ "date": "2026-12-19",
+ "version": "studio-v0 (до первой метки)",
+ "section": "звук",
+ "id": "ref-jcut",
+ "title": "Удар за 0,12 с ДО склейки + «тихий вакуум» перед финалом",
+ "status": "на пробе",
+ "what": "На склейке звук приходит на 0,12 с раньше картинки (мягкий тик −16 dB; тяжёлый удар — один, на повороте). Перед финалом музыка уходит за 0,15 с, остаётся тон зала −30 dB — слышно как пауза, но не цифровая тишина.",
+ "source": "эталоны Нарека narek-1/narek-2 (@marvix.motion), разбор narek-README.md в duet-pack/narek-refs.zip — приём 10 (narek-1 удары за 0,05–0,15 с до каждого реза; 16,67 тишина)",
+ "how": "fx.jcut: true | {file, db}; grammar.fxCues(board) → план звука",
+ "demo": "content/studio/kukuruznik-test/board-refs.json (A/B с board.json; лист и немой черновик — preview.mjs)",
+ "measure": "FX7: ≥ 2 J-cut (С14), тяжёлый ≤ 1 (С15); FX9: файлы звуков есть",
+ "conflicts": [],
+ "code": "content/remotion/src/scenes/fx.tsx + grammar.mjs checkFx/fxCues; тест test_fx.mjs",
+ "rule_conflicts": [
+  "С18 (цифровая тишина) — вакуум держит тон зала; «никакой искусственной тишины» (Нарек 19.12) — это не пауза голоса, а уход музыки на 1 с, решение за советником"
+ ]
+}

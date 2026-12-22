@@ -1,0 +1,16 @@
+{
+ "owner": "A",
+ "date": "2026-12-19",
+ "version": "studio-v0 (до первой метки)",
+ "section": "свет",
+ "id": "ref-gobo",
+ "title": "Тень оконного переплёта на стене",
+ "status": "на пробе",
+ "what": "Мягкие косые полосы тени (5,5 %) на бумаге вокруг сцены, медленно качаются ±14 px. На фото не ложатся.",
+ "source": "эталоны Нарека narek-1/narek-2 (@marvix.motion), разбор narek-README.md в duet-pack/narek-refs.zip — приём 5б (narek-1 5,70 тень решётки; narek-2 2,03 тени листвы)",
+ "how": "fx.gobo {angle}",
+ "demo": "content/studio/kukuruznik-test/board-refs.json (A/B с board.json; лист и немой черновик — preview.mjs)",
+ "measure": "нет; глаз: на первом листе 10 % было слишком полосато → 5,5 %",
+ "conflicts": [],
+ "code": "content/remotion/src/scenes/fx.tsx + grammar.mjs checkFx/fxCues; тест test_fx.mjs"
+}

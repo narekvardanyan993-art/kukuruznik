@@ -1,0 +1,19 @@
+{
+ "owner": "A",
+ "date": "2026-12-19",
+ "version": "studio-v0 (до первой метки)",
+ "section": "цвет",
+ "id": "ref-polarity",
+ "title": "Смена полярности: одна тёмная сцена на повороте",
+ "status": "на пробе",
+ "what": "Главный поворот истории («снесли») — одна сцена на тёмном листе (#15110d, светлые чернила, тёплый акцент), до и после — светлая бумага. Прямой стык, не затемнение. Цвета через ToneCtx — без фильтров.",
+ "source": "эталоны Нарека narek-1/narek-2 (@marvix.motion), разбор narek-README.md в duet-pack/narek-refs.zip — приём 2 (narek-1 9,47–11,73; narek-2 3,37–4,70)",
+ "how": "fx.tone: dark",
+ "demo": "content/studio/kukuruznik-test/board-refs.json (A/B с board.json; лист и немой черновик — preview.mjs)",
+ "measure": "FX2: одна за ролик, не первая и не финал",
+ "conflicts": [],
+ "code": "content/remotion/src/scenes/fx.tsx + grammar.mjs checkFx/fxCues; тест test_fx.mjs",
+ "rule_conflicts": [
+  "ПРАВИЛО палитры (скилл §7: бумага, сепия) — тёмный лист сепию не нарушает, но это новая поверхность"
+ ]
+}
