@@ -194,5 +194,60 @@ with tempfile.TemporaryDirectory() as tmp:
     c2 = W.Ctx(repo, Path(tmp) / 'home', Path(tmp) / 't', old)
     check('tech_watch не верит старому board.json (>1 ч)', not [r for r in W.extra_checks(c2, []) if r['id'].startswith('board')])
 
+# 9. 149: задачи «C», которые застрянут, и счёт пользы заходов (выдуманные задачи по образцу 140–145)
+ALLOW = 'Read\nBash(python3:*)\nBash(cp:*)\nBash(mv:*)\nBash(git add:*)\nBash(git commit:*)\nBash(git diff:*)\nBash(git status:*)\n'
+DENY = 'Bash(rm:*)\nBash(python3 tools/publish_hub.py:*)\n'
+T140 = ('sonnet\nЗАДАЧА: собрать.\nДано:\n- патч _private/in/B31.patch сделан от чистого HEAD.\nСДЕЛАТЬ:\n1. Копия: tar изменённых файлов в _private/backup/.\n'
+        '2. Наложить оба патча.\n3. Временное (tools/_shot.mjs) не коммитить.\n4. python3 tools/build_engine.py --check\nНЕЛЬЗЯ: git push, publish_*, tar -x.\nГОТОВО, когда: коммит есть.\n')
+T142 = ('sonnet\nЗАДАЧА: собрать.\nДано:\n- _private/in/B31.patch.\n1. Временное (tools/_shot.mjs) не коммитить.\n2. Коммит 1: всё накопленное как есть.\n'
+        '3. Перенести из B31.patch то, чего в дереве нет.\nНЕЛЬЗЯ: git push.\nГОТОВО, когда: два коммита.\n')
+T143 = ('sonnet\nЗАДАЧА: доделать заход 142; требования — _private/runs/142-b.task.\nКоммитить только названные пути: `git commit -m "…" -- <пути>`.\n'
+        'НЕЛЬЗЯ: git push, git reset.\nГОТОВО, когда: два коммита.\n')
+T144 = ('sonnet\nЗАДАЧА: проверить. Файлы B31 уже перенёс советник.\n1. python3 tools/build_engine.py --check.\n2. `git diff --cached --stat -- <пути>`.\n'
+        '3. Коммит: git commit -m "e2.0.104" -- <пути>.\nНЕЛЬЗЯ: git push, launchctl, git reset, tar, publish_hub.py.\nГОТОВО, когда: зелёное, коммит есть.\n')
+T145 = ('sonnet\nЗАДАЧА: сторож. Сбор (tools/stats*, _private/runs/stats-collect.log).\nНЕЛЬЗЯ: git push, ставить launchd, трогать e2/.\nГОТОВО, когда: тест зелёный; один коммит по путям.\n')
+with tempfile.TemporaryDirectory() as tmp:
+    repo, board = mk(tmp, [('T1 СВОБОДНО раз', '19:00'), ('T2 СВОБОДНО два', '19:00')])
+    pv = repo / '_private'
+    (pv / 'b-allow.txt').write_text(ALLOW); (pv / 'b-deny.txt').write_text(DENY)
+    (pv / 'in').mkdir(); (pv / 'in' / 'B31.patch').write_text('x')
+    for n, t in (('140-a', T140), ('142-b', T142), ('143-c', T143), ('144-d', T144), ('145-e', T145)):
+        (pv / 'runs' / (n + '.task')).write_text(t)
+    allow, deny = B.load_rules(repo)
+    L = lambda n: B.lint_text((pv / 'runs' / (n + '.task')).read_text(), repo, allow, deny, n)
+    check('149 140 поймана (tar, патч)', any(i[0] == 'tar' for i in L('140-a')) and any('патч' in i[0] for i in L('140-a')), L('140-a'))
+    check('149 142 поймана (патч, коммит «всё»)', any('патч' in i[0] for i in L('142-b')) and any('всё накопленное' in i[0] for i in L('142-b')), L('142-b'))
+    check('149 143 поймана через 142', any('из 142-b' in i[0] for i in L('143-c')), L('143-c'))
+    check('149 144 проходит (слова под НЕЛЬЗЯ не ошибка)', L('144-d') == [], L('144-d'))
+    check('149 145 проходит', L('145-e') == [], L('145-e'))
+    bad = lambda t: B.lint_text(t, repo, allow, deny, 'x')
+    check('149 нет первой строки-модели', any(i[0] == 'первая строка' for i in bad('ЗАДАЧА: сделать то-то в проекте\nГОТОВО, когда: ок\n')))
+    check('149 модель, которой нет', any('модель' in i[0] for i in bad('gpt9\nЗАДАЧА\nГОТОВО, когда: ок\n')))
+    check('149 нет «ГОТОВО, когда»', any('ГОТОВО' in i[0] for i in bad('sonnet\nЗАДАЧА: сделать\n')))
+    check('149 файла из «Дано» нет', any(i[0] == 'tools/net_takogo.py' for i in bad('sonnet\nДано:\n- tools/net_takogo.py\nСДЕЛАТЬ: 1. прочитать\nГОТОВО, когда: ок\n')))
+    check('149 запрещённый скрипт из b-deny', any('publish_hub' in i[0] for i in bad('sonnet\nпрогнать publish_hub.py --dry-run\nГОТОВО, когда: ок\n')))
+    check('149 модель с @a и haiku — нормально', not bad('haiku@a\nЗАДАЧА\nГОТОВО, когда: ок\n'))
+    # сторож сам: очереди → тревоги и строки в board.md
+    (pv / 'queue' / '140-a.task').write_text(T140); (pv / 'queue-fast' / '144-d.task').write_text(T144)
+    o, md = go(repo, board)
+    check('149 в тревогах «задача 140-a застрянет», 144-d нет', alerts(o, 'задача 140-a застрянет') and not alerts(o, '144-d'), o['alerts'])
+    check('149 строка про застрявшую задачу в board.md', 'задача 140-a застрянет' in md, md)
+    # счёт пользы
+    def lg(n, start, end, body, task='sonnet\nГОТОВО, когда: коммит есть.\n'):
+        (pv / 'runs' / (n + '.log')).write_text('START %s\n%s\nEND %s code=0 acct=b\n' % (start, body, end)); (pv / 'runs' / (n + '.task')).write_text(task)
+    good = 'AGENT REPORT\nDONE:\n- сделал\nNOT DONE / SKIPPED:\n- none\nGIT: branch x | commits abc1234 | pushed: no\n'
+    lg('r-ok', '2026-12-22 18:00:00', '2026-12-22 18:10:00', '```\n' + good + '```')
+    lg('r-empty', '2026-12-22 18:10:00', '2026-12-22 18:20:00', 'AGENT REPORT\nDONE:\n- none\nGIT: commits none | pushed: no')
+    lg('r-nocommit', '2026-12-22 18:20:00', '2026-12-22 18:50:00', 'AGENT REPORT\nDONE:\n- правка\nGIT: commits none | pushed: no')
+    lg('r-blocked', '2026-12-22 18:50:00', '2026-12-22 19:00:00', 'Команда tar требует одобрения, остановился.')
+    lg('r-old', '2026-12-01 10:00:00', '2026-12-01 11:00:00', 'нет отчёта')
+    S = B.runs_stats(repo, NOW)
+    check('149 счёт: заходов 4 (старый не считаем), впустую 3, 50 мин', S['total'] == 4 and S['wasted'] == 3 and S['wasted_min'] == 50, S)
+    check('149 худшая причина — по минутам (нет коммита 30)', S['worst'][0]['why'] == 'нет коммита' and S['worst'][0]['min'] == 30, S['worst'])
+    check('149 «команда не разрешена» названа причиной', any('не разрешена' in w['why'] for w in S['worst']), S['worst'])
+    o, md = go(repo, board)
+    check('149 в board.md «заходов 4, впустую 3»', 'заходов 4, впустую 3' in md, md)
+    check('149 board.md ≤ 25 строк', len(md.splitlines()) <= B.MD_MAX, len(md.splitlines()))
+
 print('\n%s' % ('ВСЁ ЗЕЛЁНОЕ' if not FAILS else 'КРАСНЫЕ: ' + ', '.join(FAILS)))
 sys.exit(1 if FAILS else 0)

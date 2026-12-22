@@ -20,6 +20,7 @@ _private/board-state.json. Тревоги лежат в board.json → "alerts";
 
   python3 tools/board_watch.py                  # проверить и записать board.md / board.json
   python3 tools/board_watch.py --print          # то же и показать board.md
+  python3 tools/board_watch.py --lint FILE.task…  # 149: только проверить задачи — что «C» в них выполнить не сможет (команда не разрешена, нет модели…)
   python3 tools/board_watch.py --board-dir DIR --root DIR --now "2026-12-22 19:30" --no-write   # на выдуманных папках (тесты)
 Папка доски: --board-dir, иначе переменная CHKA_BOARD, иначе ~/Library/CloudStorage/GoogleDrive-*/{Мой диск,My Drive}/chka — сценарии/…
 """
@@ -235,6 +236,218 @@ def plural(n, one, few, many):
     return one if n10 == 1 and n100 != 11 else few if 2 <= n10 <= 4 and not 12 <= n100 <= 14 else many
 
 
+# ── 149: задачи «C», которые застрянут, и счёт пользы заходов ────────────────────────────────────────────────
+KNOWN_MODELS = ('opus', 'sonnet', 'haiku', 'fable')
+BARE_CMDS = ('tar', 'zip', 'unzip', 'launchctl', 'sed', 'awk', 'curl', 'wget', 'chmod', 'chown', 'rsync', 'sudo', 'rm', 'xargs', 'touch', 'bash')
+FIXES = {
+    'tar': 'cp -R в _private/backup/ (cp разрешён) или не копировать: git уже хранит', 'zip': 'cp -R в _private/backup/', 'unzip': 'python3 -m zipfile -e',
+    'launchctl': 'положить заготовку plist в _private/in/ — ставит советник', 'sed': 'Edit или python3', 'awk': 'python3', 'curl': 'WebFetch или python3 (urllib)',
+    'wget': 'WebFetch или python3 (urllib)', 'chmod': 'права не менять — назвать в отчёте', 'chown': 'права не менять — назвать в отчёте',
+    'rsync': 'cp -R', 'sudo': 'не нужен — назвать в отчёте', 'rm': 'mv в _private/trash/ (ничего не удаляем)', 'xargs': 'python3 или цикл в одном python3',
+    'touch': 'Write пустого файла', 'bash': 'python3 или node', 'git apply': 'патч до задачи накладывает советник; в «Дано» писать «уже наложен», остальное — Edit по тексту патча',
+    'git reset': 'индекс не трогать: коммит по путям `git commit -m … -- <пути>`', 'git restore': 'индекс не трогать: коммит по путям `git commit -m … -- <пути>`',
+    'git stash': 'не нужен — коммит по путям', 'git checkout': 'не нужен — рабочая ветка уже test/depth-photo', 'git rm': 'mv, а в коммите — путь удаления через git add',
+    'git push': 'не нужен: push делает советник', 'git rebase': 'не нужен', 'git merge': 'не нужен', 'git clean': 'mv лишнего в _private/', 'git branch': 'не нужен',
+    'git mv': 'mv + git add', 'git apply --check': 'то же, что git apply', 'patch': 'патч до задачи накладывает советник; остальное — Edit',
+}
+FIX_DEFAULT = 'разрешённое (python3, node, cp, mv, Edit, Write) или убрать пункт — тогда в отчёт «не сделано: команда»'
+APPLY_VERBS = re.compile(r'наложи|наложен|накладыва|примен|apply|перенес|перенёс|поверх', re.I)
+
+
+def load_rules(root):
+    """(allow, deny) — списки «голов» Bash-правил: ('git commit', prefix=True). None, если файла нет."""
+    out = []
+    for fn in ('b-allow.txt', 'b-deny.txt'):
+        p = Path(root) / '_private' / fn
+        if not p.is_file():
+            out.append(None); continue
+        rules = []
+        for l in p.read_text(encoding='utf-8', errors='replace').splitlines():
+            m = re.match(r'^\s*Bash\((.*?)(:\*)?\)\s*$', l)
+            if m:
+                rules.append((m.group(1).strip(), bool(m.group(2))))
+        out.append(rules)
+    return out[0], out[1]
+
+
+def rule_hit(cmd, rules):
+    c = ' '.join(cmd.split())
+    for head, prefix in rules or ():
+        if c == head or (prefix and (c.startswith(head + ' ') or c == head)) or (prefix and head.endswith('/') and c.startswith(head)):
+            return head
+    return None
+
+
+def cmd_key(cmd):
+    t = cmd.split()
+    return ' '.join(t[:2]) if t and t[0] == 'git' and len(t) > 1 else (t[0] if t else '')
+
+
+def strip_forbidden(text):
+    """Без частей под «НЕЛЬЗЯ:» (до конца строки) — запрещённое там не требование, а запрет."""
+    return '\n'.join(re.sub(r'НЕЛЬЗЯ\s*:?.*$', '', l) for l in text.splitlines())
+
+
+def _negated(before):
+    return bool(re.search(r'\b(не|без|нельзя|нет|никаких)\b', before[-25:], re.I))
+
+
+def find_commands(text):
+    """Команды, которые задача просит выполнить: куски в `…` и голые слова/«git глагол» вне отрицаний."""
+    cmds = []
+    for line in text.splitlines():
+        for m in re.finditer(r'`([^`\n]+)`', line):
+            for seg in re.split(r'\||&&|;', m.group(1)):
+                seg = seg.strip()
+                t = seg.split()
+                if t and (t[0] in BARE_CMDS or t[0] in ('git', 'python3', 'node', 'npm', 'npx', 'ffmpeg', 'ffprobe', 'ls', 'cp', 'mv', 'mkdir', 'cat', 'head', 'tail', 'find', 'grep', 'wc', 'open', 'osascript', 'kill', 'ps', 'pkill', 'brew')):
+                    cmds.append(seg)
+        for m in re.finditer(r'(?<![\w./\-])git\s+[a-z][\w-]*(?:\s+[^\s,;.)«»`]+){0,3}', line):
+            if not _negated(line[:m.start()]):
+                cmds.append(m.group(0))
+        for m in re.finditer(r'(?<![\w./\-@])(%s)(?![\w./\-@])' % '|'.join(BARE_CMDS), line):
+            if not _negated(line[:m.start()]):
+                cmds.append(m.group(1))
+    return cmds
+
+
+def lint_text(text, root, allow, deny, self_name='', depth=0, structure=True):
+    """→ [(что, причина, чем заменить)]. Без ИИ: только разбор текста задачи против b-allow/b-deny."""
+    issues, seen = [], set()
+    def add(what, why, fix):
+        if (what, why) not in seen:
+            seen.add((what, why)); issues.append((what, why, fix))
+    lines = text.splitlines()
+    if structure:
+        first = (lines[0] if lines else '').strip()
+        model = re.sub(r'@\w+$', '', first)
+        if not first or len(first) > 40 or ' ' in first:
+            add('первая строка', 'нет строки-модели (раннер возьмёт её как --model)', 'первой строкой одно слово: opus / sonnet / haiku')
+        elif model not in KNOWN_MODELS and not model.startswith('claude-'):
+            add('модель «%s»' % first, 'такой модели нет', 'одно из: %s' % ' / '.join(KNOWN_MODELS))
+        if not re.search(r'ГОТОВО[,\s]+когда', text, re.I):
+            add('«ГОТОВО, когда»', 'нет условия готовности — заход не знает, когда стоп', 'добавить строку «ГОТОВО, когда: …»')
+        m = re.search(r'^\s*Дано\b.*?(?=^\s*(?:СДЕЛАТЬ|НЕЛЬЗЯ|ГОТОВО|ЗАДАЧА|\d+\.)|\Z)', text, re.S | re.M)
+        if m:
+            for p in sorted(set(re.findall(r'(?<![\w/.\-])((?:_private|tools|tests|work|content|e2|engine|engine-k|docs|report|buy|pogos-petros)/[\w./\-]*\w)', m.group(0)))):
+                if not Path(root, p).exists():
+                    add(p, 'файла из «Дано» нет', 'проверить путь или положить файл до задачи')
+    body = strip_forbidden(text)
+    if allow is not None:
+        done = set()
+        for cmd in find_commands(body):
+            key = cmd_key(cmd)
+            if key in done:
+                continue
+            if rule_hit(cmd, deny):
+                done.add(key); add(cmd[:60], 'запрещено в b-deny.txt', FIXES.get(key, FIX_DEFAULT))
+            elif not rule_hit(cmd, allow):
+                done.add(key); add(cmd[:60], 'нет в b-allow.txt — заход встанет на запросе, подтвердить некому', FIXES.get(key, FIX_DEFAULT))
+        for head, _ in deny or ():
+            m = re.match(r'python3\s+(tools/(\w+\.py))$', head)
+            if m and re.search(r'(?<![\w/])' + re.escape(m.group(2)) + r'(?!\w)', body):
+                add(m.group(2), 'запрещён в b-deny.txt (и с --dry-run)', 'проверку кода и сухой прогон делает советник/Мак; в задаче — только чтение')
+        for l in body.splitlines():
+            if re.search(r'\.patch\b|\bpatch\b|патч', l, re.I) and APPLY_VERBS.search(l):
+                add('наложить патч', 'git apply / patch нет в b-allow.txt', FIXES['git apply']); break
+        if re.search(r'не\s+коммитить', body, re.I) and not re.search(r'по\s+путям|--\s*<пут|git commit[^\n]*\s--\s', body, re.I):
+            add('коммит «всё накопленное»', 'git add -A потянет лишнее, снять его можно только git reset (нет в b-allow.txt)', 'коммит по путям: `git commit -m … -- <пути>`')
+    if depth == 0:
+        for ref in sorted(set(re.findall(r'_private/(?:runs|queue|queue-fast|queue-hold)/([\w.\-]+\.task)', text))):
+            if ref[:-5] == self_name:
+                continue
+            p = next((Path(root, '_private', d, ref) for d in ('runs', 'queue', 'queue-fast', 'queue-hold') if Path(root, '_private', d, ref).is_file()), None)
+            if p:
+                for w, y, f in lint_text(p.read_text(encoding='utf-8', errors='replace'), root, allow, deny, ref[:-5], 1, False):
+                    add('%s (из %s)' % (w, ref[:-5]), y, f)
+    return issues
+
+
+def lint_queue(root, dirs=('queue', 'queue-fast')):
+    """Задачи в очередях, которые застрянут: [{'task', 'issues': [(что, причина, чем заменить)]}]."""
+    allow, deny = load_rules(root)
+    out = []
+    for d in dirs:
+        for p in sorted((Path(root) / '_private' / d).glob('*.task')):
+            if p.name.startswith('.'):
+                continue
+            try:
+                iss = lint_text(p.read_text(encoding='utf-8', errors='replace'), root, allow, deny, p.stem)
+            except Exception:
+                continue
+            if iss:
+                out.append({'task': p.stem, 'queue': d, 'issues': iss})
+    return out
+
+
+def stuck_line(t):
+    return 'задача %s застрянет: %s' % (t['task'], '; '.join('%s — %s → %s' % i for i in t['issues'][:3]) + (' (+ещё %d)' % (len(t['issues']) - 3) if len(t['issues']) > 3 else ''))
+
+
+REPORT_RE = re.compile(r'AGENT REPORT.*?(?=AGENT REPORT|\Z)', re.S)
+
+
+def runs_stats(root, now, days=7):
+    """Заходы «C» за days суток по _private/runs/*.log: сколько кончились без сделанного (DONE пуст / нет отчёта / нет коммита, когда он нужен) и сколько минут."""
+    runs = Path(root) / '_private' / 'runs'
+    total, waste, reasons = 0, [], {}
+    for lp in sorted(runs.glob('*.log')):
+        if lp.name.startswith('_') or lp.name.endswith('.part'):
+            continue
+        try:
+            txt = lp.read_text(encoding='utf-8', errors='replace')
+        except Exception:
+            continue
+        ms, me = re.search(r'^START (\S+ \S+)', txt, re.M), re.findall(r'^END (\S+ \S+)', txt, re.M)
+        if not ms or not me:
+            continue                                   # ещё идёт или старый формат
+        try:
+            t0, t1 = dt.datetime.fromisoformat(ms.group(1)), dt.datetime.fromisoformat(me[-1])
+        except Exception:
+            continue
+        if t1 < now - dt.timedelta(days=days) or t1 > now + dt.timedelta(hours=1):
+            continue
+        total += 1
+        mins = max(0.0, (t1 - t0).total_seconds() / 60)
+        tp = lp.with_suffix('.task')
+        task = tp.read_text(encoding='utf-8', errors='replace') if tp.is_file() else ''
+        gm = re.search(r'ГОТОВО[,\s]+когда[^\n]*', task, re.I)
+        need_commit = bool(gm and re.search(r'коммит', gm.group(0), re.I) and not re.search(r'без\s+коммит', gm.group(0), re.I))
+        reps = REPORT_RE.findall(txt)
+        done_ok, commit_ok = False, False
+        for r in reps:
+            d = re.search(r'^DONE:\s*\n(.*?)(?=^[A-Z][A-Z\' /]+:|\Z)', r, re.S | re.M)
+            if d and re.sub(r'[\s\-–•*]|none', '', d.group(1), flags=re.I):
+                done_ok = True
+            g = re.search(r'^GIT:.*?commits\s+([^|\n]*)', r, re.M)
+            if g and not g.group(1).strip().lower().startswith('none') and re.search(r'\b[0-9a-f]{7,40}\b', g.group(1)):
+                commit_ok = True
+        why = None
+        if not reps:
+            why = 'нет отчёта'
+        elif not done_ok:
+            why = 'DONE пуст'
+        elif need_commit and not commit_ok:
+            why = 'нет коммита'
+        if why:
+            if re.search(r'не разрешён|не разрешено|требует одобрени|требует подтвержд|подтвержд[а-я]* (эту )?команд|требует подтверждения|Подтверди эту|Разреши', txt):
+                why = 'команда не разрешена (' + why + ')'
+            elif re.search(r'hit your .*limit|usage limit|rate limit', txt, re.I):
+                why = 'лимит (' + why + ')'
+            waste.append((lp.stem, why, mins))
+            r = reasons.setdefault(why, [0, 0.0]); r[0] += 1; r[1] += mins
+    worst = sorted(reasons.items(), key=lambda kv: -kv[1][1])[:3]
+    return {'days': days, 'total': total, 'wasted': len(waste), 'wasted_min': round(sum(w[2] for w in waste)),
+            'worst': [{'why': k, 'n': v[0], 'min': round(v[1])} for k, v in worst], 'items': [{'run': a, 'why': b, 'min': round(c)} for a, b, c in waste]}
+
+
+def stats_line(s):
+    line = 'Заходы за %d дн.: заходов %d, впустую %d (%d мин)' % (s['days'], s['total'], s['wasted'], s['wasted_min'])
+    if s['worst']:
+        line += '; худшие причины: ' + '; '.join('%s — %d (%d мин)' % (w['why'], w['n'], w['min']) for w in s['worst'])
+    return line
+
+
 def analyse(board, root, now):
     """Всё, что видим: карточки, исполнители, очереди, тревоги. Ничего не пишет."""
     mac = mac_state(root, now)
@@ -311,6 +524,13 @@ def analyse(board, root, now):
             out['alerts'].append('Карточка T%d «%s» висит %s: %s' % (h['num'], h['topic'][:50], dur(h['hours']), what))
         if len(free_all) < MIN_FREE:
             out['alerts'].append('Свободных карточек на доске %s — надо добавить (нужно хотя бы %d)' % ('нет' if not free_all else 'только %d' % len(free_all), MIN_FREE))
+    try:                                  # 149: застрявшие задачи и счёт пользы — независимо от Drive
+        out['stuck'] = [{'task': t['task'], 'queue': t['queue'], 'line': stuck_line(t)} for t in lint_queue(root)]
+        out['alerts'] = [t['line'] for t in out['stuck']] + out['alerts']
+        out['runs_stats'] = runs_stats(root, now)
+    except Exception as e:
+        out['stuck'], out['runs_stats'] = [], None
+        out['lint_error'] = '%s: %s' % (type(e).__name__, e)
     out['_state'] = {k: e['last_busy'].isoformat(sep=' ', timespec='minutes') for k, e in ex.items()}
     return out
 
@@ -360,14 +580,16 @@ def board_md(o, now):
     L.append('')
     L.append('Мак: очередь «C» %d, быстрая %d, для «G» %d; раннер %s.' % (m['queue'], m['queue_fast'], m['gemini_in'],
              ('занят: ' + (m['runner_task'] or '?')) if m['runner_busy'] else 'свободен'))
+    tail = []
+    if o.get('runs_stats'):
+        tail += ['', stats_line(o['runs_stats'])]
     if o['alerts']:
-        L.append('')
-        L.append('Тревоги:')
-        L += ['- ' + a for a in o['alerts'][:4]]
+        tail += ['', 'Тревоги:'] + ['- ' + a[:400] for a in o['alerts'][:4]]
         if len(o['alerts']) > 4:
-            L.append('- …и ещё %d' % (len(o['alerts']) - 4))
-    if len(L) > MD_MAX:
-        L = L[:MD_MAX - 1] + ['…(обрезано)']
+            tail.append('- …и ещё %d' % (len(o['alerts']) - 4))
+    if len(L) + len(tail) > MD_MAX:
+        L = L[:max(1, MD_MAX - len(tail) - 1)] + ['…(обрезано)']
+    L += tail
     return '\n'.join(L) + '\n'
 
 
@@ -388,8 +610,14 @@ def run(root=ROOT, board_dir=None, now=None, write=True):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('--root', default=str(ROOT)); ap.add_argument('--board-dir'); ap.add_argument('--now', help='«ГГГГ-ММ-ДД ЧЧ:ММ»')
-    ap.add_argument('--no-write', action='store_true'); ap.add_argument('--print', action='store_true')
+    ap.add_argument('--no-write', action='store_true'); ap.add_argument('--print', action='store_true'); ap.add_argument('--lint', nargs='+')
     a = ap.parse_args(argv)
+    if a.lint:
+        allow, deny = load_rules(a.root)
+        for f in a.lint:
+            iss = lint_text(Path(f).read_text(encoding='utf-8', errors='replace'), a.root, allow, deny, Path(f).stem)
+            print('%s: %s' % (Path(f).stem, 'проходит' if not iss else stuck_line({'task': Path(f).stem, 'issues': iss})))
+        return 0
     now = dt.datetime.fromisoformat(a.now) if a.now else None
     try:
         o, md = run(a.root, a.board_dir, now, not a.no_write)
