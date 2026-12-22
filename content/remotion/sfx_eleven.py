@@ -138,6 +138,10 @@ SOUNDS = {
     "hero_year-2.mp3": ("a heavy old book pages riffled slowly with one thumb, soft low paper flutter, close, dry, muted, no crackle, no hiss, no music", 1.0),
     "hero_attention-1.mp3": ("one short soft clear felt piano note struck gently as an accent, warm, round, quick natural decay, intimate, no reverb wash, no hiss", 0.8),
     "hero_attention-2.mp3": ("a single soft small bell tap on a brass bowl wrapped in cloth, short warm tone, quick decay, intimate, no hiss, no music", 0.8),
+    # --- krepost-hook-4 (23.12): сценка «три бумажных театра» (content/remotion/teatr/) — занавес, глухой удар штампа о картон
+    "curtain_rise-1.mp3": ("a small heavy velvet theatre curtain being pulled up slowly on a cord, soft continuous cloth rustle and gentle fabric folds brushing, close, warm, muted, no squeak, no hiss, no music", 1.4),
+    "curtain_drop-1.mp3": ("a small heavy velvet curtain suddenly dropping down and landing on a wooden floor, quick soft cloth whoosh then one muffled fabric flop, close, warm, no hiss, no music", 0.8),
+    "box_thud-1.mp3": ("a heavy wooden rubber stamp slammed down onto a thick cardboard box on a wooden table, one deep muffled dull thud with a short cardboard crunch, close, low, no ring, no hiss, no music", 0.7),
 }
 # --soft (16.12, s23-refs): СВОИ аналоги звуков эталона t3 (report/refs/t3-sfx.md) → content/sfx/soft/. Чужие звуки в ролики не вставляем.
 SOFT = {

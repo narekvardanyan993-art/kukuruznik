@@ -7,15 +7,19 @@
     "studio": "remotion studio src/index.ts"
   },
   "dependencies": {
+    "@react-three/fiber": "9.8.2",
     "@remotion/cli": "4.0.543",
     "@remotion/lottie": "4.0.543",
     "@remotion/paths": "4.0.543",
+    "@remotion/three": "4.0.543",
     "@remotion/transitions": "4.0.543",
+    "@types/three": "0.171.0",
     "lottie-web": "5.13.0",
     "react": "19.1.0",
     "react-dom": "19.1.0",
     "remotion": "4.0.543",
-    "roughjs": "4.6.6"
+    "roughjs": "4.6.6",
+    "three": "0.171.0"
   },
   "devDependencies": {
     "@phosphor-icons/core": "2.1.1",
