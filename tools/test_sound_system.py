@@ -218,6 +218,41 @@ def t_gate_sfx_under_voice():
     assert ss.SFX_UNDER_VOICE_DB == 9.0
 
 
+def t_recipe_voice_and_silence():
+    """Рецепт «голос и тишина»: под словом звук уступает голосу только в полосе 1–4 кГц (≈ under_db), в паузе — нет;
+    перед ударом (hush_before) хвост прошлого звука гаснет; дуга голоса меняет громкость фразы."""
+    rng = np.random.default_rng(3)
+    from scipy.signal import butter, sosfilt
+    sos = butter(4, [1200, 3500], btype='bandpass', fs=SR, output='sos')
+    vo = np.zeros((int(2.0 * SR), 2))
+    for a, b in ((0.0, 0.8), (1.4, 2.0)):                       # два «слова», пауза 0,8–1,4
+        w = sosfilt(sos, rng.standard_normal(int((b - a) * SR))) * 0.3
+        vo[int(a * SR):int(b * SR)] = np.stack([w, w], axis=1)
+    vf, sf = TMP / 'vo.wav', TMP / 'hit.wav'
+    ss.write_wav(vf, vo)
+    hit = rng.standard_normal(int(0.3 * SR)) * 0.2 * np.exp(-np.arange(int(0.3 * SR)) / (0.08 * SR))
+    ss.write_wav(sf, np.stack([hit, hit], axis=1))
+    rf = TMP / 'rustle.wav'                                       # ровный шорох во всю полосу — громче голоса в 1–4 кГц
+    ru = rng.standard_normal(int(0.3 * SR)) * 0.3
+    ss.write_wav(rf, np.stack([ru, ru], axis=1))
+    R = {'dur': 2.0, 'voice': {'file': str(vf), 'peak_db': -3, 'gain': [[1.3, 2.0, 4]]}, 'params': {},
+         'events': [{'t': 0.40, 'what': 'под словом', 'layers': [{'file': str(rf), 'db': 6, 'len': 0.3}]},
+                    {'t': 0.90, 'what': 'в паузе', 'layers': [{'file': str(rf), 'db': 6, 'len': 0.3}]},
+                    {'t': 1.10, 'what': 'удар', 'hush_before': 0.12, 'layers': [{'file': str(sf), 'db': -2, 'len': 0.3, 'fade_in': 0.002}]}]}
+    x, v, s, act, rows, P = ss.recipe_mix(R, log=None)
+    sm, srest = ss.band_split(s, *P['band'])
+    vm, _ = ss.band_split(v, *P['band'])
+    e = lambda y, a, b: 10 * np.log10(float((y[int(a * SR):int(b * SR)] ** 2).sum()) + 1e-14)
+    under = e(sm, 0.45, 0.62) - e(vm, 0.45, 0.62)
+    assert -P['under_win'][1] - 1 <= under <= -P['under_win'][0] + 1, under      # под словом ≈ −12 в полосе
+    _, d = ss.frame_db(s, 0.02, 0.01)
+    assert e(sm, 0.92, 1.0) > e(sm, 0.47, 0.55) + 6, (e(sm, 0.92, 1.0), e(sm, 0.47, 0.55))   # в паузе полоса не приглушена
+    assert abs(e(srest, 0.91, 0.96) - e(srest, 0.41, 0.46)) < 1.5, (e(srest, 0.91, 0.96), e(srest, 0.41, 0.46))  # вне полосы не тронут
+    assert d[int(1.08 * 100)] < d[int(0.93 * 100)] - 30, (d[108], d[93])          # хвост прошлого погашен перед ударом
+    assert e(v, 1.5, 1.9) - e(v, 0.2, 0.6) > 3                                   # дуга голоса: +4 dB на второй фразе
+    assert float(np.abs(srest + sm - s).max()) < 1e-9                            # полоса + остальное = звук без потерь
+
+
 if __name__ == '__main__':
     tests = [v for k, v in sorted(globals().items()) if k.startswith('t_') and callable(v)]
     bad = skipped = 0

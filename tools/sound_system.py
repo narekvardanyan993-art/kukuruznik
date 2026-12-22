@@ -501,3 +501,365 @@ def normalize_limit(x, target, ceil_db=CEIL_DB):
 
 def run(cmd):
     subprocess.run(cmd, check=True)
+
+
+# ======================================================================================================================
+# РЕЦЕПТ «голос и тишина» (23.12, крючок 3 «Крепости», отзыв Нарека «ещё бы звуков появлений… но чтобы голосу не мешало;
+# трюк — как будто тишина, и голос и звук работают друг с другом»). Озвучка готового ролика по файлу-рецепту, картинка
+# не рендерится: дорожка меняется с -c:v copy. Так озвучивается любой ролик: события и звуки — в рецепте, правила — здесь.
+#   python3 tools/sound_system.py recipe content/remotion/karta/hook/hook3-sound.json
+# Правила: 1) постоянного гула нет — между событиями настоящая тишина; 2) звуки в паузах голоса и на краях слов,
+# под словом звук уступает голосу ТОЛЬКО в полосе речи 1–4 кГц и только на время слова (sidechain по самому голосу);
+# 3) перед ударом — короткая почти полная тишина (hush_before), перед главным событием — самая длинная тишина;
+# 4) громкость события — от голоса (db к голосу), а не от файла; 5) без компрессии всей смеси: усиление + лимитер,
+# поэтому громкость живая (LRA), а не сплющенная loudnorm.
+# Рецепт (JSON): name, video, out, dur, voice {file, keep [[от, до]…], peak_db}, params {ключи RECIPE}, events [{t, what,
+# sound, hush_before?, layers [{file, sync, from, len, db, rate, lp, hp, fade_in, fade_out}]}]; t — секунда события
+# (удар/касание), sync — где удар внутри куска файла (кусок ставится на t − sync).
+RECIPE = {
+    'target_lufs': -14.0,     # итоговая громкость (docs/VIDEO.md)
+    'tp_max': -1.0,           # dBTP после AAC — не выше
+    'ceil_db': -2.2,          # потолок пика сэмпла лимитера (запас на AAC)
+    'band': (1000.0, 4000.0), # полоса речи, где звук уступает голосу
+    'under_db': 12.0,         # под словом звук в полосе ниже голоса на столько (окно проверки 10–14)
+    'under_win': (10.0, 14.0),
+    'under_up_max': 4.0,      # dB — тихий в полосе звук под словом можно чуть поднять (не больше)
+    'duck_attack': 0.012, 'duck_release': 0.07,   # с — уступает быстро, возвращается мягко (только на время слова)
+    'word_gap': 0.06,         # с — тишина короче этого внутри голоса — ещё слово
+    'voice_floor_db': 30.0,   # голос «звучит», где RMS 20 мс выше (громкие − 30 dB)
+    'hush_ramp': 0.025,       # с — вход/выход тишины (без щелчка)
+    'pause_over_db': 20.0,    # звук в паузе громче тишины вокруг не меньше чем на столько
+    'lra_min': 5.0,
+    'lufs_tol': 1.0,
+}
+
+
+def _ffbin():
+    b = ROOT / '_bin' / 'ffmpeg'
+    return str(b) if b.is_file() else 'ffmpeg'
+
+
+def _decode(path, af='', ffmpeg=None):
+    cmd = [ffmpeg or _ffbin(), '-v', 'error', '-i', str(path)]
+    if af:
+        cmd += ['-af', af]
+    cmd += ['-ac', '2', '-ar', str(SR), '-f', 'f32le', '-']
+    r = subprocess.run(cmd, capture_output=True, check=True)
+    return np.frombuffer(r.stdout, dtype=np.float32).astype(np.float64).reshape(-1, 2)
+
+
+def _place(dst, x, start):
+    a = int(round(start * SR))
+    if a < 0:
+        x, a = x[-a:], 0
+    b = min(len(dst), a + len(x))
+    if b > a:
+        dst[a:b] += x[:b - a]
+
+
+def frame_db(x, win=0.05, hop=0.01):
+    """RMS dBFS окнами win с шагом hop (моно-сумма): → (время начала окна, dB)."""
+    m = x.mean(axis=1) if x.ndim == 2 else x
+    c = np.concatenate([[0.0], np.cumsum(m ** 2)])
+    w, h = int(win * SR), int(hop * SR)
+    st = np.arange(0, max(1, len(m) - w + 1), h)
+    e = (c[np.minimum(st + w, len(m))] - c[st]) / w
+    return st / SR, 10 * np.log10(np.maximum(e, 1e-14))
+
+
+def band_split(x, lo, hi):
+    """(полоса lo–hi, остальное): фильтр без сдвига фазы, остальное = x − полоса, сумма точно равна x."""
+    from scipy.signal import butter, sosfiltfilt
+    sos = butter(4, [lo, hi], btype='bandpass', fs=SR, output='sos')
+    mid = sosfiltfilt(sos, x, axis=0)
+    return mid, x - mid
+
+
+def recipe_voice(V, n):
+    """Голос: куски keep исходника подряд (стык 15 мс), пик к peak_db."""
+    x = _decode(ROOT / V['file'])
+    parts = []
+    for a, b in V.get('keep') or [[0, len(x) / SR]]:
+        p = x[int(a * SR):int(b * SR)].copy()
+        f = min(len(p) // 2, int(0.015 * SR))
+        if f:
+            r = np.linspace(0, 1, f)[:, None]
+            p[:f] *= r
+            p[-f:] *= r[::-1]
+        parts.append(p)
+    vo = np.zeros((n, 2))
+    y = np.vstack(parts)[:n]
+    vo[:len(y)] = y
+    pk = float(np.abs(vo).max()) or 1.0
+    vo = vo * 10 ** (_n(V.get('peak_db'), -3.0) / 20) / pk
+    # дуга громкости голоса по фразам: [[от, до, dB]…], границы — в паузах, переход ramp с (LRA: окно 3 с, ровный голос = LRA ≈ 1)
+    gl = V.get('gain') or []
+    if gl:
+        rate = 1000
+        g = np.zeros(n * rate // SR + 1)
+        for a, b, d in gl:
+            g[int(a * rate):int(b * rate)] = float(d)
+        w = max(1, int(_n(V.get('gain_ramp'), 0.08) * rate))
+        g = np.convolve(np.pad(g, (w, w), mode='edge'), np.ones(w) / w, mode='same')[w:-w]
+        vo = vo * (10 ** (np.interp(np.arange(n) / SR, np.arange(len(g)) / rate, g) / 20))[:, None]
+    return vo
+
+
+def recipe_layer(L):
+    """Кусок файла звука: from/len, высота rate, срезы lp/hp, вход/выход. → массив (n, 2) без выравнивания громкости."""
+    f = str(L['file'])
+    p = ROOT / (f if f.endswith(('.mp3', '.wav')) else f'{SFX}{f}.mp3')
+    af = [f'aresample={SR}']                              # сначала к 48 кГц: rate — от неё (у stamp_1 исходник 22 кГц)
+    if L.get('rate'):
+        af.append(f'asetrate={int(round(SR * float(L["rate"])))},aresample={SR}')
+    if L.get('lp'):
+        af.append(f'lowpass=f={L["lp"]},lowpass=f={L["lp"]}')
+    if L.get('hp'):
+        af.append(f'highpass=f={L["hp"]}')
+    x = _decode(p, ','.join(af))
+    a = int(_n(L.get('from')) * SR)
+    x = x[a:a + int(_n(L.get('len'), 99) * SR)].copy()
+    fi, fo = int(_n(L.get('fade_in'), 0.004) * SR), int(_n(L.get('fade_out'), 0.06) * SR)
+    if fi and len(x) > fi:
+        x[:fi] *= np.linspace(0, 1, fi)[:, None]
+    if fo and len(x) > fo:
+        x[-fo:] *= (np.cos(np.linspace(0, math.pi, fo)) * 0.5 + 0.5)[:, None]
+    return x, p
+
+
+def voice_words(vo, P, rate=100):
+    """bool на шаг 1/rate: звучит слово (RMS 20 мс выше громких − voice_floor_db); щели < word_gap — слово."""
+    t, d = frame_db(vo, 0.02, 1 / rate)
+    loud = d[d > -70]
+    if not len(loud):
+        return np.zeros(len(d), bool)
+    act = d > np.percentile(loud, 90) - P['voice_floor_db']
+    gap = int(P['word_gap'] * rate)
+    i = 0
+    while i < len(act):
+        if not act[i]:
+            j = i
+            while j < len(act) and not act[j]:
+                j += 1
+            if 0 < i and j < len(act) and j - i <= gap:
+                act[i:j] = True
+            i = j
+        else:
+            i += 1
+    return act
+
+
+def band_duck(sfx, vo, act, P, rate=100):
+    """Под словом полоса речи звуков (band, мягкие края ±20 %) → голос в полосе − under_db; только где звучит слово (act).
+    Динамический эквалайзер по STFT (окно 1024, шаг 256 ≈ 5 мс): остальные частоты и паузы не трогаются.
+    (Полосовой фильтр «полоса + остальное» не годится: на краях полосы остаток несёт до −6 dB полосы, и удар проходил мимо.)"""
+    from scipy.signal import stft, istft
+    lo, hi = P['band']
+    nper, hop = 1024, 256
+    f, tt, Z = stft(sfx.T, fs=SR, nperseg=nper, noverlap=nper - hop, boundary='even', padded=True)
+    _, _, V = stft(vo.T, fs=SR, nperseg=nper, noverlap=nper - hop, boundary='even', padded=True)
+    w = np.clip(np.minimum((f - lo * 0.8) / (lo * 0.2), (hi * 1.2 - f) / (hi * 0.2)), 0, 1)   # вес полосы по частоте
+    inb = (f >= lo) & (f <= hi)
+    pw = lambda M: 10 * np.log10(np.maximum((np.abs(M[:, inb, :]) ** 2).sum(axis=(0, 1)), 1e-20))
+    sd, vd = pw(Z), pw(V)
+    fr = len(tt) / max(tt[-1], 1e-9)                      # кадров в секунду
+    a = np.interp(tt, np.arange(len(act)) / rate, act.astype(float)) > 0.5
+    on = a & (sd > sd.max() - 90)
+    tgt = np.zeros(len(tt))
+    tgt[on] = np.clip(vd[on] - P['under_db'] - sd[on], -40.0, P['under_up_max'])
+    lead = max(1, int(0.02 * fr))                         # упреждение 20 мс: согласная не успевает утонуть
+    tl = tgt.copy()
+    for k in range(1, lead + 1):
+        tl[:-k] = np.minimum(tl[:-k], tgt[k:])
+    env = _smooth(np.minimum(tl, 0), fr, P['duck_attack'], P['duck_release']) + _smooth(np.maximum(tl, 0), fr, 0.03, 0.05)
+    G = 1 + w[:, None] * (10 ** (env[None, :] / 20) - 1)
+    _, y = istft(Z * G[None, :, :], fs=SR, nperseg=nper, noverlap=nper - hop, boundary=True)
+    out = np.zeros_like(sfx)
+    m = min(len(sfx), y.shape[1])
+    out[:m] = y[:, :m].T
+    return out
+
+
+def recipe_mix(R, log=print):
+    """Сведение по рецепту → (смесь, голос, звуки, слово по шагам, события, параметры). Голос: только пик и дуга фраз."""
+    P = dict(RECIPE, **(R.get('params') or {}))
+    dur = float(R['dur'])
+    n = int(round(dur * SR))
+    rate = 100
+    vo = recipe_voice(R['voice'], n)
+    act = voice_words(vo, P, rate)
+    _, vdb = frame_db(vo, 0.05, 1 / rate)
+    vref = float(np.percentile(vdb[:len(act)][act[:len(vdb)]], 90)) if act.any() else -20.0
+    bufs, cuts = [], []                                  # слои (начало, звук) и окна тишины [от, до)
+    rows = []
+    for ev in R['events']:
+        t = float(ev['t'])
+        lay = []
+        for L in ev['layers']:
+            x, p = recipe_layer(L)
+            _, d = frame_db(x, 0.05, 0.01)
+            g = vref + float(L['db']) - float(d.max())    # db — пик 50 мс звука к голосу (90-й процентиль)
+            st = t - _n(L.get('sync'))
+            buf = np.zeros((n, 2))
+            _place(buf, x * 10 ** (g / 20), st)
+            bufs.append((st, buf))
+            lay.append({'file': str(p.relative_to(ROOT)) if p.is_relative_to(ROOT) else str(p), 'start': round(st, 3), 'end': round(st + len(x) / SR, 3), 'gain_db': round(g, 1),
+                        'rate': L.get('rate'), 'from': L.get('from'), 'len': round(len(x) / SR, 3)})
+        hb = _n(ev.get('hush_before'))
+        if hb:
+            a = min(l['start'] for l in lay)
+            cuts.append((a - hb, a - 0.004))
+        rows.append({'t': t, 'what': ev.get('what', ''), 'sound': ev.get('sound', ''), 'layers': lay, 'hush_before': hb or None})
+    cuts += [(float(a), float(b)) for a, b in (R.get('hush') or [])]   # отдельные окна тишины (перед главным событием)
+    # тишина: хвосты звуков, начатых раньше окна, обрываются в его начале НАСОВСЕМ (мягко, hush_ramp); начатые внутри — молчат
+    # до конца окна; начатые после — не трогаются
+    r = max(1, int(P['hush_ramp'] * SR))
+    sfx = np.zeros((n, 2))
+    for st, buf in bufs:
+        for a, b in cuts:
+            ia, ib = max(0, int(a * SR)), min(n, int(b * SR))
+            if st < a:
+                k0 = max(0, ia - r)
+                buf[k0:ia] *= np.linspace(1, 0, ia - k0)[:, None]
+                buf[ia:] = 0
+            elif st < b:
+                buf[ia:ib] = 0
+        sfx += buf
+    sfx = band_duck(sfx, vo, act, P, rate)
+    x = vo + sfx
+    return x, vo, sfx, act, rows, P
+
+
+def recipe_checks(x, vo, sfx, act, rows, P, rate=100):
+    """Числа: каждое событие — в паузе (над тишиной вокруг, dB) или под словом (звук к голосу в полосе 1–4 кГц, dB);
+    тишины (> 0,12 с, ниже −60 dBFS) и самая длинная. Уровни — в шкале итоговой смеси x."""
+    lo, hi = P['band']
+    smid, _ = band_split(sfx, lo, hi)
+    vmid, _ = band_split(vo, lo, hi)
+    tt, xd = frame_db(x, 0.05, 0.01)
+    _, sdd = frame_db(sfx, 0.05, 0.01)
+    out = []
+    for r in rows:
+        a = min(l['start'] for l in r['layers'])
+        b = max(l['end'] for l in r['layers'])
+        t = r['t']
+        k = int(round(t * rate))
+        in_word = bool(act[min(max(k, 0), len(act) - 1)])
+        sel = (tt >= max(a, t - 0.05)) & (tt <= min(b, t + 0.3))
+        lvl = float(sdd[sel].max()) if sel.any() else -99.0
+        row = {'t': round(t, 2), 'what': r['what'], 'sound': r['sound'], 'files': [Path(l['file']).stem + (f' ×{l["rate"]}' if l.get('rate') else '') for l in r['layers']],
+               'level_dbfs': round(lvl, 1), 'where': 'слово' if in_word else 'пауза'}
+        if in_word:
+            i0, i1 = int(max(a, 0) * SR), int(min(b, len(x) / SR) * SR)
+            full = np.zeros(len(x), bool)
+            rep_ = np.repeat(act, SR // rate)[:len(x)]
+            full[:len(rep_)] = rep_
+            # только там, где слово в полосе звучит в полную силу (не хвост слова): голос в полосе выше своего P90 − 20 dB
+            _, vb = frame_db(vmid, 0.02, 1 / rate)
+            loud = vb > np.percentile(vb[vb > -70], 90) - 20 if (vb > -70).any() else np.zeros(len(vb), bool)
+            lf = np.zeros(len(x), bool)
+            rl = np.repeat(loud, SR // rate)[:len(x)]
+            lf[:len(rl)] = rl
+            full &= lf
+            _, sb = frame_db(smid, 0.02, 1 / rate)                # и сам звук в полосе звучит (не его тишина/хвост)
+            sl = np.zeros(len(x), bool)
+            seg = sb[int(a * rate):int(b * rate) + 1]
+            if len(seg):
+                rs = np.repeat(sb > float(seg.max()) - 20, SR // rate)[:len(x)]
+                sl[:len(rs)] = rs
+            full &= sl
+            wm = full[i0:i1]
+            s2, v2 = smid[i0:i1][wm], vmid[i0:i1][wm]
+            if len(s2) and float((v2 ** 2).sum()) > 0:
+                row['band_vs_voice_db'] = round(10 * math.log10(max(float((s2 ** 2).sum()), 1e-14) / float((v2 ** 2).sum())), 1)
+                sh = float((s2 ** 2).sum()) / max(float((sfx[i0:i1][wm] ** 2).sum()), 1e-14)
+                row['band_share'] = round(sh, 3)
+        win = (tt >= t - 0.6) & (tt <= t + 0.8)
+        fl = float(xd[win].min()) if win.any() else -99.0
+        row['floor_dbfs'] = round(max(fl, -90.0), 1)
+        row['over_floor_db'] = round(lvl - max(fl, -90.0), 1)
+        out.append(row)
+    # тишины смеси: подряд окна ниже −60 dBFS
+    q = xd < -60
+    sil, i = [], 0
+    while i < len(q):
+        if q[i]:
+            j = i
+            while j < len(q) and q[j]:
+                j += 1
+            s0, s1 = tt[i], tt[j - 1] + 0.05
+            if s1 - s0 >= 0.12:
+                sil.append((round(float(s0), 2), round(float(s1), 2)))
+            i = j
+        else:
+            i += 1
+    return out, sil
+
+
+def ebur(path):
+    """ffmpeg ebur128 по готовому файлу → (I LUFS, LRA LU, true peak dBTP)."""
+    r = subprocess.run([_ffbin(), '-hide_banner', '-nostats', '-i', str(path), '-map', '0:a', '-af', 'ebur128=peak=true', '-f', 'null', '-'],
+                       capture_output=True, text=True)
+    s = r.stderr[r.stderr.rfind('Summary'):]
+    f = lambda pat: float(re.search(pat, s).group(1))
+    return f(r'I:\s+(-?[\d.]+) LUFS'), f(r'LRA:\s+(-?[\d.]+) LU'), f(r'Peak:\s+(-?[\d.]+) dBFS')
+
+
+def recipe_run(path, log=print):
+    """Рецепт → mp4 (картинка -c:v copy) + <out>-events.json (события, звуки, секунды, уровни, проверки). Код выхода 0/1."""
+    import tempfile
+    R = json.loads(Path(path).read_text(encoding='utf-8'))
+    x, vo, sfx, act, rows, P = recipe_mix(R, log)
+    ceil = P['ceil_db']
+    vid, out = ROOT / R['video'], ROOT / R['out']
+    if vid.resolve() == out.resolve():
+        raise SystemExit('out = video: исходник не перезаписывается')
+    with tempfile.TemporaryDirectory(prefix='chka-recipe-') as td:
+        for _ in range(4):
+            g0 = 10 ** ((P['target_lufs'] - integrated(x)) / 20)
+            y = normalize_limit(x, P['target_lufs'], ceil)
+            wav = Path(td) / 'mix.wav'
+            write_wav(wav, y)
+            run([_ffbin(), '-v', 'error', '-y', '-i', str(vid), '-i', str(wav), '-map', '0:v', '-map', '1:a', '-c:v', 'copy',
+                 '-c:a', 'aac', '-b:a', '256k', '-ar', str(SR), '-movflags', '+faststart', str(out)])
+            I, LRA, TP = ebur(out)
+            if TP <= P['tp_max']:
+                break
+            ceil -= TP - P['tp_max'] + 0.2
+    # стемы в шкале смеси (лимитер почти не работает: потолок выше пиков после усиления) — для проверок
+    ev, sil = recipe_checks(y, vo * g0, sfx * g0, act, rows, P)
+    lw, hw = P['under_win']
+    bad = []
+    for e in ev:
+        if e['where'] == 'пауза' and e['over_floor_db'] < P['pause_over_db']:
+            bad.append(f'{e["t"]} с {e["what"]}: над тишиной {e["over_floor_db"]} < {P["pause_over_db"]} dB')
+        # под словом: громче (голос − lw) — мешает словам, красное всегда; тише (голос − hw) — красное, если у звука в полосе
+        # есть что слышать (доля ≥ 5 %); удары и картон почти без 1–4 кГц слышны низом — их «тише» не красное
+        bv = e.get('band_vs_voice_db')
+        if e['where'] == 'слово' and bv is not None and (bv > -lw or (bv < -hw and e.get('band_share', 0) >= 0.05)):
+            bad.append(f'{e["t"]} с {e["what"]}: в полосе 1–4 кГц {bv} dB к голосу (нужно −{hw:g}…−{lw:g})')
+    if LRA < P['lra_min']:
+        bad.append(f'LRA {LRA} < {P["lra_min"]}')
+    if abs(I - P['target_lufs']) > P['lufs_tol']:
+        bad.append(f'громкость {I} LUFS (нужно {P["target_lufs"]} ±{P["lufs_tol"]})')
+    if TP > P['tp_max']:
+        bad.append(f'пик {TP} dBTP > {P["tp_max"]}')
+    longest = max(sil, key=lambda s: s[1] - s[0]) if sil else None
+    rep = {'recipe': str(Path(path)), 'out': R['out'], 'lufs': I, 'lra': LRA, 'true_peak': TP, 'events': ev, 'silences': sil,
+           'longest_silence': longest, 'sounds': sum(len(r['layers']) for r in rows), 'layers': rows, 'red': bad, 'params': {k: v for k, v in P.items()}}
+    (ROOT / R['out']).with_name(Path(R['out']).stem + '-events.json').write_text(json.dumps(rep, ensure_ascii=False, indent=1), encoding='utf-8')
+    log(f'{R["out"]}: {I} LUFS · LRA {LRA} · пик {TP} dBTP · событий {len(ev)}, файлов звука {rep["sounds"]} · самая длинная тишина {longest}')
+    for e in ev:
+        m = f'над тишиной {e["over_floor_db"]:+.1f}' if e['where'] == 'пауза' else (f'полоса 1–4 кГц {e.get("band_vs_voice_db", "—")} к голосу (доля {e.get("band_share", 0):.2f})')
+        log(f'  {e["t"]:5.2f} {e["what"]:<28} {"+".join(e["files"]):<40} {e["level_dbfs"]:6.1f} dBFS  {e["where"]:<6} {m}')
+    log('тишины: ' + ', '.join(f'{a}–{b}' for a, b in sil))
+    log('КРАСНОЕ: ' + '; '.join(bad) if bad else 'всё зелёное')
+    return 1 if bad else 0
+
+
+if __name__ == '__main__':
+    import sys
+    if len(sys.argv) == 3 and sys.argv[1] == 'recipe':
+        raise SystemExit(recipe_run(sys.argv[2]))
+    print('python3 tools/sound_system.py recipe <рецепт.json>')
+    raise SystemExit(2)
