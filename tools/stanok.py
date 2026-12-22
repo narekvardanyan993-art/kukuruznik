@@ -57,7 +57,7 @@
         которой нет днём (tools/stanok_g17.mjs); красные случаи ?break=show-nightdiff (e2.0.20), ?break=actors-nightclip (e2.0.19)
   G18 (check, Chrome) — «День» не ярче и не мыльнее самого рисунка (?off=daylook — тот же конвейер без дневной обработки): яркость, белое,
         контраст штриха против «Заката» того же кадра (tools/stanok_g18.mjs); красные случаи ?break=noon-flat (полдень без теней, ×1,05), ?break=noon-ink (без туши штриха e2.0.100),
-        ?break=tone-curve (глубина тона прежней кривой — закат чётче полудня, e2.0.103)
+        ?break=tone-curve (глубина тона прежней кривой — закат чётче полудня, e2.0.103), ?break=noon-shade (тушь полудня ×0,9 при закатной ×0,68, e2.0.104)
   G19 (check, Chrome) — третья волна по iPhone (21.11): ПК 1440×900 вписан по высоте, ступень качества не падает от разовых подвисаний,
         герой ночью в своём цвете (как ночной рисунок), шоу ночью не дороже ×5 дня и без «тени снесённого» (tools/stanok_g19.mjs);
         красные случаи ?break=fit-cover, perf-mean, actors-ratio, show-slow, show-ghost (всё — e2.0.25)
@@ -1258,8 +1258,9 @@ def g18_run(site, page, chrome, out, frames=None, query=None):
 
 # красный случай G18 (отзыв Нарека 20.11 на e2.0.23: «полдень слишком ярко и размазано, глаз режет»)
 G18_CASES = [('break=noon-flat', 'пересвет|мыло', '?break=noon-flat — полдень без теней от зенита и туши, ×1,05'),
-             ('break=noon-ink', 'мыло', '?break=noon-ink — полдень e2.0.98 без туши штриха (e2.0.100) после глубины тона e2.0.92'),
-             ('break=tone-curve', 'мыло', '?break=tone-curve — глубина тона кривой l − k·4l(1−l)² (e2.0.92–0.102): закат чётче полудня')]
+             ('break=noon-ink,noon-shade', 'мыло', '?break=noon-ink,noon-shade — полдень e2.0.98 без туши штриха (e2.0.100) после глубины тона e2.0.92'),
+             ('break=tone-curve,noon-shade', 'мыло', '?break=tone-curve,noon-shade — глубина тона кривой l − k·4l(1−l)² (e2.0.92–0.102): закат чётче полудня'),
+             ('break=noon-shade', 'мыло', '?break=noon-shade — тушь полудня ×0,9 при закатной ×0,68 (e2.0.56–0.103): закат чётче полудня (B31)')]
 
 
 def selftest_g18(bdir, site, page, chrome):
@@ -2095,6 +2096,7 @@ def check(bdir, gates, chrome, do_selftest, frames=None, out=None, e1site=None):
                   'Погасить: python3 tools/stanok.py reap' % (len(st), ', '.join(str(p) for p, _ in st[:6])), flush=True)
     site = Path(tempfile.mkdtemp(prefix='stanok-check-'))
     page = build(bdir, site, quiet=True)
+    (site / PID_NAME).write_text(str(os.getpid()))
     # 24.11: G16/G17/G19 — ещё раз в WebKit (движок Safari, iPhone 15): Нарек смотрит на iPhone, а Chrome-прогон зелёный «не про то»
     wk = webkit_path() if chrome and any(g in gates for g in ('G16', 'G17', 'G19', 'G20')) else None
     wk_skip = []
@@ -3147,6 +3149,18 @@ def cmd_intro(pos, opt, chrome):
 LIGHT_CMDS = ('reap', 'status', 'init', 'vcmp', 'channel')     # лёгкие команды — без проверки места
 
 
+PID_NAME = '.stanok-pid'
+
+
+def pid_alive(pf):
+    """В папке лежит номер процесса станка, и этот процесс жив?"""
+    try:
+        os.kill(int(Path(pf).read_text().strip()), 0)
+        return True
+    except (OSError, ValueError):
+        return False
+
+
 def sweep_stale_tmp(max_age_h=3):
     """Убирает ТОЛЬКО свои брошенные временные папки станка (stanok-*, chka-beta-e2-*, chka-live-e2-*) старше max_age_h часов:
     проверки с mkdtemp без --out их не удаляли. Живой прогон моложе. Возвращает (сколько папок, МБ)."""
@@ -3158,6 +3172,8 @@ def sweep_stale_tmp(max_age_h=3):
         try:
             if time.time() - q.stat().st_mtime < max_age_h * 3600:
                 continue
+            if pid_alive(q / PID_NAME):     # B31: живой check дольше 3 ч (Мак под нагрузкой) — его сайт не трогать, иначе соседний запуск станка
+                continue                    # удалял страницу посреди прогона и гейты падали «страница не загрузилась»
             size += sum(f.stat().st_size for f in q.rglob('*') if f.is_file())
             shutil.rmtree(q, ignore_errors=True)
             n += 1

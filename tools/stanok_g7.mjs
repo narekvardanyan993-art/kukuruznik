@@ -17,7 +17,7 @@
 // Итог: OUT/g7.json (числа и проблемы) и OUT/sheet_<кадр>.png — лист: столбец на кнопку, снимок страницы с интерфейсом.
 // Код выхода 0 — проблем нет, 1 — есть.
 import puppeteer from 'puppeteer-core';
-import { guard } from './stanok_guard.mjs';
+import { guard, touchIds } from './stanok_guard.mjs';
 import http from 'http';
 import fs from 'fs';
 import path from 'path';
@@ -45,7 +45,7 @@ const W = 390, H = 844;
 
 const browser = await puppeteer.launch({ executablePath: opt.chrome, headless: 'new', protocolTimeout: 900000, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--no-sandbox', '--hide-scrollbars', '--disable-features=CanvasNoise'] });
 guard(browser, 'G7');
-const page = await browser.newPage();
+const page = touchIds(await browser.newPage());
 const jsErrors = [];
 page.on('pageerror', (e) => jsErrors.push('ошибка JS: ' + String(e.message).slice(0, 200)));
 page.on('response', (r) => { if (r.status() >= 400 && r.url().startsWith(origin) && !/favicon/.test(r.url())) jsErrors.push('HTTP ' + r.status() + ' ' + r.url().replace(origin, '')); });

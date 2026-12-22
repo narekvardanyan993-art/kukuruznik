@@ -11,7 +11,7 @@
 // Красные случаи: ?break=panel-slow (панель открывается 1,2 с), ?break=plate-cover (плашка на герое), ?break=plate-old (плашка e2.0.23: 3 с, на каждом кадре).
 // Итог: OUT/g12.json. Код выхода 0 — проблем нет, 1 — есть.
 import puppeteer from 'puppeteer-core';
-import { guard } from './stanok_guard.mjs';
+import { guard, touchIds } from './stanok_guard.mjs';
 import http from 'http';
 import fs from 'fs';
 import path from 'path';
@@ -38,7 +38,7 @@ const bad = (t) => result.problems.push(t);
 const browser = await puppeteer.launch({ executablePath: opt.chrome, headless: 'new', protocolTimeout: 120000, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--no-sandbox', '--hide-scrollbars'] });
 guard(browser, 'G12');
 try {
-  const page = await browser.newPage();
+  const page = touchIds(await browser.newPage());
   await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
   const cdp = await page.createCDPSession(); await cdp.send('Emulation.setCPUThrottlingRate', { rate: CPU });
   const errs = []; page.on('pageerror', (e) => errs.push(String(e.message).slice(0, 200)));
