@@ -77,6 +77,16 @@ function shiftOf(A, B, w, h, P, R, c0) {
   return [bx + E(par(cost(bx - 1, by, 1), z, cost(bx + 1, by, 1))), by + E(par(cost(bx, by - 1, 1), z, cost(bx, by + 1, 1))), z];
 }
 const E = (v) => Math.max(-0.5, Math.min(0.5, v));
+// 22.12: грубый поиск — по РАЗМЫТЫМ картинкам (ящик радиуса r, два прохода), точный (±2 px + парабола) — по резким. Рябь воды (арык c)
+// повторяется с шагом ~3 px: по резким грубый поиск цеплялся за соседнюю волну — 4,3–4,6 px только на крайних наклонах, на ±0,5 — 0,03
+// (наклон в движке линейный: настоящий съезд на ±0,5 был бы вдвое меньше, а не в сто раз). Размытие убирает рябь, крупный сдвиг остаётся.
+function boxBlur(g, w, h, r) {
+  const t = new Float32Array(g.length), o = new Float32Array(g.length), n = 2 * r + 1;
+  for (let y = 0; y < h; y++) { const row = y * w; let s = 0; for (let x = -r; x <= r; x++) s += g[row + Math.min(w - 1, Math.max(0, x))]; for (let x = 0; x < w; x++) { t[row + x] = s / n; s += g[row + Math.min(w - 1, x + r + 1)] - g[row + Math.max(0, x - r)]; } }
+  for (let x = 0; x < w; x++) { let s = 0; for (let y = -r; y <= r; y++) s += t[Math.min(h - 1, Math.max(0, y)) * w + x]; for (let y = 0; y < h; y++) { o[y * w + x] = s / n; s += t[Math.min(h - 1, y + r + 1) * w + x] - t[Math.max(0, y - r) * w + x]; } }
+  return o;
+}
+function shiftMS(A, B, Ab, Bb, w, h, P, R) { const c = shiftOf(Ab, Bb, w, h, P, R); return shiftOf(A, B, w, h, P, 2, [Math.round(c[0]), Math.round(c[1])]); }
 const QUIET = ['breath', 'skymove', 'clouds', 'wind', 'lights', 'precip', 'hotspots'];
 const TILTS = [[0, 0]];
 for (let k = 0; k < STEPS; k++) { const t = -1 + 2 * k / (STEPS - 1); TILTS.push([t, t]); }
@@ -107,12 +117,19 @@ try {
       await adv(2600); await settle();     // ?life=loop: герой выходит сразу, вес 1 после fadeS
       const dbg = await page.evaluate(() => window.__e2.fx('actors'));
       F.depthFix = dbg.depthFix; F.ready = dbg.ready;
+      // 22.12: прогрев — один цикл «герои выкл/вкл» до опорного снимка: каждый снимок k ≥ 1 идёт после такого цикла, а опорный (0,0) шёл
+      // без него — край на повторном (0,0) отличался от опорного на ~3,5 (report/live-ready-1222, пара f). Теперь опорный в том же состоянии
+      await grab(true); await settle();
       const shots = [];
       for (let k = 0; k < TILTS.length; k++) {
         await page.evaluate((a) => window.__e2.tilt(a[0], a[1]), TILTS[k]);
-        await adv(16); await settle();
+        // 22.12: время между наклонами СТОИТ (как обещает шапка): наклон — сразу (__e2.tilt без сглаживания), redraw в settle() рисует тот же
+        // момент. Было adv(16) на каждый наклон — ролик героя уходил на кадр вперёд, и G23 мерил собственное движение героя (вода арыка c,
+        // дождь старика a и пары f): при наклоне (0,0) рисунок 0 px, «герой» 1,1–1,4 px (report/live-ready-1222)
+        await settle();
         const on = await grab(false), off = await grab(true);
-        shots.push({ on: gray(on), off: gray(off), w: on.w, h: on.h });
+        const gOn = gray(on), gOff = gray(off), br = Math.max(2, Math.round(3 * on.w / W));     // радиус размытия: 3 px CSS
+        shots.push({ on: gOn, off: gOff, onB: boxBlur(gOn, on.w, on.h, br), offB: boxBlur(gOff, on.w, on.h, br), w: on.w, h: on.h });
         if (opt.png === '1') { const png = new PNG({ width: on.w, height: on.h }); on.d.copy(png.data); fs.writeFileSync(path.join(out, 'png', `${cfg.names[f]}_${st}_${String(k).padStart(3, '0')}.png`), PNG.sync.write(png)); }
       }
       await page.evaluate(() => window.__e2.tilt(0, 0));
@@ -127,17 +144,22 @@ try {
         const P = [], band = [];
         for (let i = 0; i < M.length; i++) if (M[i]) { P.push(i); const x = i % w, y = i / w | 0, e = Math.round(3 * sc); let edge = false; for (const [dx, dy] of [[-e, 0], [e, 0], [0, -e], [0, e]]) { const xx = x + dx, yy = y + dy; if (xx < 0 || yy < 0 || xx >= w || yy >= h || !M[yy * w + xx]) { edge = true; break; } } if (edge) band.push(i); }
         const R = Math.ceil(16 * sc);
+        // 22.12: сдвиг — только по точкам, которые при ЛЮБОМ кандидате (±R и уточнение ±2) остаются в снимке. Раньше точки у края экрана
+        // выпадали из суммы у части кандидатов — кандидаты сравнивались на разных наборах точек, и выигрывал ложный (арык c уходит за нижний
+        // край: на (+1,+1) с приближением — 3,65 px при 0,07 на (+0,5,+0,5)). Полоса края (edgeD) — по всем точкам, как было.
+        const mg = R + 3, PM = P.filter((i) => { const x = i % w, y = i / w | 0; return x >= mg && y >= mg && x < w - mg && y < h - mg; });
+        if (PM.length < 0.5 * P.length) result.problems.push(`кадр ${f + 1} (${cfg.names[f]}), ${st}: герой «${A.id}» больше чем наполовину у края экрана (${PM.length} из ${P.length} точек) — сдвиг не измерить`);
         const edgeD = (s) => { let t = 0; for (const i of band) t += Math.abs(s.on[i] - s.off[i]); return band.length ? t / band.length : 0; };
         const e0 = edgeD(shots[0]);
         const rows = [];
         let worst = 0, worstEdge = 0;
         for (let k = 1; k < shots.length; k++) {
-          const so = shiftOf(shots[0].on, shots[k].on, w, h, P, R), sp = shiftOf(shots[0].off, shots[k].off, w, h, P, R);
+          const so = shiftMS(shots[0].on, shots[k].on, shots[0].onB, shots[k].onB, w, h, PM, R), sp = shiftMS(shots[0].off, shots[k].off, shots[0].offB, shots[k].offB, w, h, PM, R);
           const rel = Math.hypot(so[0] - sp[0], so[1] - sp[1]) / sc, ed = edgeD(shots[k]) - e0;
           rows.push([TILTS[k][0], TILTS[k][1], +(so[0] / sc).toFixed(2), +(so[1] / sc).toFixed(2), +(sp[0] / sc).toFixed(2), +(sp[1] / sc).toFixed(2), +rel.toFixed(2), +ed.toFixed(2)]);
           worst = Math.max(worst, rel); worstEdge = Math.max(worstEdge, ed);
         }
-        F.heroes[A.id] = { variant: A.cur, points: P.length, worstPx: +worst.toFixed(2), worstEdge: +worstEdge.toFixed(2), rows };
+        F.heroes[A.id] = { variant: A.cur, points: P.length, measured: PM.length, worstPx: +worst.toFixed(2), worstEdge: +worstEdge.toFixed(2), rows };
         if (worst > LIMIT) result.problems.push(`кадр ${f + 1} (${cfg.names[f]}), ${st}: герой «${A.id}» (${A.cur}) съезжает с места при наклоне на ${worst.toFixed(2)} px (можно ≤ ${LIMIT}) — окно героя видно`);
       }
       result.frames.push(F);

@@ -147,3 +147,23 @@ iPhone после live (закрыть старую вкладку):
 1. https://chka.am/pogos-petros/?v=<версия e2> — внизу одна кнопка ‹ меню ›; «До и после» идёт на любом кадре.
 2. Меню → «Оставить надпись» → /buy/, место выбирается; смена языка hy/ru/en меняет тексты.
 3. Ночь и снег на кадрах с собакой и с парой — герои на месте, не мигают; точка-инфо открывается и закрывается касанием.
+
+## 10. Новое меню e2.0.104 → живой Погос (заход live-ready-1222, 22.12)
+
+Новое меню едет ОДНИМ шагом станка: `stanok.py live`. `publish_building.py pogos-petros` для этого не нужен и вреден: он собирает Погос на движке e1 (`engine/`), а после шага live сам стопорится («уже на движке e2»). `publish_hub.py` меню не несёт (главная от него не зависит) — отдельное решение.
+
+Что держит выкладку КОДОМ (`publish_live_e2`): движок e2 собран из исходников; на бете та же версия и те же настройки; шапка живой страницы прежняя; нет noindex; G5 и G13; в коммите только `pogos-petros/` и `e/<версия>/`, без удалений. Гейты G12/G19/G21–G24 шаг live НЕ запускает и не читает — их красное держит выкладку только правилом (CLAUDE.md §5), не кодом.
+
+Проверено 22.12 на Маке (report/live-ready-1222/): beta-status зелёный (e2.0.104 на бете); `test_stanok_live.py` зелёный; `live --dry-run` зелёный за ~2 с — 246 файлов (174 новых/изменённых + 72 кадра e1 переезжают в `pogos-petros/_prev-frames/e1.65/`), вне `pogos-petros/` и `e/e2.0.104/` — ни одного: Кукурузник, Ленин, главная, `engine/` не меняются. Погос: G12 и G19 (Chrome + WebKit) зелёные, G23 — 10 героев из 11 (пара f под зонтом в дождь 1,27 px только при наклоне «к себе»).
+
+Команды (Терминал Мака, только после «да» Нарека), всего ~5 мин:
+```bash
+cd ~/chka.am && python3 tools/stanok.py reap && python3 tools/stanok.py beta-status tests/pogos-petros     # ~2 с
+python3 tools/stanok.py live tests/pogos-petros --dry-run                                                   # ~5 с с git fetch
+python3 tools/stanok.py live tests/pogos-petros --message "live: Погос-Петрос на e2.0.104 — новое меню"     # ~1–3 мин (пуш ~30 МБ) + 1–2 мин GitHub Pages
+```
+Откат одной строкой (ХЕШ — из строки «откат одним коммитом» в выводе шага):
+```bash
+cd ~/chka.am && git fetch origin main && W=$(mktemp -d) && git worktree add --detach "$W" origin/main && git -C "$W" revert --no-edit ХЕШ && git -C "$W" push origin HEAD:main && git worktree remove "$W"
+```
+Revert возвращает страницу e1.65 и её кадры из `_prev-frames/e1.65/` (их вернёт тот же коммит).
