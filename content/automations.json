@@ -168,6 +168,27 @@
    }
   },
   {
+   "id": "boardwatch",
+   "name": "Сторож доски",
+   "kind": "launchd",
+   "label": "am.chka.boardwatch",
+   "what": "Сторож без ИИ: читает названия карточек доски задач и очереди Мака, пишет board.md, тревожит, если карточка висит или исполнитель простаивает",
+   "schedule": "каждые 10 минут",
+   "every_min": 10,
+   "script": "tools/board_watch.py",
+   "log": "_private/runs/board-watch.log",
+   "err": "{tmp}/am.chka.boardwatch.err",
+   "ok_hint": "_private/board.json свежее 10 минут",
+   "outputs": [
+    "_private/board.md",
+    "_private/board.json"
+   ],
+   "watch": {
+    "ts": "full",
+    "late_grace_min": 10
+   }
+  },
+  {
    "id": "stats",
    "name": "Сбор просмотров",
    "kind": "launchd",

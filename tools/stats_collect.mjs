@@ -80,6 +80,25 @@ function loadVideos() {
     v.release = v.published || v.date;
     out.push(v);
   }
+  // Ролики вне журнала (студийные g-*-studio и любые следующие: их строит студия, build_video.py в журнал их не пишет) —
+  // находим сами: подпись content/out/<файл>-caption.txt + дата выхода из журнала публикаций (_private/meta-done.tsv, meta-due.tsv: «дата<TAB>файл»).
+  // Не надо ничего вписывать руками: выложили ролик → он в журнале публикаций → попал в сбор. id = имя файла.
+  const known = new Set(out.map(v => v.file)), first = out[0]?.release || '0000-00-00', top = out.reduce((m, v) => Math.max(m, v.n), 0);
+  const ledger = new Map();
+  for (const f of ['meta-due.tsv', 'meta-done.tsv']) {
+    const p = path.join(ROOT, '_private', f);
+    if (!fs.existsSync(p)) continue;
+    for (const l of fs.readFileSync(p, 'utf8').split('\n')) {
+      const [d, name] = l.trim().split(/\t+/);
+      if (/^\d{4}-\d\d-\d\d$/.test(d || '') && name) ledger.set(name, d);
+    }
+  }
+  for (const [name, d] of [...ledger].sort((a, b) => a[1].localeCompare(b[1]))) {
+    const cap = path.join(ROOT, 'content/out', name + '-caption.txt');
+    if (known.has(name) || d < first || d > today || !fs.existsSync(cap)) continue;
+    out.push({ n: top + 1 + out.length, id: name, file: name, date: d, release: d, key: fs.readFileSync(cap, 'utf8').replace(/\r/g, '').split('\n')[0].trim().slice(0, 30), auto: true });
+    log(`${name}: нет в журнале роликов — взят из журнала публикаций (${d})`);
+  }
   return out;
 }
 

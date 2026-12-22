@@ -350,6 +350,20 @@ def queue_age(c, pth):
     return n, mtime(p)
 
 
+BOARD_FRESH_H = 1
+
+
+def board_alerts(c):
+    """Тревоги сторожа доски (tools/board_watch.py пишет их в _private/board.json). Старше часа не верим — сам сторож проверяется записью автоматизации."""
+    b = jload(c.root / '_private' / 'board.json')
+    if not isinstance(b, dict) or not b.get('alerts'): return []
+    try: t = dt.datetime.fromisoformat(str(b.get('checked')))
+    except Exception: return []
+    if not dt.timedelta(0) <= c.now - t <= dt.timedelta(hours=BOARD_FRESH_H): return []
+    return [{'id': 'board_%d' % i, 'name': 'Доска задач', 'state': 'broken', 'last': None, 'board': False, 'since': t.isoformat(sep=' '),
+             'why': [{'level': 'broken', 'text': str(a), 'since': t.isoformat(sep=' ')}]} for i, a in enumerate(b['alerts'])]
+
+
 def extra_checks(c, items):
     out = []
     old = comments_waiting(c)
@@ -357,6 +371,7 @@ def extra_checks(c, items):
         out.append({'id': 'comments_wait', 'name': 'Комментарии ждут', 'state': 'broken', 'last': None, 'board': False, 'since': old[0].isoformat(sep=' '),
                     'why': [{'level': 'broken', 'text': '%d %s ждут ответа, лайка или пометки «игнор» больше 6 часов, самый старый — с %s'
                              % (len(old), plural(len(old), 'комментарий', 'комментария', 'комментариев'), hm(old[0], c.now)), 'since': old[0].isoformat(sep=' ')}]})
+    out += board_alerts(c)
     for it in items:
         for q in it.get('queues', []) if it.get('kind') != 'runner' else []:
             r = queue_age(c, q)
