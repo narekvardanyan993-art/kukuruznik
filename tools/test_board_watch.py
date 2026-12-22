@@ -137,6 +137,51 @@ with tempfile.TemporaryDirectory() as tmp:
     o, md = go(repo, board)
     check('до 25 строк при 60 карточках', len(md.splitlines()) <= 25, len(md.splitlines()))
 
+# 9. (147) имена из двух слов, имя из agents.json, служебные файлы
+AG = {'agents': [{'id': 'D1', 'name': 'Агент 1', 'state': 'on', 'aliases': ['Duet A', 'Duet 1']},
+                 {'id': 'D2', 'name': 'Агент 2', 'state': 'on', 'aliases': ['Duet B', 'Duet 2']},
+                 {'id': 'C', 'name': '«C»', 'state': 'on'}]}
+KN = sorted(['DUET A', 'DUET B', 'DUET 1', 'DUET 2', 'D1', 'D2', 'C', 'АГЕНТ 1', 'АГЕНТ 2'], key=len, reverse=True)
+r = P('T3 [ДЛЯ Duet B] Порядок в правилах', KN)
+check('147 ДЛЯ Duet B целиком (по agents.json)', r and r['who'] == 'Duet B' and r['topic'] == 'Порядок в правилах', r)
+r = P('T3 [ДЛЯ Duet B] Порядок в правилах')
+check('147 ДЛЯ Duet B целиком и без agents.json (одиночная буква)', r and r['who'] == 'Duet B' and r['topic'] == 'Порядок в правилах', r)
+r = P('T1 [ВЗЯЛ Duet A 19:40] СРОЧНО: Звартноц', KN)
+check('147 ВЗЯЛ Duet A 19:40', r and r['who'] == 'Duet A' and r['at'] == (19, 40) and r['topic'] == 'СРОЧНО: Звартноц', r)
+r = P('T9 ДЛЯ Duet 2 тема', KN)
+check('147 ДЛЯ Duet 2 (цифра)', r and r['who'] == 'Duet 2' and r['topic'] == 'тема', r)
+r = P('T4 ДЛЯ C иконки', KN)
+check('147 ДЛЯ C — имя из одной буквы, тема не съедена', r and r['who'] == 'C' and r['topic'] == 'иконки', r)
+r = P('T4 ДЛЯ Duet тема', [])
+check('147 «ДЛЯ Duet тема» без второй буквы — имя одно слово', r and r['who'] == 'Duet' and r['topic'] == 'тема', r)
+for nm in ('00 ПРАВИЛА ДОСКИ (с 22.12.2026) — читать первым.gdoc', '00 ДОПОЛНЕНИЕ к T01, T02 (22.12 20:00): девиз.gdoc', 'cirk-golos-v3.zip (голос Roger + 4 звука)',
+           'архив.zip', 'РЕЗУЛЬТАТ T02 — чистовик.gdoc', 'Результат T02.gdoc', 'голос.mp3', 'ВЛОЖЕНИЕ к T05.pdf', 'кадр.PNG'):
+    check('147 служебное, не «не по формату»: ' + nm[:30], B.is_service(nm), nm)
+check('147 обычная заметка — не служебное', not B.is_service('просто заметка') and not B.is_service('T99 непонятно что') and not B.is_service('T01 [СВОБОДНО] тема.gdoc'))
+
+with tempfile.TemporaryDirectory() as tmp:
+    repo, board = mk(tmp, [('00 ПРАВИЛА ДОСКИ — читать первым.gdoc', '19:00'), ('00 ДОПОЛНЕНИЕ к T01 (22.12 20:00).gdoc', '19:00'),
+                           ('cirk-golos-v3.zip (голос Roger + 4 звука)', '19:00'), ('РЕЗУЛЬТАТ T02 — чистовик.gdoc', '19:00'), ('голос.mp3', '19:00'),
+                           ('T01 [ВЗЯЛ Duet A 19:40] Звартноц.gdoc', '19:40'), ('T02 [ВЗЯЛ Duet B 19:37] Цирк.gdoc', '19:37'),
+                           ('T03 [ДЛЯ Duet B] Порядок.gdoc', '19:00'), ('T04 [СВОБОДНО] а', '19:00'), ('T07 [СВОБОДНО] б', '19:00'),
+                           ('настоящий мусор.txt.bak', '19:00')])
+    (repo / '_private' / 'agents.json').write_text(json.dumps(AG, ensure_ascii=False), encoding='utf-8')
+    # старая память с обрезком «DUET» (так было на живой доске) не должна воскресить строку «Свободны: DUET»
+    (repo / '_private' / 'board-state.json').write_text(json.dumps({'executors': {'DUET': '2026-12-22 18:00', 'DUET A': '2026-12-22 18:00'}}), encoding='utf-8')
+    o, md = go(repo, board)
+    check('147 служебные файлы не «не по формату»', o['unparsed'] == ['настоящий мусор.txt.bak'] and len(o['service_files']) == 5, (o['unparsed'], o['service_files']))
+    check('147 в md «не по формату» только про настоящий мусор: 1 файл', 'не по формату: 1 файл' in md, md)
+    check('147 исполнители D1 и D2, обрезка DUET нет', set(o['executors']) >= {'D1', 'D2'} and 'DUET' not in o['executors'] and 'DUET A' not in o['executors'], list(o['executors']))
+    check('147 D1 занят T1, D2 занят T2', o['executors']['D1']['taken'] == [1] and o['executors']['D2']['taken'] == [2], o['executors'])
+    check('147 в md имя из agents.json, нет «DUET»', 'Агент 1' in md and 'Агент 2' in md and 'DUET' not in md.upper().replace('DUET_', ''), md)
+    check('147 строки «Свободны: DUET» нет', not any(l.startswith('Свободны:') and 'DUET' in l.upper() for l in md.splitlines()), md)
+    # ДЛЯ Duet B: через 4 часа без ВЗЯЛ — тревога называет «Агент 2», а не «Duet»
+    (board / 'T02 [ВЗЯЛ Duet B 19:37] Цирк.gdoc').unlink()
+    (board / 'T01 [ВЗЯЛ Duet A 19:40] Звартноц.gdoc').unlink()
+    o, md = go(repo, board, NOW + dt.timedelta(hours=4))
+    check('147 тревога про ДЛЯ — по имени из agents.json', alerts(o, 'T3') and 'Агент 2' in alerts(o, 'T3')[0], o['alerts'])
+    check('147 простой: Агент 1 без дела по имени', alerts(o, 'Агент 1 без дела'), o['alerts'])
+
 # 8. техработник подхватывает тревоги доски
 with tempfile.TemporaryDirectory() as tmp:
     repo, board = mk(tmp, [('T1 СВОБОДНО одна', '19:00'), ('T2 ВЗЯЛ G 12:00 долгая', '12:00')])

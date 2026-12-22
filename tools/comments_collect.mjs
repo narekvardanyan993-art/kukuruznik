@@ -8,6 +8,9 @@
 //       в _private/comments/ГГГГ-ММ-ДД.md (второй запуск за день — дополнение в тот же файл) и учёт в _private/comments/seen.json.
 //   node tools/comments_collect.mjs like [<файл-ответов>...] [--ids id1,id2] [--dry-run]
 //       Лайк от имени музея: комментариям из файлов ответов (по #c=…) и по --ids (эмодзи/стикеры/благодарности). Только лайк, больше ничего. Уже лайкнутое пропускает (seen.likes); список — _private/comments/likes-log.md.
+//   node tools/comments_collect.mjs stickers [--ids id1,id2] [--dry-run]
+//       ТОЛЬКО ЧТЕНИЕ: вырезка картинки самого комментария-стикера/GIF (элемент комментария, не вся страница) → report/comments/stickers/<id>.png.
+//       Без --ids — стикеры/GIF/эмодзи-без-текста из seen.json, на которые мы не ответили и которые не лайкнуты. Ничего не лайкает и не пишет. Лист — tools/comments_stickers_sheet.py.
 //   node tools/comments_collect.mjs reply <файл-ответов> [--dry-run]
 //       Публикует ответы ТОЛЬКО из файла (кладёт советник после «да» Нарека). Строка файла: <ссылка на комментарий> → <текст ответа>
 //       («->» или табуляция вместо стрелки тоже можно; # — комментарий). Ссылка — из поля «Ссылка» файла комментариев.
@@ -39,7 +42,7 @@ function loadPlaywright() {
 
 // ---------- аргументы ----------
 const argv = process.argv.slice(2);
-const mode = ['collect', 'reply', 'like', 'verify', 'peek', 'delwrong'].includes(argv[0]) ? argv.shift() : 'collect';
+const mode = ['collect', 'reply', 'like', 'verify', 'peek', 'delwrong', 'stickers'].includes(argv[0]) ? argv.shift() : 'collect';
 const opt = { days: '14', platforms: 'tiktok,youtube,instagram,facebook' };
 let replyFile = null;
 const likeFiles = [];
@@ -779,4 +782,50 @@ async function peek() {
   console.log(f + '.png / .txt');
   await page.close({ runBeforeUnload: false }).catch(() => {}); await bgFinish(browser);
 }
-if (mode === 'delwrong') await delwrong(); else if (mode === 'peek') await peek(); else if (mode === 'verify') await verify(); else if (mode === 'reply') await reply(); else if (mode === 'like') await like(); else await collect();
+// stickers: вырезка карточки комментария-стикера. Одинаковые комментарии одного автора под одним роликом различаем по порядку (новее — выше).
+const STICK = c => c.text === EMPTY || /^(GIPHY|\(?стикер\)?|GIF)$/i.test(norm(c.text));
+async function stickers() {
+  const seen = readSeen(), items = Object.values(seen.items || {});
+  const want = (opt.ids ? opt.ids.split(',').map(x => x.trim()).filter(Boolean) : items.filter(c => STICK(c) && !c.replied && !(seen.likes || {})[c.id]).map(c => c.id));
+  const OUT = path.join(RAW, 'stickers'); fs.mkdirSync(OUT, { recursive: true });
+  const todo = want.map(id => seen.items[id]).filter(c => c && PLATFORMS.includes(c.platform));
+  const rows = [];
+  if (opt.dry) { for (const c of todo) console.log('DRY', c.platform, c.author, '#c=' + c.id); return; }
+  const browser = await connect(); const ctx = bgCtx(browser);
+  const grp = c => items.filter(x => x.platform === c.platform && x.author === c.author && norm(x.video) === norm(c.video) && STICK(x)).sort((a, b) => (b.when || '').localeCompare(a.when || ''));
+  for (const c of todo) {
+    const page = await newPage(ctx);
+    let r = 'NOTFOUND', n = Math.max(0, grp(c).findIndex(x => x.id === c.id));
+    try {
+      if (c.platform === 'tiktok') {
+        const u = await ttPublicUrl(ctx, c);
+        await page.goto(u, { waitUntil: 'domcontentloaded' }); await page.waitForTimeout(8000);
+        await page.locator('[data-e2e="comment-icon"]').first().click({ timeout: 8000 }); await page.waitForTimeout(3500);
+        const find = () => page.locator('[data-e2e="comment-level-1"]').evaluateAll((es, nm) => es.map((e, i) => { const u = e.parentElement.querySelector('[data-e2e^="comment-username"]'); return !e.innerText.trim() && u && u.innerText.toLowerCase().startsWith(nm.toLowerCase()) ? i : -1; }).filter(i => i >= 0), c.author);
+        let idx = []; for (let i = 0; i < 14; i++) { idx = await find(); if (idx.length > n) break; await scrollMore(page, 1200, 600, 1, 700); }
+        if (idx.length) { const el = page.locator('[data-e2e="comment-level-1"]').nth(idx[Math.min(n, idx.length - 1)]).locator('xpath=..'); await el.scrollIntoViewIfNeeded(); await page.mouse.move(2, 2); await el.screenshot({ path: path.join(OUT, c.id + '.png') }); r = 'OK'; if (idx.length <= n) r = 'OK?'; }
+      } else {
+        await openFor(page, c);
+        let loc;
+        if (c.platform === 'facebook' || c.platform === 'instagram') {
+          const key = c.text === EMPTY || STICK(c) ? c.author : c.text.slice(0, 40);
+          const anc = 'xpath=ancestor::*[.//*[@aria-label="Нравится" or @aria-label="Не нравится"]][1]';
+          loc = page.getByText(key, { exact: false }).locator(anc);
+          if (!(await loc.count())) loc = page.locator('img[alt*="' + c.author.replace(/"/g, '') + '"]').locator(anc);   // ник из эмодзи в DOM — картинка с alt
+        } else loc = card(page, c);
+        const all = []; for (const e of await loc.all()) { if (!(await e.isVisible().catch(() => false))) continue; const b = await e.boundingBox(); if (b && !all.some(a => Math.abs(a.b.y - b.y) < 4 && Math.abs(a.b.x - b.x) < 4)) all.push({ e, b }); }
+        all.sort((a, b) => a.b.y - b.b.y);
+        for (let i = all.length - 1; i >= 0; i--) if (all[i].b.height > 450 || all[i].b.width > 800) all.splice(i, 1);   // предок-вся-страница не комментарий
+        if (all.length) { const pick = all[Math.min(n, all.length - 1)]; await page.mouse.move(2, 2); await pick.e.screenshot({ path: path.join(OUT, c.id + '.png') }); r = all.length > n ? 'OK' : 'OK?'; }
+      }
+    } catch (e) { r = 'ERR ' + e.message.split('\n')[0]; await page.screenshot({ path: path.join(OUT, `error-${c.platform}.png`) }).catch(() => {}); }
+    rows.push({ c, r });
+    await page.close({ runBeforeUnload: false }).catch(() => {});
+    await new Promise(res => setTimeout(res, 3000 + Math.random() * 5000));
+  }
+  await bgFinish(browser);
+  console.log('\nИТОГ СТИКЕРЫ');
+  for (const x of rows) console.log(`- ${x.c.platform} ${x.c.author} #c=${x.c.id} → ${x.r}`);
+  process.exit(rows.every(x => x.r.startsWith('OK')) ? 0 : 1);
+}
+if (mode === 'stickers') await stickers(); else if (mode === 'delwrong') await delwrong(); else if (mode === 'peek') await peek(); else if (mode === 'verify') await verify(); else if (mode === 'reply') await reply(); else if (mode === 'like') await like(); else await collect();

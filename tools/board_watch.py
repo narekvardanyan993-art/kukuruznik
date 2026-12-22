@@ -60,8 +60,58 @@ def find_board(root_arg=None):
     return None
 
 
-def parse_name(fname):
-    """→ dict(num, status, who, at (ЧЧ,ММ) или None, topic) либо None, если название не по формату."""
+def load_agents(root):
+    """Исполнители из _private/agents.json: {'names': все подписи (id, name, aliases) по убыванию длины, 'canon': ключ подписи → id, 'title': id → name}.
+    Нет файла — пусто (тогда имя после ДЛЯ/ВЗЯЛ разбираем по форме)."""
+    aj = jload(Path(root) / '_private' / 'agents.json', {})
+    canon, title = {}, {}
+    for a in (aj.get('agents') or []) if isinstance(aj, dict) else []:
+        if not isinstance(a, dict) or not a.get('id'):
+            continue
+        aid = who_key(str(a['id']))
+        title[aid] = str(a.get('name') or a['id'])
+        for lab in [a['id'], a.get('name')] + list(a.get('aliases') or []):
+            if lab:
+                canon[who_key(str(lab))] = aid
+    return {'names': sorted(canon, key=len, reverse=True), 'canon': canon, 'title': title}
+
+
+def canon_who(w, agents):
+    k = who_key(w)
+    return (agents or {}).get('canon', {}).get(k, k)
+
+
+def split_who(rest, known):
+    """Имя в начале «Duet B картинки» → («Duet B», «картинки»). Сначала самая длинная подпись из agents.json (по границе слова);
+    иначе первое слово, а если за ним одиночная буква или цифра («Duet B», «Duet 2») — оно тоже часть имени."""
+    r = rest.lstrip()
+    low = who_key(r)
+    for n in known or ():
+        if low.startswith(n) and (len(low) == len(n) or not low[len(n)].isalnum()):
+            return r[:len(n)].strip(' «»"\'[]'), r[len(n):]
+    parts = r.split(None, 2)
+    if not parts:
+        return '', ''
+    if len(parts) > 1 and re.fullmatch(r'[A-Za-zА-Яа-я0-9]', parts[1].strip(' «»"\'[]')):
+        return (parts[0] + ' ' + parts[1]).strip(' «»"\'[]'), parts[2] if len(parts) > 2 else ''
+    return parts[0].strip(' «»"\'[]'), ' '.join(parts[1:])
+
+
+# служебное на доске — не карточки: «00 …» (правила, дополнения), архивы, «РЕЗУЛЬТАТ …», вложения
+ATTACH_EXT = r'zip|rar|7z|tar|gz|pdf|mp3|wav|m4a|mp4|mov|png|jpe?g|webp|gif|heic|csv|xlsx?|docx?'
+ATTACH_RE = re.compile(r'\.(%s)(?![A-Za-z0-9])' % ATTACH_EXT, re.I)
+
+
+def is_service(name):
+    """Название не карточка задачи, и «не по формату» про него говорить нельзя."""
+    n = nfc(name).strip()
+    if re.match(r'^0{2}\b', n) or re.match(r'^(РЕЗУЛЬТАТ|ВЛОЖЕНИ)', n, re.I):
+        return True
+    return bool(ATTACH_RE.search(n))        # «cirk-golos-v3.zip (голос Roger + 4 звука)» — расширение не в конце названия
+
+
+def parse_name(fname, known=None):
+    """→ dict(num, status, who, at (ЧЧ,ММ) или None, topic) либо None, если название не по формату. known — подписи исполнителей (load_agents()['names'])."""
     stem = nfc(fname)
     stem = re.sub(r'\.[A-Za-z0-9]{1,5}$', '', stem) if re.search(r'\.[A-Za-z0-9]{1,5}$', stem) else stem
     m = NAME_RE.match(stem)
@@ -74,9 +124,7 @@ def parse_name(fname):
         if t and 0 <= int(t.group(2)) < 24 and int(t.group(3)) < 60:
             who, at, topic = t.group(1).strip(' «»"\'[]'), (int(t.group(2)), int(t.group(3))), t.group(4)
         else:
-            parts = rest.lstrip().split(None, 1)
-            who = parts[0].strip(' «»"\'[]') if parts else ''
-            topic = parts[1] if len(parts) > 1 else ''
+            who, topic = split_who(rest, known)
         if not who:
             return None
     else:
@@ -85,19 +133,22 @@ def parse_name(fname):
     return {'num': num, 'status': status, 'who': who, 'at': at, 'topic': topic}
 
 
-def read_cards(board, now):
+def read_cards(board, now, known=None):
     """Карточки доски. Недоступные файлы пропускаем; на один номер — главная карточка (новее по времени)."""
-    best, bad, files = {}, [], 0
+    best, bad, files, svc = {}, [], 0, []
     try:
         entries = sorted(board.iterdir())
     except Exception:
-        return [], [], 0, False
+        return [], [], 0, False, []
     for p in entries:
         n = nfc(p.name)
         if n.startswith('.') or n.lower() in ('desktop.ini', 'thumbs.db'):
             continue
+        if is_service(n) and not parse_name(n, known):
+            svc.append(n)
+            continue
         files += 1
-        info = parse_name(n)
+        info = parse_name(n, known)
         try:
             mt = dt.datetime.fromtimestamp(p.stat().st_mtime)
         except Exception:
@@ -118,7 +169,7 @@ def read_cards(board, now):
     cards = [best[k] for k in sorted(best)]
     for c in cards:
         c['since'] = since_of(c, now)
-    return cards, bad, files, True
+    return cards, bad, files, True, svc
 
 
 def since_of(c, now):
@@ -194,10 +245,12 @@ def analyse(board, root, now):
            'cards': [], 'unparsed': [], 'files': 0, 'counts': {}, 'executors': {}, 'mac': mac, 'free': [], 'waiting_advisor': [],
            'hanging': [], 'alerts': []}
     cards = []
+    agents = load_agents(root)
+    out['service_files'] = []
     if board is not None:
-        cards, bad, files, ok = read_cards(board, now)
+        cards, bad, files, ok, svc = read_cards(board, now, agents['names'])
         out['board_visible'] = ok
-        out['unparsed'], out['files'] = bad, files
+        out['unparsed'], out['files'], out['service_files'] = bad, files, svc
     for c in cards:
         out['cards'].append({'num': c['num'], 'status': c['status'], 'who': c['who'], 'topic': c['topic'], 'since': c['since'].isoformat(sep=' ', timespec='minutes'),
                              'file': c['file'], 'dups': c.get('dups', 0)})
@@ -208,9 +261,11 @@ def analyse(board, root, now):
     # исполнители: кто взял карточку + кого помним по прошлым проверкам + «C» (раннер) и «G» (gemini-in)
     ex = {}
     def E(name):
-        k = who_key(name)
+        k = canon_who(name, agents)       # «Duet B», «DUET B», «Агент 2» и «D2» — один исполнитель
         return ex.setdefault(k, {'name': k, 'taken': [], 'busy_mac': False, 'last_busy': None})
     for k, v in seen.items():
+        if agents['canon'] and canon_who(k, agents) not in agents['title'] and who_key(k) not in ('C', 'G'):
+            continue                      # старая запись про имя, которого нет в agents.json (обрезок «DUET» и т.п.)
         e = E(k)
         try: e['last_busy'] = dt.datetime.fromisoformat(v)
         except Exception: pass
@@ -232,10 +287,10 @@ def analyse(board, root, now):
     free_all = [c for c in cards if c['status'] == 'СВОБОДНО']
     out['free'] = [c['num'] for c in free_all]
     for k, e in ex.items():
-        mine = [c for c in cards if c['status'] == 'ДЛЯ' and who_key(c['who']) == k]
+        mine = [c for c in cards if c['status'] == 'ДЛЯ' and canon_who(c['who'], agents) == k]
         e['free_for_him'] = len(free_all) + len(mine)
         e['idle_h'] = 0.0 if (e['taken'] or e['busy_mac']) else round(hours(e['last_busy'], now), 2)
-        out['executors'][k] = {'taken': e['taken'], 'busy_mac': e['busy_mac'], 'idle_h': e['idle_h'], 'free_cards': e['free_for_him'],
+        out['executors'][k] = {'title': agents['title'].get(k, k), 'taken': e['taken'], 'busy_mac': e['busy_mac'], 'idle_h': e['idle_h'], 'free_cards': e['free_for_him'],
                                'last_busy': e['last_busy'].isoformat(sep=' ', timespec='minutes')}
     # ждёт советника и висит дольше 3 ч
     for c in cards:
@@ -248,9 +303,10 @@ def analyse(board, root, now):
     if out['board_visible']:
         for k, e in sorted(ex.items()):
             if not (e['taken'] or e['busy_mac']) and e['idle_h'] > IDLE_H and e['free_for_him'] > 0 and e['name']:
-                out['alerts'].append('%s без дела уже %s, а свободных карточек %d' % (e['name'], dur(e['idle_h']), e['free_for_him']))
+                out['alerts'].append('%s без дела уже %s, а свободных карточек %d' % (agents['title'].get(k, e['name']), dur(e['idle_h']), e['free_for_him']))
         for h in out['hanging']:
-            what = {'ВЗЯЛ': 'в работе у %s' % h['who'], 'ДЛЯ': 'ждёт, пока %s её возьмёт' % h['who'],
+            who = agents['title'].get(canon_who(h['who'], agents), h['who'])
+            what = {'ВЗЯЛ': 'в работе у %s' % who, 'ДЛЯ': 'ждёт, пока %s её возьмёт' % who,
                     'ГОТОВО': 'готова, советник не забрал', 'СТОП': 'остановлена, советник не ответил', 'ПРЕДЛАГАЮ': 'с предложением, советник не ответил'}[h['status']]
             out['alerts'].append('Карточка T%d «%s» висит %s: %s' % (h['num'], h['topic'][:50], dur(h['hours']), what))
         if len(free_all) < MIN_FREE:
@@ -276,18 +332,19 @@ def board_md(o, now):
         L.append('')
         L.append('Кто что делает:')
         busy = [(k, e) for k, e in sorted(o['executors'].items()) if e['taken'] or e['busy_mac']]
+        T = lambda k: o['executors'][k].get('title', k)
         for k, e in busy:
             bits = ['T%d «%s»' % (n, by[n]['topic'][:40]) for n in e['taken']]
             if e['busy_mac'] and k == 'C':
                 bits.append('Мак: ' + (o['mac']['runner_task'] or 'очередь'))
             if e['busy_mac'] and k == 'G':
                 bits.append('Мак: %d в gemini-in' % o['mac']['gemini_in'])
-            L.append('- %s: %s' % (k, '; '.join(bits)))
+            L.append('- %s: %s' % (T(k), '; '.join(bits)))
         if not busy:
             L.append('- никто ничего не делает')
         idle = [(k, e) for k, e in sorted(o['executors'].items()) if not (e['taken'] or e['busy_mac'])]
         if idle:
-            L.append('Свободны: ' + ', '.join('%s (%s)' % (k, dur(e['idle_h']) if e['idle_h'] else 'только что') for k, e in idle))
+            L.append('Свободны: ' + ', '.join('%s (%s)' % (T(k), dur(e['idle_h']) if e['idle_h'] else 'только что') for k, e in idle))
         L.append('Свободных карточек: %s' % (', '.join('T%d' % n for n in o['free'][:8]) or 'нет'))
         if o['waiting_advisor']:
             L.append('Ждёт советника:')
