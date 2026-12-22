@@ -309,6 +309,102 @@ def channel_of(a):
 
 STATE_NOTE = {'reserve': 'в резерве', 'check': 'на проверке'}
 
+# ---------------------------------------------------------------- лимиты исполнителей (только готовые данные, без запросов)
+LIMIT_FRESH_H = 6          # данные лимита старше — «не знаю», а не старое число
+BURN_LEFT_MIN = 30         # осталось больше этого % недельного лимита …
+BURN_HOURS = 24            # … а до недельного сброса меньше стольких часов → «сгорит»
+WD = ('пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'вс')
+
+
+def _pct(v):
+    """Занято в % → число 0..100 или None (битое: не число, вне диапазона, bool)."""
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not (0 <= v <= 100): return None
+    return v
+
+
+def _win(w, now):
+    """Окно лимита {'used','resets'} → {'left','reset'} или None (нет, битое, уже сброшено — старое число не показываем)."""
+    if not isinstance(w, dict): return None
+    used = _pct(w.get('used'))
+    r = w.get('resets')
+    if used is None or isinstance(r, bool) or not isinstance(r, (int, float)) or r <= 0: return None
+    try: rt = dt.datetime.fromtimestamp(r)
+    except Exception: return None
+    if rt <= now: return None
+    return {'left': 100 - used, 'reset': rt.replace(microsecond=0)}
+
+
+def limit_data(c, a):
+    """Лимит исполнителя: {'seen','five','week'} или None, если источника нет.
+    Источник 1 — поле limits у исполнителя = ключ в _private/limits.json (пишет tools/run_stream.py).
+    Источник 2 — _private/limits-now.txt: раздел «--- <имя исполнителя> (…):», строка «… Weekly Limit Remaining NN% <ISO>»."""
+    key = a.get('limits')
+    if key:
+        e = (jload(c.root / '_private' / 'limits.json', {}) or {})
+        e = e.get(str(key)) if isinstance(e, dict) else None
+        if not isinstance(e, dict): return {'seen': None, 'five': None, 'week': None}
+        s = e.get('seen')
+        seen = dt.datetime.fromtimestamp(s) if isinstance(s, (int, float)) and not isinstance(s, bool) and s > 0 else None
+        return {'seen': seen, 'five': _win(e.get('five_hour'), c.now), 'week': _win(e.get('seven_day'), c.now)}
+    name = str(a.get('name') or '').strip('«» ')
+    if not name: return None
+    sec, seen, d = False, None, None
+    for ln in rd(c.root / '_private' / 'limits-now.txt').splitlines():
+        m = re.match(r'===\s*(\d{4}-\d\d-\d\d \d\d:\d\d)\s*===', ln)
+        if m: seen = iso_local(m.group(1).replace(' ', 'T') + ':00'); sec = False; continue
+        m = re.match(r'---\s*«?([^»(]*?)»?\s*\(', ln)
+        if m: sec = m.group(1).strip() == name; d = {'seen': seen, 'five': None, 'week': None} if sec and d is None else d; continue
+        if not sec or d is None: continue
+        m = re.search(r'(Weekly|5.?\s?Hour\w*|Hourly)\s+Limit\s+Remaining\s+(\d+(?:\.\d+)?)\s*%\s+(\S+)', ln, re.I)
+        if m:
+            rt = iso_local(m.group(3)); left = float(m.group(2))
+            w = {'left': left, 'reset': rt} if rt and rt > c.now and 0 <= left <= 100 else None
+            d['week' if m.group(1).lower().startswith('week') else 'five'] = w
+    return d
+
+
+def _day(t, now):
+    if t.date() == now.date(): return 'сегодня'
+    if t.date() == now.date() + dt.timedelta(days=1): return 'завтра'
+    return '%s %02d.%02d' % (WD[t.weekday()], t.day, t.month)
+
+
+def limit_view(c, a):
+    """→ {'text','burn','wait'}: text — строка про лимит (всегда, если источник есть), wait — datetime «ждёт до», burn — «сгорит…»."""
+    d = limit_data(c, a)
+    if d is None: return None
+    now = c.now
+    seen = d['seen']
+    if seen is None or seen > now + dt.timedelta(minutes=10): return {'text': 'лимит: не знаю (нет свежих данных)', 'burn': '', 'wait': None}
+    if now - seen > dt.timedelta(hours=LIMIT_FRESH_H): return {'text': 'лимит: не знаю (данные старше %d ч)' % LIMIT_FRESH_H, 'burn': '', 'wait': None}
+    f, w = d['five'], d['week']
+    if not f and not w: return {'text': 'лимит: не знаю', 'burn': '', 'wait': None}
+    wait = None
+    for x in (f, w):
+        if x and x['left'] <= 0: wait = max(wait or x['reset'], x['reset'])
+    ps = []
+    ps.append('осталось %g %% на 5 часов' % f['left'] if f else 'на 5 часов не знаю')
+    ps.append(('%g %% на неделю' if f else 'осталось %g %% на неделю') % w['left'] if w else 'на неделю не знаю')
+    rs = ([f['reset'].strftime('%H:%M')] if f else []) + ([_day(w['reset'], now)] if w else [])
+    text = 'лимит: ' + ', '.join(ps) + (', сброс ' + ' / '.join(rs) if rs else '')
+    burn = ''
+    if w and w['left'] > BURN_LEFT_MIN and now < w['reset'] <= now + dt.timedelta(hours=BURN_HOURS):
+        burn = 'сгорит %g %% — дать работу' % w['left']
+    return {'text': text, 'burn': burn, 'wait': wait}
+
+
+def apply_limit(c, a, r):
+    """Дописывает в строку исполнителя лимит; упёрся → «ждёт лимит до …» (не «сломано», не «работает»)."""
+    try: v = limit_view(c, a)
+    except Exception: v = {'text': 'лимит: не знаю', 'burn': '', 'wait': None}
+    if not v: return r
+    r['limit'] = v['text'] + ('; ' + v['burn'] if v['burn'] else '')
+    if v['wait'] and r['state'] != 'works':
+        t = v['wait']
+        r['state'], r['word'] = 'idle', 'ждёт лимит'
+        r['why'] = 'ждёт лимит до %s%s' % (t.strftime('%H:%M'), '' if t.date() == c.now.date() else ' (%s)' % _day(t, c.now))
+    return r
+
 
 def executors(c, tw):
     aj = jload(c.root / '_private' / 'agents.json', {}) or {}
@@ -331,14 +427,14 @@ def executors(c, tw):
             doing ='; '.join(filter(None, [doing] + ['карточка T%s «%s»' % (x.get('num'), clean(x.get('topic', ''), 40)) for x in mine]))
         if ch == 'board' and vis and not mine:
             st, why = 'idle', 'на доске нет его карточки «ВЗЯЛ»'
-        res.append(row('a:' + str(a.get('id', '')), str(a.get('name') or a.get('id') or '?'), st, why, last, channel=ch,
+        res.append(apply_limit(c, a, row('a:' + str(a.get('id', '')), str(a.get('name') or a.get('id') or '?'), st, why, last, channel=ch,
                        where=str(a.get('where', '')), note=STATE_NOTE.get(str(a.get('state', '')).lower(), ''), doing=doing,
                        proof={'runner': 'открытый заход раннера: START без END и живой процесс дорожки',
                               'helper_g': 'заход в журнале помощника и его исход',
                               'pump': 'очередь насоса и ответы Gemini в его журнале',
                               'nemo': 'ответы модели в папке ответов, ошибки в папке отказов',
                               'board': 'карточка «ВЗЯЛ» на доске задач'}.get(ch, 'нет'),
-                       every='по делу'))
+                       every='по делу')))
     return res
 
 
@@ -669,7 +765,9 @@ def phone_text(s):
         for r in rs:
             extra = r.get('doing') if st == 'works' else r['why']
             body.append('- %s%s' % (r['name'], (' — ' + extra) if extra else ''))
-    room = TXT_LINES - len(L)
+    lim = ['- %s — %s%s' % (r['name'], (r['why'] + ' · ') if r['word'] == 'ждёт лимит' else '', r['limit']) for r in s['executors'] if r.get('limit')]    # одна строка на исполнителя
+    if lim: lim = ['ЛИМИТЫ:'] + lim
+    room = TXT_LINES - len(L) - len(lim)
     if len(body) > room:
         body = body[:room - 1] + ['… и ещё %d строк — на странице «Музей сегодня»' % (len(body) - room + 1)]
-    return '\n'.join(L + body) + '\n'
+    return '\n'.join(L + body + lim) + '\n'

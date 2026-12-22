@@ -312,6 +312,104 @@ def t_no_agent_names_in_code():
             assert not hit, (f, n)
 
 
+# ---------------------------------------------------------------- лимиты исполнителей
+def _limits_case(tmp, limits=None, now_txt=None, agents=None, raw=None):
+    """Дерево + выдуманные limits.json / limits-now.txt; ключ раннера и имя G — из agents.json, не из кода."""
+    c = tree(tmp)
+    P = c.root / '_private'
+    ag = json.loads((P / 'agents.json').read_text())
+    ag['agents'][1]['limits'] = 'k'                 # MAC → ключ k в limits.json
+    ag['agents'][3]['state'] = 'on'                 # GG («Гугл-агент») берёт лимит из limits-now.txt по имени раздела
+    (P / 'agents.json').write_text(json.dumps(ag, ensure_ascii=False))
+    if raw is not None: (P / 'limits.json').write_text(raw)
+    elif limits is not None: (P / 'limits.json').write_text(json.dumps({'k': limits}))
+    if now_txt is not None: (P / 'limits-now.txt').write_text(now_txt)
+    return c
+
+
+def _lim(c):
+    r = by(status(c))
+    return r['a:MAC'], r['a:GG']
+
+
+def _ep(d, **kw):
+    return int((NOW + dt.timedelta(**kw)).timestamp())
+
+
+def t_limits_fresh_numbers():
+    with tempfile.TemporaryDirectory() as tmp:
+        c = _limits_case(tmp, {'five_hour': {'used': 17, 'resets': _ep(0, hours=3)}, 'seven_day': {'used': 7, 'resets': _ep(0, days=5)},
+                               'seen': _ep(0, minutes=-10)})
+        m, _ = _lim(c)
+        assert m['limit'] == 'лимит: осталось 83 % на 5 часов, 93 % на неделю, сброс 22:35 / вс 27.12', m['limit']
+        assert 'сгорит' not in m['limit']
+
+
+def t_limits_stale_is_unknown_not_old_number():
+    with tempfile.TemporaryDirectory() as tmp:
+        c = _limits_case(tmp, {'five_hour': {'used': 17, 'resets': _ep(0, hours=3)}, 'seven_day': {'used': 7, 'resets': _ep(0, days=5)},
+                               'seen': _ep(0, hours=-6, minutes=-1)})
+        m, _ = _lim(c)
+        assert 'не знаю' in m['limit'] and '83' not in m['limit'] and '93' not in m['limit'], m['limit']
+
+
+def t_limits_broken_data():
+    for bad in ('это не json', '[]', '{"k": 5}', '{"k": {"seen": "вчера"}}'):
+        with tempfile.TemporaryDirectory() as tmp:
+            m, _ = _lim(_limits_case(tmp, raw=bad))
+            assert 'не знаю' in m['limit'] and m['state'] in S.STATES, (bad, m)
+    for w in ({'used': 'много', 'resets': _ep(0, hours=1)}, {'used': 150, 'resets': _ep(0, hours=1)}, {'used': -5, 'resets': _ep(0, hours=1)},
+              {'used': 10, 'resets': 'завтра'}, {'used': 10, 'resets': _ep(0, hours=-1)}, None, 7):
+        with tempfile.TemporaryDirectory() as tmp:
+            m, _ = _lim(_limits_case(tmp, {'five_hour': w, 'seven_day': {'used': 7, 'resets': _ep(0, days=5)}, 'seen': _ep(0, minutes=-5)}))
+            assert 'на 5 часов не знаю' in m['limit'] and '93 % на неделю' in m['limit'], (w, m['limit'])
+    with tempfile.TemporaryDirectory() as tmp:    # время из будущего — не доверяем
+        m, _ = _lim(_limits_case(tmp, {'five_hour': {'used': 1, 'resets': _ep(0, hours=3)}, 'seen': _ep(0, hours=2)}))
+        assert 'не знаю' in m['limit'], m['limit']
+
+
+def t_limits_hit_waits_not_broken_not_works():
+    with tempfile.TemporaryDirectory() as tmp:
+        c = _limits_case(tmp, {'five_hour': {'used': 100, 'resets': _ep(0, hours=2)}, 'seven_day': {'used': 6, 'resets': _ep(0, days=5)},
+                               'seen': _ep(0, minutes=-3)})
+        (c.root / '_private' / 'runs' / '.runner.pid').write_text('')
+        (c.root / '_private' / 'runs' / 'zz-dead.log').write_text('START 2026-12-22 19:30:00\n')   # заход оборвался на лимите: раньше = «сломано»
+        touch(c.root / '_private' / 'runs' / 'zz-dead.log', T('22 19:30'))
+        m, _ = _lim(c)
+        assert m['state'] == 'idle' and m['word'] == 'ждёт лимит' and m['why'] == 'ждёт лимит до 21:35', m
+        assert '0 % на 5 часов' in m['limit'], m['limit']
+        txt = S.phone_text(status(c))
+        assert 'ждёт лимит до 21:35' in txt and 'ЛИМИТЫ:' in txt and len(txt.rstrip('\n').split('\n')) <= 20, txt
+
+
+def t_limits_burn_hint():
+    with tempfile.TemporaryDirectory() as tmp:
+        for used, hrs, burn in ((20, 23, 'сгорит 80 % — дать работу'), (20, 25, ''), (75, 10, ''), (70, 10, '')):
+            c = _limits_case(tmp, {'five_hour': {'used': 5, 'resets': _ep(0, hours=3)}, 'seven_day': {'used': used, 'resets': _ep(0, hours=hrs)},
+                                   'seen': _ep(0, minutes=-3)})
+            m, _ = _lim(c)
+            assert (burn in m['limit']) if burn else ('сгорит' not in m['limit']), (used, hrs, m['limit'])
+        assert 'сгорит 80 %' in S.phone_text(status(_limits_case(tmp, {'five_hour': {'used': 5, 'resets': _ep(0, hours=3)},
+                                                                     'seven_day': {'used': 20, 'resets': _ep(0, hours=5)}, 'seen': _ep(0, minutes=-3)})))
+
+
+def t_limits_text_file_source():
+    hdr = lambda t: '=== %s ===\n--- «Гугл-агент» (agy, второй):\nGemini Models\tWeekly Limit Remaining\t98%%\t%s\n' % (t, (NOW + dt.timedelta(days=7)).astimezone(dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'))
+    with tempfile.TemporaryDirectory() as tmp:
+        _, g = _lim(_limits_case(tmp, now_txt=hdr('2026-12-22 19:30')))
+        assert '98 % на неделю' in g['limit'] and 'на 5 часов не знаю' in g['limit'], g['limit']
+    with tempfile.TemporaryDirectory() as tmp:
+        _, g = _lim(_limits_case(tmp, now_txt=hdr('2026-12-22 12:00')))
+        assert 'не знаю' in g['limit'] and '98' not in g['limit'], g['limit']
+    with tempfile.TemporaryDirectory() as tmp:
+        _, g = _lim(_limits_case(tmp, now_txt='мусор\n--- «Гугл-агент» (x):\nWeekly Limit Remaining ??\n'))
+        assert 'не знаю' in g['limit'], g['limit']
+    with tempfile.TemporaryDirectory() as tmp:     # источников нет вовсе — строки про лимит нет, ничего не выдумано
+        c = _limits_case(tmp)
+        m, g = _lim(c)
+        assert 'не знаю' in m['limit'] and 'limit' not in g, (m, g)
+
+
 if __name__ == '__main__':
     bad = 0
     for n, f in list(globals().items()):
