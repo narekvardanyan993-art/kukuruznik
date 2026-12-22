@@ -10,8 +10,10 @@
 Плюс три проверки дел: комментарий без ответа, лайка или пометки «игнор» дольше 6 ч (_private/comments/seen.json);
 очередь ответов/лайков не пустеет дольше 2 ч; раннер «C» молчит дольше 2 ч при непустой очереди.
 
-Пишет _private/tech-status.json (для заставки) и _private/tech-alerts.md — по одной простой фразе на поломку
-(что сломалось и с какого времени, без кодов и путей). Ничего не отправляет, ничего не чинит, в сеть не ходит.
+Пишет _private/status.json — ЕДИНСТВЕННЫЙ источник правды для страницы «Музей сегодня» и телефона (tools/status_truth.py:
+исполнители из _private/agents.json, результаты, автоматизации; четыре состояния работает / без дела / сломано / не знаю),
+_private/tech-alerts.md — по одной простой фразе на поломку и «не знаю», ~/chka-helper/gdrive-1/СОСТОЯНИЕ.txt — то же коротко
+для телефона, и _private/tech-status.json — сырые проверки реестра. Ничего не отправляет, ничего не чинит, в сеть не ходит.
 
   python3 tools/tech_watch.py                         # проверить и записать оба файла
   python3 tools/tech_watch.py --print                 # то же и показать фразы
@@ -19,6 +21,8 @@
 """
 import os, re, sys, json, glob, argparse, datetime as dt
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import status_truth as S
 
 ROOT = Path(__file__).resolve().parents[1]
 REG = 'content/automations.json'
@@ -427,18 +431,42 @@ def main(argv=None):
     ap.add_argument('--now', help='«ГГГГ-ММ-ДД ЧЧ:ММ» — для проверки на копиях логов')
     ap.add_argument('--registry', help='другой реестр (по умолчанию content/automations.json в --root, иначе в репозитории)')
     ap.add_argument('--no-write', action='store_true'); ap.add_argument('--print', action='store_true')
+    ap.add_argument('--mac-free', type=int, help='свободно на Маке, ГБ (для проверки на копиях)')
     a = ap.parse_args(argv)
     now = dt.datetime.fromisoformat(a.now) if a.now else None
     c = Ctx(a.root, a.home, a.tmp, now)
     reg = Path(a.registry) if a.registry else (c.root / REG if (c.root / REG).exists() else ROOT / REG)
-    st = collect(c, jload(reg, {}).get('items', []))
+    items = jload(reg, {}).get('items', [])
+    st = collect(c, items)
+    s = truth(c, st, items, a.mac_free)
     if not a.no_write:
         write_atomic(c.root / '_private' / 'tech-status.json', json.dumps(st, ensure_ascii=False, indent=1))
-        write_atomic(c.root / '_private' / 'tech-alerts.md', alerts_md(st))
-        print('%s проверено %d: сломано %d, предупреждений %d' % (c.now.strftime('%Y-%m-%d %H:%M:%S'), st['total'], st['broken'], st['warn']))
+        write_atomic(c.root / '_private' / 'status.json', json.dumps(s, ensure_ascii=False, indent=1))
+        write_atomic(c.root / '_private' / 'tech-alerts.md', S.alerts_md(s))
+        phone = c.home / 'chka-helper' / 'gdrive-1'
+        if phone.is_dir():
+            try: write_atomic(phone / 'СОСТОЯНИЕ.txt', S.phone_text(s))
+            except Exception as e: print('СОСТОЯНИЕ.txt не записан:', type(e).__name__)
+        v = s['verdict']
+        print('%s %s: сломано %d, не знаю %d, без дела %d, работает %d' % (c.now.strftime('%Y-%m-%d %H:%M:%S'), v['text'], v['broken'], v['unknown'], v['idle'], v['works']))
     if a.print or a.no_write:
-        print(alerts_md(st))
+        print(S.alerts_md(s))
     return 0
+
+
+def mac_free_gb(paths=('/System/Volumes/Data', '/')):
+    """Свободно на Маке в десятичных ГБ (как показывает macOS); честный минимум без «очищаемого»."""
+    import shutil
+    for p in paths:
+        try:
+            if os.path.isdir(p): return shutil.disk_usage(p).free // 10 ** 9
+        except Exception: pass
+    return None
+
+
+def truth(c, st, items, mac_free=None):
+    """_private/status.json — единственный источник правды для страницы и телефона (tools/status_truth.py)."""
+    return S.build(c, json.loads(json.dumps(st, default=str)), items, mac_free if mac_free is not None else mac_free_gb())
 
 
 if __name__ == '__main__':

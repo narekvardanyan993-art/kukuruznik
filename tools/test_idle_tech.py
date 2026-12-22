@@ -20,60 +20,48 @@ NOW = TT.NOW
 
 
 def data(tmp, now=NOW):
+    """Копии логов 18.12 → техработник пишет status.json → страница его только показывает (146)."""
     c = TT.mac_tree(tmp)
     c.now = now
-    return I.collect(c, 17), c
+    items = TT.W.load_registry(c.root)
+    s = TT.W.truth(c, TT.W.collect(c, items), items, 17)
+    (c.root / '_private' / 'status.json').write_text(json.dumps(s, ensure_ascii=False))
+    return I.collect(c), c
 
 
 def t_board_content():
     with tempfile.TemporaryDirectory() as tmp:
         d, _ = data(tmp)
         b = I.body(d)
+        s = d['status']
         assert 'Мак: свободно 17 ГБ' in b
-        assert 'сломано 2' in b and 'Instagram и Facebook не читаются' in b, b
-        for gone in ('за сутки', 'Главные дела', 'TikTok</p>', 'Собирает ролик', 'Система обучения'):   # просмотров, дел и «чем занят» нет
+        assert s['verdict']['state'] == 'broken' and I.E(s['verdict']['text']) in b, s['verdict']   # вывод — ровно из status.json
+        assert 'Instagram и Facebook не читаются' in b, b
+        for gone in ('за сутки', 'Главные дела', 'TikTok</p>', 'Система обучения'):
             assert gone not in b, gone
-        ws = {w['id']: w for w in d['workers']}
-        assert [w['id'] for w in d['workers']] == ['c', 'c2', 'g', 'gemini', 'nemo', 'd1', 'd2']
-        assert ws['c']['state'] == 'wait' and ws['c']['last'].endswith('17:12:00'), ws['c']
-        assert ws['gemini']['state'] == 'wait' and ws['gemini']['last'].endswith('10:41:04'), ws['gemini']   # очередь пуста — ждёт, не сломан
-        assert ws['g']['state'] == 'nodata', ws['g']                      # в хвосте помощника нет g-run
-        for k in ('d1', 'd2'): assert ws[k]['state'] in ('wait', 'on') and ws[k]['last'], ws[k]
+        names = [r['name'] for r in s['executors']]
+        agents = [a['name'] for a in json.loads((TT.FIX / 'agents.json').read_text())['agents'] if a.get('state', 'on') != 'off']
+        assert names == agents, (names, agents)                          # исполнители — только из agents.json
+        for n in names: assert I.E(n) in b, n
         assert not re.search(r'_private|\.log|/Users|#c=|\b\d{3}-[a-z]', b), 'коды или пути на странице'
 
 
-def t_workers_states():
+def t_page_shows_only_status():
+    """Страница не делает выводов: что в status.json, то и на экране (даже выдуманное)."""
     with tempfile.TemporaryDirectory() as tmp:
         d, c = data(tmp)
-        # «C» основная работает: свежий «старт» без «готово»
-        p = c.root / '_private' / 'runs' / '_runner.out'
-        p.write_text(p.read_text() + '21:20 старт 132-x (opus)\n'); TT.touch(p, '21:20')
-        (c.root / '_private' / 'gemini-in' / '105-y.md').write_text('TYPE=gemini')
-        g = c.root / '_private' / 'runs' / 'gemini-pump.log'
-        g.write_text(g.read_text() + '2026-12-18 21:30:00 отправляю 105-y.md (gemini) → x\n'); TT.touch(g, '21:30')
-        (c.root / '_private' / 'duet-seen.json').write_text(json.dumps({'D1': {'last': '2026-12-18T21:10+04:00'}}))
-        h = c.home / 'chka-helper' / 'helper.log'
-        h.write_text(h.read_text() + '2026-12-18 21:25:00 g-run\n  G старт gp-1\n')
-        os.environ['TZ'] = 'Asia/Yerevan'
-        try:
-            import time; time.tzset()
-            ws = {w['id']: w for w in I.collect(c, 17)['workers']}
-        finally:
-            os.environ.pop('TZ'); time.tzset()
-        assert ws['c']['state'] == 'on', ws['c']
-        assert ws['gemini']['state'] == 'on' and 'в очереди 1' in ws['gemini']['role'], ws['gemini']
-        assert ws['g']['state'] == 'wait', ws['g']                        # советник: «G» busy:false — ждёт
-        assert ws['d1']['state'] == 'on' and ws['d2']['state'] == 'nodata', (ws['d1'], ws['d2'])
-        # насос сломан (капча) — красный
-        g.write_text(g.read_text() + '2026-12-18 21:31:00 КАПЧА → стоп насоса на 6 ч (x)\n'); TT.touch(g, '21:31')
-        ws = {w['id']: w for w in I.collect(c, 17)['workers']}
-        assert ws['gemini']['state'] == 'bad', ws['gemini']
+        s = d['status']
+        s['verdict'] = {'state': 'works', 'text': 'всё живо', 'broken': 0, 'unknown': 0, 'idle': 1, 'works': 2}
+        s['executors'] = [{'id': 'a:Z', 'name': 'Выдуманный', 'state': 'idle', 'word': 'стоит без дела', 'why': 'проверка', 'last': None}]
+        (c.root / '_private' / 'status.json').write_text(json.dumps(s, ensure_ascii=False))
+        b = I.body(I.collect(c))
+        assert 'всё живо' in b and 'v-works' in b and 'Выдуманный' in b and 'проверка' in b, b[:500]
 
 
 def t_mac_free_decimal():
-    gb = I.mac_free_gb(('/',))
+    gb = TT.W.mac_free_gb(('/',))                                      # с 146 место меряет техработник и пишет в status.json
     assert gb == shutil.disk_usage('/').free // 10 ** 9, gb
-    assert I.mac_free_gb(('/нет-такой-папки',)) is None
+    assert TT.W.mac_free_gb(('/нет-такой-папки',)) is None
 
 
 def t_page_static():

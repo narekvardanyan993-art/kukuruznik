@@ -45,7 +45,9 @@ def nfc(s):
 
 def find_board(root_arg=None):
     """Папка доски или None. Drive на Маке кладёт кириллицу в NFD — сравниваем по NFC."""
-    cands = [root_arg, os.environ.get('CHKA_BOARD')]
+    if root_arg:   # 146: папку назвали явно — только она; её нет → «доску не вижу», а не настоящая доска с Диска
+        return Path(root_arg) if Path(root_arg).is_dir() else None
+    cands = [os.environ.get('CHKA_BOARD')]
     for c in cands:
         if c and Path(c).is_dir():
             return Path(c)

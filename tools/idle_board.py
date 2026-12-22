@@ -744,6 +744,10 @@ def build(shot=None, size=(1440, 900)):
             done = True
         except Exception as e:
             print('idle_tech:', e)
+            # 146: прежние виды (idle_simple, idle_todo, V3) сами делают выводы и держат имена агентов в коде — подменять ими правду нельзя.
+            # Оставляем прежнюю страницу: она сама покраснеет «данные устарели», и сторож увидит ошибку в журнале заставки.
+            print('НЕ собрано (idle_tech упал) — страница прежняя', dt.datetime.now().strftime('%H:%M:%S'))
+            return 1
     if not done:
         d = collect()
         html_ = None

@@ -1,6 +1,6 @@
 {
- "note": "Реестр всех автоматизаций chka.am (B30). Читает tools/tech_watch.py (сторож без ИИ) и заставка «Музей сегодня». Пути: без префикса — от корня репозитория, «~/» — домашняя папка, «{tmp}/» — /tmp. schedule — для людей; every_min / times / weekday — для сторожа. watch.ts: full — строки «ГГГГ-ММ-ДД ЧЧ:ММ:СС», hms — «ЧЧ:ММ:СС» в начале строки, hm — «ЧЧ:ММ» в начале строки, mtime — только время изменения файла. weekday — как в Python: понедельник 0, воскресенье 6 (в launchd воскресенье — 0). heartbeat:false — лог молчит, когда делать нечего (опоздание проверяется, только если busy_glob не пуст).",
- "updated": "2026-12-18",
+ "note": "Реестр всех автоматизаций chka.am (B30). Читает tools/tech_watch.py (сторож без ИИ) и заставка «Музей сегодня». Пути: без префикса — от корня репозитория, «~/» — домашняя папка, «{tmp}/» — /tmp. schedule — для людей; every_min / times / weekday — для сторожа. watch.ts: full — строки «ГГГГ-ММ-ДД ЧЧ:ММ:СС», hms — «ЧЧ:ММ:СС» в начале строки, hm — «ЧЧ:ММ» в начале строки, mtime — только время изменения файла. weekday — как в Python: понедельник 0, воскресенье 6 (в launchd воскресенье — 0). heartbeat:false — лог молчит, когда делать нечего (опоздание проверяется, только если busy_glob не пуст). watch.result — где правда строки, если у неё нет своего журнала: \"r:<id>\" — строка-результат из tools/status_truth.py, \"channel:<канал>\" — исполнитель этого канала. Итог для страницы — _private/status.json (задача 146).",
+ "updated": "2026-12-22",
  "items": [
   {
    "id": "comments",
@@ -257,7 +257,8 @@
    "outputs": [],
    "watch": {
     "ts": "none",
-    "err_only": true
+    "err_only": true,
+    "result": "r:pub_meta"
    }
   },
   {
@@ -350,7 +351,7 @@
     "heartbeat": false,
     "busy_glob": "_private/queue/*.task",
     "silent_max_min": 120,
-    "loop_re": "^\\d\\d:\\d\\d старт (\\S+) \\(opus\\)",
+    "loop_re": "^\\d\\d:\\d\\d старт (\\S+) \\(",
     "loop_min": 4,
     "board": false
    }
@@ -436,7 +437,8 @@
    ],
    "watch": {
     "ts": "none",
-    "board": false
+    "board": false,
+    "result": "r:google_jobs"
    }
   },
   {
@@ -458,7 +460,8 @@
     "heartbeat": false,
     "busy_glob": "_private/nemo-in/*.md",
     "error_re": "HTTP 4[0-9][0-9]|ошибка",
-    "ok_re": "готово за"
+    "ok_re": "готово за",
+    "result": "channel:nemo"
    }
   }
  ]
