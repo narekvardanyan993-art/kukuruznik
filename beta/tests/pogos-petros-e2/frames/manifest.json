@@ -1,6 +1,6 @@
 {
  "building": "pogos-petros",
- "engine": "e2.0.92",
+ "engine": "e2.0.104",
  "files": {
   "pogos_a.webp": {
    "bytes": 205414,
@@ -141,14 +141,14 @@
    "sha256": "79125d40ee3c4bebd85a6e57900d8f938b6eac63cfe23d3986fb1a1c0b21a2db"
   },
   "pogos_c_crown.png": {
-   "bytes": 77556,
+   "bytes": 71650,
    "derived": "crown",
-   "sha256": "728f5d88c1646ff56b9be9bfb7dd99de6438a836cccfc54d1d5e2bff3440e478"
+   "sha256": "1ae5622b6bd12797cf70c7a541b53bcd8bd02c6dc64362ce9279cc3a41f68406"
   },
   "pogos_c_crownN.png": {
-   "bytes": 62247,
+   "bytes": 57005,
    "derived": "crownN",
-   "sha256": "518e8fc97a0647c1d2676d1ed355b049b0ca3f96461e1ad153332a7941be89fe"
+   "sha256": "eefd53a4cc8d7e63a2e2950a5bb81c0db1ee6f023dc84e3a0dc59d0bb17f00fe"
   },
   "pogos_c_depth.webp": {
    "bytes": 43410,
@@ -180,9 +180,9 @@
    "sha256": "18f0f789a9b93c8304e10f41dee4af0f7aef9c6fc10362fb15b9a3c18ad00fd5"
   },
   "pogos_c_windfield.png": {
-   "bytes": 6722,
+   "bytes": 4720,
    "derived": "windfield",
-   "sha256": "be3bbf8b9f112fb1bc9c1ee5d2681d0abd407e90379544ede25c431a0c11111a"
+   "sha256": "52e76403436b10e1b41dd3e3397f246b71208b7ac3a966ef77ab8af64b416dd2"
   },
   "pogos_c_wx.webp": {
    "bytes": 6412,
@@ -227,12 +227,12 @@
    "sha256": "0608becdf0275cdfb17028989e6debfd287c5b50ddc44be51f991299d6519c1d"
   },
   "pogos_e.webp": {
-   "bytes": 352254,
-   "sha256": "7050fcaa147a70e7a90a79e20efd2e0903b51d706c6706c753244151b94293c5"
+   "bytes": 353832,
+   "sha256": "c7d5ec9b16305ede7db0febe54ac7b894787eaed2d85a35e3ad7a620b29e255b"
   },
   "pogos_e_bg.webp": {
-   "bytes": 317354,
-   "sha256": "9a910c4d4e89780fe106d713d5d8ac8983d37ea66a1307058be7871238cac434"
+   "bytes": 310674,
+   "sha256": "4382148d37feb1c160a58528dc0d7c25e56564c0ebc4f37e3e16e1dcebc6787b"
   },
   "pogos_e_building.webp": {
    "bytes": 34244,
@@ -247,13 +247,13 @@
    "sha256": "05be1388d1047d82fd676554ff273594f37c4215cd83631b25cbd223e171dd25"
   },
   "pogos_e_lights.png": {
-   "bytes": 23772,
+   "bytes": 24159,
    "derived": "lights",
-   "sha256": "aa2faa8444a891e34468e45027fd31895895f7aca74b1ad3b7a181d7111c40f9"
+   "sha256": "ef6f14acd6fc8ec5ca03e64c65e165910f3a4b442dce650a78dcc14057ce304d"
   },
   "pogos_e_night.webp": {
-   "bytes": 253806,
-   "sha256": "442d113331c5aebc63809afd252572c3daafe6bef7d182d05a60c0da0855e858"
+   "bytes": 238332,
+   "sha256": "1e929e809b7c589797a53337786072b7239ac05837d99ad651ac327303943147"
   },
   "pogos_e_orig.webp": {
    "bytes": 133838,
@@ -533,6 +533,18 @@
    "bytes": 37892,
    "sha256": "187245ccf4b21d524c97ec3d9c774099ff6503f0e7fd06d6fee69ff40a36a284"
   },
+  "vid_c_aryk.mp4": {
+   "bytes": 801498,
+   "sha256": "f4c9854313fd43555669f2e4ae57d7fe9508013dcc11da52eaffb07779feea35"
+  },
+  "vid_c_aryk.webm": {
+   "bytes": 445874,
+   "sha256": "cc4f134cdcd6f3d6beb510b15a5afdc98a9bce979a9931c863fa125d2d4660f1"
+  },
+  "vid_c_aryk_mask.png": {
+   "bytes": 81737,
+   "sha256": "7fa75f6778f4c9e6446445444375d503b9cf9b59cd81fab807bbdda820cfb6ff"
+  },
   "vid_c_show.mp4": {
    "bytes": 581054,
    "sha256": "8d61bfee67fb5a0c65e187b82bb263148e135ac4ef910130d4d94613b9f4533f"
@@ -544,6 +556,30 @@
   "vid_c_show_mask.png": {
    "bytes": 50960,
    "sha256": "83d1adb17ce5d02bc151ca5a50f728a4b5975d5a7d034a76cf46d0bd8f23374c"
+  },
+  "vid_d_candle.mp4": {
+   "bytes": 515661,
+   "sha256": "d8377d044fe6f9c0b566539da027ef6508fcbade984ac6a4d612da1e7f2960af"
+  },
+  "vid_d_candle.webm": {
+   "bytes": 166548,
+   "sha256": "f31262baf5a2711ae637144688d6d6b0ed6c89032f10afb50381483faa2f6240"
+  },
+  "vid_d_candle_mask.png": {
+   "bytes": 8179,
+   "sha256": "1b879167f583245951afe174ea8fd2b5cb4b9093d07ff979aeaff754d1c3d3d9"
+  },
+  "vid_f_fountain.mp4": {
+   "bytes": 649982,
+   "sha256": "83c1601bdebf1922a0b1c5927e8d315d023cbcf4cbbed0788f13296eccf6bb0b"
+  },
+  "vid_f_fountain.webm": {
+   "bytes": 1077267,
+   "sha256": "f02a4614c09123b328f5978e833b1d344606171e7492efd244fb9c99c09ad86b"
+  },
+  "vid_f_fountain_mask.png": {
+   "bytes": 68168,
+   "sha256": "fda50f8ed706e7a1c0267a162d956e2f8b149ec515fa00bf273b652d663a77fb"
   },
   "vid_f_pair.mp4": {
    "bytes": 171138,
