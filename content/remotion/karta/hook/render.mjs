@@ -1,4 +1,4 @@
-// Сборка крючков «Крепость»: node content/remotion/karta/hook/render.mjs --hook 1|2 [--out content/out/krepost-hook-1.mp4]
+// Сборка крючков «Крепость»: node content/remotion/karta/hook/render.mjs --hook 1|2|3 [--out content/out/krepost-hook-1.mp4]
 //   [--concurrency 4] [--stills 0,1.6,4.1,6.5] (только PNG в report/studio/krepost-hook/) [--audio-only]
 // Картинка — Remotion без звука, 60 к/с, 1080×1920; звук — голос krepost-v1 (паузы поджаты по hooktime.VO_KEEP) + звуки content/sfx,
 // −14 LUFS (docs/VIDEO.md), пик ≤ −1,5 dBTP. Временная public-папка (общий public/ ~1 ГБ не копируется) убирается за собой; < 10 ГБ — стоп.
@@ -8,6 +8,7 @@ import path from 'path';
 import { spawnSync } from 'child_process';
 import { createRequire } from 'module';
 import { cues, FPS, DUR, VO_KEEP, VO_FILE } from './hooktime.mjs';
+import { cues3 } from './hook3time.mjs';
 
 const HERE = path.dirname(new URL(import.meta.url).pathname);
 const RROOT = path.resolve(HERE, '../..');      // content/remotion
@@ -17,7 +18,7 @@ const req = createRequire(path.join(RROOT, 'package.json'));
 const args = process.argv.slice(2);
 const opt = (k, d) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : d; };
 const hook = +opt('--hook', 1);
-if (![1, 2].includes(hook)) { console.error('--hook 1 или 2'); process.exit(2); }
+if (![1, 2, 3].includes(hook)) { console.error('--hook 1, 2 или 3'); process.exit(2); }
 const out = path.resolve(ROOT, opt('--out', `content/out/krepost-hook-${hook}.mp4`));
 const conc = Math.min(4, +opt('--concurrency', 4)); // Мак 8 ГБ: не больше 4 процессов
 const log = (...a) => console.log(new Date().toTimeString().slice(0, 8), ...a);
@@ -36,6 +37,7 @@ async function bundleIt() {
   fs.copyFileSync(path.join(ROOT, 'content/look/grain.png'), path.join(pub, 'grain.png'));
   fs.copyFileSync(path.join(HERE, 'data/region.json'), path.join(pub, 'region.json'));
   fs.copyFileSync(path.join(RROOT, 'karta/data/krepost.json'), path.join(pub, 'krepost.json'));
+  if (hook === 3) for (const f of ['moskva-teatr.json', 'peterburg-teatr.json']) fs.copyFileSync(path.join(RROOT, 'karta/data', f), path.join(pub, f)); // крючок 3: улицы Москвы и Петербурга (OSM)
   const { bundle } = req('@remotion/bundler');
   log('бандл…');
   const serveUrl = await bundle({ entryPoint: path.join(HERE, 'index.ts'), publicDir: pub });
@@ -87,7 +89,7 @@ function voice(wav) {
 
 function renderAudio(wav) {
   const vo = wav.replace(/\.wav$/, '.vo.wav'); voice(vo); tmps.push(vo);
-  const list = cues(hook);
+  const list = hook === 3 ? cues3() : cues(hook);
   const ins = ['-i', vo], fl = [`[0:a]volume=${(-3 - peakDb(vo)).toFixed(2)}dB[a0]`]; // голос — пик −3 dB, звуки ниже него
   list.forEach((c, j) => {
     const i = j + 1;

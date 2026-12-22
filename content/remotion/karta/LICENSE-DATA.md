@@ -5,6 +5,7 @@
 Лицензия: Open Database License (ODbL) 1.0 — https://opendatacommons.org/licenses/odbl/1-0/
 Получены `tools/osm_fetch.mjs`: Overpass API или (запасной путь) векторные плитки OpenFreeMap (https://openfreemap.org, схема OpenMapTiles © OpenMapTiles, CC BY 4.0).
 Файл `data/<slug>.json` — производная база (проекция в метры, упрощение линий); распространяется под той же ODbL.
+Файлы: `kukuruznik`, `krepost` (Ереван), `moskva-teatr` (Театральная пл., Москва), `peterburg-teatr` (Театральная пл., Петербург) — последние два для крючка 3 «Крепость», плитки OpenFreeMap 23.12.2026.
 В кадре сцены всегда стоит подпись «© OpenStreetMap»; при публикации ролика в подписи поста: «Карта: © участники OpenStreetMap (ODbL)».
 
 ## Фото места — путь в `places/<slug>.json` → `photo.file`
