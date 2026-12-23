@@ -8,28 +8,32 @@ import { Mir, Pin, camOf, projectOf, useMirData, crit } from './Mir';
 
 type Pt = [number, number];
 type Rect = { x: number; y: number; w: number; h: number };
-type Move = { type: 'light' | 'outline' | 'push' | 'lines' | 'melt'; amount?: number; at?: Pt; r?: number; zoom?: number; path?: Pt[]; lines?: number[][]; per?: number; t0?: number; toff?: number;
+type Move = { type: 'light' | 'outline' | 'push' | 'lines' | 'melt' | 'plaster'; amount?: number; dark?: number; file?: string; rate?: number; len?: number; d?: number; at?: Pt; r?: number; zoom?: number; path?: Pt[]; lines?: number[][]; per?: number; t0?: number; toff?: number;
   sharp?: boolean; thin?: boolean; inside?: 'b'; dim?: number; draw?: number; ray?: { from: Pt; to: Pt; w?: number } };
 type Zoom = { at: Pt; z: number; t0: number; t1: number; d: number };
 type Piece = { r: [number, number, number, number]; poly?: number[]; t: number; wave: number; rot: number; vx: number; vy: number };
 type Razbor = { pieces: Piece[]; big: Pt[]; small: Pt[]; outside: [number, number]; smallSwap: [number, number] };
 type Tag = { text?: string; from?: number; to?: number; ton?: number; dur?: number; t0: number; unit?: string; big?: boolean };
 type Step = { kind: string; t0: number; d: number };
-type TLine = { t0: number; base: number; tm: number; d: number; from: number; year: number; label: string; view: [number, number]; prevView: [number, number]; first: boolean; quake?: number };
+type TLine = { t0: number; base: number; tm: number; d: number; from: number; year: number; label: string; view: [number, number]; prevView: [number, number]; first: boolean; quake?: number;
+  span?: { t0: number; text: string } };
 type Drawing = { s1: number; s2: number; c1: Pt; c2: Pt; small: Pt; big: Pt; inset: number; grow: number; zoom: number; ready: number; tBig: number | null; start_big: boolean;
+  hidden?: boolean; dn?: { t0: number; d: number; turns: number } | null;
   morph: { t0: number; d: number; path: Pt[] } | null };
 export type PlanItem = {
   tl?: TLine; drawing?: Drawing;
   id: string; i: number; kind: 'photo' | 'video' | 'map' | 'final' | 'line' | 'draw'; start: number; end: number; place?: string; full?: boolean;
   file?: string; rect?: Rect; move?: Move; matchC?: Pt; meaning: string; inn?: Step; out?: Step | null; arrival?: number;
-  label?: { t0: number; t1: number }; plate?: { t0: number };
+  label?: { t0: number; t1: number; sub?: number }; plate?: { t0: number };
+  snowFile?: string; snowT?: { t0: number; t1: number; rate: number };
+  askT?: { t0: number; t1: number; words: { w: string; s: number }[] };
   file2?: string; razbor?: Razbor; tag?: Tag; labelText?: { hy: string; sub?: string }; move2?: Move; zoomCard?: Zoom[]; big?: boolean; reveal_ring?: boolean;
 };
 type Sub = { s: number; e: number; size: number; pos?: 'top' | 'bottom'; words: { w: string; s: number }[] };
 type Place = { key: string; x: number; y: number; r: number; label: { hy: string; sub?: string } };
 export type SborPlan = {
   name: string; fps: number; w: number; h: number; dur: number; win: { x0: number; x1: number; y0: number; y1: number }; anchor: Pt;
-  layout: any; tlGeo?: { y: number; x0: number; x1: number }; places: Place[]; cam: any; pins: { place: string; t: number }[]; rings: { place: string; t: number }[]; plans: PlanItem[]; subs: Sub[];
+  layout: any; tlGeo?: { y: number; x0: number; x1: number }; places: Place[]; cam: any; pins: { place: string; t: number }[]; pinHide?: { place: string; t0: number; t1: number }[]; rings: { place: string; t: number }[]; plans: PlanItem[]; subs: Sub[];
   cover?: { plan: string; t: number; title: string[]; card: { y0: number; y1: number }; title_box: { y0: number; y1: number; size: number }; pos?: Pt };
 };
 export type SborProps = { plan: SborPlan };
@@ -230,8 +234,25 @@ const MoveLayer: React.FC<{ q: PlanItem; m: Move; t: number }> = ({ q, m, t }) =
     );
   }
   if (m.type === 'light') {
+    // dark — «всё вокруг темнеет, маленькая остаётся в тёплом свете» (археологи): вокруг почти ночь, в круге — тёплый свет
+    const R = (m.r ?? 0.2) * r.w, dk = m.dark ?? 0.6, warmIn = m.dark != null ? 'rgba(255,214,150,0.26)' : 'rgba(255,236,200,0.14)';
     return <div style={{ position: 'absolute', inset: 0, opacity: land(k) * (1 - off),
-      background: `radial-gradient(circle at ${at[0] * 100}% ${at[1] * 100}%, rgba(255,236,200,0.14) 0px, rgba(255,236,200,0) ${(m.r ?? 0.2) * r.w}px, rgba(30,20,12,0.6) ${(m.r ?? 0.2) * r.w * 1.9}px)` }} />;
+      background: `radial-gradient(circle at ${at[0] * 100}% ${at[1] * 100}%, ${warmIn} 0px, rgba(255,226,170,0) ${R}px, rgba(22,14,8,${dk}) ${R * (m.dark != null ? 1.55 : 1.9)}px)` }} />;
+  }
+  if (m.type === 'plaster' && m.file && pts.length > 2) {
+    // штукатурка: живая съёмка (свет и тень по штукатурке) закрывает предмет по его контуру слева направо мягким краем — как шпатель
+    const xs = pts.map((p) => p[0]), x0 = Math.min(...xs) - 20, x1 = Math.max(...xs) + 20;
+    const u = inOut(seg(t, m.t0 ?? 0, m.d ?? 1.1)), edge = lerp(x0, x1 + 60, u);
+    const from = Math.round((m.t0 ?? 0) * 60);
+    if (t < (m.t0 ?? 0)) return null;
+    const grad = `linear-gradient(90deg, #000 ${(edge - 60).toFixed(1)}px, rgba(0,0,0,0) ${edge.toFixed(1)}px)`;
+    return (
+      <div style={{ position: 'absolute', inset: 0, clipPath: `path('${linePath(pts)}')`, WebkitMaskImage: grad, maskImage: grad, filter: 'drop-shadow(0 0 6px rgba(30,15,5,.35))' }}>
+        <Sequence from={from} layout="none">
+          <OffthreadVideo src={staticFile(m.file)} muted playbackRate={m.rate ?? 1} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', filter: 'contrast(0.62) brightness(1.08)' }} />
+        </Sequence>
+      </div>
+    );
   }
   if (m.type === 'melt' && pts.length > 2) {
     // «большой нет»: всё вокруг того, что остаётся (контур path), тает в бумагу карточки, мягким краем; остающееся стоит
@@ -286,6 +307,14 @@ const Photo: React.FC<{ q: PlanItem; t: number }> = ({ q, t }) => {
         {m ? <MoveLayer q={q} m={m} t={t} /> : null}
         {q.move2 ? <MoveLayer q={q} m={q.move2} t={t} /> : null}
       </div>
+      {/* снег: снежинки настоящей съёмки (без её фона) поверх снимка, screen; не увеличиваются вместе с деталью */}
+      {q.snowFile && q.snowT && t >= q.snowT.t0 ? (
+        <div style={{ position: 'absolute', inset: 0, mixBlendMode: 'screen', opacity: 0.85 * smoother(seg(t, q.snowT.t0, 0.8)), pointerEvents: 'none' }}>
+          <Sequence from={Math.round(q.snowT.t0 * 60)} layout="none">
+            <OffthreadVideo src={staticFile(q.snowFile)} muted playbackRate={q.snowT.rate} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' }} />
+          </Sequence>
+        </div>
+      ) : null}
       <div style={{ position: 'absolute', inset: 0, boxShadow: 'inset 0 0 0 1px rgba(40,25,10,.18), inset 0 0 24px rgba(40,25,10,.16)' }} />
     </>
   );
@@ -355,7 +384,24 @@ const Chertezh: React.FC<{ q: PlanItem; t: number }> = ({ q, t }) => {
     smallPath = linePath(A.map((p, i) => [lerp(p[0], B[i][0], mk), lerp(p[1], B[i][1], mk)] as Pt));
   }
   const cx = (small[0][0] + small[2][0]) / 2, cy = (small[0][1] + small[2][1]) / 2;
-  const glow = (0.75 + 0.25 * g) * fillK * (1 - 0.6 * mk);
+  const glow = D.hidden ? 0 : (0.75 + 0.25 * g) * fillK * (1 - 0.6 * mk);
+  // день и ночь (счёт лет): свет обходит план по кругу — солнце у края листа, тень зала — от него; между — ночь
+  let dayNight: React.ReactNode = null;
+  if (D.dn && t >= D.dn.t0 - 0.05) {
+    const u = inOut(seg(t, D.dn.t0, D.dn.d)), a = 2 * Math.PI * D.dn.turns * u - Math.PI / 2;
+    const night = (1 - Math.cos(2 * Math.PI * D.dn.turns * u)) / 2;
+    const hx = (bigR[0][0] + bigR[2][0]) / 2, hy = (bigR[0][1] + bigR[2][1]) / 2, R = Math.hypot(r.w, r.h) * 0.42;
+    const sx = hx + R * Math.cos(a), sy = hy + R * Math.sin(a);
+    const L = Math.hypot(bigR[2][0] - bigR[0][0], bigR[0][1] - bigR[2][1]) * 0.18, sdx = (hx - sx) / R * L, sdy = (hy - sy) / R * L;
+    dayNight = (
+      <>
+        {/* тень зала от солнца — сам контур зала, сдвинутый от света */}
+        <path d={linePath(bigR.map(([x, y]) => [x + sdx, y + sdy] as Pt))} fill="rgba(40,28,18,0.16)" opacity={(1 - night) * clamp((t - D.dn.t0) * 4)} filter={`url(#gl-${id})`} />
+        <rect x={0} y={0} width={r.w} height={r.h} fill="rgb(24,28,48)" opacity={0.36 * night} />
+        <circle cx={sx} cy={sy} r={R * 0.75} fill={`url(#sun-${id})`} opacity={(1 - night) * 0.9} />
+      </>
+    );
+  }
   const grid: string[] = [];
   for (let x = 30; x < r.w; x += 40) grid.push(`M${x} 0 V${r.h}`);
   for (let y = 26; y < r.h; y += 40) grid.push(`M0 ${y} H${r.w}`);
@@ -367,6 +413,7 @@ const Chertezh: React.FC<{ q: PlanItem; t: number }> = ({ q, t }) => {
         </radialGradient>
         <filter id={`gl-${id}`} x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation={18} /></filter>
         <filter id={`sh-${id}`} x="-10%" y="-10%" width="120%" height="120%"><feDropShadow dx="0" dy="2" stdDeviation="1.6" floodColor="rgb(40,25,10)" floodOpacity="0.35" /></filter>
+        <radialGradient id={`sun-${id}`}><stop offset="0" stopColor="rgb(255,232,170)" stopOpacity="0.75" /><stop offset="1" stopColor="rgb(255,222,150)" stopOpacity="0" /></radialGradient>
       </defs>
       {/* бумага чертежа: тонкая сетка */}
       <path d={grid.join('')} stroke="rgba(120,90,60,0.10)" strokeWidth={1.2} opacity={rest} />
@@ -374,12 +421,15 @@ const Chertezh: React.FC<{ q: PlanItem; t: number }> = ({ q, t }) => {
       {g > 0 ? <path d={linePath(bigR)} fill="rgba(90,70,50,0.05)" stroke={INK} strokeWidth={7} strokeLinejoin="miter" opacity={clamp(g * 4) * rest} filter={`url(#sh-${id})`} /> : null}
       <Dim a={bigR[1]} b={bigR[2]} off={-34} label={`${String(bw).replace('.', ',')} մ`} k={bDimK} o={rest} />
       <Dim a={bigR[0]} b={bigR[1]} off={-34} label={`${String(bh).replace('.', ',')} մ`} k={bDimK} o={rest} />
+      {dayNight}
       {/* маленькая: тёплая, залита светом */}
       {/* свет внутри идёт за контуром и при перетекании (не остаётся квадратом) */}
       <path d={smallPath} fill={`url(#warm-${id})`} opacity={glow} filter={`url(#gl-${id})`} />
       <path d={smallPath} fill={`url(#warm-${id})`} opacity={glow} />
-      <path d={smallPath} fill="none" stroke={C.accent} strokeWidth={6} strokeLinejoin="miter" pathLength={mk > 0 ? undefined : 1}
-        strokeDasharray={mk > 0 ? undefined : '1 1'} strokeDashoffset={mk > 0 ? undefined : 1 - inOut(wallK)} filter={`url(#sh-${id})`} />
+      {D.hidden
+        ? <path d={smallPath} fill="none" stroke={C.accent} strokeWidth={5} strokeLinejoin="miter" strokeDasharray="14 12" opacity={0.85} />   // за штукатуркой — пунктир
+        : <path d={smallPath} fill="none" stroke={C.accent} strokeWidth={6} strokeLinejoin="miter" pathLength={mk > 0 ? undefined : 1}
+        strokeDasharray={mk > 0 ? undefined : '1 1'} strokeDashoffset={mk > 0 ? undefined : 1 - inOut(wallK)} filter={`url(#sh-${id})`} />}
       <Dim a={small[1]} b={small[2]} off={-30} label={`${String(sw).replace('.', ',')} մ`} k={sDimK} o={sDimO * rest} />
       <Dim a={small[2]} b={small[3]} off={-30} label={`${String(sh).replace('.', ',')} մ`} k={sDimK} o={sDimO * rest} />
       <text x={r.w - 26} y={40} textAnchor="end" fontFamily="SArmMed" fontSize={30} fill="#5d4c3d" opacity={0.75 * rest}>սխեմա</text>
@@ -439,6 +489,19 @@ const Timeline: React.FC<{ plan: SborPlan; t: number; vis: number }> = ({ plan, 
           <g opacity={headIn} filter="url(#tlsh)"><circle cx={hx} cy={G.y + wig(hx)} r={17} fill={C.accent} stroke={C.cream} strokeWidth={6} /></g>
         </svg>
       </div>
+      {/* скобка под линией: сколько прошло между прошлым годом и этим («400 տարի») — рисуется на слове и стоит */}
+      {cur.span && t >= cur.span.t0 ? (() => {
+        const sk = inOut(seg(t, cur.span!.t0, 0.45)), a = X(cur.from), b = X(cur.year), y = G.y + 96;
+        return (
+          <>
+            <svg width={plan.w} height={plan.h} style={{ position: 'absolute', inset: 0, overflow: 'visible' }}>
+              <path d={`M${a} ${y - 16} L${a} ${y} L${b} ${y} L${b} ${y - 16}`} fill="none" stroke={C.accent} strokeWidth={5} strokeLinecap="round" strokeLinejoin="round" pathLength={1} strokeDasharray="1 1" strokeDashoffset={1 - sk} />
+            </svg>
+            <div style={{ position: 'absolute', left: (a + b) / 2, top: y + 14, transform: `translateX(-50%) translateY(${((1 - sk) * 10).toFixed(2)}px)`, fontFamily: 'SArmBlack', fontSize: 46, color: C.accent,
+              opacity: smoother(seg(t, cur.span!.t0 + 0.2, 0.3)), whiteSpace: 'nowrap', textShadow: '0 0 10px rgba(251,245,233,1), 0 0 4px rgba(251,245,233,1)' }}>{cur.span.text}</div>
+          </>
+        );
+      })() : null}
       {/* подписи — над маской краёв: плашка у края поля не режется, а встаёт внутрь окна */}
       <div style={{ position: 'absolute', inset: 0 }}>
         {labs.map((l, i) => {
@@ -529,7 +592,7 @@ const plateStyle: React.CSSProperties = { background: '#1d1714', color: '#fbf5e9
 
 /** Название места на карте (после перелёта): плашка над меткой, подпись под ней. */
 const Label: React.FC<{ q: PlanItem; place: Place; t: number }> = ({ q, place, t }) => {
-  const L = q.label!, a = crit(t - L.t0, 0.45), b = crit(t - L.t0 - 0.4, 0.45), o = smoother(seg(t, L.t1, 0.3));
+  const L = q.label!, a = crit(t - L.t0, 0.45), b = crit(t - (L.sub ?? L.t0 + 0.4), 0.45), o = smoother(seg(t, L.t1, 0.3));
   if (a <= 0 || o >= 1) return null;
   const lab = q.labelText ?? place.label;
   return (
@@ -577,6 +640,32 @@ const Subs: React.FC<{ subs: Sub[]; t: number; y: number; yBottom: number }> = (
           const k = land(seg(t, w.s - 0.04, 0.16));
           return <span key={i} style={{ color: mix(goldK(i)), opacity: 0.38 + 0.62 * k, transform: `translateY(${((1 - k) * -3).toFixed(2)}px)`, display: 'inline-block' }}>{w.w}</span>;
         })}
+      </div>
+    </div>
+  );
+};
+
+/** Вопрос крупно (ask у линии времени): слова встают, как звучат (текущее — золотое), после голоса вопрос стоит — пауза-загадка. Над линией времени. */
+const Ask: React.FC<{ a: NonNullable<PlanItem['askT']>; t: number }> = ({ a, t }) => {
+  const k = land(seg(t, a.t0, 0.4)), o = smoother(seg(t, a.t1 - 0.3, 0.3));
+  if (k <= 0 || o >= 1) return null;
+  // строки по ширине: буква Noto Armenian Black ≈ 0,62 кегля
+  const FS = 60, maxW = 700, lines: { w: string; s: number; i: number }[][] = [[]];
+  let wcur = 0;
+  a.words.forEach((x, i) => { const ww = x.w.length * 0.64 * FS + FS * 0.3; if (wcur + ww > maxW && lines[lines.length - 1].length) { lines.push([]); wcur = 0; } lines[lines.length - 1].push({ ...x, i }); wcur += ww; });
+  const last = a.words.length - 1;
+  const goldK = (i: number) => clamp(seg(t, a.words[i].s - 0.04, 0.12) - (i < last ? seg(t, a.words[i + 1].s - 0.04, 0.12) : seg(t, a.words[i].s + 0.9, 0.3)));
+  const mix = (g: number) => `rgb(${[[248, 242], [241, 196], [227, 109]].map(([p, q]) => Math.round(p + (q - p) * g)).join(',')})`;
+  return (
+    <div style={{ position: 'absolute', left: 120, width: 760, top: 330, display: 'flex', justifyContent: 'center', opacity: clamp(k * 2) * (1 - o),
+      transform: `translateY(${((1 - k) * -24).toFixed(2)}px)` }}>
+      <div style={{ ...plateStyle, borderRadius: 26, padding: '18px 34px 26px', textAlign: 'center' }}>
+        {lines.map((ln, li) => (
+          <div key={li} style={{ display: 'flex', justifyContent: 'center', gap: FS * 0.3, fontFamily: 'SArmBlack', fontSize: FS, lineHeight: 1.18, whiteSpace: 'nowrap' }}>
+            {ln.map((x) => { const wk = land(seg(t, x.s - 0.05, 0.2));
+              return <span key={x.i} style={{ color: mix(goldK(x.i)), opacity: 0.22 + 0.78 * wk, display: 'inline-block', transform: `translateY(${((1 - wk) * 8).toFixed(2)}px)` }}>{x.w}</span>; })}
+          </div>
+        ))}
       </div>
     </div>
   );
@@ -635,11 +724,14 @@ export const Sbor: React.FC<SborProps> = ({ plan }) => {
         const pl = byKey[p.place]; if (!pl) return null;
         const pk = crit(t - p.t, 0.5); if (pk <= 0) return null;
         const sp = projectOf(cam, [pl.x, pl.y]);
-        const hide = up(p.place);
+        // метка прячется в карту («маленькая снова прячется») и встаёт обратно в конце плана
+        const ph = (plan.pinHide ?? []).filter((h) => h.place === p.place).map((h) => smoother(seg(t, h.t0, 0.45)) * (1 - smoother(seg(t, h.t1, 0.45))));
+        const hide = Math.max(up(p.place), ...ph);
         return <Pin key={p.place} x={sp.x} y={sp.y} scale={sp.f * 0.95 * lerp(1, 0.4, hide)} drop={(1 - pk) * -340 * sp.f} opacity={clamp(pk * 4) * (1 - hide)} />;
       })}
       {plan.plans.map((q) => (q.kind === 'map' && q.label ? <Label key={q.id} q={q} place={byKey[q.place!]} t={t} /> : null))}
       <Timeline plan={plan} t={t} vis={tlVis} />
+      {plan.plans.map((q) => (q.askT ? <Ask key={`ask-${q.id}`} a={q.askT} t={t} /> : null))}
       {cards.map((q) => {
         const c = cardK(q, t);
         return c.visible ? <Card key={q.id} q={q} t={t} mat={mat} anchor={anchor} /> : null;

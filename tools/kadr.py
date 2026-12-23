@@ -599,6 +599,51 @@ def make_whole(src, out, start=0.0, length=2.5, trim=(0, 0, 0, 0), prev=None, cf
     return rep
 
 
+# ------------------------------------------------------------------ только снежинки (поверх старого снимка, sbor)
+
+def make_flakes(src, out, start=0.0, length=8.0, box=(732, 912), zoom=1.2, floor=0.13, top=0.45, quiet=False):
+    """Снег из настоящей съёмки БЕЗ её фона: кадр минус медиана соседних кадров (неподвижная крыша/стена уходит, остаются
+    только летящие снежинки) → серое mp4 60 к/с размером box (кроп той же пропорции из середины, ×zoom). Ложится на снимок
+    режимом screen. Ничего не дорисовывается: снежинки — пиксели съёмки. floor — порог шума, top — уровень, который становится белым."""
+    pr = probe(src)
+    rep = {'name': os.path.splitext(os.path.basename(out))[0], 'mode': 'flakes',
+           'src': os.path.relpath(src, ROOT) if os.path.abspath(src).startswith(ROOT) else src,
+           'size': [pr['w'], pr['h']], 'fps_src': pr['fps'], 'start': start, 'len': length, 'box': list(box), 'refused': []}
+    if pr['kind'] != 'video':
+        rep['refused'].append('снег берётся только из съёмки')
+    if pr['dur'] and start + length > pr['dur'] + 0.05:
+        rep['refused'].append('отрезок %.2f–%.2f с за концом видео (%.2f с)' % (start, start + length, pr['dur']))
+    a = box[0] / box[1]
+    ch = min(pr['h'], pr['w'] / a) / zoom
+    cw = ch * a
+    cw, ch = int(cw // 2 * 2), int(ch // 2 * 2)
+    if box[1] / ch > 2.0:
+        rep['refused'].append('мало точек: снег увеличен ×%.2f (> ×2)' % (box[1] / ch))
+    if rep['refused']:
+        rep['out'] = None
+        _write_json(out + '.json', rep)
+        if not quiet:
+            print('kadr: ОТКАЗ %s — %s' % (rep['name'], '; '.join(rep['refused'])))
+        return rep
+    x0, y0 = (pr['w'] - cw) // 2, (pr['h'] - ch) // 2
+    rep['crop'] = [x0, y0, cw, ch]
+    lo, hi = int(floor * 255), int(top * 255)
+    vf = ('crop=%d:%d:%d:%d,format=gray,split[a][b];[b]tmedian=radius=6[bg];[a][bg]blend=all_mode=subtract,'
+          "lut=y='clip((val-%d)*255/%d,0,255)',fps=%d,scale=%d:%d:flags=lanczos,format=yuv420p") % (cw, ch, x0, y0, lo, max(1, hi - lo), 60, box[0], box[1])
+    cmd = ['ffmpeg', '-v', 'error', '-y', '-ss', '%.3f' % start, '-t', '%.3f' % length, '-i', src, '-an', '-filter_complex', vf, '-r', '60',
+           '-frames:v', str(int(round(length * 60))), '-c:v', 'libx264', '-preset', 'medium', '-crf', '16', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', out]
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    if r.returncode:
+        raise SystemExit('kadr: ffmpeg упал на %s: %s' % (src, r.stderr[-400:]))
+    q = probe(out)
+    rep['out'] = os.path.relpath(out, ROOT) if os.path.abspath(out).startswith(ROOT) else out
+    rep['out_check'] = {'size': [q['w'], q['h']], 'fps': q['fps'], 'dur': round(q['dur'], 3)}
+    _write_json(out + '.json', rep)
+    if not quiet:
+        print('kadr: %s → %s снежинки без фона (кроп %dx%d)' % (rep['name'], out, cw, ch))
+    return rep
+
+
 def _write_json(p, d):
     with open(p, 'w', encoding='utf-8') as f:
         json.dump(d, f, ensure_ascii=False, indent=1)
@@ -788,6 +833,12 @@ def main(argv=None):
     w.add_argument('--box', default=None, help='ширина,высота места на экране (по умолчанию whole.box)')
     w.add_argument('--out', required=True)
     w.add_argument('--prev')
+    fl = sub.add_parser('flakes', help='только снежинки съёмки без её фона (screen поверх снимка, sbor)')
+    fl.add_argument('src')
+    fl.add_argument('--start', type=float, default=0.0)
+    fl.add_argument('--len', type=float, default=8.0, dest='length')
+    fl.add_argument('--box', default='732,912')
+    fl.add_argument('--out', required=True)
     b = sub.add_parser('batch')
     b.add_argument('list')
     b.add_argument('--out', required=True)
@@ -812,6 +863,9 @@ def main(argv=None):
             prev = {'name': p['name'], 'lum': p['stats_out']['lum'], 'tint': p['stats_out']['tint']}
         box = tuple(int(v) for v in args.box.split(',')) if args.box else None
         rep = make_whole(args.src, args.out, args.start, args.length, tuple(float(v) for v in args.trim.split(',')), prev, box=box)
+        return REFUSED if rep['refused'] else 0
+    if args.cmd == 'flakes':
+        rep = make_flakes(args.src, args.out, args.start, args.length, tuple(int(v) for v in args.box.split(',')))
         return REFUSED if rep['refused'] else 0
     if args.cmd == 'batch':
         batch(args.list, args.out)

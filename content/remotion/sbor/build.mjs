@@ -106,6 +106,36 @@ function kadrAll(plan) {
       if (q.pair.credit) credits.push(q.pair.credit);
     }
   }
+  // снег поверх снимка — только снежинки съёмки (kadr flakes, без фона); штукатурка — съёмка целиком под карточку (kadr whole, вид как у снимка)
+  for (const q of plan.plans) {
+    if (q.snow && q.rect) {
+      const o = path.join(pub, `snow-${q.id}.mp4`);
+      const r = run('python3', ['tools/kadr.py', 'flakes', path.resolve(ROOT, q.snow.src), '--out', o, '--start', String(q.snow.from ?? 0), '--len', String(q.snow.len ?? 8),
+        '--box', `${q.rect.w},${q.rect.h}`], { cwd: ROOT });
+      process.stdout.write(r.stdout);
+      if (fs.existsSync(o + '.json')) fs.copyFileSync(o + '.json', path.join(rep, 'kadr', `${q.id}-snow.json`));
+      if (r.status) { console.error(`kadr отказал снег плана ${q.id}:`, (r.stdout + r.stderr).slice(-600)); process.exit(3); }
+      q.snowFile = path.basename(o);
+      if (q.snow.credit) credits.push(q.snow.credit);
+    }
+    for (const key of ['move', 'move2']) {
+      const m = q[key];
+      if (m?.type !== 'plaster' || !q.rect) continue;
+      const [sw, sh] = mediaSize(m.src), a = q.rect.w / q.rect.h;
+      const tw = Math.min(1, (sh * a) / sw), th = Math.min(1, sw / a / sh);
+      const trim = [(1 - tw) / 2, (1 - th) / 2, (1 - tw) / 2, (1 - th) / 2].map((v) => +v.toFixed(5));
+      const o = path.join(pub, `plaster-${q.id}.mp4`), prevJ = path.join(pub, `p-${q.same_as ?? q.id}.png.json`);
+      const args2 = ['tools/kadr.py', 'whole', path.resolve(ROOT, m.src), '--out', o, '--trim', trim.join(','), '--box', `${q.rect.w},${q.rect.h}`,
+        '--start', String(m.from ?? 0), '--len', String(m.len ?? 2.5)];
+      if (fs.existsSync(prevJ)) args2.push('--prev', prevJ);
+      const r = run('python3', args2, { cwd: ROOT });
+      process.stdout.write(r.stdout);
+      if (fs.existsSync(o + '.json')) fs.copyFileSync(o + '.json', path.join(rep, 'kadr', `${q.id}-plaster.json`));
+      if (r.status) { console.error(`kadr отказал штукатурку плана ${q.id}:`, (r.stdout + r.stderr).slice(-600)); process.exit(3); }
+      q[key] = { ...m, file: path.basename(o) };
+      if (m.credit) credits.push(m.credit);
+    }
+  }
   for (const q of plan.plans) {
     if (!q.same_as) continue;
     const o = plan.plans.find((x) => x.id === q.same_as);

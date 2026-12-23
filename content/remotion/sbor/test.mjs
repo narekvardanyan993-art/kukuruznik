@@ -138,7 +138,8 @@ const outer = (q) => ({ x0: q.rect.x - LAYOUT.mat, x1: q.rect.x + q.rect.w + LAY
   check('время слов — из words.json голоса v2', Math.abs(P.words[1].s - 0.74) < 1e-6 && P.words.length === 149, JSON.stringify(P.words[1]));
   const Pn = buildPlan({ ...d, voice: null });
   const w0 = Pn.words[1];
-  check('темп 15 знаков/с (без голоса)', Pn.bad.length === 0 && Math.abs((w0.e - w0.s) - 'հազար'.length / 15) < 0.002, JSON.stringify(w0) + Pn.bad.join('; '));
+  // без голоса — только черновик темпа: слова и планы находятся; тайминговые правила прохода 5 (дыры, снег, пауза вопроса) судят по голосу
+  check('темп 15 знаков/с (без голоса)', Pn.bad.every((x) => !/не найден|не в этом плане|нет слов/.test(x)) && Math.abs((w0.e - w0.s) - 'հազար'.length / 15) < 0.002, JSON.stringify(w0) + Pn.bad.join('; '));
   check('план на своём слове', Math.abs(byId('plan1').start - (W('Սկզբում', 2).s - 0.35)) < 0.002 && Math.abs(byId('240').start - (W('Փոքրը').s - 0.12)) < 0.002, byId('plan1').start);
   const subText = P.subs.map((x) => x.words.map((y) => y.w).join(' ')).join(' | ');
   check('годы цифрами: 1936, 240, 1264, 2008, 400', ['1936', '240', '1264', '2008', '400'].every((n) => subText.includes(n)) && !subText.includes('երեսունվեց') && !subText.includes('վաթսունչորս'), subText.slice(0, 200));
@@ -166,16 +167,39 @@ const outer = (q) => ({ x0: q.rect.x - LAYOUT.mat, x1: q.rect.x + q.rect.w + LAY
   check('финал: «Մեծ եկեղեցին չկա» — кадр k1 разбора', qk.same_as === 'razbor' && JSON.stringify(qk.crop) === JSON.stringify(R.crop) && qk.big);
   check('первое слово и первое движение ≤ 0,3 с', P.words[0].s <= 0.3 && P.firstMotion <= 0.3, JSON.stringify([P.words[0].s, P.firstMotion]));
   check('главный кадр — на всё окно, субтитры внизу карточки', R.rect.h + 2 * LAYOUT.mat === 940 && P.subs[0].pos === 'bottom');
-  check('детали: наезд на слове, стоит ≥ 0,6 с, обратно к целому', P.plans.filter((q) => q.zoomCard).length >= 2 && P.plans.flatMap((q) => q.zoomCard || []).every((z) => z.t1 - z.t0 >= 1.15 && z.z <= 2.2));
+  check('детали: наезд на слове, стоит ≥ 0,6 с, обратно к целому', P.plans.filter((q) => q.zoomCard).length >= 2 && P.plans.flatMap((q) => q.zoomCard || []).every((z) => z.t1 - z.t0 >= z.d + 0.6 - 1e-6 && z.d >= 0.3 && z.d <= 0.6 && z.z <= 2.2));
+  // проход 5: детали 1936 — каждая на своём слове: рабочие, лестница («մի պատն»), арка («մյուսը»), барабан («մի փոքր»)
+  const zr = R.zoomCard;
+  check('детали на словах: рабочие · лестница · арка · барабан', zr.length === 4 && Math.abs(zr[0].t0 - W('բանվորները').s) < 1e-6 && Math.abs(zr[1].t0 - (W('պատն').s - 0.16 - 0.1)) < 0.2
+    && Math.abs(zr[2].t0 - W('մյուսը։').s) < 1e-6 && Math.abs(zr[3].t0 - (W('փոքր').s - 0.2 - 0.1)) < 0.2 && zr.every((z) => z.t1 + z.d <= R.out.t0 + 0.02), JSON.stringify(zr.map((z) => [z.t0, z.t1])));
   // «240»: тот же кадр k1, контур маленькой стоит с начала раскрытия (в него перетёк чертёж), внутри k2, гаснет на «սվաղում»; счёт до 240 на втором «երկու»
   const q2 = byId('240');
   check('240: тот же кадр до сноса со вторым снимком внутри контура', q2.same_as === 'razbor' && q2.move.type === 'outline' && q2.move.sharp && q2.move.inside === 'b' && q2.move.toff > moveStart(q2, P));
   check('240: контур стоит с начала раскрытия, гаснет на «սվաղում»', moveStart(q2, P) === q2.inn.t0 && q2.inn.kind === 'reveal' && Math.abs(q2.move.toff - W('սվաղում').s) < 1e-6);
-  check('240: счёт 0 → 240 լет на «երկու հարյուր քառասուն» (не на «հազար երկու…»)', q2.tag.from === 0 && q2.tag.to === 240 && q2.tag.unit === 'տարի' && Math.abs(q2.tag.ton - W('երկու', 2).s) < 1e-6 && q2.tag.t0 >= q2.tag.ton - 0.41, JSON.stringify(q2.tag));
+  const qv5 = byId('veka');
+  check('240 լет: счёт 0 → 240 на чертеже на «երկու հարյուր քառասուն» (не на «հազար երկու…»)', !q2.tag && qv5.kind === 'draw' && qv5.tag.from === 0 && qv5.tag.to === 240 && qv5.tag.unit === 'տարի' && Math.abs(qv5.tag.ton - W('երկու', 2).s) < 1e-6 && qv5.tag.t0 >= qv5.tag.ton - 0.41, JSON.stringify(qv5.tag));
+  check('240 լет: за счётом день и ночь обходят план (≥ 0,45 с на круг), маленькая за штукатуркой', qv5.drawing.dn && Math.abs(qv5.drawing.dn.t0 - qv5.tag.ton) < 1e-6 && qv5.drawing.dn.d / qv5.drawing.dn.turns >= 0.45 && qv5.drawing.hidden && qv5.drawing.start_big);
+  check('штукатурка: живая съёмка закрывает маленькую по контуру на «Պատերը», до ухода карточки', q2.move2.type === 'plaster' && JSON.stringify(q2.move2.path) === JSON.stringify(q2.move.path)
+    && Math.abs(moveStart(q2, P, q2.move2) - W('Պատերը').s) < 1e-6 && moveStart(q2, P, q2.move2) + (q2.move2.len / q2.move2.rate) >= q2.out.t0 + q2.out.d - 0.05 && q2.move2.len <= 2.5);
   const rowsY = new Set(d.plans[0].pair.rows);
   check('куски по швам кладки', R.razbor.pieces.every((pc) => { const y0 = pc.r[1] * R.crop[3] / R.rect.h + R.crop[1]; return [...rowsY].some((y) => Math.abs(y - y0) < 1); }));
   check('небо меняется один раз, ≤ 1,2 с', R.razbor.outside[1] - R.razbor.outside[0] <= 1.2);
-  check('субтитры литературные (v2-sub) и не висят > 2,2 с', P.subs.some((s) => s.words.some((w) => w.w === 'Ինչպե՞ս')) && P.bad.every((b) => !b.includes('висит')));
+  check('субтитры литературные (v2-sub) и не висят > 2,2 с', P.subs.some((s) => s.words.some((w) => w.w === 'Սկզբում')) && P.bad.every((b) => !b.includes('висит')));
+  const qa = byId('t1264');
+  check('вопрос крупно (литературный), слова не дублируются субтитрами, после голоса стоит ≥ 0,6 с', qa.askT.words[0].w === 'Ինչպե՞ս' && qa.askT.words.at(-1).w === 'մեջ։'
+    && !P.subs.some((s) => s.words.some((w) => w.w === 'Ինչպե՞ս')) && qa.askT.t1 - W('մեջ։').e >= 0.6, JSON.stringify(qa.askT));
+  check('снег пошёл на «Ձմեռ» и идёт до конца первой сцены (съёмки хватает)', Math.abs(R.snowT.t0 - W('Ձմեռ').s) < 1e-6 && R.snowT.t1 >= R.out.t0 && (R.snowT.t1 - R.snowT.t0) * R.snowT.rate <= d.plans[0].snow.len + 0.05);
+  check('археологи: вокруг темнеет, маленькая в свете — на «հնագետները»', byId('otstoyali').move.dark >= 0.8 && Math.abs(moveStart(byId('otstoyali'), P) - W('հնագետները').s) < 1e-6);
+  const full = P.plans.filter((q) => q.full);
+  check('живые съёмки на весь экран: город на «Էսօր», свечи на «անցել ես», каждая ≤ 2,5 с', full.map((q) => q.id).join() === 'gorod,svechi' && full.every((q) => q.out.t0 + q.out.d - q.inn.t0 <= 2.5 && q.len <= 2.5)
+    && Math.abs(full[0].start - (W('Էսօր').s - 0.12)) < 1e-6 && Math.abs(full[1].start - (W('անցել').s - 0.1)) < 1e-6, JSON.stringify(full.map((q) => [q.inn.t0, q.out.t0 + q.out.d])));
+  check('двор: метка прячется на «թաքնվում», камера ближе на «ինստիտուտի», «մինչև 2008» на «մինչև»', P.pinHide.length === 1 && Math.abs(P.pinHide[0].t0 - W('թաքնվում՝').s) < 1e-6
+    && P.cam.keys.some((k) => Math.abs(k.t0 - W('ինստիտուտի').s) < 1e-6) && Math.abs(byId('bak').label.sub - W('մինչև', 2).s) < 1e-6, JSON.stringify([P.pinHide, byId('bak').label]));
+  check('«400 տարի» скобкой под линией на «տարի», после того как встал 1679', (() => { const q = byId('t1679'); return Math.abs(q.tl.span?.t0 - W('տարի').s) < 1e-6 && q.tl.span.t0 >= q.tl.tm + q.tl.d; })());
+  check('нет дыр > 2,5 с без нового события (max_gap)', d.max_gap === 2.5 && P.holes.length === 0 && P.seen.length >= 60, JSON.stringify(P.holes));
+  const dg = JSON.parse(JSON.stringify(d)); for (const p of dg.plans) if (p.src) p.size = SZ[path.basename(p.src)];
+  delete dg.plans.find((p) => p.id === 'bak').cam2;
+  check('рычаг: без «камера ближе» на дворе — дыра, красное', buildPlan(dg).bad.some((b) => b.startsWith('дыра')));
   check('финал: красной линии нет — большая тает вокруг маленькой и успевает до «Փոքրը»', qk.move.type === 'melt' && !qk.move2 && !P.plans.slice(-3).some((q) => q.move?.type === 'outline')
     && moveStart(qk, P) + qk.move.draw <= qk.out.t0 + 1e-6, JSON.stringify([moveStart(qk, P), qk.move.draw, qk.out]));
   const qk2 = byId('ka2'), cK = P.cuts.find((c) => Math.abs(c.at - qk2.start) < 1e-6);
@@ -187,7 +211,9 @@ const outer = (q) => ({ x0: q.rect.x - LAYOUT.mat, x1: q.rect.x + q.rect.w + LAY
   const kE = P.words.findIndex((x) => x.w === 'կողքով։'), qv = byId('vnutri');
   check('тишина в голос: два разреза в паузах дубля, слова после сдвинуты', P.voiceGaps.length === 2 && P.voiceGaps[0][0] > 51.36 && P.voiceGaps[0][0] < 52.14
     && P.voiceGaps[1][0] > 57.54 && P.voiceGaps[1][0] < 58.32 && Math.abs(P.words[kE + 1].s - (58.32 + 0.85)) < 1e-6, JSON.stringify(P.voiceGaps));
-  check('k6 стоит ≥ 2 с', qv.out.t0 - (qv.inn.t0 + qv.inn.d) >= 2.0, JSON.stringify([qv.inn, qv.out]));
+  // проход 5: «внутрь» — свечи (съёмка), потом k6; вместе ≥ 2 с, k6 стоит ≥ 0,9 с
+  const qsv = byId('svechi');
+  check('внутри: свечи, потом k6 — вместе ≥ 2 с, k6 ≥ 0,9 с', P.plans[qv.i - 1] === qsv && qv.out.t0 - qsv.inn.t0 >= 2.0 && qv.out.t0 - (qv.inn.t0 + qv.inn.d) >= 0.9, JSON.stringify([qsv.inn, qv.inn, qv.out]));
   check('субтитры внизу карточки во всех планах с карточкой, на карте — вверху', P.subs.every((x) => { const o = P.plans.find((q) => q.start <= x.words[0].s && x.words[0].s < q.end); return x.pos === (o?.rect ? 'bottom' : 'top'); }));
   check('строка субтитров внизу — внутри каждой карточки', P.plans.filter((q) => q.rect).every((q) => LAYOUT.sub.yBottom - 50 >= q.rect.y && LAYOUT.sub.yBottom + 50 <= q.rect.y + q.rect.h));
   const top240 = Math.min(...q2.move.path.map((p) => p[1])), fr = (y) => (y * R.crop[3]) / R.rect.h + R.crop[1];
@@ -199,8 +225,8 @@ const outer = (q) => ({ x0: q.rect.x - LAYOUT.mat, x1: q.rect.x + q.rect.w + LAY
   check('кровля и небо: куски с рваным краем, кладка ниже — по швам', rough.length === R.razbor.pieces.length && bent.length >= 15
     && bent.every((pc) => pc.r[1] < R.rect.h * 0.55) && R.razbor.pieces.filter((pc) => pc.r[1] > R.rect.h * 0.6).every((pc) => off(pc) === 0), [rough.length, bent.length]);
   const qb = byId('bak');
-  const cb = camAt(P.cam, qb.end - 0.5), cs = camAt(P.cam, byId('segodnya').end - 0.3);
-  check('карта двора ближе, потом обратно', cb.s > 2.5 && Math.abs(cs.s - 1.35) < 0.01, JSON.stringify([cb.s, cs.s]));
+  const cb = camAt(P.cam, qb.end - 0.5), cs = camAt(P.cam, byId('segodnya').end - 0.3), ck = camAt(P.cam, byId('ka').start + 0.2);
+  check('карта двора ближе; «сегодня» — нырок к углу, k4 встаёт там; потом обратно', cb.s > 2.5 && cs.s >= 2.9 && Math.abs(ck.s - 1.35) < 0.01, JSON.stringify([cb.s, cs.s, ck.s]));
   check('подпись карты своя («մինչև 2008»)', qb.labelText?.sub === 'մինչև 2008');
   const q5 = byId('1264');
   check('свет по строкам: строки в карточке', q5.move.lines.length === 3 && q5.move.lines.flat().every((v) => v > 0 && v < 1), JSON.stringify(q5.move.lines));
@@ -235,7 +261,7 @@ const outer = (q) => ({ x0: q.rect.x - LAYOUT.mat, x1: q.rect.x + q.rect.w + LAY
   d7.plans.find((p) => p.id === 't1679').view = [1180, 2070]; d7.plans.find((p) => p.id === 't1679').view = [1185, 2070];
   check('линия так же близко, как прошлый раз — красное', buildPlan(d7).bad.some((b) => b.includes('так же близко')));
   const d8 = JSON.parse(JSON.stringify(d)); for (const p of d8.plans) if (p.src) p.size = SZ[path.basename(p.src)];
-  d8.plans.find((p) => p.id === 't1936').after = 'սվաղում';
+  d8.plans.find((p) => p.id === 't1936').after = 'անցնում';
   check('линия посреди фразы — красное', buildPlan(d8).bad.some((b) => b.includes('не конец мысли')));
 }
 // 10. горизонт карты: дальний край плоскости (была черта y ≈ 272 при наклоне 46°) — под маской прозрачно, тает ниже
