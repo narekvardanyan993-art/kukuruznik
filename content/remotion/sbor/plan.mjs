@@ -16,7 +16,7 @@ export const WIN = { x0: 120, x1: 880, y0: 300, y1: 1240 };
 export const LAYOUT = {
   card: { x0: 120, x1: 880, y1: 1240, h: 820, hMin: 800, hMax: 940 },  // карточка с паспарту: ширина 760, высота 800–940
   mat: 14,                                                             // поле паспарту, px
-  sub: { y: 358, x0: 120, x1: 880, size: 54, maxW: 740, pad: 28 },    // субтитры: центр строки по y, один кегль
+  sub: { y: 358, yBottom: 1166, x0: 120, x1: 880, size: 54, maxW: 740, pad: 28 },    // субтитры: центр строки по y (yBottom — у снимка на всё окно), один кегль
   final: { x0: 120, x1: 880, y0: 560, y1: 1000 },                      // плашка девиза
 };
 export const CHAR_W = 0.8;   // ширина буквы Noto Armenian Black ≈ 0,8 кегля (с запасом)
@@ -47,18 +47,23 @@ export function razborPieces(pair, crop, rect, waves) {
   const X0 = Math.max(cx, Math.min(...xs)), X1 = Math.min(cx + cw, Math.max(...xs)), Y0 = Math.max(cy, Math.min(...ys)), Y1 = Math.min(cy + ch, Math.max(...ys));
   const split = pair.split ?? pair.small.reduce((a, p) => a + p[0], 0) / pair.small.length;
   const out = [];
-  for (let y = Y0; y < Y1; ) {
-    const h = course * (R() < 0.55 ? 2 : 1);
-    let x = X0 - R() * course * 3;
+  // швы кладки: rows — y швов рядов (пиксели снимка A); кусок — 1–2 ряда между швами, ширина 1–2 камня, вразбежку
+  const rows = pair.rows ?? (() => { const a = []; for (let y = Y0; y < Y1 + course; y += course) a.push(y); return a; })();
+  for (let i = 0; i + 1 < rows.length; ) {
+    const n = R() < 0.3 && i + 2 < rows.length ? 2 : 1;
+    const y = rows[i], h = rows[i + n] - rows[i];
+    i += n;
+    if (y + h <= Y0 || y >= Y1) continue;
+    const stone = pair.rows ? (rows[Math.min(rows.length - 1, i)] - rows[Math.max(0, i - 1)]) * 1.9 : course * 2;
+    let x = X0 - R() * stone;
     while (x < X1) {
-      const w = course * (2.2 + R() * 2.4);
+      const w = pair.rows ? stone * (R() < 0.5 ? 1 : 2) * (0.9 + R() * 0.2) : course * (2.2 + R() * 2.4);
       const smp = [];
       for (let a = 0.1; a < 1; a += 0.2) for (let b = 0.15; b < 1; b += 0.35) smp.push([x + a * w, y + b * h]);
       const hit = smp.filter((p) => inPoly(p, pair.big) && !inPoly(p, pair.small)).length;
       if (hit >= 2) out.push({ x, y, w, h, wave: x + w / 2 < split ? 0 : 1, key: y + R() * course * 2.2 });
       x += w;
     }
-    y += h;
   }
   const res = [];
   waves.forEach((wv, k) => {
@@ -109,12 +114,13 @@ function readVoiceWords(v) {
  *  whole — снимок целиком на всю ширину окна (только если смысл в целом виде). Возвращает trim для kadr (доли снимка целиком), карточку и перевод точек. */
 export function frameCard(p, align) {
   const L = LAYOUT, [Wd, Hd] = p.size || [1000, 1000], t = p.trim || [0, 0, 0, 0];
+  const cardH = p.big ? L.card.hMax : L.card.h;   // big — снимок на всё окно (760 × 940), субтитры тогда внизу карточки
   const X0 = t[0] * Wd, X1 = Wd * (1 - t[2]), Y0 = t[1] * Hd, Y1 = Hd * (1 - t[3]), tw = X1 - X0, th = Y1 - Y0;
   const iw = L.card.x1 - L.card.x0 - 2 * L.mat;
   let ih, cw, ch, x, y;
   if (p.whole) { ih = Math.round((iw * th) / tw); cw = tw; ch = th; x = X0; y = Y0; }
   else {
-    ih = L.card.h - 2 * L.mat;
+    ih = cardH - 2 * L.mat;
     const a = iw / ih;
     if (tw / th > a) { ch = th; cw = th * a; } else { cw = tw; ch = tw / a; }
     let cx, cy;
@@ -145,8 +151,11 @@ export function worldPlaces(world) {
 /** Главное: описание → план. */
 export function buildPlan(desc, opts = {}) {
   const bad = [], warn = [];
-  const text = (desc.voice?.text ?? desc.text ?? '').trim();
+  // текст голоса: voice.text, text или text_file (одним куском; строки файла — фразы для субтитров литературного варианта)
+  const text = (desc.voice?.text ?? desc.text ?? (desc.text_file ? fs.readFileSync(path.resolve(ROOT, desc.text_file), 'utf8') : '')).trim();
   const words = splitWords(text);
+  const lineOf = [];
+  text.split(/\n+/).filter((l) => l.trim()).forEach((l, li) => splitWords(l).forEach(() => lineOf.push(li)));
   const P = desc.plans;
   if (!P?.length) throw new Error('нет plans');
   if (P[P.length - 1].kind !== 'final') bad.push('последний план — не final (девиз и chka.am)');
@@ -228,25 +237,34 @@ export function buildPlan(desc, opts = {}) {
       // тот же кадр, что у плана same_as (layer b — второй снимок пары, уже совмещённый): обрез и карточка те же
       const o = plans.find((x) => x.id === q.same_as);
       if (!o?.rect) { bad.push(`план ${q.id}: same_as «${q.same_as}» — нет такого плана раньше`); return; }
-      q.rect = o.rect; q.crop = o.crop; q.kadrTrim = o.kadrTrim;
-      if (q.move?.at) q.move = { ...q.move, at: [+((q.move.at[0] * o.size[0] - o.crop[0]) / o.crop[2]).toFixed(4), +((q.move.at[1] * o.size[1] - o.crop[1]) / o.crop[3]).toFixed(4)] };
-      return;
+      q.size = o.size; q.big = o.big;
     }
     const prev = plans[i - 1];
-    const align = q.match && prev?.match && prev.matchC && prev.place === q.place && !q.whole ? { pt: q.match, at: prev.matchC } : null;
-    const f = frameCard(q, align);
+    const align = !q.same_as && q.match && prev?.match && prev.matchC && prev.place === q.place && !q.whole ? { pt: q.match, at: prev.matchC } : null;
+    const o = q.same_as && plans.find((x) => x.id === q.same_as);
+    // same_as — тот же кадр (обрез и карточка) плана same_as; точки плана — доли того же снимка целиком
+    const f = o ? { rect: o.rect, kadrTrim: o.kadrTrim, crop: o.crop, toCard: (pt) => [+((pt[0] * o.size[0] - o.crop[0]) / o.crop[2]).toFixed(4), +((pt[1] * o.size[1] - o.crop[1]) / o.crop[3]).toFixed(4)] }
+      : frameCard(q, align);
     q.rect = f.rect; q.kadrTrim = f.kadrTrim; q.crop = f.crop;
-    if (q.move) q.move = { ...q.move, ...(q.move.at ? { at: f.toCard(q.move.at) } : {}), ...(q.move.path ? { path: q.move.path.map(f.toCard) } : {}),
-      ...(q.move.lines ? { lines: q.move.lines.map(([x0, y0, x1, y1]) => [...f.toCard([x0, y0]), ...f.toCard([x1, y1])]) } : {}) };
-    if (q.pair) {
+    const mapMove = (m) => m && { ...m, ...(m.at ? { at: f.toCard(m.at) } : {}), ...(m.path ? { path: m.path.map(f.toCard) } : {}),
+      ...(m.ray ? { ray: { ...m.ray, from: f.toCard(m.ray.from), to: f.toCard(m.ray.to) } } : {}),
+      ...(m.lines ? { lines: m.lines.map(([x0, y0, x1, y1]) => [...f.toCard([x0, y0]), ...f.toCard([x1, y1])]) } : {}) };
+    q.move = mapMove(q.move); if (q.move2) q.move2 = mapMove(q.move2);
+    // деталь: короткий наезд на часть того же снимка (окно, рабочие, снег) — приехал, стоит, обратно к целому
+    if (q.zoom) q.zoomCard = q.zoom.map((z) => ({ ...z, at: f.toCard(z.at) }));
+    if (q.pair && !q.same_as) {
       // главный кадр: два снимка одной точки (A — до, B — во время сноса), B совмещён в кадр A (tools/align_pair.py); обрез один на оба
       const wordT = (w) => { const k = findStart(words, w); return k >= 0 && wt[k] ? wt[k].s : null; };
       const pr = q.pair, waves = (pr.waves || []).map((wv) => ({ t0: wv.t0 ?? wordT(wv.on), t1: wordT(wv.until) ?? (wv.t0 ?? 0) + 2 }));
       if (waves.some((wv) => wv.t0 == null || wv.t1 == null || wv.t1 <= wv.t0)) bad.push(`план ${q.id}: волны разбора — слова не найдены или конец раньше начала`);
       const toC = (pt) => [+((pt[0] - f.crop[0]) * q.rect.w / f.crop[2]).toFixed(1), +((pt[1] - f.crop[1]) * q.rect.h / f.crop[3]).toFixed(1)];
       q.razbor = { pieces: razborPieces(pr, f.crop, q.rect, waves), big: pr.big.map(toC), small: pr.small.map(toC),
-        outside: [waves[0].t0 + 1.0, waves[waves.length - 1].t1], smallSwap: [wordT(pr.small_on) ?? waves[waves.length - 1].t1, pr.small_dur ?? 0.7] };
+        outside: pr.sky ? [pr.sky.t0, pr.sky.t0 + (pr.sky.d ?? 0.8)] : [waves[0].t0 + 1.0, waves[waves.length - 1].t1], smallSwap: [wordT(pr.small_on) ?? waves[waves.length - 1].t1, pr.small_dur ?? 0.7] };
       if (q.razbor.pieces.length < 30) bad.push(`план ${q.id}: кусков разбора ${q.razbor.pieces.length} — мало (стены не уходят кусками)`);
+      // небо и края вне силуэта меняются один раз и мягко (≤ 1,2 с) и раньше, чем уходит верхний ряд (иначе ступеньки неба по кровле)
+      if (pr.sky && (pr.sky.d ?? 0.8) > 1.2) bad.push(`план ${q.id}: небо меняется дольше 1,2 с (двойные ветки)`);
+      if (pr.sky && pr.sky.t0 + (pr.sky.d ?? 0.8) > q.razbor.pieces.filter((pc) => pc.r[1] < q.rect.h * 0.35).map((pc) => pc.t).sort((x, y) => x - y)[(pr.first_n ?? 1)] + 0.3)
+        bad.push(`план ${q.id}: небо ещё не сменилось, а верхние куски уже уходят (ступеньки)`);
       if (waves[0].t0 > 1.0) bad.push(`план ${q.id}: первый кусок стены уходит позже первой секунды (${waves[0].t0} с)`);
     }
     if (q.match) q.matchC = f.toCard(q.match);
@@ -357,43 +375,122 @@ export function buildPlan(desc, opts = {}) {
     if (q.tag.from != null) events.push({ t: q.tag.ton, type: 'count', what: `счёт ${q.tag.from} → ${q.tag.to}` });
   }
   // 6в) движение гаснет на слове off (обводка: «заштукатурили — и её стало не видно»)
+  // слово внутри плана (то же слово раньше в тексте — не его)
+  const wordIn = (q, w) => { const from = Math.max(0, wt.findIndex((x) => x && x.s >= q.start - 0.2)), k = findStart(words, w, from); return k >= 0 && wt[k] && wt[k].s < q.end ? wt[k].s : null; };
   for (const q of plans) {
-    if (!q.move?.off) continue;
-    const from = Math.max(0, wt.findIndex((x) => x && x.s >= q.start - 0.2)), k = findStart(words, q.move.off, from);
-    if (k < 0 || !wt[k] || wt[k].s >= q.end) { bad.push(`план ${q.id}: слово off «${q.move.off}» не в этом плане`); continue; }
-    q.move = { ...q.move, toff: +wt[k].s.toFixed(3) };
-    events.push({ t: wt[k].s, type: 'off', what: `линия гаснет ${q.id}` });
+    for (const key of ['move', 'move2']) {
+      if (!q[key]?.off) continue;
+      const t = wordIn(q, q[key].off);
+      if (t == null) { bad.push(`план ${q.id}: слово off «${q[key].off}» не в этом плане`); continue; }
+      q[key] = { ...q[key], toff: +t.toFixed(3) };
+      events.push({ t, type: 'off', what: `линия гаснет ${q.id}` });
+    }
   }
+  // 6г) деталь (zoom): наезд на слове on, стоит, обратно к целому на слове back (или за 0,7 с до конца плана); ×z ≤ 2,2, снимок на экране не крупнее ×2 своих точек
+  const ZD = 0.55;
+  for (const q of plans) {
+    if (!q.zoomCard) continue;
+    q.zoomCard = q.zoomCard.map((z) => {
+      const t0 = z.t0 ?? wordIn(q, z.on), t1 = z.back ? wordIn(q, z.back) : q.end - 0.7 - ZD;
+      if (t0 == null || t1 == null) bad.push(`план ${q.id}: деталь — слово «${t0 == null ? z.on : z.back}» не в этом плане`);
+      const zz = { at: z.at, z: z.z, why: z.why, t0: +(t0 ?? q.start).toFixed(3), t1: +(t1 ?? q.end).toFixed(3), d: ZD };
+      if (zz.t1 - zz.t0 < ZD + 0.6) bad.push(`план ${q.id}: деталь стоит меньше 0,6 с (${zz.t0}–${zz.t1})`);
+      if (z.z > 2.2) bad.push(`план ${q.id}: деталь ×${z.z} — больше ×2,2`);
+      const up = q.size && q.crop ? (z.z * q.rect.h) / q.crop[3] : 1;
+      if (up > 2.0) bad.push(`план ${q.id}: деталь ×${z.z} — снимок на экране ×${up.toFixed(2)} своих точек (> ×2, рассыпается)`);
+      events.push({ t: zz.t0, type: 'zoom', what: `деталь ${q.id}: ${z.why ?? ''}` }, { t: zz.t1, type: 'zoom', what: `снова целое ${q.id}` });
+      return zz;
+    });
+    const zs = q.zoomCard;
+    for (let k = 1; k < zs.length; k++) if (zs[k].t0 < zs[k - 1].t1 + ZD) bad.push(`план ${q.id}: детали наслаиваются`);
+  }
+  // 6д) первое слово и первое движение — в первые 0,3 с (задание 23.12, п.5)
+  const FB = desc.first_by;   // ролик требует: первое слово и первое движение не позже FB с
+  if (FB != null && wt[0] && wt[0].s > FB) bad.push(`первое слово звучит в ${wt[0].s} с — позже ${FB} с`);
+  const motions = plans.flatMap((q) => [...(q.razbor ? [q.razbor.pieces[0]?.t] : []), ...(q.zoomCard || []).map((z) => z.t0)]).filter((x) => x != null);
+  const firstMotion = Math.min(cold ? 99 : 0, ...motions);
+  if (FB != null && firstMotion > FB) bad.push(`первое движение в ${firstMotion} с — позже ${FB} с`);
   // 7) субтитры: одна строка, один кегль во всех планах, вверху окна; кусок ≤ 3 слов и не шире строки; слово появляется на своём времени
   const S = LAYOUT.sub, width = (ws) => ws.reduce((n, w) => n + w.length, 0) * CHAR_W * S.size + 0.3 * S.size * Math.max(0, ws.length - 1) + 2 * S.pad;
-  for (const w of words) if (width([w]) > S.maxW) bad.push(`слово «${w}» шире строки субтитров при кегле ${S.size}`);
   const subs = [];
   let cur = null;
-  const toks = digitTokens(words, desc.digits);
-  toks.forEach(({ k, n, w: shown }) => {
-    const x0 = wt[k];
-    if (!x0) return;
-    const x = { w: shown, s: x0.s, e: wt[k + n - 1]?.e ?? x0.e };
+  // слова на экране: из голоса (числа цифрами) или литературный вариант (subs_lines — строка на строку голоса; время — по доле звучания внутри строки)
+  let shownW;
+  if (desc.subs_lines) {
+    shownW = subsFromLines(desc.subs_lines, words, wt, lineOf, desc.digits);
+    if (!shownW) bad.push('субтитры: строк литературного варианта не столько, сколько строк голоса');
+  }
+  if (!shownW) shownW = digitTokens(words, desc.digits).map(({ k, n, w }) => wt[k] && { w, s: wt[k].s, e: wt[k + n - 1]?.e ?? wt[k].e, k }).filter(Boolean);
+  const planStarts = plans.map((q) => q.start);
+  shownW.forEach((x, j) => {
+    if (width([x.w]) > S.maxW) bad.push(`слово «${x.w}» шире строки субтитров при кегле ${S.size}`);
     const owner = plans.find((q) => q.start <= x.s && x.s < q.end);
     const planEnd = owner?.end ?? dur;
-    if (!cur || cur.words.length >= (desc.sub_max ?? 3) || /[։.!?՞]$/.test(cur.words[cur.words.length - 1].w) || startIdx.includes(k)
+    const prevW = shownW[j - 1];
+    const newPlan = x.k != null ? startIdx.includes(x.k) : prevW && planStarts.some((p) => prevW.s < p && x.s >= p - 0.13);
+    const last = cur?.words[cur.words.length - 1]?.w ?? '';
+    // кусок ≤ 3 слов; не держится без смены дольше 1,6 с звучания (длинное число — отдельно); после запятой — новый, если кусок уже долгий
+    const long = cur && cur.words.length >= 2 && (x.e - cur.s > 1.6 || (/[,՝]$/.test(last) && x.e - cur.s > 1.1));
+    if (!cur || cur.words.length >= (desc.sub_max ?? 3) || /[։.!?՞]$/.test(last) || newPlan || long
       || width([...cur.words.map((y) => y.w), x.w]) > S.maxW) {
-      cur = { words: [], s: x.s, e: 0, pos: 'top' };
+      cur = { words: [], s: x.s, e: 0, pos: owner?.big ? 'bottom' : 'top' };
       subs.push(cur);
     }
     cur.words.push({ w: x.w, s: +x.s.toFixed(3) });
-    cur.e = Math.min(planEnd - 0.05, x.e + 0.9);
+    cur.e = Math.min(planEnd - 0.05, x.e + 0.9, x.s + 2.0);
   });
   subs.forEach((s, i) => { if (subs[i + 1]) s.e = Math.min(s.e, subs[i + 1].s); s.e = +s.e.toFixed(3); s.s = +s.s.toFixed(3); s.size = S.size; });
+  // кусок не висит без смены дольше 2,2 с (смена — новое слово или уход)
+  for (const s of subs) {
+    const ts = [...s.words.map((w) => w.s), s.e];
+    const hold = Math.max(...ts.slice(1).map((v, i) => v - ts[i]));
+    if (hold > 2.2) bad.push(`субтитр «${s.words.map((w) => w.w).join(' ')}» висит без смены ${hold.toFixed(2)} с`);
+  }
   cam.keys.forEach((k) => { k.t0 = +k.t0.toFixed(3); k.t1 = +k.t1.toFixed(3); });
   events.sort((a, b) => a.t - b.t);
   return { name: desc.name, fps: FPS, w: W, h: H, dur: +dur.toFixed(3), win: WIN, layout: LAYOUT, anchor: ANCHOR,
-    places, cam, pins, rings, events, plans, cuts, subs, words: wt, bad, warn };
+    places, cam, pins, rings, events, plans, cuts, subs, words: wt, firstMotion, bad, warn };
+}
+
+/** Литературные субтитры по времени голоса: строка субтитров = строка голоса; слово получает время по доле звучания внутри строки
+ *  (буквы; число цифрами весит, как его слова в голосе — desc.digits). Паузы голоса сохраняются: слово на границе встаёт на начало следующего. */
+export function subsFromLines(lines, words, wt, lineOf, digits = []) {
+  const L = lines.map((l) => splitWords(l));
+  const nL = Math.max(...lineOf) + 1;
+  if (L.length !== nL) return null;
+  const letters = (w) => w.replace(/[«»"“”.,:;!?։՝՞՛—–…-]/g, '').length || 1;
+  const numW = (w) => { const d = (w.match(/[0-9]+/) || [])[0]; if (!d) return null; const hit = digits.find(([, n]) => (n.match(/[0-9]+/) || [])[0] === d); return hit ? letters(hit[0].replace(/ /g, '')) + 4 : null; };
+  const out = [];
+  const END = /[։.!?՞]$/;
+  const sentences = (arr, wOf) => { const g = [[]]; arr.forEach((x) => { g[g.length - 1].push(x); if (END.test(wOf(x))) g.push([]); }); return g.filter((x) => x.length); };
+  const segs = [];
+  for (let li = 0; li < nL; li++) {
+    const vi = lineOf.map((l, k) => (l === li ? k : -1)).filter((k) => k >= 0 && wt[k]);
+    if (!vi.length) continue;
+    // по предложениям, если их столько же; иначе — строкой целиком
+    const vs = sentences(vi, (k) => words[k]), ls = sentences(L[li], (w) => w);
+    if (vs.length === ls.length) vs.forEach((v, j) => segs.push([v, ls[j]])); else segs.push([vi, L[li]]);
+  }
+  for (const [vi, lw] of segs) {
+    const vw = vi.map((k) => letters(words[k])), VT = vw.reduce((a, b) => a + b, 0);
+    const at = (pos) => {   // доля звучания строки → время
+      let acc = 0;
+      for (let j = 0; j < vi.length; j++) {
+        const x = wt[vi[j]];
+        if (pos < acc + vw[j] - 1e-9 || j === vi.length - 1) return x.s + (x.e - x.s) * Math.min(1, Math.max(0, (pos - acc) / vw[j]));
+        acc += vw[j];
+      }
+      return wt[vi[vi.length - 1]].e;
+    };
+    const sw = lw.map((w) => numW(w) ?? letters(w)), ST = sw.reduce((a, b) => a + b, 0);
+    let acc = 0;
+    lw.forEach((w, j) => { const a = (acc / ST) * VT, b = ((acc + sw[j]) / ST) * VT; out.push({ w, s: +at(a).toFixed(3), e: +at(b - 1e-6).toFixed(3) }); acc += sw[j]; });
+  }
+  return out;
 }
 
 /** Начало движения плана (свет, обводка, подъезд): на слове move.on или через delay после того, как карточка встала. */
-export function moveStart(plan, P) {
-  const m = plan.move;
+export function moveStart(plan, P, m = plan.move) {
   if (!m) return null;
   const ready = plan.inn ? plan.inn.t0 + plan.inn.d : plan.start;
   // слово on ищется с начала плана (то же слово раньше в тексте — не его)
@@ -420,6 +517,7 @@ export function soundEvents(plan, desc) {
     tag: ['soft/soft_land-1', -15, { lp: 4200, len: 0.4 }],
     count: ['counter_roll-1', -14, { len: 1.4, fade_out: 0.3 }],
     off: ['soft/soft_swish-2', -15, { len: 0.7, fade_out: 0.3 }],
+    zoom: ['soft/soft_swish-1', -15, { len: 0.5, fade_out: 0.2 }],
   };
   for (const e of plan.events) {
     const s = SND[e.type];
@@ -442,11 +540,12 @@ export function soundEvents(plan, desc) {
       const tEnd = Math.max(...P.map((pc) => pc.t)) + 0.6;
       add(tEnd, `пыль оседает (${q.id})`, 'stone_settle-1', -15, { len: 1.6, fade_out: 0.6, lp: 3800 });
     }
-    if (q.move) {
-      const t = moveStart(q, plan);
-      const f = { light: ['soft_bloom-1', -11], outline: ['pencil_line-1', -9], push: ['soft/soft_swish-1', -13], lines: ['soft/soft_glow-1', -12] }[q.move.type];
-      if (q.move.warm) add(t, `тёплая нота ${q.id}`, 'warm_hum-1', -11, { len: 2.6, fade_in: 0.15, fade_out: 0.9 });
-      else add(t, `${q.move.type} ${q.id}`, f[0], f[1], { len: q.move.type === 'outline' ? 0.9 : q.move.type === 'lines' ? 1.4 : 0.8, fade_out: 0.25 });
+    for (const m of [q.move, q.move2]) {
+      if (!m) continue;
+      const t = moveStart(q, plan, m);
+      const f = { light: ['soft_bloom-1', -11], outline: ['pencil_line-1', m.thin ? -13 : -9], push: ['soft/soft_swish-1', -13], lines: ['soft/soft_glow-1', -12] }[m.type];
+      if (m.warm) add(t, `тёплая нота ${q.id}`, 'warm_hum-1', -11, { len: 2.6, fade_in: 0.15, fade_out: 0.9 });
+      else add(t, `${m.type} ${q.id}`, f[0], f[1], { len: m.type === 'outline' ? 0.9 : m.type === 'lines' ? 1.4 : 0.8, fade_out: 0.25 });
     }
     if (q.kind === 'final') {
       add(q.plate.t0 + 0.35, 'черта под девизом', 'pencil_line-1', -12, { len: 0.6, fade_out: 0.2 });

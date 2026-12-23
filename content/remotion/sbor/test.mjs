@@ -134,8 +134,11 @@ const outer = (q) => ({ x0: q.rect.x - LAYOUT.mat, x1: q.rect.x + q.rect.w + LAY
   const P = buildPlan(d);
   check('Катогике: план без красного', P.bad.length === 0, P.bad.join('; '));
   // темп: слово звучит (знаков / 15) с; план начинается на своём слове (как с голосом — после голоса меняется только время)
-  const w0 = P.words[1];
-  check('темп 15 знаков/с', Math.abs((w0.e - w0.s) - 'հազար'.length / 15) < 0.002, JSON.stringify(w0));
+  // голос записан (23.12): время слов — из words.json дубля; без голоса — темп 15 зн/с (тот же план)
+  check('время слов — из words.json голоса', Math.abs(P.words[1].s - 0.78) < 1e-6 && P.words.length === 109, JSON.stringify(P.words[1]));
+  const Pn = buildPlan({ ...d, voice: null });
+  const w0 = Pn.words[1];
+  check('темп 15 знаков/с (без голоса)', Pn.bad.length === 0 && Math.abs((w0.e - w0.s) - 'հազար'.length / 15) < 0.002, JSON.stringify(w0) + Pn.bad.join('; '));
   const k240 = P.words.findIndex((x) => x.w === 'Պարզվում');
   check('план на своём слове (темп)', Math.abs(P.plans[1].start - (P.words[k240].s - 0.12)) < 0.002, P.plans[1].start);
   // годы и числа на экране цифрами
@@ -164,7 +167,20 @@ const outer = (q) => ({ x0: q.rect.x - LAYOUT.mat, x1: q.rect.x + q.rect.w + LAY
   // свет на слове ищется с начала плана (то же слово раньше в тексте — не его)
   const qk = P.plans.find((q) => q.id === 'ka');
   check('слово движения — внутри своего плана', moveStart(qk, P) >= qk.start, moveStart(qk, P));
-  check('same_as: тот же кадр главного плана', JSON.stringify(qk.rect) === JSON.stringify(R.rect) && JSON.stringify(qk.crop) === JSON.stringify(R.crop));
+  const qs = P.plans.find((q) => q.id === 'segodnya');
+  check('same_as: финал на том же кадре «сегодня»', JSON.stringify(qk.rect) === JSON.stringify(qs.rect) && JSON.stringify(qk.crop) === JSON.stringify(qs.crop));
+  // проход 2 (23.12): первое слово и движение ≤ 0,3 с; смены крупности; «240 лет» — три события; разбор по швам; небо один раз; субтитры не висят
+  check('первое слово и первое движение ≤ 0,3 с', P.words[0].s <= 0.3 && P.firstMotion <= 0.3, JSON.stringify([P.words[0].s, P.firstMotion]));
+  check('главный кадр — на всё окно, субтитры внизу карточки', R.rect.h + 2 * LAYOUT.mat === 940 && P.subs[0].pos === 'bottom');
+  check('детали: наезд на слове, стоит ≥ 0,6 с, обратно к целому', P.plans.filter((q) => q.zoomCard).length >= 2 && P.plans.flatMap((q) => q.zoomCard || []).every((z) => z.t1 - z.t0 >= 1.15 && z.z <= 2.2));
+  check('240: тот же кадр до сноса со вторым снимком внутри контура', q2.same_as === 'razbor' && q2.move.type === 'outline' && q2.move.sharp && q2.move.inside === 'b' && q2.move.toff > moveStart(q2, P));
+  check('240: счёт раньше контура, контур гаснет на «սվաղել»', q2.tag.ton < moveStart(q2, P) && Math.abs(q2.move.toff - P.words.find((x) => x.w === 'սվաղել').s) < 1e-6);
+  const rowsY = new Set(d.plans[0].pair.rows);
+  check('куски по швам кладки', R.razbor.pieces.length >= 60 && R.razbor.pieces.every((pc) => { const y0 = pc.r[1] * R.crop[3] / R.rect.h + R.crop[1]; return [...rowsY].some((y) => Math.abs(y - y0) < 1); }));
+  check('небо меняется один раз, ≤ 1,2 с', R.razbor.outside[1] - R.razbor.outside[0] <= 1.2);
+  check('субтитры литературные и не висят > 2,2 с', P.subs.some((s) => s.words.some((w) => w.w === 'թվականի')) && P.bad.every((b) => !b.includes('висит')));
+  check('финал: тонкий контур большой дорисован до «Փոքրը», на «Փոքրը» — свет, на «կա» контур тает', qk.move.thin && qk.move2?.type === 'light'
+    && moveStart(qk, P) + (qk.move.draw ?? 1.3) <= moveStart(qk, P, qk.move2) + 0.05 && qk.move.toff > moveStart(qk, P, qk.move2), JSON.stringify([moveStart(qk, P), qk.move.draw, moveStart(qk, P, qk.move2), qk.move.toff]));
   // карта двора: камера опускается к месту и потом возвращается к виду места
   const qb = P.plans.find((q) => q.id === 'bak');
   const cb = camAt(P.cam, qb.end - 0.5), cs = camAt(P.cam, P.plans.find((q) => q.id === 'segodnya').end - 0.3);

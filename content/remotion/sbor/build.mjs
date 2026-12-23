@@ -110,6 +110,7 @@ function kadrAll(plan) {
     if (!q.same_as) continue;
     const o = plan.plans.find((x) => x.id === q.same_as);
     q.file = q.layer === 'b' ? o.file2 : o.file;
+    if (o.file2) q.file2 = o.file2;   // второй снимок пары — для «проступает изнутри» (outline.inside)
   }
   for (const p of plan.places) if (p.post_credit && !credits.includes(p.post_credit)) credits.push(p.post_credit);
   fs.writeFileSync(path.join(pub, 'mir-data.json'), JSON.stringify(worldData(plan.places)));
@@ -152,9 +153,32 @@ function sound(plan, video) {
     events: soundEvents(plan, desc),
   };
   const rf = path.join(rep, 'sound.json');
-  fs.writeFileSync(rf, JSON.stringify(recipe, null, 1));
-  log('звук: рецепт', path.relative(ROOT, rf), `(${recipe.events.length} событий)`);
-  const r = run('python3', ['tools/sound_system.py', 'recipe', rf], { cwd: ROOT });
+  // с голосом: уровни звуков подгоняются по замеру рецепта (пороги рецепта не меняются): под словом — в полосе 1–4 кГц к голосу −12 dB
+  // (окно −14…−10), в паузе — над тишиной ≥ 20 dB; до 4 проходов, сдвиг одного звука ≤ +14 / −10 dB; журнал — sound-fit.json
+  const fit = [];
+  let r;
+  for (let pass = 0; pass < (recipe.voice ? 5 : 1); pass++) {
+    fs.writeFileSync(rf, JSON.stringify(recipe, null, 1));
+    log('звук: рецепт', path.relative(ROOT, rf), `(${recipe.events.length} событий)${pass ? `, подгонка ${pass}` : ''}`);
+    r = run('python3', ['tools/sound_system.py', 'recipe', rf], { cwd: ROOT });
+    if (!r.status || !recipe.voice) break;
+    const ej = JSON.parse(fs.readFileSync(out.replace(/\.mp4$/, '-events.json'), 'utf8'));
+    let moved = 0;
+    ej.events.forEach((e, i) => {
+      const ev = recipe.events[i];
+      let d = 0;
+      if (e.where === 'слово' && e.band_vs_voice_db != null && (e.band_vs_voice_db > -10 || (e.band_vs_voice_db < -14 && (e.band_share ?? 0) >= 0.05))) d = -12 - e.band_vs_voice_db;
+      if (e.where === 'пауза' && e.over_floor_db < 20) d = 21.5 - e.over_floor_db;
+      if (!d) return;
+      const was = ev.fit ?? 0, now = Math.max(-10, Math.min(14, was + d));
+      if (Math.abs(now - was) < 0.05) return;
+      ev.layers = ev.layers.map((L) => ({ ...L, db: +(L.db + now - was).toFixed(2) }));
+      ev.fit = +now.toFixed(2); moved++;
+      fit.push({ pass, t: ev.t, what: ev.what, db: +(now - was).toFixed(2) });
+    });
+    if (!moved) break;
+  }
+  fs.writeFileSync(path.join(rep, 'sound-fit.json'), JSON.stringify(fit, null, 1));
   process.stdout.write(r.stdout); if (r.status) process.stderr.write(r.stderr.slice(-1500));
   return r.status;
 }
@@ -176,7 +200,7 @@ function verify(plan) {
 try {
   prepare();
   const plan = buildPlan(desc);
-  for (const q of plan.plans) if (q.move) q.move = { ...q.move, t0: moveStart(q, plan) };
+  for (const q of plan.plans) for (const key of ['move', 'move2']) if (q[key]) q[key] = { ...q[key], t0: moveStart(q, plan, q[key]) };
   for (const w of plan.warn) log('внимание:', w);
   for (const c of plan.cuts) log(`склейка ${c.at} ${c.from} → ${c.to}: ${c.kind} ${c.dur} с — ${c.why}`);
   if (plan.bad.length && !args.includes('--force')) { console.error('КРАСНОЕ плана:\n  ' + plan.bad.join('\n  ')); process.exit(1); }

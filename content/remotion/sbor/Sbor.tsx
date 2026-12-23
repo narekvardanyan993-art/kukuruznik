@@ -8,7 +8,9 @@ import { Mir, Pin, camOf, projectOf, useMirData, crit } from './Mir';
 
 type Pt = [number, number];
 type Rect = { x: number; y: number; w: number; h: number };
-type Move = { type: 'light' | 'outline' | 'push' | 'lines'; at?: Pt; r?: number; zoom?: number; path?: Pt[]; lines?: number[][]; per?: number; t0?: number; toff?: number };
+type Move = { type: 'light' | 'outline' | 'push' | 'lines'; at?: Pt; r?: number; zoom?: number; path?: Pt[]; lines?: number[][]; per?: number; t0?: number; toff?: number;
+  sharp?: boolean; thin?: boolean; inside?: 'b'; dim?: number; draw?: number; ray?: { from: Pt; to: Pt; w?: number } };
+type Zoom = { at: Pt; z: number; t0: number; t1: number; d: number };
 type Piece = { r: [number, number, number, number]; t: number; wave: number; rot: number; vx: number; vy: number };
 type Razbor = { pieces: Piece[]; big: Pt[]; small: Pt[]; outside: [number, number]; smallSwap: [number, number] };
 type Tag = { text?: string; from?: number; to?: number; ton?: number; dur?: number; t0: number };
@@ -17,9 +19,9 @@ export type PlanItem = {
   id: string; i: number; kind: 'photo' | 'video' | 'map' | 'final'; start: number; end: number; place?: string; full?: boolean;
   file?: string; rect?: Rect; move?: Move; matchC?: Pt; meaning: string; inn?: Step; out?: Step | null; arrival?: number;
   label?: { t0: number; t1: number }; plate?: { t0: number };
-  file2?: string; razbor?: Razbor; tag?: Tag; labelText?: { hy: string; sub?: string };
+  file2?: string; razbor?: Razbor; tag?: Tag; labelText?: { hy: string; sub?: string }; move2?: Move; zoomCard?: Zoom[]; big?: boolean;
 };
-type Sub = { s: number; e: number; size: number; words: { w: string; s: number }[] };
+type Sub = { s: number; e: number; size: number; pos?: 'top' | 'bottom'; words: { w: string; s: number }[] };
 type Place = { key: string; x: number; y: number; r: number; label: { hy: string; sub?: string } };
 export type SborPlan = {
   name: string; fps: number; w: number; h: number; dur: number; win: { x0: number; x1: number; y0: number; y1: number }; anchor: Pt;
@@ -125,14 +127,19 @@ const RazborImg: React.FC<{ q: PlanItem; t: number }> = ({ q, t }) => {
 };
 
 /** Ярлык на карточке: год (1936) или счёт лет (1694 → 1936 на слове). Появляется плавно, стоит. */
-const TagPlate: React.FC<{ tag: Tag; t: number; mat: number }> = ({ tag, t, mat }) => {
+const TagPlate: React.FC<{ tag: Tag & { settle?: number }; t: number; mat: number; w: number }> = ({ tag, t, mat, w }) => {
   const a = land(seg(t, tag.t0, 0.45));
   if (a <= 0) return null;
   const val = tag.from != null ? String(Math.round(lerp(tag.from, tag.to!, inOut(seg(t, tag.ton!, tag.dur ?? 1.5))))) : tag.text!;
   const arm = /[\u0530-\u058F]/.test(val);
+  // счёт лет — событие: крупно посередине верха карточки, потом (на начале обводки) садится в угол
+  const big = tag.from != null ? 1 - land(seg(t, tag.settle ?? 1e9, 0.5)) : 0;
+  const fs0 = arm ? 46 : 64, fs = lerp(fs0, 132, big);
+  const pw = 4 * 0.6 * fs + 44;
+  const left = lerp(mat + 22, (w - pw) / 2, big), top = lerp(mat + 22, mat + 40, big);
   return (
-    <div style={{ position: 'absolute', left: mat + 22, top: mat + 22, padding: arm ? '10px 22px 14px' : '6px 22px 10px', borderRadius: 16, background: 'rgba(29,23,20,0.9)',
-      color: '#f8efdc', fontFamily: arm ? 'SArmBlack' : 'SSerif', fontWeight: 700, fontSize: arm ? 46 : 64, lineHeight: 1.05, letterSpacing: arm ? 0 : 1,
+    <div style={{ position: 'absolute', left, top, padding: arm ? '10px 22px 14px' : '6px 22px 10px', borderRadius: lerp(16, 26, big), background: 'rgba(29,23,20,0.9)',
+      color: '#f8efdc', fontFamily: arm ? 'SArmBlack' : 'SSerif', fontWeight: 700, fontSize: fs, lineHeight: 1.05, letterSpacing: arm ? 0 : 1,
       fontVariantNumeric: 'tabular-nums', boxShadow: '0 2px 3px rgba(20,10,5,.3), 0 12px 26px rgba(20,10,5,.3)',
       opacity: clamp(a * 2), transform: `translateY(${((1 - a) * -18).toFixed(2)}px)` }}>{val}</div>
   );
@@ -162,33 +169,99 @@ const Lines: React.FC<{ m: Move; t: number; r: Rect }> = ({ m, t, r }) => {
   );
 };
 
-/** Содержимое карточки: снимок или съёмка, одно движение со смыслом (свет, обводка, подъезд). */
+/** Деталь: наезд на часть снимка (точка at — к середине карточки, без пустых краёв), стоит, обратно к целому. Возвращает scale и origin (px). */
+function zoomOf(zs: Zoom[] | undefined, t: number, r: Rect) {
+  for (const z of zs ?? []) {
+    const k = land(seg(t, z.t0, z.d)) * (1 - inOut(seg(t, z.t1, z.d)));
+    if (k <= 0) continue;
+    // конечное положение: X' = z·X + T, точка at → середина, края снимка не уходят внутрь карточки
+    const T = [0, 1].map((i) => { const L = i ? r.h : r.w; return clamp(L / 2 - z.z * z.at[i] * L, L - z.z * L, 0); });
+    const O = T.map((v) => v / (1 - z.z));
+    return { s: 1 + (z.z - 1) * k, ox: O[0], oy: O[1] };
+  }
+  return { s: 1, ox: 0, oy: 0 };
+}
+
+const linePath = (p: Pt[]) => 'M' + p.map((q) => `${q[0].toFixed(2)} ${q[1].toFixed(2)}`).join(' L') + ' Z';
+
+/** Движение со смыслом поверх снимка: свет, луч из окна, обводка (точная по контуру; внутри может проступать второй снимок), свет по строкам. */
+const MoveLayer: React.FC<{ q: PlanItem; m: Move; t: number }> = ({ q, m, t }) => {
+  const r = q.rect!;
+  const draw = m.draw ?? (m.type === 'outline' ? (m.thin ? 1.3 : 0.9) : 0.7);
+  const k = m.t0 != null ? seg(t, m.t0, draw) : 0;
+  const off = m.toff != null ? smoother(seg(t, m.toff, 0.9)) : 0;
+  const at = m.at ?? [0.5, 0.5];
+  const pts = (m.path ?? []).map(([x, y]) => [x * r.w, y * r.h] as Pt);
+  if (m.type === 'lines') return <Lines m={m} t={t} r={r} />;
+  if (m.type === 'light' && m.ray) {
+    // луч из окна: мягкая полоса света от окна к тому, что он освещает (настоящий свет снимка — ярче), стоит
+    const fx = m.ray.from[0] * r.w, fy = m.ray.from[1] * r.h, tx = m.ray.to[0] * r.w, ty = m.ray.to[1] * r.h;
+    const ang = Math.atan2(ty - fy, tx - fx), len = Math.hypot(tx - fx, ty - fy) * 1.1, w = (m.ray.w ?? 0.16) * r.w;
+    const a = land(k) * (1 - off), grow = len * land(seg(t, m.t0 ?? 0, 1.1));
+    return (
+      <>
+        <div style={{ position: 'absolute', inset: 0, background: 'rgba(28,18,10,0.28)', opacity: a }} />
+        <svg width={r.w} height={r.h} style={{ position: 'absolute', inset: 0, mixBlendMode: 'screen', opacity: a }}>
+          <defs>
+            <linearGradient id={`ray-${q.id}`} x1="0" y1="0" x2="1" y2="0"><stop offset="0" stopColor="rgb(255,240,205)" stopOpacity="0.85" /><stop offset="1" stopColor="rgb(255,226,170)" stopOpacity="0" /></linearGradient>
+            <filter id={`rayb-${q.id}`} x="-20%" y="-50%" width="140%" height="200%"><feGaussianBlur stdDeviation={w * 0.18} /></filter>
+            <radialGradient id={`win-${q.id}`}><stop offset="0" stopColor="rgb(255,246,220)" stopOpacity="0.8" /><stop offset="1" stopColor="rgb(255,236,200)" stopOpacity="0" /></radialGradient>
+          </defs>
+          <g transform={`translate(${fx.toFixed(1)} ${fy.toFixed(1)}) rotate(${((ang * 180) / Math.PI).toFixed(2)})`} filter={`url(#rayb-${q.id})`}>
+            <polygon points={`0,${-w * 0.18} ${grow},${-w / 2} ${grow},${w / 2} 0,${w * 0.18}`} fill={`url(#ray-${q.id})`} />
+          </g>
+          <circle cx={fx} cy={fy} r={w * 0.9} fill={`url(#win-${q.id})`} />
+        </svg>
+      </>
+    );
+  }
+  if (m.type === 'light') {
+    return <div style={{ position: 'absolute', inset: 0, opacity: land(k) * (1 - off),
+      background: `radial-gradient(circle at ${at[0] * 100}% ${at[1] * 100}%, rgba(255,236,200,0.14) 0px, rgba(255,236,200,0) ${(m.r ?? 0.2) * r.w}px, rgba(30,20,12,0.6) ${(m.r ?? 0.2) * r.w * 1.9}px)` }} />;
+  }
+  if (m.type === 'outline' && pts.length > 2) {
+    const d = m.sharp ? linePath(pts) : smoothPath(pts);
+    const inK = land(seg(t, (m.t0 ?? 0) + draw * 0.6, 0.9)) * (1 - off);
+    const id = `ol-${q.id}`;
+    return (
+      <>
+        {m.inside && q.file2 ? (
+          <svg width={r.w} height={r.h} style={{ position: 'absolute', inset: 0 }}>
+            <defs><clipPath id={id}><path d={d} /></clipPath></defs>
+            {/* вокруг контура — темнее; внутри проступает второй снимок той же точки (маленькая без штукатурки большой) */}
+            <path d={`M0 0 H${r.w} V${r.h} H0 Z ` + d} fillRule="evenodd" fill={`rgba(22,14,8,${m.dim ?? 0.5})`} opacity={inK} />
+            <image href={staticFile(q.file2)} x={0} y={0} width={r.w} height={r.h} preserveAspectRatio="none" clipPath={`url(#${id})`} opacity={inK} />
+          </svg>
+        ) : null}
+        <svg width={r.w} height={r.h} style={{ position: 'absolute', inset: 0, overflow: 'visible', filter: m.thin ? 'drop-shadow(0 0 2px rgba(255,248,232,.95)) drop-shadow(0 0 5px rgba(255,248,232,.7))' : 'drop-shadow(0 2px 3px rgba(30,15,5,.45))', opacity: 1 - off }}>
+          <path d={d} pathLength={1} fill="none" stroke={C.accent} strokeWidth={m.thin ? 3.6 : 6} strokeLinejoin={m.sharp ? 'miter' : 'round'} strokeLinecap="round"
+            strokeDasharray="1 1" strokeDashoffset={1 - inOut(k)} vectorEffect="non-scaling-stroke" />
+        </svg>
+      </>
+    );
+  }
+  return null;
+};
+
+/** Содержимое карточки: снимок или съёмка; деталь (наезд на часть того же снимка); движения со смыслом (свет, обводка, подъезд). */
 const Photo: React.FC<{ q: PlanItem; t: number }> = ({ q, t }) => {
   const r = q.rect!, m = q.move;
-  const k = m && m.t0 != null ? seg(t, m.t0, m.type === 'push' ? 0.9 : m.type === 'outline' ? 0.9 : 0.7) : 0;
+  const k = m && m.t0 != null && m.type === 'push' ? seg(t, m.t0, 0.9) : 0;
   const at = m?.at ?? [0.5, 0.5];
   const zoom = m?.type === 'push' ? 1 + ((m.zoom ?? 1.3) - 1) * land(k) : 1;
-  const pts = (m?.path ?? []).map(([x, y]) => [x * r.w, y * r.h] as Pt);
+  const Z = zoomOf(q.zoomCard, t, r);
   return (
     <>
-      <div style={{ position: 'absolute', inset: 0, transform: `scale(${zoom.toFixed(5)})`, transformOrigin: `${at[0] * 100}% ${at[1] * 100}%` }}>
-        {q.razbor ? <RazborImg q={q} t={t} />
-          : q.kind === 'video'
-          ? <OffthreadVideo src={staticFile(q.file!)} muted style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-          : <Img src={staticFile(q.file!)} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />}
+      <div style={{ position: 'absolute', inset: 0, transform: Z.s !== 1 ? `scale(${Z.s.toFixed(5)})` : undefined, transformOrigin: `${Z.ox.toFixed(2)}px ${Z.oy.toFixed(2)}px` }}>
+        <div style={{ position: 'absolute', inset: 0, transform: `scale(${zoom.toFixed(5)})`, transformOrigin: `${at[0] * 100}% ${at[1] * 100}%` }}>
+          {q.razbor ? <RazborImg q={q} t={t} />
+            : q.kind === 'video'
+            ? <OffthreadVideo src={staticFile(q.file!)} muted style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+            : <Img src={staticFile(q.file!)} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />}
+        </div>
+        {m ? <MoveLayer q={q} m={m} t={t} /> : null}
+        {q.move2 ? <MoveLayer q={q} m={q.move2} t={t} /> : null}
       </div>
-      {m?.type === 'lines' && <Lines m={m} t={t} r={r} />}
-      {m?.type === 'light' && (
-        <div style={{ position: 'absolute', inset: 0, opacity: land(k),
-          background: `radial-gradient(circle at ${at[0] * 100}% ${at[1] * 100}%, rgba(255,236,200,0.14) 0px, rgba(255,236,200,0) ${(m.r ?? 0.2) * r.w}px, rgba(30,20,12,0.6) ${(m.r ?? 0.2) * r.w * 1.9}px)` }} />
-      )}
-      {m?.type === 'outline' && pts.length > 2 && (
-        <svg width={r.w} height={r.h} style={{ position: 'absolute', inset: 0, overflow: 'visible', filter: 'drop-shadow(0 2px 3px rgba(30,15,5,.45))',
-          opacity: m.toff != null ? 1 - smoother(seg(t, m.toff, 0.9)) : 1 }}>
-          <path d={smoothPath(pts)} pathLength={1} fill="none" stroke={C.accent} strokeWidth={7} strokeLinejoin="round" strokeLinecap="round"
-            strokeDasharray="1 1" strokeDashoffset={1 - inOut(k)} />
-        </svg>
-      )}
       <div style={{ position: 'absolute', inset: 0, boxShadow: 'inset 0 0 0 1px rgba(40,25,10,.18), inset 0 0 24px rgba(40,25,10,.16)' }} />
     </>
   );
@@ -225,7 +298,7 @@ const Card: React.FC<{ q: PlanItem; t: number; mat: number; anchor: Pt }> = ({ q
       <div style={{ position: 'absolute', inset: 0, clipPath: `inset(${insY.toFixed(2)}px ${insX.toFixed(2)}px round ${rad.toFixed(2)}px)` }}>
         <div style={{ position: 'absolute', inset: 0, background: C.cream, borderRadius: 8, clipPath: clip }}>
           <div style={{ position: 'absolute', left: mat, top: mat, width: r.w, height: r.h, overflow: 'hidden', borderRadius: 3 }}><Photo q={q} t={t} /></div>
-          {q.tag ? <TagPlate tag={q.tag} t={t} mat={mat} /> : null}
+          {q.tag ? <TagPlate tag={{ ...q.tag, settle: q.move?.type === 'outline' ? q.move.t0 : undefined }} t={t} mat={mat} w={r.w + 2 * mat} /> : null}
         </div>
         {ring}
       </div>
@@ -281,9 +354,10 @@ const Final: React.FC<{ t: number; q: PlanItem; box: { x0: number; x1: number; y
 };
 
 /** Субтитры по словам — верхний слой, вверху окна, один кегль во всех планах: кусок до 3 слов, слово появляется на своём времени, текущее — золотое. */
-const Subs: React.FC<{ subs: Sub[]; t: number; y: number }> = ({ subs, t, y }) => {
+const Subs: React.FC<{ subs: Sub[]; t: number; y: number; yBottom: number }> = ({ subs, t, y: yTop, yBottom }) => {
   const s = subs.find((x) => x.s - 0.12 <= t && t < x.e + 0.15);
   if (!s) return null;
+  const y = s.pos === 'bottom' ? yBottom : yTop;   // снимок на всё окно — субтитры внизу карточки (над снегом), не на куполе
   const inK = land(seg(t, s.s - 0.12, 0.15)), outK = seg(t, s.e, 0.15);
   const size = s.size;
   const goldK = (i: number) => clamp(seg(t, s.words[i].s - 0.04, 0.12) - (s.words[i + 1] ? seg(t, s.words[i + 1].s - 0.04, 0.12) : 0));
@@ -337,7 +411,7 @@ export const Sbor: React.FC<SborProps> = ({ plan }) => {
       })}
       {plan.plans.map((q) => (q.kind === 'final' && q.plate && t >= q.plate.t0 ? <Final key={q.id} t={t} q={q} box={plan.layout.final} /> : null))}
       <AbsoluteFill style={{ backgroundImage: `url(${staticFile('grain.png')})`, backgroundSize: '540px 960px', mixBlendMode: 'multiply', opacity: 0.08, pointerEvents: 'none' }} />
-      <Subs subs={plan.subs} t={t} y={plan.layout.sub.y} />
+      <Subs subs={plan.subs} t={t} y={plan.layout.sub.y} yBottom={plan.layout.sub.yBottom} />
     </AbsoluteFill>
   );
 };
