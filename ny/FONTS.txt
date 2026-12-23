@@ -1,0 +1,4 @@
+pen.json — средние линии букв (штрихи пера), сняты со шрифтов под лицензией SIL Open Font License 1.1:
+армянские — Noto Sans Armenian (Copyright 2022 The Noto Project Authors, github.com/notofonts/armenian);
+русские, латинские и цифры — Marck Script (Copyright 2011 Denis Masharov, denis.masharov@gmail.com).
+Лицензия: https://openfontlicense.org

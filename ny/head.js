@@ -17,7 +17,7 @@ window.NY = (function () {
     var bin = atob(m[1].replace(/-/g, '+').replace(/_/g, '/')), u = new Uint8Array(bin.length), i;
     for (i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
     var p = new TextDecoder('utf-8', { fatal: true }).decode(u).split('\n');
-    if ('acf'.indexOf(p[0][0]) >= 0 && p[1]) c = { s: p[0][0], l: L[+p[0][1]] || 'hy', to: p[1], from: p[2] || '' };
+    if ('abcf'.indexOf(p[0][0]) >= 0 && p[1]) c = { s: p[0][0] === 'c' ? 'b' : p[0][0], l: L[+p[0][1]] || 'hy', to: p[1], from: p[2] || '' };
   } catch (e) {}
   l = (location.search.match(/[?&]lang=(hy|ru|en)/) || [])[1];
   try { l = l || localStorage.getItem('chka-lang'); } catch (e) {}

@@ -2,9 +2,9 @@
 <html lang="hy">
 <head>
 <meta charset="utf-8">
-<script src="head.js?v=1"></script>
+<script src="head.js?v=2"></script>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#11142b">
+<meta name="theme-color" content="#1a0f09">
 <title>Ամանորյա բացիկ հին Երևանից · Չկա</title>
 <meta name="description" content="Գրիր անունը և ուղարկիր ընկերոջդ ձմեռային գիշեր հին Երևանից։">
 <meta property="og:type" content="website">
@@ -18,57 +18,62 @@
 <link rel="icon" href="../assets/favicon-32.png">
 <link rel="apple-touch-icon" href="../assets/icon-180.png">
 <link rel="preload" as="font" type="font/woff2" crossorigin href="../engine/fonts/NotoSerifArmenian-armenian.woff2">
-<link rel="stylesheet" href="ny.css?v=1">
+<link rel="preload" as="fetch" type="application/json" crossorigin href="pen.json?v=2">
+<link rel="stylesheet" href="ny.css?v=2">
 <!--chka-analytics--><script src="/assets/chka-count.js?v=2" data-token="4f01792791754703ad86dfbc0e762731" defer></script><!--/chka-analytics-->
 </head>
 <body data-clarity-mask="true">
 <main id="stage">
-  <canvas id="gl" aria-hidden="true"></canvas>
-  <div id="shade" aria-hidden="true"></div>
-  <div id="greet"></div>
-  <canvas id="front" aria-hidden="true"></canvas>
+  <div id="lamp" aria-hidden="true"></div>
+  <canvas id="dust" aria-hidden="true"></canvas>
+
+  <!-- карточка отправителя -->
+  <form id="post" autocomplete="off" novalidate hidden>
+    <div class="face back">
+      <p class="head" aria-hidden="true">ՓՈՍՏԱՅԻՆ ԲԱՑԻԿ<small>chka.am</small></p>
+      <i class="vig" aria-hidden="true"></i>
+      <label class="ln to"><span data-t="to"></span><input id="to" type="text" name="ny-a" enterkeyhint="next" autocapitalize="words" autocomplete="off" autocorrect="off" spellcheck="false"></label>
+      <label class="ln from"><span data-t="from"></span><input id="from" type="text" name="ny-b" enterkeyhint="done" autocapitalize="words" autocomplete="off" autocorrect="off" spellcheck="false"></label>
+      <canvas id="ink" aria-hidden="true"></canvas><i id="caret" aria-hidden="true"></i>
+      <button type="button" id="marks"><span class="mark m2" aria-hidden="true"><img alt=""></span><span class="mark m1" aria-hidden="true"><img alt=""></span><span class="mark m0"><img alt=""></span></button>
+      <canvas id="seal" aria-hidden="true"></canvas>
+    </div>
+    <div class="face front" id="front" aria-hidden="true"></div>
+  </form>
+  <button type="submit" form="post" id="send" class="main" data-t="send" hidden></button>
+
+  <!-- конверт получателя -->
+  <div id="eback" class="env" hidden aria-hidden="true"><i class="flap"></i></div>
+  <div id="mat" hidden aria-hidden="true"></div>
+  <div id="scene" hidden>
+    <canvas id="gl" aria-hidden="true"></canvas>
+    <canvas id="sky" aria-hidden="true"></canvas>
+    <canvas id="near" aria-hidden="true"></canvas>
+    <div id="shade" aria-hidden="true"></div>
+  </div>
+  <div id="epock" class="env" hidden aria-hidden="true"><i class="pock"></i><i class="flap"></i></div>
+  <button type="button" id="env" class="env" hidden><span class="side addr"><canvas id="addr" aria-hidden="true"></canvas><span class="mark"><img alt=""></span><canvas id="seal2" aria-hidden="true"></canvas><span class="sr" id="envName"></span></span><span class="side rear" aria-hidden="true"><i class="pock"></i><i class="flap"></i></span></button>
+  <p class="sr" id="greet" role="status"></p>
+
+  <div id="ready" hidden>
+    <p id="said" role="status"></p>
+    <div class="row"><button type="button" id="share2" class="main" data-t="send" hidden></button><button type="button" id="save" class="main" data-t="save"></button><button type="button" id="copy" class="main soft" data-t="copy"></button></div>
+    <p class="quiet"><button type="button" id="again" data-t="again"></button><a href="/shop/" data-t="shop"></a></p>
+  </div>
 
   <div id="corner">
-    <button type="button" id="tilt" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="4.5" width="8" height="15" rx="1.8" transform="rotate(14 12 12)"/><path d="M3.6 9.2a9 9 0 0 0 0 5.6M20.4 9.2a9 9 0 0 1 0 5.6"/></svg><span data-t="tilt"></span></button>
+    <button type="button" id="tilt" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="4.5" width="8" height="15" rx="1.8" transform="rotate(14 12 12)"/><path d="M3.6 9.2a9 9 0 0 0 0 5.6M20.4 9.2a9 9 0 0 1 0 5.6"/></svg></button>
     <button type="button" id="mute" hidden aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.6v4.8h3.2L12 18.6V5.4L7.2 9.6z"/><path class="on" d="M15.4 9a4.2 4.2 0 0 1 0 6M17.9 6.6a7.6 7.6 0 0 1 0 10.8"/><path class="off" d="m15.6 9.6 4.8 4.8m0-4.8-4.8 4.8"/></svg></button>
     <div id="langs" role="group" aria-label="Language"><button type="button" data-l="hy" lang="hy">Հայ</button><button type="button" data-l="ru" lang="ru">Рус</button><button type="button" data-l="en" lang="en">Eng</button></div>
   </div>
-
-  <form id="panel" autocomplete="off" novalidate>
-    <div class="view" id="write">
-      <div class="fields">
-        <label class="to"><span data-t="to"></span><input id="to" type="text" name="ny-a" enterkeyhint="next" autocapitalize="words" autocomplete="off" autocorrect="off" spellcheck="false"></label>
-        <label class="from"><span data-t="from"></span><input id="from" type="text" name="ny-b" enterkeyhint="done" autocapitalize="words" autocomplete="off" autocorrect="off" spellcheck="false"></label>
-      </div>
-      <div class="row">
-        <div id="scenes" role="radiogroup" data-ta="scene">
-          <button type="button" role="radio" data-s="a"><img src="a-t.webp" alt="" width="84" height="83"></button>
-          <button type="button" role="radio" data-s="c"><img src="c-t.webp" alt="" width="84" height="83"></button>
-          <button type="button" role="radio" data-s="f"><img src="f-t.webp" alt="" width="84" height="83"></button>
-        </div>
-        <button type="submit" id="send" class="main" data-t="send"></button>
-      </div>
-    </div>
-    <div class="view" id="ready" hidden>
-      <p id="said" role="status"></p>
-      <div class="row two"><button type="button" id="save" class="main" data-t="save"></button><button type="button" id="copy" class="main soft" data-t="copy"></button></div>
-      <p class="quiet"><button type="button" id="again" data-t="again"></button><a href="/shop/" data-t="shop"></a></p>
-    </div>
-  </form>
 
   <div id="after" hidden>
     <a class="own" id="own" href="./" data-t="own"></a>
     <a class="old" href="/" data-t="old"></a>
   </div>
-
-  <button type="button" id="seal" hidden>
-    <span class="leaf l" aria-hidden="true"><i></i><b></b></span><span class="leaf r" aria-hidden="true"><i></i><b></b></span>
-    <span class="slip"><small data-t="for"></small><em id="slipName"></em><span class="tap" data-t="tap"></span></span>
-  </button>
-
   <div id="pic" hidden><img alt=""><p data-t="hold"></p></div>
 </main>
 <noscript>Շնորհավոր Նոր տարի · chka.am</noscript>
-<script src="ny.js?v=1" defer></script>
+<script src="ny.js?v=2" defer></script>
 </body>
 </html>
