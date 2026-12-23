@@ -64,9 +64,12 @@ def payload(root=None, site=None):
     out = {f: (root / f).read_bytes() for f in HUB_FILES if (root / f).is_file()}
     tmp = Path(tempfile.mkdtemp(prefix='chka-hub-pages-'))
     try:
-        for slug, src in bp.test_live_slugs(root).items():
+        e2only = bp.e2_only_live_slugs(root)   # 23.12: здания сразу на e2 (stanok.py live --new) — их about/history, только когда страница уже на сайте
+        for slug, src in list(bp.test_live_slugs(root).items()) + list(e2only.items()):
             for prefix, page_dir, live in ((slug + '/', slug + '/', True), ('beta/%s/' % src, 'beta/%s/' % src, False)):
                 if not live and (site is None or not (Path(site) / prefix / 'index.html').is_file()):
+                    continue
+                if slug in e2only and (not live or site is None or not (Path(site) / slug / 'index.html').is_file()):
                     continue
                 d = tmp / prefix
                 d.mkdir(parents=True, exist_ok=True)
@@ -191,7 +194,7 @@ def main():
             raise SystemExit(pb.selftest_report(st))
 
         # 1. карточки живых тестовых зданий в главной == building.json
-        live = bp.test_live_slugs()
+        live = list(bp.test_live_slugs()) + list(bp.e2_only_live_slugs())   # 23.12: и здания сразу на e2 (Никольский)
         on_site = [s for s in live if (tmp / s / 'index.html').exists()]
         problems = hub_cards_problems(src_hub, on_site, ROOT)
         if problems:

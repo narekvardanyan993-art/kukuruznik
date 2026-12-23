@@ -839,6 +839,59 @@ def test_live_slugs(root=None):
     return out
 
 
+E2_CFG = 'building.e2.json'   # настройки здания для движка e2 (tools/stanok.py CFG_NAME)
+
+
+def e2_only_live_slugs(root=None):
+    """{адрес на сайте: папка} зданий, которые выходят на живой сайт сразу на e2 (tools/stanok.py live --new, 23.12, Никольский):
+    tests/<имя>/building.e2.json с блоком "live" и БЕЗ building.json (настроек e1 нет). Сборщик e1 их не собирает никогда — от этого
+    сборщика им нужны только карточка главной (render_card/render_stack) и страницы about/history (publish_hub)."""
+    root = Path(root or ROOT)
+    out = {}
+    t = root / 'tests'
+    if t.is_dir():
+        for d in sorted(t.iterdir()):
+            f = d / E2_CFG
+            if d.name != 'local' and f.exists() and not (d / 'building.json').exists():
+                b = json.loads(f.read_text(encoding='utf-8'))
+                if isinstance(b.get('live'), dict):
+                    out[b['live'].get('slug') or d.name] = 'tests/' + d.name
+    return out
+
+
+def card_building(slug, root=None):
+    """(папка, настройки, имя файла) для карточки и стопки главной: живое тестовое здание e1 (building.json), здание только на e2
+    (building.e2.json, e2_only_live_slugs) или папка здания в корне."""
+    e2 = e2_only_live_slugs(root)
+    if slug in e2:
+        return e2[slug], json.loads((Path(root or ROOT) / e2[slug] / E2_CFG).read_text(encoding='utf-8')), E2_CFG
+    src = test_live_slugs(root).get(slug, slug)
+    return src, load_building(src, root), 'building.json'
+
+
+def hub_card_in_branch(slug, root=None):
+    """Карточка здания slug в index.html ВЕТКИ (не сайта): метки card:<slug> есть — текст между ними заменяется на render_card;
+    вместо них строящаяся карточка wip:<slug> (wip_card_markup) — она заменяется карточкой с метками card:<slug>. Нет ни того,
+    ни другого — СТОП. Возвращает True, если index.html изменился. Выкладка главной — tools/publish_hub.py (советник)."""
+    f = Path(root or ROOT) / 'index.html'
+    hub = f.read_text(encoding='utf-8')
+    card = render_card(slug, root)
+    if not _card_span(hub, slug):
+        w = _marks_span(hub, 'wip', slug)
+        if not w:
+            raise SystemExit('СТОП: в index.html нет ни меток card:%s, ни строящейся карточки wip:%s — некуда ставить' % (slug, slug))
+        new = hub[:w[0]] + card + hub[w[1]:]
+    else:
+        new = hub_with_card(hub, slug, card)
+    st = render_stack(slug, root)
+    if st:
+        new = _stack_with(new, slug, st)
+    if new == hub:
+        return False
+    f.write_text(new, encoding='utf-8')
+    return True
+
+
 LIVE_ONLY_KEYS = ('slug',)   # служебные ключи блока live — в настройки здания не сливаются
 
 
@@ -1139,13 +1192,12 @@ def render_card(slug, root=None):
     <!-- card:<slug> --> и <!-- /card:<slug> -->; руками не править.
     s41: обложка (марка) ведёт на about.html здания; под этикеткой две кнопки — «Смотреть в 3D» (→ просмотрщик) и
     «О здании/О памятнике» (→ about.html, подпись берётся с самой страницы). Этикетка экспоната и инвентарный номер — из postcard.no."""
-    src = test_live_slugs(root).get(slug, slug)
-    b = load_building(src, root)
+    src, b, cfgname = card_building(slug, root)
     cd = b.get('card')
     if not cd:
-        raise SystemExit('СТОП: в %s/building.json нет блока card (карточка главной)' % src)
+        raise SystemExit('СТОП: в %s/%s нет блока card (карточка главной)' % (src, cfgname))
     no = (b.get('postcard') or {}).get('no')
-    lines = ['      <!-- card:%s — собирается из %s/building.json (card, postcard.no), руками не править -->' % (slug, src)]
+    lines = ['      <!-- card:%s — собирается из %s/%s (card, postcard.no), руками не править -->' % (slug, src, cfgname)]
     lines += card_markup(slug, cd['image'], cd['eyebrow'], cd.get('title') or b['text']['title'], cd['meta'], no=no, pair=hub_pair(slug, root))
     lines.append('      <!-- /card:%s -->' % slug)
     return '\n'.join(lines)
@@ -1157,8 +1209,8 @@ STACK_SLOTS = ('a', 'b', 'c', 'd')   # sc-a … sc-d в assets/hub.css: четы
 def render_stack(slug, root=None):
     """Картинка здания в верхней «стопке» главной — из card.stack (место a–d) и card.image в building.json.
     Между метками <!-- stack:<slug> --> и <!-- /stack:<slug> -->; руками не править. Нет card.stack — None."""
-    src = test_live_slugs(root).get(slug, slug)
-    cd = (load_building(src, root).get('card') or {})
+    src, b, cfgname = card_building(slug, root)
+    cd = (b.get('card') or {})
     slot = cd.get('stack')
     if not slot:
         return None
@@ -1167,7 +1219,7 @@ def render_stack(slug, root=None):
     pic = ('<img src="%s" width="480" height="600" alt="" decoding="async">' % e(sheet) if sheet else
            '<img src="%s/%s" width="480" height="480" alt="" decoding="async">' % (e(slug), e(cd['image'])))
     return '\n'.join([
-        '      <!-- stack:%s — собирается из %s/building.json (card.stack, card.sheet или card.image), руками не править -->' % (slug, src),
+        '      <!-- stack:%s — собирается из %s/%s (card.stack, card.sheet или card.image), руками не править -->' % (slug, src, cfgname),
         '      <div class="stack-card sc-%s"><div class="sc-pic">%s</div></div>' % (slot, pic),
         '      <!-- /stack:%s -->' % slug])
 
@@ -1314,14 +1366,20 @@ def verify(site, bid='kukuruznik'):
 
 def main():
     ap = argparse.ArgumentParser(description='Сборка страниц зданий из движка: бета на beta/engine/, живые здания на engine/.')
-    ap.add_argument('--site', required=True, help='корень сайта (папка с CNAME), куда собирать')
+    ap.add_argument('--site', help='корень сайта (папка с CNAME), куда собирать (для --hub-card не нужен)')
     ap.add_argument('--verify', action='store_true', help='сверить собранный CONFIG с живой страницей здания')
     ap.add_argument('--with-local', action='store_true', help='добавить здания только для Mac (tests/local/*): в git и в публикацию не идут')
     ap.add_argument('--check-only', action='store_true', help='только проверить настройки зданий, ничего не собирать')
+    ap.add_argument('--hub-card', metavar='SLUG', help='вписать карточку здания в index.html ветки (вместо wip:SLUG или между card:SLUG); сайт не трогается')
     g = ap.add_mutually_exclusive_group()
     g.add_argument('--beta-only', action='store_true', help='только бета (beta/)')
     g.add_argument('--live-only', action='store_true', help='только живые здания на уже стоящем engine/ (движок не меняется)')
     args = ap.parse_args()
+    if args.hub_card:
+        print('index.html: карточка %s %s' % (args.hub_card, 'вписана' if hub_card_in_branch(args.hub_card) else 'уже такая же'))
+        return
+    if not args.site:
+        ap.error('нужен --site')
     if args.check_only:
         check_buildings(default_buildings(with_local=args.with_local), args.site)
         print('настройки зданий в порядке: %s' % ', '.join(default_buildings(with_local=args.with_local)))

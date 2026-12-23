@@ -15,6 +15,8 @@
 
    Карточки главной «до и после» и набросок строящегося здания (07.12):
      python3 tools/images.py --hub-cards  -> assets/hub-cards/<slug>-draw|photo.webp, assets/hub-wip/<slug>-ink|under.webp
+     python3 tools/images.py --hub-cards <slug>  -> только пара этого здания (остальные файлы не пересобираются)
+     python3 tools/images.py --og-card <slug>    -> tests/<slug>/og.jpg (1200×630) и card.webp (480×480): обрезка рисунка (OG_CARD)
 
    Запуск:  python3 tools/images.py
 """
@@ -119,6 +121,9 @@ HUB_PAIRS = {
     'pogos-petros': ('tests/pogos-petros/frames/pogos_a.webp', 'tests/pogos-petros/frames/pogos_a_orig.webp', 'fit', (0.1333, 0.089, 1.05, 0.8595)),
     'lenin': ('tests/lenin/frames/lenin_1.webp', 'tests/lenin/gallery/lenin-1940s.webp', 'center', ((0.62, 0.42), (0.42, 0.45))),
     'kukuruznik': ('assets/compare-kuk-drawing-1080.jpg', 'assets/compare-kuk-photo-1080.jpg', 'same', None),
+    # 23.12: рисунок — исходник кадра a (шаг intake, journal.json): в nikolay_a.webp у правой главы заплатки слоя (отчёт nik-live-1223);
+    # фото — открытка 1906 (Ф2, pastvu 1370700) по своему центру: её fit на кадре покрывает только верх кадра
+    'surb-nikolay': ('work/surb-nikolay/day/a.jpeg', 'tests/surb-nikolay/frames/nikolay_a_orig.webp', 'center', ((0.5, 0.5), (0.51, 0.5))),
 }
 HUB_W, HUB_H = 600, 750
 
@@ -133,10 +138,12 @@ def _crop45(img, cx, cy, scale=1.0):
     return img.crop((round(x0), round(y0), round(x0 + cw), round(y0 + ch))).resize((HUB_W, HUB_H), Image.LANCZOS)
 
 
-def hub_cards():
+def hub_cards(only=None):
     out = os.path.join(HERE, 'assets', 'hub-cards')
     os.makedirs(out, exist_ok=True)
     for slug, (dr, ph, mode, par) in sorted(HUB_PAIRS.items()):
+        if only and slug != only:
+            continue
         d = Image.open(os.path.join(HERE, dr)).convert('RGB')
         f = ImageOps.exif_transpose(Image.open(os.path.join(HERE, ph))).convert('RGB')
         if mode == 'same':
@@ -192,7 +199,35 @@ def hub_wip():
         print('набросок  assets/hub-wip/%s-ink.webp + -under.webp  <- %s' % (slug, rel))
 
 
-if len(sys.argv) == 2 and sys.argv[1] == '--sheets':
+# 23.12: превью для соцсетей og.jpg (1200×630, JPEG) и картинка карточки card.webp (480×480) живого здания — только обрезка готового
+# рисунка и размер, ничего не дорисовывается. slug -> (рисунок, рамка og (x0, y0, x1, y1) в px рисунка, рамка card, папка здания)
+OG_CARD = {
+    # исходник кадра a (шаг intake) — 1536×2752; в nikolay_a.webp у правой главы заплатки слоя (отчёт nik-live-1223)
+    'surb-nikolay': ('work/surb-nikolay/day/a.jpeg', (0, 470, 1536, 1276), (0, 470, 1536, 2006), 'tests/surb-nikolay'),
+}
+
+
+def og_card(slug):
+    src, og_box, card_box, dst = OG_CARD[slug]
+    img = Image.open(os.path.join(HERE, src)).convert('RGB')
+    for box, size, name in ((og_box, (1200, 630), 'og.jpg'), (card_box, (480, 480), 'card.webp')):
+        w, h = box[2] - box[0], box[3] - box[1]
+        if abs(w / h - size[0] / size[1]) > 0.01:
+            raise SystemExit('рамка %s для %s — %d×%d, не в пропорции %d×%d' % (box, name, w, h, size[0], size[1]))
+        im = img.crop(box).resize(size, Image.LANCZOS)
+        f = os.path.join(HERE, dst, name)
+        if name.endswith('.jpg'):
+            im.save(f, 'JPEG', quality=84, optimize=True, progressive=True)
+        else:
+            im.save(f, 'WEBP', quality=74, method=6)
+        print('%s/%s  %d×%d  <- %s %s' % (dst, name, size[0], size[1], src, box))
+
+
+if len(sys.argv) == 3 and sys.argv[1] == '--og-card':
+    og_card(sys.argv[2])
+elif len(sys.argv) == 3 and sys.argv[1] == '--hub-cards':
+    hub_cards(sys.argv[2])
+elif len(sys.argv) == 2 and sys.argv[1] == '--sheets':
     sheets()
 elif len(sys.argv) == 2 and sys.argv[1] == '--hub-cards':
     hub_cards()

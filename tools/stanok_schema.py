@@ -573,6 +573,10 @@ def resolve(b, frames_dir=None, schema=None):
         _frame_budget(g, tag, S)
         frames.append(g)
     out['frames'] = frames
+    # 23.12 (первый выход Никольского): шоу нет ни на одном кадре — эффект show не включается, и меню не показывает мёртвую серую кнопку
+    # «Չկա, բայց կա» (core/ui.js прячет #pnShow и [data-show], когда fx show нет). Хоть один кадр с шоу — всё как было.
+    if 'show' in out['effectsOn'] and not any((g['effects'].get('show') or {}).get('type', 'none') != 'none' for g in frames):
+        out['effectsOn'] = [e for e in out['effectsOn'] if e != 'show']
     facts = out.get('facts') if isinstance(out.get('facts'), dict) else {}
     for i, g in enumerate(frames):        # текст точки — из facts здания, на трёх языках (иначе карточка пустая)
         for j, h in enumerate((g['effects'].get('hotspots') or {}).get('list', [])):

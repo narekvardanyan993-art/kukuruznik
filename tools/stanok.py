@@ -79,6 +79,7 @@
   python3 tools/stanok.py beta-status tests/pogos-petros [--fetch 0]  # что РЕАЛЬНО на бете e2: страница есть, версия = e2/VERSION (после ЛЮБОЙ выкладки беты:
                                                                        # publish_beta.py стирает beta/ целиком — 21.11 так пропала e2.0.26)
   python3 tools/stanok.py live    tests/pogos-petros [--dry-run] [--message "…"]  # ТОЛЬКО советник после «да» Нарека: живое здание на e2 (бета == живое, шапка прежняя)
+  python3 tools/stanok.py live    tests/surb-nikolay --new [--dry-run]  # первый выход здания сразу на e2: шапка из meta + live, едут about/history/og/card/manifest
   python3 tools/stanok.py perf    tests/pogos-petros [--frame 0] [--wx snow] [--cpu 4,6]   # замер скорости (Мак, Chrome с GPU) → tests/<slug>/report/perf_a_snow.md
   python3 tools/stanok.py check   tests/pogos-petros [--gate G1,G5,G7,G10,G12] [--frames 0,1] [--selftest] [--out DIR] [--e1site DIR] [--chrome PATH]
         G7 (кнопки), G10 (живость и изюминки), G16 (ни один слой не пропадает в сочетаниях время × погода), G1 (ветер) и G6(б) идут в Chrome; --frames — только эти кадры (в облачной VM весь дом — дольше 20 мин); --out — куда положить листы G7;
@@ -103,6 +104,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from html import escape as html_escape
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -2436,20 +2438,89 @@ def live_page_html(e2_html, old_html, analytics=''):
     return h
 
 
-def live_e2_paths(slug, ver):
+LIVE_NEW_PAGES = ('about.html', 'history.html', 'og.jpg', 'card.webp', 'manifest.json')   # первый выход (--new): едут вместе со страницей
+
+
+def live_e2_paths(slug, ver, new=False):
     """Что шаг live имеет право менять в main: страница здания, её кадры и штамп, движок e/<версия>/. Остальное (about, history, gallery, og,
-    manifest.json, главная, витрина, e1 engine/) — не трогается."""
-    return lambda p: (p in ('%s/index.html' % slug, '%s/build.json' % slug) or p.startswith('%s/frames/' % slug) or p.startswith('%s/_prev-frames/' % slug)
-                      or p.startswith('e/%s/' % ver))
+    manifest.json, главная, витрина, e1 engine/) — не трогается. new — первый выход здания (--new): ещё about.html, history.html, og.jpg,
+    card.webp, manifest.json и gallery/ этого здания (у живого здания их несут publish_hub и publish_building)."""
+    extra = tuple('%s/%s' % (slug, n) for n in LIVE_NEW_PAGES) if new else ()
+    return lambda p: (p in ('%s/index.html' % slug, '%s/build.json' % slug) + extra or p.startswith('%s/frames/' % slug) or p.startswith('%s/_prev-frames/' % slug)
+                      or (new and p.startswith('%s/gallery/' % slug)) or p.startswith('e/%s/' % ver))
 
 
-def publish_live_e2(bdir, dry=False, message=None):
+LIVE_DRAFT_WORDS = re.compile(r'бета|черновик|заглушк|ЗАГЛУШК|\bbeta\b|\bdraft\b|TODO|բետա|սևագիր', re.I)
+
+
+def live_new_head(b, slug, e2_html, ver):
+    """Шапка ПЕРВОЙ живой страницы (--new): у здания ещё нет живой страницы, с которой её можно перенести. Собирается той же функцией, что у
+    живых страниц e1 (build_pages.make_head: description, canonical, иконки, manifest, theme-color, og/twitter с og.jpg 1200×630), из meta
+    здания с блоком live поверх; viewport — как у беты e2 (Нарек видел его на iPhone); заголовок — meta.title.hy без «· e2»; язык — hy.
+    Возвращает html-заготовку <html><head>…</head></html> — дальше её теги кладёт live_page_html так же, как у переезда."""
+    import build_pages as bp
+    vp = re.search(r'^<meta name="viewport"[^>]*>$', e2_html, re.M)
+    if not vp:
+        raise SystemExit('СТОП live --new: в странице e2 нет <meta name="viewport"> — шаблон изменился, шаг live надо поправить')
+    head = bp.make_head(b, slug, slug + '/', beta=False, version=ver)
+    return '<html lang="hy">\n<head>\n%s\n%s\n<title>%s</title>\n</head></html>' % (head, vp.group(0), html_escape(b['meta']['title']['hy']))
+
+
+def live_new_pages(bdir, site, slug, b, raw_b):
+    """Первый выход (--new): about.html, history.html, gallery/ здания (адреса от корня сайта пересчитаны под <slug>/, noindex снят —
+    build_pages.copy_own_pages, как у publish_building), og.jpg (live.meta.ogImage), card.webp (card.image), manifest.json (make_manifest).
+    Возвращает (файлы, проблемы): адреса беты/tests в страницах, слова «бета»/«черновик», нет картинки — проблема."""
+    import build_pages as bp
+    out, probs, d = [], [], Path(site) / slug
+    for name in bp.copy_own_pages(bdir, d, slug + '/'):
+        out.append(name)
+        if name.endswith('.html'):
+            pg = d / name
+            t = bp._NOINDEX.sub('', pg.read_text(encoding='utf-8'))
+            pg.write_text(t, encoding='utf-8')
+            bad = sorted(set(re.findall(r'(?:href|src)="([^"]*(?:beta/|tests/|-e2/)[^"]*)"', t)))
+            if bad:
+                probs.append('%s/%s ведёт на бету: %s' % (slug, name, ', '.join(bad[:3])))
+            w = sorted(set(m.group(0) for m in LIVE_DRAFT_WORDS.finditer(t)))
+            if w:
+                probs.append('%s/%s: слова беты/черновика на живой странице: %s' % (slug, name, ', '.join(w[:5])))
+            if 'name="robots"' in t or 'name="googlebot"' in t:
+                probs.append('%s/%s: остался noindex' % (slug, name))
+    for name in sorted({'about.html', (b.get('links') or {}).get('history') or 'about.html'}):   # about — с карточки главной; history — из меню здания
+        if not (d / name).is_file():
+            probs.append('нет %s/%s (%s/%s) — на неё ведут главная или меню здания' % (slug, name, bdir, name))
+    for rp, what in ((b['meta'].get('ogImage'), 'live.meta.ogImage'), ((raw_b.get('card') or {}).get('image'), 'card.image')):
+        if not rp:
+            probs.append('нет %s — превью для соцсетей / карточки главной' % what)
+            continue
+        f = (ROOT / bdir / rp)
+        if not f.is_file():
+            probs.append('нет файла %s/%s (%s)' % (bdir, rp, what))
+            continue
+        (d / rp).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(f, d / rp)
+        out.append(rp)
+    og = d / (b['meta'].get('ogImage') or 'og.jpg')
+    if og.is_file():
+        from PIL import Image
+        with Image.open(og) as im:
+            if im.size != (1200, 630) or im.format != 'JPEG':
+                probs.append('%s: %s %dx%d, а шапка обещает JPEG 1200×630' % (og.name, im.format, im.size[0], im.size[1]))
+    (d / 'manifest.json').write_text(bp.make_manifest(b, slug, slug + '/'), encoding='utf-8')
+    out.append('manifest.json')
+    return out, probs
+
+
+def publish_live_e2(bdir, dry=False, message=None, new=False):
     """ЖИВОЕ здание на e2 (только советник после «да» Нарека; агент из промпта — только --dry-run). Временный worktree от origin/main →
     страница <live.slug>/ на e2 + движок e/<версия>/ → проверки → коммит ТОЛЬКО этих файлов → обычный пуш в main. Откат — git revert коммита.
     Защиты (как у publish_engine): 1) на бете уже стоит ЭТА версия e2 (beta/e/<версия>/ == e2/ побайтно) и страница беты собрана из ЭТИХ
     настроек (CONFIG беты == CONFIG живой, кроме адреса движка и ссылки «на главную» — блок live) — на живой идёт ровно то, что Нарек видел на iPhone;
     2) шапка живой страницы (соцсети, поиск, иконки, язык) прежняя; 3) G5 и G13 на собранном; 4) в коммите только <slug>/index.html, build.json,
-    frames/ и e/<версия>/. После шага tools/publish_engine.py и build_pages.build_live страницу этого здания больше не пересобирают (она на e2)."""
+    frames/ и e/<версия>/. После шага tools/publish_engine.py и build_pages.build_live страницу этого здания больше не пересобирают (она на e2).
+    new=True (--new, 23.12, Никольский) — ПЕРВЫЙ выход здания сразу на e2: живой страницы ещё нет (есть — стоп), шапка — из meta здания с
+    блоком live поверх (live_new_head), вместе со страницей едут about.html, history.html, og.jpg, card.webp, manifest.json (live_new_pages);
+    защиты те же. Главная и 404.html этим шагом не меняются — карточку на главной выкладывает publish_hub после живой страницы."""
     import publish_beta as pb
     tag = '[dry-run] ' if dry else ''
     ver = build_engine.version(E2)
@@ -2459,12 +2530,12 @@ def publish_live_e2(bdir, dry=False, message=None):
     print('%sвременный worktree: %s (от %s/%s = %s)' % (tag, tmp, pb.REMOTE, pb.BRANCH, base[:7]))
     try:
         pb.git(ROOT, 'worktree', 'add', '--detach', str(tmp), base)
-        slug, probs = live_e2_build(bdir, tmp)
+        slug, probs = live_e2_build(bdir, tmp, new=new)
         if probs:
             raise SystemExit('%sпубликация остановлена:\n  • %s' % (tag, '\n  • '.join(probs[:8])))
         pb.git(tmp, 'add', '-A', slug, 'e/%s' % ver)
         staged = pb.git(tmp, 'diff', '--cached', '--name-status', '-M').splitlines()
-        bad = live_e2_staged_problems(staged, slug, ver)
+        bad = live_e2_staged_problems(staged, slug, ver, new=new)
         if bad:
             raise SystemExit('%sв коммит попало лишнее или удаление: %s — стоп' % (tag, bad[:5]))
         if not staged:
@@ -2474,8 +2545,8 @@ def publish_live_e2(bdir, dry=False, message=None):
         print('%sфайлы коммита (%d): %s' % (tag, len(staged), ', '.join('%s %d' % (v, sum(1 for l in staged if l[0] == k)) for k, v in kinds.items())))
         for l in staged:
             print('%s  %s' % (tag, l))
-        print('%sбета == живое (движок %s, настройки), шапка прежняя, G5 и G13 зелёные' % (tag, ver))
-        msg = message or 'live: %s на движке %s (шаг станка e2 → live)' % (slug, ver)
+        print('%sбета == живое (движок %s, настройки), %s, G5 и G13 зелёные' % (tag, ver, 'шапка из meta + live, about/history без беты' if new else 'шапка прежняя'))
+        msg = message or 'live: %s на движке %s (%s)' % (slug, ver, 'первый выход здания, шаг станка live --new' if new else 'шаг станка e2 → live')
         if dry:
             print('[dry-run] СДЕЛАЛ БЫ: git commit -m "%s" && git push %s HEAD:%s (обычный пуш); ничего не отправлено' % (msg, pb.REMOTE, pb.BRANCH))
             print('[dry-run] после публикации: https://chka.am/%s/?v=%s' % (slug, ver))
@@ -2491,13 +2562,13 @@ def publish_live_e2(bdir, dry=False, message=None):
         print('%sвременный worktree удалён' % tag)
 
 
-def live_e2_staged_problems(staged, slug, ver):
+def live_e2_staged_problems(staged, slug, ver, new=False):
     """Строки `git diff --cached --name-status`, которых шагу live нельзя: вне разрешённых путей или удаление файла."""
-    ok = live_e2_paths(slug, ver)
+    ok = live_e2_paths(slug, ver, new)
     return [l for l in staged if l.startswith('D') or not all(ok(x) for x in l.split('\t')[1:])]   # R100\tстарый\tновый — оба пути разрешены
 
 
-def live_e2_build(bdir, site, e2=E2):
+def live_e2_build(bdir, site, e2=E2, new=False):
     """Сборка живой страницы e2 в копии сайта site (от main) + все проверки. Возвращает (slug, проблемы); проблемы есть — в main не идёт."""
     import build_pages as bp
     site = Path(site)
@@ -2520,16 +2591,18 @@ def live_e2_build(bdir, site, e2=E2):
     if not (site / beta_page / 'index.html').is_file():
         probs.append('на сайте нет беты %s' % beta_page)
     old_p = site / slug / 'index.html'
-    if not old_p.is_file():
-        probs.append('на сайте нет живой страницы %s/index.html — шаг для уже живого здания (новое — publish_building)' % slug)
+    if new and (site / slug).exists():
+        probs.append('на сайте уже есть папка %s/ — это не первый выход: шаг live без --new' % slug)
+    elif not new and not old_p.is_file():
+        probs.append('на сайте нет живой страницы %s/index.html — шаг для уже живого здания (первый выход на e2 — live --new)' % slug)
     if probs:
         return slug, probs
-    old_html = old_p.read_text(encoding='utf-8')
+    old_html = None if new else old_p.read_text(encoding='utf-8')
     # кадры прошлой сборки (e1 или прошлая e2) — не стираются и не перемешиваются с новыми: целиком переезжают в <slug>/_prev-frames/<версия>/
     # (откат git revert вернёт их на место); новая папка frames/ — только файлы e2 (G13: лишних файлов в кадрах нет)
-    ov = re.search(r'<meta name="engine-version" content="([^"]+)"', old_html)
+    ov = re.search(r'<meta name="engine-version" content="([^"]+)"', old_html or '')
     fd = site / slug / 'frames'
-    if fd.is_dir():
+    if fd.is_dir() and not new:
         keep = site / slug / '_prev-frames' / (ov.group(1) if ov else 'old')
         if keep.exists():
             return slug, ['%s уже есть — прошлые кадры этой версии уже отложены, разобраться руками' % keep.relative_to(site)]
@@ -2544,6 +2617,15 @@ def live_e2_build(bdir, site, e2=E2):
     if drop(cfg_live) != drop(cfg_beta):
         d = _diff(drop(cfg_beta), drop(cfg_live))
         probs.append('настройки живой страницы не равны бете %s (первые отличия: %s) — сначала stanok.py beta и iPhone' % (beta_page, '; '.join(d[:4]) or 'порядок/типы'))
+    extra = []
+    if new:
+        old_html = live_new_head(bl, slug, e2_html, ver)
+        extra, pp = live_new_pages(bdir, site, slug, bl, json.loads(raw.decode('utf-8')))
+        probs += pp
+        must = {'canonical': '<link rel="canonical" href="%s">' % html_escape(bl['meta']['url']), 'og:image': 'property="og:image"', 'manifest': 'rel="manifest"', 'title': '<title>'}
+        probs += ['в шапке новой живой страницы нет %s' % k for k, v in must.items() if v not in old_html]
+        if '/beta/' in bl['meta']['url'] or not bl['meta']['url'].rstrip('/').endswith('/' + slug):
+            probs.append('адрес страницы (meta.url с live.meta) %s — не живой адрес /%s/' % (bl['meta']['url'], slug))
     html = live_page_html(e2_html, old_html, bp.analytics_snippet())
     (site / page / 'index.html').write_text(html, encoding='utf-8')
     ot, ol = live_head_tags(old_html)
@@ -3213,7 +3295,7 @@ def main(argv):
     i = 0
     while i < len(rest):
         if rest[i].startswith('--'):
-            if rest[i] in ('--selftest', '--beta', '--dry-run', '--list', '--spare', '--force', '--raw', '--night-drawing', '--pingpong', '--remove', '--approx'):
+            if rest[i] in ('--selftest', '--beta', '--dry-run', '--list', '--spare', '--force', '--raw', '--night-drawing', '--pingpong', '--remove', '--approx', '--new'):
                 opt[rest[i][2:]] = True
             else:
                 opt[rest[i][2:]] = rest[i + 1]
@@ -3284,7 +3366,7 @@ def main(argv):
     elif cmd == 'beta-status':                                   # что реально на бете e2 (страница есть? версия = e2/VERSION?) — после ЛЮБОЙ выкладки беты
         return beta_status(bdir, fetch=opt.get('fetch') != '0')
     elif cmd == 'live':
-        return publish_live_e2(bdir, dry=bool(opt.get('dry-run')), message=opt.get('message'))
+        return publish_live_e2(bdir, dry=bool(opt.get('dry-run')), message=opt.get('message'), new=bool(opt.get('new')))
     elif cmd == 'check':
         gates = opt.get('gate', 'G1,G2,G3,G5,G6,G7,G8,G9,G10,G12,G13,G14,G15,G16,G17,G18,G19,G20,G21,G22,G23,G24').split(',')
         return check(bdir, gates, chrome, bool(opt.get('selftest')), opt.get('frames'), opt.get('out'), opt.get('e1site'))
