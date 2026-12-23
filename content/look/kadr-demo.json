@@ -1,0 +1,10 @@
+{
+ "_": "Пример списка для tools/kadr.py batch (T20). Пути — от корня репозитория. Живые съёмки со стоков (Pexels, Pixabay, Mixkit) добавлять сюда так же: {\"in\": \"путь/к/клипу.mp4\", \"start\": 3.0, \"len\": 2.5, \"poi\": [0.5, 0.45], \"name\": \"...\", \"note\": \"источник и лицензия\"}.",
+ "clips": [
+  {"name": "kino-2014", "in": "pogos-petros/sources/commons/c_now_2014.jpg", "len": 2.5, "poi": [0.5, 0.42], "note": "Commons, Moscow Cinema Yerevan Sept 2014, CC BY-SA 4.0"},
+  {"name": "kino-noch-2026", "in": "pogos-petros/sources/commons/c_now_night_2026.jpg", "len": 2.5, "poi": [0.45, 0.5], "note": "Commons, Moscow Cinema at night 2026, CC BY-SA 4.0"},
+  {"name": "kino-2012", "in": "pogos-petros/sources/commons/c_now_2012.jpg", "len": 2.5, "poi": [0.5, 0.45], "note": "Commons, Moscow cinema in Yerevan, CC BY-SA 3.0"},
+  {"name": "kalantar-1936", "in": "pogos-petros/sources/commons/c_kalantar_facade.jpg", "len": 2.5, "poi": [0.5, 0.5], "note": "Commons, А. Калантар, PD — 960×632, ждём отказ «мало точек»"},
+  {"name": "pogos-show", "in": "pogos-petros/build/source/pre17/vid_b_show.mp4", "start": 2.0, "len": 2.5, "poi": [0.5, 0.6], "note": "наш ролик 768×928 — ждём отказ «мало точек» для видео"}
+ ]
+}
