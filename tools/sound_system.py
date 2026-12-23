@@ -514,7 +514,7 @@ def run(cmd):
 # 4) громкость события — от голоса (db к голосу), а не от файла; 5) без компрессии всей смеси: усиление + лимитер,
 # поэтому громкость живая, а не сплющенная loudnorm. LRA только меряется и пишется в отчёт, порога нет: голос ровный
 # (порог LRA ≥ 5 снят 23.12 — ошибка советника; ровный голос окном 3 с даёт LRA ≈ 1).
-# Рецепт (JSON): name, video, out, dur, voice {file, keep [[от, до]…], peak_db}, params {ключи RECIPE}, events [{t, what,
+# Рецепт (JSON): name, video, out, dur, voice {file, keep [[от, до]…], gaps [[t, с]…], peak_db}, params {ключи RECIPE}, events [{t, what,
 # sound, hush_before?, layers [{file, sync, from, len, db, rate, lp, hp, fade_in, fade_out}]}]; t — секунда события
 # (удар/касание), sync — где удар внутри куска файла (кусок ставится на t − sync).
 RECIPE = {
@@ -588,8 +588,18 @@ def recipe_voice(V, n):
             p[:f] *= r
             p[-f:] *= r[::-1]
         parts.append(p)
+    y = np.vstack(parts)
+    # gaps [[t, с]…] — тишина, вставленная в голос в секунду t (время уже собранного голоса); стык мягкий 15 мс
+    for t, d in sorted(V.get('gaps') or [], reverse=True):
+        i = int(float(t) * SR)
+        if 0 < i < len(y):
+            f = min(int(0.015 * SR), i, len(y) - i)
+            y = y.copy()
+            y[i - f:i] *= np.linspace(1, 0, f)[:, None]
+            y[i:i + f] *= np.linspace(0, 1, f)[:, None]
+            y = np.vstack([y[:i], np.zeros((int(round(float(d) * SR)), y.shape[1])), y[i:]])
     vo = np.zeros((n, 2))
-    y = np.vstack(parts)[:n]
+    y = y[:n]
     vo[:len(y)] = y
     pk = float(np.abs(vo).max()) or 1.0
     vo = vo * 10 ** (_n(V.get('peak_db'), -3.0) / 20) / pk

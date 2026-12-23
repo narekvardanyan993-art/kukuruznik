@@ -168,7 +168,9 @@ const outer = (q) => ({ x0: q.rect.x - LAYOUT.mat, x1: q.rect.x + q.rect.w + LAY
   const qk = P.plans.find((q) => q.id === 'ka');
   check('слово движения — внутри своего плана', moveStart(qk, P) >= qk.start, moveStart(qk, P));
   const qs = P.plans.find((q) => q.id === 'segodnya');
-  check('same_as: финал на том же кадре «сегодня»', JSON.stringify(qk.rect) === JSON.stringify(qs.rect) && JSON.stringify(qk.crop) === JSON.stringify(qs.crop));
+  // проход 3: «Մեծը չկա» — тот же кадр k1, что разбор; «Փոքրը կա» — k4 раскрывается от маленькой на той же точке
+  const qk2 = P.plans.find((q) => q.id === 'ka2');
+  check('финал: «Մեծը չկա» — кадр k1 разбора', qk.same_as === 'razbor' && JSON.stringify(qk.crop) === JSON.stringify(R.crop) && qk.big);
   // проход 2 (23.12): первое слово и движение ≤ 0,3 с; смены крупности; «240 лет» — три события; разбор по швам; небо один раз; субтитры не висят
   check('первое слово и первое движение ≤ 0,3 с', P.words[0].s <= 0.3 && P.firstMotion <= 0.3, JSON.stringify([P.words[0].s, P.firstMotion]));
   check('главный кадр — на всё окно, субтитры внизу карточки', R.rect.h + 2 * LAYOUT.mat === 940 && P.subs[0].pos === 'bottom');
@@ -179,8 +181,38 @@ const outer = (q) => ({ x0: q.rect.x - LAYOUT.mat, x1: q.rect.x + q.rect.w + LAY
   check('куски по швам кладки', R.razbor.pieces.length >= 60 && R.razbor.pieces.every((pc) => { const y0 = pc.r[1] * R.crop[3] / R.rect.h + R.crop[1]; return [...rowsY].some((y) => Math.abs(y - y0) < 1); }));
   check('небо меняется один раз, ≤ 1,2 с', R.razbor.outside[1] - R.razbor.outside[0] <= 1.2);
   check('субтитры литературные и не висят > 2,2 с', P.subs.some((s) => s.words.some((w) => w.w === 'թվականի')) && P.bad.every((b) => !b.includes('висит')));
-  check('финал: тонкий контур большой дорисован до «Փոքրը», на «Փոքրը» — свет, на «կա» контур тает', qk.move.thin && qk.move2?.type === 'light'
-    && moveStart(qk, P) + (qk.move.draw ?? 1.3) <= moveStart(qk, P, qk.move2) + 0.05 && qk.move.toff > moveStart(qk, P, qk.move2), JSON.stringify([moveStart(qk, P), qk.move.draw, moveStart(qk, P, qk.move2), qk.move.toff]));
+  check('финал: красной линии нет — большая тает вокруг маленькой и успевает до «Փոքրը»', qk.move.type === 'melt' && !qk.move2 && !P.plans.slice(-3).some((q) => q.move?.type === 'outline')
+    && moveStart(qk, P) + qk.move.draw <= qk.out.t0 + 1e-6, JSON.stringify([moveStart(qk, P), qk.move.draw, qk.out]));
+  const cK = P.cuts.find((c) => Math.abs(c.at - qk2.start) < 1e-6);
+  check('финал: «Փոքրը կա» — k4 раскрывается от маленькой на той же точке (≤ 40 px) на слове', cK.match && qk2.inn.kind === 'reveal' && (qk2.matchMiss ?? 99) <= 40
+    && Math.abs(qk2.start - (P.words.find((x) => x.w === 'Փոքրը').s - 0.12)) < 1e-6 && JSON.stringify(qk2.rect) === JSON.stringify(qk.rect), JSON.stringify([qk2.matchMiss, qk2.rect]));
+  check('финал: раскрытие k4 без красного кольца', qk2.reveal_ring === false);
+  check('финал: k4 стоит ≥ 1,2 с до девиза', qk2.end - (qk2.inn.t0 + qk2.inn.d) >= 1.2, qk2.end);
+  // 0,7 с тишины после «անցել ես» (дубль не перезаписан), k6 стоит ≥ 2 с
+  const kE = P.words.findIndex((x) => x.w === 'ես։'), qv = P.plans.find((q) => q.id === 'vnutri');
+  check('тишина 0,7 с после «անցել ես»: слова после сдвинуты, разрез в паузе', P.voiceGaps.length === 1 && P.voiceGaps[0][1] === 0.7
+    && Math.abs(P.words[kE + 1].s - (43.44 + 0.7)) < 1e-6 && P.voiceGaps[0][0] > P.words[kE].e && P.voiceGaps[0][0] < 43.44, JSON.stringify(P.voiceGaps));
+  check('k6 стоит ≥ 2 с', qv.out.t0 - (qv.inn.t0 + qv.inn.d) >= 2.0, JSON.stringify([qv.inn, qv.out]));
+  // субтитры на одном месте у всех карточек — внизу карточки; на карте — вверху
+  check('субтитры внизу карточки во всех планах с карточкой', P.subs.every((x) => { const o = P.plans.find((q) => q.start <= x.words[0].s && x.words[0].s < q.end); return x.pos === (o?.rect ? 'bottom' : 'top'); })
+    && P.subs.filter((x) => x.pos === 'bottom').length > P.subs.length / 2);
+  check('строка субтитров внизу — внутри каждой карточки', P.plans.filter((q) => q.rect).every((q) => LAYOUT.sub.yBottom - 50 >= q.rect.y && LAYOUT.sub.yBottom + 50 <= q.rect.y + q.rect.h));
+  // «240»: контур — фасад и барабан (на k2 барабан стоит с маленькой)
+  const top240 = Math.min(...q2.move.path.map((p) => p[1])), fr = (y) => (y * R.crop[3]) / R.rect.h + R.crop[1];
+  check('240: контур идёт по фасаду и барабану целиком (верх — зубцы барабана)', fr(top240 * R.rect.h) < 75 && q2.move.path.length >= 15, top240);
+  // рваный край кусков в кровле и небе; у соседей швы общие (без щелей)
+  const rough = R.razbor.pieces.filter((pc) => pc.poly), plain = R.razbor.pieces.filter((pc) => !pc.poly);
+  // кусок «рваный», если ≥ 3 точек его края не лежат на прямоугольнике по швам
+  const off = (pc) => { let n = 0; for (let i = 0; i < pc.poly.length; i += 2) { const x = pc.poly[i], y = pc.poly[i + 1];
+    if (Math.min(Math.abs(x - pc.r[0]), Math.abs(x - pc.r[0] - pc.r[2])) > 0.6 && Math.min(Math.abs(y - pc.r[1]), Math.abs(y - pc.r[1] - pc.r[3])) > 0.6) n++; } return n; };
+  const bent = rough.filter((pc) => off(pc) >= 3);
+  check('кровля и небо: куски с рваным краем, кладка ниже — по швам', rough.length === R.razbor.pieces.length && plain.length === 0 && bent.length >= 15
+    && bent.every((pc) => pc.r[1] < R.rect.h * 0.55) && R.razbor.pieces.filter((pc) => pc.r[1] > R.rect.h * 0.6).every((pc) => off(pc) === 0), [rough.length, bent.length]);
+  const key = (x, y) => `${Math.round(x * 2)},${Math.round(y * 2)}`;
+  const corners = new Map();
+  for (const pc of R.razbor.pieces) for (let i = 0; i < pc.poly.length; i += 2) corners.set(key(pc.poly[i], pc.poly[i + 1]), (corners.get(key(pc.poly[i], pc.poly[i + 1])) ?? 0) + 1);
+  const shared = [...corners.values()].filter((n) => n >= 2).length;
+  check('швы общие у соседей (точки шва совпадают)', shared >= R.razbor.pieces.length, shared);
   // карта двора: камера опускается к месту и потом возвращается к виду места
   const qb = P.plans.find((q) => q.id === 'bak');
   const cb = camAt(P.cam, qb.end - 0.5), cs = camAt(P.cam, P.plans.find((q) => q.id === 'segodnya').end - 0.3);

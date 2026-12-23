@@ -8,10 +8,10 @@ import { Mir, Pin, camOf, projectOf, useMirData, crit } from './Mir';
 
 type Pt = [number, number];
 type Rect = { x: number; y: number; w: number; h: number };
-type Move = { type: 'light' | 'outline' | 'push' | 'lines'; at?: Pt; r?: number; zoom?: number; path?: Pt[]; lines?: number[][]; per?: number; t0?: number; toff?: number;
+type Move = { type: 'light' | 'outline' | 'push' | 'lines' | 'melt'; amount?: number; at?: Pt; r?: number; zoom?: number; path?: Pt[]; lines?: number[][]; per?: number; t0?: number; toff?: number;
   sharp?: boolean; thin?: boolean; inside?: 'b'; dim?: number; draw?: number; ray?: { from: Pt; to: Pt; w?: number } };
 type Zoom = { at: Pt; z: number; t0: number; t1: number; d: number };
-type Piece = { r: [number, number, number, number]; t: number; wave: number; rot: number; vx: number; vy: number };
+type Piece = { r: [number, number, number, number]; poly?: number[]; t: number; wave: number; rot: number; vx: number; vy: number };
 type Razbor = { pieces: Piece[]; big: Pt[]; small: Pt[]; outside: [number, number]; smallSwap: [number, number] };
 type Tag = { text?: string; from?: number; to?: number; ton?: number; dur?: number; t0: number };
 type Step = { kind: string; t0: number; d: number };
@@ -19,13 +19,14 @@ export type PlanItem = {
   id: string; i: number; kind: 'photo' | 'video' | 'map' | 'final'; start: number; end: number; place?: string; full?: boolean;
   file?: string; rect?: Rect; move?: Move; matchC?: Pt; meaning: string; inn?: Step; out?: Step | null; arrival?: number;
   label?: { t0: number; t1: number }; plate?: { t0: number };
-  file2?: string; razbor?: Razbor; tag?: Tag; labelText?: { hy: string; sub?: string }; move2?: Move; zoomCard?: Zoom[]; big?: boolean;
+  file2?: string; razbor?: Razbor; tag?: Tag; labelText?: { hy: string; sub?: string }; move2?: Move; zoomCard?: Zoom[]; big?: boolean; reveal_ring?: boolean;
 };
 type Sub = { s: number; e: number; size: number; pos?: 'top' | 'bottom'; words: { w: string; s: number }[] };
 type Place = { key: string; x: number; y: number; r: number; label: { hy: string; sub?: string } };
 export type SborPlan = {
   name: string; fps: number; w: number; h: number; dur: number; win: { x0: number; x1: number; y0: number; y1: number }; anchor: Pt;
   layout: any; places: Place[]; cam: any; pins: { place: string; t: number }[]; rings: { place: string; t: number }[]; plans: PlanItem[]; subs: Sub[];
+  cover?: { plan: string; t: number; title: string[]; card: { y0: number; y1: number }; title_box: { y0: number; y1: number; size: number }; pos?: Pt };
 };
 export type SborProps = { plan: SborPlan };
 
@@ -73,6 +74,11 @@ function cardK(q: PlanItem, t: number) {
 const ptsOf = (P: Pt[]) => P.map((p) => `${p[0]},${p[1]}`).join(' ');
 const gray = (v: number) => { const c = Math.round(clamp(v) * 255); return `rgb(${c},${c},${c})`; };
 const FALL = 1.25, G = 2600;
+// кусок разбора: ломаный край (кровля, небо) или прямоугольник по швам кладки
+const PieceShape: React.FC<{ p: Piece } & React.SVGProps<SVGElement>> = ({ p, ...rest }) => {
+  if (p.poly) { const a = p.poly, pts: string[] = []; for (let i = 0; i < a.length; i += 2) pts.push(`${a[i]},${a[i + 1]}`); return <polygon points={pts.join(' ')} {...(rest as any)} />; }
+  return <rect x={p.r[0]} y={p.r[1]} width={p.r[2]} height={p.r[3]} {...(rest as any)} />;
+};
 
 /** Главный кадр (два настоящих снимка одной точки, B совмещён в кадр A): большая церковь уходит кусками по рядам кладки,
  *  под ними — второй снимок; маленькая стоит на месте. Куски — пиксели снимка A (только режутся и падают), ничего не дорисовано. */
@@ -94,12 +100,12 @@ const RazborImg: React.FC<{ q: PlanItem; t: number }> = ({ q, t }) => {
           <rect {...full} fill={gray(1 - dO)} />
           {/* край силуэта большой — мягкий: снаружи небо и земля k1 медленно становятся k2, без черты по краю */}
           <polygon points={ptsOf(Z.big)} fill="#fff" filter={`url(#soft-${id})`} />
-          <g clipPath={`url(#big-${id})`}>{gone.map((p, k) => <rect key={k} x={p.r[0]} y={p.r[1]} width={p.r[2]} height={p.r[3]} fill="#000" stroke="#000" strokeWidth={1.6} />)}</g>
+          <g clipPath={`url(#big-${id})`}>{gone.map((p, k) => <PieceShape key={k} p={p} fill="#000" stroke="#000" strokeWidth={1.6} />)}</g>
           <polygon points={ptsOf(Z.small)} fill={gray(1 - dS)} />
         </mask>
         {falling.map(({ p, i }) => (
           <mask key={i} id={`mp-${id}-${i}`} maskUnits="userSpaceOnUse" x={-r.w} y={-r.h} width={3 * r.w} height={3 * r.h}>
-            <g clipPath={`url(#big-${id})`}><rect x={p.r[0]} y={p.r[1]} width={p.r[2]} height={p.r[3]} fill="#fff" /></g>
+            <g clipPath={`url(#big-${id})`}><PieceShape p={p} fill="#fff" /></g>
             <polygon points={ptsOf(Z.small)} fill="#000" />
           </mask>
         ))}
@@ -219,6 +225,16 @@ const MoveLayer: React.FC<{ q: PlanItem; m: Move; t: number }> = ({ q, m, t }) =
     return <div style={{ position: 'absolute', inset: 0, opacity: land(k) * (1 - off),
       background: `radial-gradient(circle at ${at[0] * 100}% ${at[1] * 100}%, rgba(255,236,200,0.14) 0px, rgba(255,236,200,0) ${(m.r ?? 0.2) * r.w}px, rgba(30,20,12,0.6) ${(m.r ?? 0.2) * r.w * 1.9}px)` }} />;
   }
+  if (m.type === 'melt' && pts.length > 2) {
+    // «большой нет»: всё вокруг того, что остаётся (контур path), тает в бумагу карточки, мягким краем; остающееся стоит
+    const a = smoother(seg(t, m.t0 ?? 0, m.draw ?? 0.7)) * (m.amount ?? 0.82);
+    return (
+      <svg width={r.w} height={r.h} style={{ position: 'absolute', inset: 0 }}>
+        <defs><filter id={`melt-${q.id}`} x="-5%" y="-5%" width="110%" height="110%"><feGaussianBlur stdDeviation={5} /></filter></defs>
+        <path d={`M-30 -30 H${r.w + 30} V${r.h + 30} H-30 Z ` + linePath(pts)} fillRule="evenodd" fill={C.cream} opacity={a} filter={`url(#melt-${q.id})`} />
+      </svg>
+    );
+  }
   if (m.type === 'outline' && pts.length > 2) {
     const d = m.sharp ? linePath(pts) : smoothPath(pts);
     const inK = land(seg(t, (m.t0 ?? 0) + draw * 0.6, 0.9)) * (1 - off);
@@ -278,10 +294,11 @@ const Card: React.FC<{ q: PlanItem; t: number; mat: number; anchor: Pt }> = ({ q
   // раскрытие: круг от предмета (точка совпадения) до дальнего угла, по краю — линия
   let clip: string | undefined, ring: React.ReactNode = null;
   if (q.inn!.kind === 'reveal' && reveal < 1) {
+    // reveal_ring: false — раскрытие без линии по краю (на сегодняшнем снимке линий нет)
     const m = q.matchC ?? [0.5, 0.5], px = m[0] * r.w, py = m[1] * r.h;
     const R = Math.max(...[[0, 0], [r.w, 0], [0, r.h], [r.w, r.h]].map(([x, y]) => Math.hypot(x - px, y - py))) * reveal;
     clip = `circle(${R.toFixed(2)}px at ${px.toFixed(2)}px ${py.toFixed(2)}px)`;
-    ring = (
+    ring = q.reveal_ring === false ? null : (
       <svg width={r.w} height={r.h} style={{ position: 'absolute', left: mat, top: mat, overflow: 'hidden' }}>
         <circle cx={px} cy={py} r={R} fill="none" stroke={C.accent} strokeWidth={8} opacity={1 - smoother(seg(reveal, 0.75, 0.25))} />
       </svg>
@@ -375,6 +392,29 @@ const Subs: React.FC<{ subs: Sub[]; t: number; y: number; yBottom: number }> = (
   );
 };
 
+/** Обложка: снимок плана cover.plan крупно на карте места, крупный заголовок на сплошной плашке (без полупрозрачных), всё в окне смысла. */
+const Cover: React.FC<{ plan: SborPlan; data: any }> = ({ plan, data }) => {
+  const cv = plan.cover!, q = plan.plans.find((x) => x.id === cv.plan)!, mat = plan.layout.mat;
+  const cam = camOf(plan.cam, cv.t);
+  const origin: Pt = [plan.places[0]?.x ?? 0, plan.places[0]?.y ?? 0];
+  const x0 = 120, w = 760, h = cv.card.y1 - cv.card.y0, tb = cv.title_box, pos = cv.pos ?? [0.5, 0.5];
+  return (
+    <AbsoluteFill style={{ background: '#efe5d1' }}>
+      <Mir t={cv.t} cam={cam} data={data} places={plan.places} rings={[]} origin={origin} dim={0.1} />
+      <div style={{ position: 'absolute', left: x0, top: cv.card.y0, width: w, height: h, background: C.cream, borderRadius: 8, boxShadow: SHADOW }}>
+        <div style={{ position: 'absolute', left: mat, top: mat, width: w - 2 * mat, height: h - 2 * mat, overflow: 'hidden', borderRadius: 3 }}>
+          <Img src={staticFile(q.file!)} style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: `${pos[0] * 100}% ${pos[1] * 100}%` }} />
+          <div style={{ position: 'absolute', inset: 0, boxShadow: 'inset 0 0 0 1px rgba(40,25,10,.18), inset 0 0 24px rgba(40,25,10,.16)' }} />
+        </div>
+      </div>
+      <div style={{ position: 'absolute', left: x0, top: tb.y0, width: w, height: tb.y1 - tb.y0, ...plateStyle, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
+        {cv.title.map((l, i) => <div key={i} style={{ fontFamily: 'SArmBlack', fontSize: tb.size, lineHeight: 1.12, color: i ? C.gold : '#fbf5e9', whiteSpace: 'nowrap' }}>{l}</div>)}
+      </div>
+      <AbsoluteFill style={{ backgroundImage: `url(${staticFile('grain.png')})`, backgroundSize: '540px 960px', mixBlendMode: 'multiply', opacity: 0.08, pointerEvents: 'none' }} />
+    </AbsoluteFill>
+  );
+};
+
 export const Sbor: React.FC<SborProps> = ({ plan }) => {
   const frame = useCurrentFrame();
   const t = frame / plan.fps;
@@ -388,6 +428,7 @@ export const Sbor: React.FC<SborProps> = ({ plan }) => {
   const up = (key: string) => Math.max(0, ...cards.filter((q) => q.place === key).map((q) => { const c = cardK(q, t); return c.visible ? c.k : 0; }));
   const dim = 0.1 * Math.max(0, ...cards.map((q) => { const c = cardK(q, t); return c.visible ? c.k : 0; }));
   if (!data) return <AbsoluteFill style={{ background: '#efe5d1' }} />;
+  if (plan.cover) return <Cover plan={plan} data={data} />;
   const origin: Pt = [plan.places[0]?.x ?? 0, plan.places[0]?.y ?? 0];
   return (
     <AbsoluteFill style={{ background: '#efe5d1' }}>

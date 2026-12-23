@@ -61,10 +61,33 @@ export function razborPieces(pair, crop, rect, waves) {
       const smp = [];
       for (let a = 0.1; a < 1; a += 0.2) for (let b = 0.15; b < 1; b += 0.35) smp.push([x + a * w, y + b * h]);
       const hit = smp.filter((p) => inPoly(p, pair.big) && !inPoly(p, pair.small)).length;
-      if (hit >= 2) out.push({ x, y, w, h, wave: x + w / 2 < split ? 0 : 1, key: y + R() * course * 2.2 });
+      if (hit >= 2) out.push({ x, y, w, h, ys: rows.slice(i - n, i + 1), wave: x + w / 2 < split ? 0 : 1, key: y + R() * course * 2.2 });
       x += w;
     }
   }
+  // рваный край в кровле и небе (pair.rough: poly — область, пиксели A; amp — размах, step — шаг): швы ломаные, но общие у соседей —
+  // смещение шва зависит только от точки шва (горизонтальный — от x на общей сетке, вертикальный — ноль на швах рядов), куски сходятся без щелей
+  // излом в два масштаба (крупный — каждые 3 шага, мелкая крошка — каждый шаг), без ровной «пилы»; узлы крупного лежат на сетке мелкого
+  const RG = pair.rough, st = RG?.step ?? 5, K = 3;
+  const hsh = (a, b, s = 0) => { let h = Math.imul(Math.round(a * 8) ^ 0x9e3779b1 ^ s, 0x85ebca6b) ^ Math.imul(Math.round(b * 8) + 0x632be5ab, 0xc2b2ae35);
+    h ^= h >>> 13; h = Math.imul(h, 0x27d4eb2f); h ^= h >>> 15; return (h >>> 0) / 4294967296; };
+  const amp = (x, y) => (RG && inPoly([x, y], RG.poly) ? (RG.amp ?? 8) : 0);
+  const nz = (a, b, k) => { const c0 = Math.floor(k / K) * K, u = (k - c0) / K;
+    const cv = (c) => hsh(c * st, b, 77) * 2 - 1;
+    return (cv(c0) * (1 - u) + cv(c0 + K) * u) * 0.8 + (hsh(a, b) * 2 - 1) * 0.3; };
+  const fH = (x, Y) => { const i = Math.floor(x / st), u = x / st - i, v = (k) => nz(k * st, Y, k) * amp(k * st, Y); return v(i) * (1 - u) + v(i + 1) * u; };
+  const grid = (a, b) => { const r = [a]; for (let g = Math.floor(a / st) + 1; g * st < b - 0.01; g++) r.push(g * st); r.push(b); return r; };
+  const vEdge = (X, Ya, Yb) => { const m = Math.max(1, Math.round((Yb - Ya) / st)), hh = (Yb - Ya) / m, r = [];
+    for (let j = 1; j < m; j++) { const y = Ya + j * hh, env = Math.min(1, j / 2, (m - j) / 2); r.push([X + nz(X * 3 + j, Ya, j) * amp(X, y) * env, y]); } return r; };
+  const polyOf = (p) => {
+    if (!RG) return null;
+    const x0 = p.x, x1 = p.x + p.w, ys = p.ys, top = ys[0], bot = ys[ys.length - 1], pts = [];
+    for (const x of grid(x0, x1)) pts.push([x, top + fH(x, top)]);
+    for (let b = 0; b + 1 < ys.length; b++) { if (b > 0) pts.push([x1, ys[b] + fH(x1, ys[b])]); pts.push(...vEdge(x1, ys[b], ys[b + 1])); }
+    for (const x of grid(x0, x1).reverse()) pts.push([x, bot + fH(x, bot)]);
+    for (let b = ys.length - 2; b >= 0; b--) { pts.push(...vEdge(x0, ys[b], ys[b + 1]).reverse()); if (b > 0) pts.push([x0, ys[b] + fH(x0, ys[b])]); }
+    return pts.flatMap(([x, y]) => [+((x - cx) * sx).toFixed(1), +((y - cy) * sy).toFixed(1)]);
+  };
   const res = [];
   waves.forEach((wv, k) => {
     const ps = out.filter((p) => p.wave === k).sort((a, b) => a.key - b.key);
@@ -73,8 +96,9 @@ export function razborPieces(pair, crop, rect, waves) {
       const fn = k === 0 ? (pair.first_n ?? 1) : 1, j = Math.max(0, i - fn + 1), n = Math.max(1, ps.length - fn);
       const u = i < fn ? 0 : j / n;
       const t = wv.t0 + (wv.t1 - wv.t0) * Math.pow(u, 0.85);
-      res.push({ r: [+((p.x - cx) * sx).toFixed(1), +((p.y - cy) * sy).toFixed(1), +(p.w * sx).toFixed(1), +(p.h * sy).toFixed(1)], t: +t.toFixed(3), wave: k,
-        rot: +((R() - 0.5) * 34).toFixed(2), vx: +((R() - 0.5) * 140).toFixed(1), vy: +(-40 - R() * 90).toFixed(1) });
+      const poly = polyOf(p);
+      res.push({ r: [+((p.x - cx) * sx).toFixed(1), +((p.y - cy) * sy).toFixed(1), +(p.w * sx).toFixed(1), +(p.h * sy).toFixed(1)], ...(poly ? { poly } : {}), t: +t.toFixed(3), wave: k,
+        rot:+((R() - 0.5) * 34).toFixed(2), vx: +((R() - 0.5) * 140).toFixed(1), vy: +(-40 - R() * 90).toFixed(1) });
     });
   });
   return res.sort((a, b) => a.t - b.t);
@@ -171,14 +195,22 @@ export function buildPlan(desc, opts = {}) {
     return k;
   });
   // 2) время слов: с голосом — из words.json; без голоса — темп чтения внутри плана (dur плана задан)
-  const wt = [];
+  const wt = [], voiceGaps = [];
   let starts = [];
   if (desc.voice?.file) {
     const vw = readVoiceWords(desc.voice);
     if (vw.length !== words.length) bad.push(`слов в words.json ${vw.length}, в тексте ${words.length} — не тот дубль`);
     vw.forEach((x, i) => (wt[i] = { w: words[i] ?? x.w, s: x.s, e: x.e }));
-    const lead = desc.lead ?? 0.12;
-    starts = P.map((p, i) => (i === 0 ? 0 : startIdx[i] >= 0 ? Math.max(0, wt[startIdx[i]].s - lead) : null));
+    // тишина в голос (voice.gaps: [{after, sec}]): дубль не перезаписывается — рецепт звука вставляет sec тишины в паузу после слов after,
+    // время слов после неё сдвигается; разрез — середина паузы между словами
+    for (const g of desc.voice.gaps || []) {
+      const k = findStart(words, g.after), n = splitWords(g.after).length, last = k + n - 1;
+      if (k < 0 || !wt[last + 1]) { bad.push(`тишина в голос: слова «${g.after}» не найдены или после них ничего нет`); continue; }
+      const cut = +((wt[last].e + wt[last + 1].s) / 2).toFixed(3);
+      for (let j = last + 1; j < wt.length; j++) wt[j] = { ...wt[j], s: +(wt[j].s + g.sec).toFixed(3), e: +(wt[j].e + g.sec).toFixed(3) };
+      voiceGaps.push([cut, g.sec]);
+    }
+    starts = P.map((p, i) => (i === 0 ? 0 : startIdx[i] >= 0 ? Math.max(0, wt[startIdx[i]].s - (p.lead ?? desc.lead ?? 0.12)) : null));
     starts = starts.map((s) => (s == null ? (wt.length ? wt[wt.length - 1].e + (desc.tail ?? 0.5) : 0) : s));
   } else if (desc.pace?.cps) {
     // без голоса, но как с голосом: время слов — темп чтения (знаков в секунду), паузы по знакам; планы начинаются на своих словах.
@@ -191,7 +223,7 @@ export function buildPlan(desc, opts = {}) {
       tt += d + 1 / cps + (/…$/.test(w) ? dots : /[։.!?՞]$/.test(w) ? sentence : /[,՝:;—]$/.test(w) ? comma : 0);
     });
     const lead = desc.lead ?? 0.12;
-    starts = P.map((p, i) => (i === 0 ? 0 : startIdx[i] >= 0 ? Math.max(0, wt[startIdx[i]].s - lead) : null));
+    starts = P.map((p, i) => (i === 0 ? 0 : startIdx[i] >= 0 ? Math.max(0, wt[startIdx[i]].s - (p.lead ?? lead)) : null));
     starts = starts.map((s) => (s == null ? wt[wt.length - 1].e + (desc.tail ?? 0.5) : s));
   } else {
     let t = 0;
@@ -283,7 +315,8 @@ export function buildPlan(desc, opts = {}) {
   });
   for (const q of plans) {
     const m = q.move;
-    if (m && !['light', 'outline', 'push', 'lines'].includes(m.type)) bad.push(`план ${q.id}: движение «${m.type}» — только light / outline / push / lines`);
+    if (m && !['light', 'outline', 'push', 'lines', 'melt'].includes(m.type)) bad.push(`план ${q.id}: движение «${m.type}» — только light / outline / push / lines / melt`);
+    if (m?.type === 'melt' && (m.path?.length ?? 0) < 6) bad.push(`план ${q.id}: таяние — контур того, что остаётся, меньше 6 точек`);
     if (m?.type === 'lines' && !(m.lines?.length >= 1)) bad.push(`план ${q.id}: свет по строкам — нет строк (lines)`);
     if (m?.type === 'push' && (m.zoom ?? 1.3) > 1.45) bad.push(`план ${q.id}: подъезд ×${m.zoom} — больше ×1,45 (снимок рассыпается)`);
     if (m?.type === 'outline' && (m.path?.length ?? 0) < 6) bad.push(`план ${q.id}: обводка — меньше 6 точек по краю предмета (линия пойдёт мимо)`);
@@ -433,7 +466,8 @@ export function buildPlan(desc, opts = {}) {
     const long = cur && cur.words.length >= 2 && (x.e - cur.s > 1.6 || (/[,՝]$/.test(last) && x.e - cur.s > 1.1));
     if (!cur || cur.words.length >= (desc.sub_max ?? 3) || /[։.!?՞]$/.test(last) || newPlan || long
       || width([...cur.words.map((y) => y.w), x.w]) > S.maxW) {
-      cur = { words: [], s: x.s, e: 0, pos: owner?.big ? 'bottom' : 'top' };
+      // subs_pos "card" — у любой карточки субтитры на одном месте, внизу карточки (как у снимка на всё окно); иначе внизу только у big
+      cur = { words: [], s: x.s, e: 0, pos: (desc.subs_pos === 'card' ? owner?.rect : owner?.big) ? 'bottom' : 'top' };
       subs.push(cur);
     }
     cur.words.push({ w: x.w, s: +x.s.toFixed(3) });
@@ -449,7 +483,7 @@ export function buildPlan(desc, opts = {}) {
   cam.keys.forEach((k) => { k.t0 = +k.t0.toFixed(3); k.t1 = +k.t1.toFixed(3); });
   events.sort((a, b) => a.t - b.t);
   return { name: desc.name, fps: FPS, w: W, h: H, dur: +dur.toFixed(3), win: WIN, layout: LAYOUT, anchor: ANCHOR,
-    places, cam, pins, rings, events, plans, cuts, subs, words: wt, firstMotion, bad, warn };
+    places, cam, pins, rings, events, plans, cuts, subs, words: wt, voiceGaps, firstMotion, bad, warn };
 }
 
 /** Литературные субтитры по времени голоса: строка субтитров = строка голоса; слово получает время по доле звучания внутри строки
@@ -543,9 +577,9 @@ export function soundEvents(plan, desc) {
     for (const m of [q.move, q.move2]) {
       if (!m) continue;
       const t = moveStart(q, plan, m);
-      const f = { light: ['soft_bloom-1', -11], outline: ['pencil_line-1', m.thin ? -13 : -9], push: ['soft/soft_swish-1', -13], lines: ['soft/soft_glow-1', -12] }[m.type];
+      const f = { light: ['soft_bloom-1', -11], outline: ['pencil_line-1', m.thin ? -13 : -9], push: ['soft/soft_swish-1', -13], lines: ['soft/soft_glow-1', -12], melt: ['soft/soft_swish-2', -13] }[m.type];
       if (m.warm) add(t, `тёплая нота ${q.id}`, 'warm_hum-1', -11, { len: 2.6, fade_in: 0.15, fade_out: 0.9 });
-      else add(t, `${m.type} ${q.id}`, f[0], f[1], { len: m.type === 'outline' ? 0.9 : m.type === 'lines' ? 1.4 : 0.8, fade_out: 0.25 });
+      else add(t, `${m.type} ${q.id}`, f[0], f[1], { len: m.type === 'outline' || m.type === 'melt' ? 0.9 : m.type === 'lines' ? 1.4 : 0.8, fade_out: 0.25 });
     }
     if (q.kind === 'final') {
       add(q.plate.t0 + 0.35, 'черта под девизом', 'pencil_line-1', -12, { len: 0.6, fade_out: 0.2 });

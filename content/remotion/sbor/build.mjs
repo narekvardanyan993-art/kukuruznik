@@ -124,6 +124,15 @@ async function renderVideo(plan, file) {
   const serveUrl = await bundle({ entryPoint: path.join(HERE, 'index.ts'), publicDir: pub }); tmps.push(serveUrl);
   const inputProps = { plan };
   const comp = await selectComposition({ serveUrl, id: 'sbor', inputProps });
+  if (desc.cover && !opt('--stills')) {
+    // обложка — отдельный файл (не лист кадров): снимок плана cover.plan крупно + заголовок; композиция выбирается заново с её props
+    const cp = { plan: { ...plan, dur: 1 / 60, cover: desc.cover } };
+    const cc = await selectComposition({ serveUrl, id: 'sbor', inputProps: cp });
+    const co = path.resolve(ROOT, desc.cover.out);
+    await renderStill({ composition: cc, serveUrl, output: co, frame: 0, inputProps: cp, imageFormat: 'jpeg', jpegQuality: 92, chromiumOptions: { gl: 'angle' } });
+    log('обложка', path.relative(ROOT, co));
+    if (args.includes('--cover-only')) return false;
+  }
   if (opt('--stills')) {
     for (const sec of opt('--stills').split(',').map(Number)) {
       const f = Math.min(comp.durationInFrames - 1, Math.round(sec * 60));
@@ -148,7 +157,8 @@ function sound(plan, video) {
   const S = desc.sound || {};
   const recipe = {
     name: desc.name, video, out: path.relative(ROOT, out), dur: plan.dur,
-    voice: desc.voice?.file ? { file: desc.voice.file, peak_db: -3 } : null,
+    // gaps — тишина, вставленная в голос (voice.gaps описания; дубль не перезаписывается, время слов в плане уже сдвинуто)
+    voice: desc.voice?.file ? { file: desc.voice.file, peak_db: -3, ...(plan.voiceGaps?.length ? { gaps: plan.voiceGaps } : {}) } : null,
     params: { ...(S.target_lufs != null ? { target_lufs: S.target_lufs } : {}), ...(S.ref_dbfs != null ? { ref_dbfs: S.ref_dbfs } : {}) },
     events: soundEvents(plan, desc),
   };
