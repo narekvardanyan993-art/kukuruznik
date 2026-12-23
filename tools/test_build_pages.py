@@ -581,6 +581,8 @@ def check_publish_hub():
         changed = [f for f, d in files.items() if not (site / f).is_file() or (site / f).read_bytes() != d]
         live_ids = bp.live_buildings(site=site)
         fp0 = _viewer_fingerprints(site, live_ids)
+        live_engines = sorted({m for k in live_ids if (site / k / 'index.html').is_file()
+                               for m in re.findall(r'src="\.\./([^"?]+)/viewer\.js', (site / k / 'index.html').read_text(encoding='utf-8', errors='ignore'))})
         for f, d in files.items():
             (site / f).parent.mkdir(parents=True, exist_ok=True)
             (site / f).write_bytes(d)
@@ -594,10 +596,9 @@ def check_publish_hub():
         fp1, fp2 = _viewer_fingerprints(site, live_ids), _viewer_fingerprints(synth, live_ids)
         rec('check_site fps: выкладка главной не меняет отпечаток живых зданий (%s) — fps у них не мерится' % ', '.join(live_ids),
             fp0 and fp0 == fp1 == fp2 and all(fp0.values()), 'было %s, стало %s / %s' % (fp0, fp1, fp2) if not (fp0 == fp1 == fp2) else 'отпечатков нет' if not fp0 or not all(fp0.values()) else '')
-        for e in ('engine-k', 'engine'):
+        # 23.12: живые здания стоят на e/<версия>/ (e2) и engine-k/; красный случай — на тех движках, что живые страницы берут на самом деле
+        for e in live_engines:
             eng = synth / e / 'viewer.js'
-            if not eng.is_file():
-                continue
             users = [k for k in live_ids if ('../%s/viewer.js' % e) in (synth / k / 'index.html').read_text(encoding='utf-8', errors='ignore')]
             before = _viewer_fingerprints(synth, live_ids)
             eng.write_bytes(eng.read_bytes() + b'\n// fp-red\n')
@@ -605,6 +606,17 @@ def check_publish_hub():
             moved = [k for k in live_ids if after[k] != before[k]]
             rec('check_site fps (красный случай): правка %s/viewer.js меняет отпечаток ровно его зданий (%s) — у них fps мерится' % (e, ', '.join(users) or 'нет'),
                 users and moved == users, '' if users and moved == users else 'изменились: %s' % moved)
+        rec('check_site fps: живые движки найдены (e/<версия>/ и engine-k/): %s' % (', '.join(live_engines) or 'нет'),
+            any(e.startswith('e/') for e in live_engines) and 'engine-k' in live_engines)
+        # engine/ (e1) живые страницы больше не берёт: его правка не меняет отпечаток ни одного живого здания
+        eng = synth / 'engine' / 'viewer.js'
+        if eng.is_file():
+            before = _viewer_fingerprints(synth, live_ids)
+            eng.write_bytes(eng.read_bytes() + b'\n// fp-red\n')
+            moved = [k for k in live_ids if _viewer_fingerprints(synth, live_ids)[k] != before[k]]
+        else:
+            moved = []
+        rec('check_site fps: правка engine/viewer.js не меняет отпечаток ни одного живого здания', not moved, 'изменились: %s' % moved if moved else '')
         shutil.rmtree(synth, ignore_errors=True)
         aff = ph.affected_pages(site, changed)
         own = {p for p in files if p.endswith('.html')}
@@ -627,8 +639,14 @@ def check_publish_hub():
             ', '.join(sorted(set(aff) - (set(ph.SALE_PAGES) if sale_only else own))) if changed else ('обнаружение не сработало на синтетической правке index.html' if not aff_ok else ''))
         foreign = set(ph.affected_pages(site, changed + ['engine/viewer.js'])) - own
         rec('publish_hub: правка движка задела бы страницы зданий — это ловится', bool(foreign))
+        # 23.12: «правка движка» — движки, которые живые страницы берут на самом деле (e/<версия>/, engine-k/); каждый по отдельности ловится
+        live_pages = {'%s/index.html' % k for k in live_ids}
+        caught = {e: sorted(set(ph.foreign_pages(site, ['assets/chka-count.js', e + '/viewer.js'], own)) & live_pages) for e in live_engines}
+        e1_live = sorted(set(ph.affected_pages(site, ['engine/viewer.js'])) & live_pages)
         rec('publish_hub: правка только chka-count.js не делает живые страницы «чужими», а с ней вместе правка движка — по-прежнему ловится',
-            not ph.foreign_pages(site, ['assets/chka-count.js'], own) and bool(ph.foreign_pages(site, ['assets/chka-count.js', 'engine/viewer.js'], own)))
+            not ph.foreign_pages(site, ['assets/chka-count.js'], own) and bool(live_engines) and all(caught.values()),
+            'не ловится: %s' % ', '.join(e for e, v in caught.items() if not v) if live_engines and not all(caught.values()) else '' if live_engines else 'живых движков нет')
+        rec('publish_hub: правка engine/viewer.js не меняет ни одной живой страницы (живые на e/<версия>/ и engine-k/)', not e1_live, ', '.join(e1_live))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     return ok, out
