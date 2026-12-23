@@ -4,7 +4,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { AbsoluteFill, continueRender, delayRender, staticFile } from 'remotion';
 // @ts-ignore
-import { ANCHOR, PERSP, camAt, project } from './kamera.mjs';
+import { ANCHOR, PERSP, camAt, project, horizonFade } from './kamera.mjs';
 
 type Pt = [number, number];
 type Cam = { x: number; y: number; s: number; b: number; tilt: number };
@@ -25,7 +25,7 @@ const rot = (v: Pt, deg: number): Pt => { const a = (deg * Math.PI) / 180, c = M
 const pathOf = (p: Pt[], close = false) => { let d = 'M' + p[0][0] + ' ' + p[0][1]; for (let i = 1; i < p.length; i++) d += 'L' + p[i][0] + ' ' + p[i][1]; return close ? d + 'Z' : d; };
 
 // плоскость карты больше кадра: при наклоне край не виден
-const PL = { left: -1100, top: -3000, w: 3280, h: 5200 };
+export const PL = { left: -1100, top: -3000, w: 3280, h: 5200 };
 
 export const useMirData = () => {
   const [data, setData] = useState<Data | null>(null);
@@ -166,9 +166,12 @@ export const Mir: React.FC<{ t: number; cam: Cam; data: Data; places: MirPlace[]
       <div style={{ position: 'absolute', inset: 0, backgroundImage: `url(${staticFile('grain.png')})`, backgroundSize: '540px 960px', mixBlendMode: 'multiply', opacity: 0.2 }} />
     </div>
   );
+  // дальний край плоскости карты (верх PL при наклоне) — на экране ровная черта (y ≈ 270 при наклоне 46°): плоскость тает в бумагу раньше края
+  const hz = horizonFade(cam.tilt, PL.top);
+  const fade = `linear-gradient(180deg, ${hz.stops.map(([y, a]) => `rgba(0,0,0,${a}) ${y.toFixed(1)}px`).join(', ')})`;
   return (
     <AbsoluteFill style={{ background: C.paper, overflow: 'hidden' }}>
-      {plane}
+      <AbsoluteFill style={{ WebkitMaskImage: fade, maskImage: fade }}>{plane}</AbsoluteFill>
       {/* дымка к горизонту — глубина; свет сверху-слева, низ теплее и темнее */}
       <AbsoluteFill style={{ background: `linear-gradient(180deg, ${C.paper} 0%, rgba(239,229,209,0.85) 5%, rgba(239,229,209,0.35) 11%, rgba(239,229,209,0) 17%)` }} />
       <AbsoluteFill style={{ background: 'radial-gradient(110% 70% at 28% 22%, rgba(255,247,225,0.30) 0%, rgba(255,247,225,0) 58%), linear-gradient(180deg, rgba(60,40,20,0) 55%, rgba(60,40,20,0.12) 100%), radial-gradient(140% 100% at 50% 52%, rgba(0,0,0,0) 50%, rgba(55,35,15,0.30) 100%)' }} />

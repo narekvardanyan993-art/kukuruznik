@@ -2,8 +2,8 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { buildPlan, soundEvents, moveStart, frameCard, LAYOUT, WIN, CHAR_W } from './plan.mjs';
-import { camAt, project, ANCHOR } from './kamera.mjs';
+import { buildPlan, soundEvents, moveStart, frameCard, LAYOUT, WIN, CHAR_W, inPoly, digitTokens } from './plan.mjs';
+import { camAt, project, ANCHOR, farEdgeY, horizonFade } from './kamera.mjs';
 
 const HERE = path.dirname(new URL(import.meta.url).pathname);
 let ok = 0, bad = 0;
@@ -124,6 +124,65 @@ const outer = (q) => ({ x0: q.rect.x - LAYOUT.mat, x1: q.rect.x + q.rect.w + LAY
   d.plans[3].trans = { dur: 0.8 };
   check('переход 0,8 с — красное', buildPlan(d).bad.some((b) => b.includes('0,3–0,5')));
   fs.renameSync(wf, path.join(tmp, 'w.done.json'));
+}
+
+// 9. Катогике (23.12): главный кадр-разбор, темп 15 знаков/с без голоса, годы цифрами, ярлык и счёт, карта двора, горизонт без черты
+{
+  const d = JSON.parse(fs.readFileSync(path.join(HERE, 'katogike.json'), 'utf8'));
+  const SZ = { 'k1-do.png': [1686, 1086], 'k2-snos.png': [1664, 1118], 'k5-nadpisi.jpg': [2448, 3264], 'k4-segodnya.jpg': [3113, 2968], 'k6-vnutri.jpg': [2542, 1695] };
+  for (const p of d.plans) if (p.src) p.size = SZ[path.basename(p.src)];
+  const P = buildPlan(d);
+  check('Катогике: план без красного', P.bad.length === 0, P.bad.join('; '));
+  // темп: слово звучит (знаков / 15) с; план начинается на своём слове (как с голосом — после голоса меняется только время)
+  const w0 = P.words[1];
+  check('темп 15 знаков/с', Math.abs((w0.e - w0.s) - 'հազար'.length / 15) < 0.002, JSON.stringify(w0));
+  const k240 = P.words.findIndex((x) => x.w === 'Պարզվում');
+  check('план на своём слове (темп)', Math.abs(P.plans[1].start - (P.words[k240].s - 0.12)) < 0.002, P.plans[1].start);
+  // годы и числа на экране цифрами
+  const subText = P.subs.map((x) => x.words.map((y) => y.w).join(' ')).join(' | ');
+  check('годы цифрами: 1936, 240, 1264, 2008', ['1936', '240', '1264', '2008'].every((n) => subText.includes(n)) && !subText.includes('երեսունվեց') && !subText.includes('վաթսունչորս'), subText.slice(0, 200));
+  check('число — со знаком после него', digitTokens(['կարդում', 'թիվը՝', 'հազար', 'երկու', 'հարյուր', 'վաթսունչորս։'], d.digits).pop().w === '1264։');
+  // главный кадр: с кадра 0, первый кусок стены — в первую секунду, кусков много, все в карточке, ни один целиком не в маленькой
+  const R = P.plans[0];
+  check('главный кадр с кадра 0', R.inn.kind === 'cold' && R.inn.t0 === 0 && R.tag.t0 < 0.3);
+  check('первый кусок стены в первую секунду', R.razbor.pieces[0].t <= 1.0 && R.razbor.pieces[0].t > 0.2, R.razbor.pieces[0].t);
+  check('стены уходят кусками (≥ 60)', R.razbor.pieces.length >= 60, R.razbor.pieces.length);
+  check('куски в карточке', R.razbor.pieces.every((pc) => pc.r[0] + pc.r[2] > 0 && pc.r[0] < R.rect.w && pc.r[1] + pc.r[3] > 0 && pc.r[1] < R.rect.h));
+  const partOut = (pc) => { for (let a = 0.1; a < 1; a += 0.2) for (let b = 0.15; b < 1; b += 0.35) { const x = [pc.r[0] + a * pc.r[2], pc.r[1] + b * pc.r[3]]; if (inPoly(x, R.razbor.big) && !inPoly(x, R.razbor.small)) return true; } return false; };
+  check('у каждого куска есть часть большой вне маленькой', R.razbor.pieces.every(partOut));
+  const wB = P.words.find((x) => x.w === 'տեսնում').s;
+  check('последний кусок уходит к «տեսնում»', Math.abs(Math.max(...R.razbor.pieces.map((pc) => pc.t)) - wB) < 0.01);
+  check('сначала одна стена, потом другая', Math.max(...R.razbor.pieces.filter((pc) => pc.wave === 0).map((pc) => pc.t)) <= Math.min(...R.razbor.pieces.filter((pc) => pc.wave === 1).map((pc) => pc.t)));
+  const se = soundEvents(P, d);
+  check('звук: камни у разбора и пыль после', se.filter((e) => e.what.startsWith('стена')).length >= 4 && se.some((e) => e.what.startsWith('пыль')));
+  check('звук: снег под ногами в начале', se[0].sound === 'snow_steps-1' && se[0].t === 0);
+  check('звук: тёплая нота внутри', se.some((e) => e.sound === 'warm_hum-1' && e.t >= P.plans.find((q) => q.id === 'vnutri').start));
+  // «240 лет»: раскрытие от окна маленькой (та же точка), счёт на слове «երկու»
+  const q2 = P.plans[1];
+  check('240: раскрытие от предмета на той же точке', P.cuts[0].match && q2.inn.kind === 'reveal' && (q2.matchMiss ?? 0) <= 4, q2.matchMiss);
+  check('счёт 1694 → 1936 на слове', q2.tag.from === 1694 && q2.tag.to === 1936 && Math.abs(q2.tag.ton - P.words.find((x) => x.w === 'երկու').s) < 1e-6);
+  // свет на слове ищется с начала плана (то же слово раньше в тексте — не его)
+  const qk = P.plans.find((q) => q.id === 'ka');
+  check('слово движения — внутри своего плана', moveStart(qk, P) >= qk.start, moveStart(qk, P));
+  check('same_as: тот же кадр главного плана', JSON.stringify(qk.rect) === JSON.stringify(R.rect) && JSON.stringify(qk.crop) === JSON.stringify(R.crop));
+  // карта двора: камера опускается к месту и потом возвращается к виду места
+  const qb = P.plans.find((q) => q.id === 'bak');
+  const cb = camAt(P.cam, qb.end - 0.5), cs = camAt(P.cam, P.plans.find((q) => q.id === 'segodnya').end - 0.3);
+  check('карта двора ближе, потом обратно', cb.s > 2.5 && Math.abs(cs.s - 1.35) < 0.01, JSON.stringify([cb.s, cs.s]));
+  check('подпись карты своя («մինչև 2008»)', qb.labelText?.sub === 'մինչև 2008');
+  // свет по строкам: строки в карточке
+  const q5 = P.plans.find((q) => q.id === '1264');
+  check('свет по строкам: строки в карточке', q5.move.lines.length === 3 && q5.move.lines.flat().every((v) => v > 0 && v < 1), JSON.stringify(q5.move.lines));
+  check('всё в окне смысла (карточки)', P.plans.filter((q) => q.rect).every((q) => q.rect.x - LAYOUT.mat >= WIN.x0 && q.rect.y - LAYOUT.mat >= WIN.y0 && q.rect.y + q.rect.h + LAYOUT.mat <= WIN.y1));
+}
+// 10. горизонт карты: дальний край плоскости (была черта y ≈ 272 при наклоне 46°) — под маской прозрачно, тает ниже
+{
+  const e = farEdgeY(46, -3000), hz = horizonFade(46, -3000);
+  check('край плоскости карты — там, где была черта (≈ 272)', Math.abs(e - 272) < 6, e);
+  const at = (y) => { const st = hz.stops; for (let i = 1; i < st.length; i++) if (y <= st[i][0]) return st[i - 1][1] + (st[i][1] - st[i - 1][1]) * (y - st[i - 1][0]) / (st[i][0] - st[i - 1][0]); return 1; };
+  check('у края — прозрачно, без черты', at(e) === 0 && at(e + 4) === 0);
+  check('тает плавно (шаг ≤ 1 % на пиксель)', Array.from({ length: 300 }, (_, i) => at(e + i + 1) - at(e + i)).every((v) => v >= 0 && v <= 0.01));
+  check('и при наклоне 42 / 50', [42, 50].every((tl) => horizonFade(tl, -3000).stops[1][1] === 0));
 }
 console.log(`test sbor: ${ok}/${ok + bad}`);
 process.exit(bad ? 1 : 0);

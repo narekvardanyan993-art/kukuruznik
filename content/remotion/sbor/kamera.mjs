@@ -50,3 +50,14 @@ export function project(c, w) {
   const f = PERSP / (PERSP - dy * Math.sin(tr));
   return { x: ANCHOR[0] + (q[0] - ANCHOR[0]) * f, y: ANCHOR[1] + dy * Math.cos(tr) * f, f };
 }
+
+/** Где на экране дальний край плоскости карты (её верх top, px плоскости) при наклоне tilt: там была ровная черта (y ≈ 272 при 46°). */
+export function farEdgeY(tilt, top) {
+  const tr = (tilt * Math.PI) / 180, dy = top - ANCHOR[1], f = PERSP / (PERSP - dy * Math.sin(tr));
+  return ANCHOR[1] + dy * Math.cos(tr) * f;
+}
+/** Маска плоскости карты на экране: до края и чуть ниже — прозрачно, дальше плавно тает в бумагу (без черты). */
+export function horizonFade(tilt, top) {
+  const e = Math.max(-200, farEdgeY(tilt, top));
+  return { edge: e, stops: [[0, 0], [e + 6, 0], [e + 90, 0.35], [e + 230, 1]] };
+}

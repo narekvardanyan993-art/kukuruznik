@@ -1,0 +1,12 @@
+{
+  "slug": "katogike",
+  "city": "Երևան",
+  "label": { "hy": "Կաթողիկե", "sub": "Աբովյան × Սայաթ-Նովա" },
+  "lat": 40.18384,
+  "lon": 44.51893,
+  "coords_source": "угол улиц Абовяна и Саят-Нова по данным OSM (пересечение линий в content/remotion/karta/data/pogos-petros.json: 225 м к северу, 116 м к востоку от Погос-Петроса), метка чуть к северу от перекрёстка; точное место церкви по снимку спутника не сверено",
+  "data": "content/remotion/karta/data/pogos-petros.json",
+  "data_origin": [40.18165, 44.5175],
+  "post_credit": "Քարտեզ՝ © OpenStreetMap contributors, ODbL 1.0 · OpenMapTiles · OpenFreeMap",
+  "site_radius_m": 30
+}

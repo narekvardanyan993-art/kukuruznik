@@ -49,9 +49,11 @@ function worldData(places) {
   const done = [];   // уже взятые кварталы: [x, y, радиус] — дома на пересечении не дублируются
   places.forEach((pl, i) => {
     const d = JSON.parse(fs.readFileSync(path.resolve(ROOT, pl.data), 'utf8'));
-    const sh = (p) => p.map(([x, y]) => [+(x + pl.x).toFixed(1), +(y + pl.y).toFixed(1)]);
+    // dox/doy — данные сняты вокруг соседней точки (place.data_origin): сдвиг к месту
+    const ox = pl.x + (pl.dox ?? 0), oy = pl.y + (pl.doy ?? 0);
+    const sh = (p) => p.map(([x, y]) => [+(x + ox).toFixed(1), +(y + oy).toFixed(1)]);
     const taken = (w) => done.some(([x, y, r]) => Math.hypot(w[0] - x, w[1] - y) < r);
-    if (i === 0) { out.roads = d.roads.map((r) => ({ r: r.r, p: r.p })); out.water = d.water; out.parks = d.parks; }
+    if (i === 0) { out.roads = d.roads.map((r) => ({ r: r.r, p: sh(r.p) })); out.water = d.water.map((w) => ({ ...w, p: sh(w.p) })); out.parks = d.parks.map((w) => ({ ...w, p: sh(w.p) })); }
     out.streets.push(...d.streets.filter((s) => s.r !== 9).map((s) => ({ r: s.r, p: sh(s.p) })).filter((s) => !s.p.every(taken)));
     out.buildings.push(...d.buildings.map((b) => ({ lv: b.lv, c: sh([b.c])[0], p: sh(b.p) })).filter((b) => !taken(b.c)));
     done.push([pl.x, pl.y, d.near_m ?? 650]);
@@ -63,7 +65,7 @@ function prepare() {
   fs.mkdirSync(path.join(pub, 'fonts'));
   for (const f of ['NotoSansArmenian-Black.woff2', 'NotoSansArmenian-Medium.woff2', 'NotoSerif-latin-var.woff2']) fs.copyFileSync(path.join(RROOT, 'fonts', f), path.join(pub, 'fonts', f));
   fs.copyFileSync(path.join(ROOT, 'content/look/grain.png'), path.join(pub, 'grain.png'));
-  for (const p of desc.plans) if (p.kind === 'photo' || p.kind === 'video') p.size = mediaSize(p.src);
+  for (const p of desc.plans) if ((p.kind === 'photo' || p.kind === 'video') && !p.same_as) p.size = mediaSize(p.src);
 }
 
 /** Снимки и съёмки → kadr.py (вид content/look/kadr.json): карточка — whole с кадрированием plan.mjs под её размер; full — one (1080×1920 вокруг poi). */
@@ -71,7 +73,7 @@ function kadrAll(plan) {
   let prev = null;
   const credits = [];
   for (const q of plan.plans) {
-    if (!(q.kind === 'photo' || q.kind === 'video')) continue;
+    if (!(q.kind === 'photo' || q.kind === 'video') || q.same_as) continue;
     const ext = q.kind === 'video' ? 'mp4' : 'png';
     const o = path.join(pub, `p-${q.id}.${ext}`);
     let a;
@@ -87,6 +89,27 @@ function kadrAll(plan) {
     if (r.status) { console.error(`kadr отказал план ${q.id}:`, (r.stdout + r.stderr).slice(-600)); process.exit(3); }
     q.file = path.basename(o); prev = o + '.json';
     if (q.credit) credits.push(q.credit);
+    if (q.pair) {
+      // главный кадр: снимок B (во время сноса) кладётся в кадр A по маленькой церкви (tools/align_pair.py, промах главной точки ≤ 0,25 % ширины),
+      // потом kadr с тем же обрезом и подгонкой к A — оба снимка одного вида, точка в точку
+      const al = path.join(pub, `al-${q.id}.png`);
+      const ra = run('python3', ['tools/align_pair.py', path.resolve(ROOT, q.src), path.resolve(ROOT, q.pair.src), '--pts', path.resolve(ROOT, q.pair.align), '--out', al,
+        '--check', path.join(rep, 'kadr', `${q.id}-align.jpg`)], { cwd: ROOT });
+      process.stdout.write(ra.stdout);
+      if (fs.existsSync(al + '.json')) fs.copyFileSync(al + '.json', path.join(rep, 'kadr', `${q.id}-align.json`));
+      if (ra.status) { console.error(`совмещение отказало план ${q.id}:`, (ra.stdout + ra.stderr).slice(-600)); process.exit(3); }
+      const o2 = path.join(pub, `p-${q.id}-b.png`);
+      const rb = run('python3', ['tools/kadr.py', 'whole', al, '--out', o2, '--trim', q.kadrTrim.join(','), '--box', `${q.rect.w},${q.rect.h}`, '--prev', o + '.json'], { cwd: ROOT });
+      process.stdout.write(rb.stdout);
+      if (rb.status) { console.error(`kadr отказал второй снимок плана ${q.id}:`, (rb.stdout + rb.stderr).slice(-600)); process.exit(3); }
+      q.file2 = path.basename(o2);
+      if (q.pair.credit) credits.push(q.pair.credit);
+    }
+  }
+  for (const q of plan.plans) {
+    if (!q.same_as) continue;
+    const o = plan.plans.find((x) => x.id === q.same_as);
+    q.file = q.layer === 'b' ? o.file2 : o.file;
   }
   for (const p of plan.places) if (p.post_credit && !credits.includes(p.post_credit)) credits.push(p.post_credit);
   fs.writeFileSync(path.join(pub, 'mir-data.json'), JSON.stringify(worldData(plan.places)));
@@ -167,6 +190,14 @@ try {
     fs.writeFileSync(out.replace(/\.mp4$/, '-credits.txt'), credits.join('\n') + '\n');
     if (st || bad.length) { console.error('КРАСНОЕ:', bad.join('; ') || 'звук (см. -events.json)'); process.exitCode = 1; }
     else log(`готово: ${path.relative(ROOT, out)}`);
+    if (desc.start_clip && !st && !bad.length) {
+      // первые секунды отдельным файлом (крючок смотрят отдельно): тот же ролик со звуком, перекодирован точно по кадру
+      const so = path.resolve(ROOT, desc.start_clip.out), len = desc.start_clip.len ?? 6;
+      const r = run(FF, ['-v', 'error', '-y', '-i', out, '-t', String(len), '-c:v', 'libx264', '-crf', '15', '-preset', 'slow', '-pix_fmt', 'yuv420p', '-r', '60',
+        '-af', `afade=t=out:st=${len - 0.25}:d=0.25`, '-c:a', 'aac', '-b:a', '192k', so]);
+      if (r.status) { console.error('начало отдельно: ошибка', r.stderr.slice(-400)); process.exitCode = 1; }
+      else log(`начало ${len} с: ${path.relative(ROOT, so)}`);
+    }
   }
 } catch (e) { console.error('ОШИБКА', e.stack || e.message); process.exitCode = 1; }
 finally { for (const p of tmps) { try { fs.rmSync(p, { recursive: true, force: true }); } catch {} } }

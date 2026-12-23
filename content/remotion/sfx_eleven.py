@@ -142,6 +142,11 @@ SOUNDS = {
     "curtain_rise-1.mp3": ("a small heavy velvet theatre curtain being pulled up slowly on a cord, soft continuous cloth rustle and gentle fabric folds brushing, close, warm, muted, no squeak, no hiss, no music", 1.4),
     "curtain_drop-1.mp3": ("a small heavy velvet curtain suddenly dropping down and landing on a wooden floor, quick soft cloth whoosh then one muffled fabric flop, close, warm, no hiss, no music", 0.8),
     "box_thud-1.mp3": ("a heavy wooden rubber stamp slammed down onto a thick cardboard box on a wooden table, one deep muffled dull thud with a short cardboard crunch, close, low, no ring, no hiss, no music", 0.7),
+    # --- katogike (23.12): «Церковь внутри церкви» — зима 1936, разбор стен; снег под ногами, пыль, тёплая нота внутри
+    "snow_steps-1.mp3": ("three slow heavy footsteps of one worker in boots on fresh crunchy snow outdoors in cold winter air, soft dry crunch, close, quiet, no wind, no hiss, no music", 1.8),
+    # dust_fall-1 — шипел (hiss 0,97, 23.12) → content/sfx/_old/dust_fall-1_hiss.mp3; пыль — stone_settle-1
+    # "dust_fall-1.mp3": ("a cloud of fine stone dust and tiny grit softly settling down after a wall fell, gentle low trickle fading into silence, outdoors, warm, muffled, no wind, no hiss, no music", 2.0),
+    "warm_hum-1.mp3": ("a single warm low sustained tone of a felt piano chord held softly inside a small stone church, gentle, intimate, slow natural fade, no choir, no bell, no hiss", 2.6),
 }
 # --soft (16.12, s23-refs): СВОИ аналоги звуков эталона t3 (report/refs/t3-sfx.md) → content/sfx/soft/. Чужие звуки в ролики не вставляем.
 SOFT = {

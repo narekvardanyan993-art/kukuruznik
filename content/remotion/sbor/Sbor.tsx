@@ -8,12 +8,16 @@ import { Mir, Pin, camOf, projectOf, useMirData, crit } from './Mir';
 
 type Pt = [number, number];
 type Rect = { x: number; y: number; w: number; h: number };
-type Move = { type: 'light' | 'outline' | 'push'; at?: Pt; r?: number; zoom?: number; path?: Pt[]; t0?: number };
+type Move = { type: 'light' | 'outline' | 'push' | 'lines'; at?: Pt; r?: number; zoom?: number; path?: Pt[]; lines?: number[][]; per?: number; t0?: number; toff?: number };
+type Piece = { r: [number, number, number, number]; t: number; wave: number; rot: number; vx: number; vy: number };
+type Razbor = { pieces: Piece[]; big: Pt[]; small: Pt[]; outside: [number, number]; smallSwap: [number, number] };
+type Tag = { text?: string; from?: number; to?: number; ton?: number; dur?: number; t0: number };
 type Step = { kind: string; t0: number; d: number };
 export type PlanItem = {
   id: string; i: number; kind: 'photo' | 'video' | 'map' | 'final'; start: number; end: number; place?: string; full?: boolean;
   file?: string; rect?: Rect; move?: Move; matchC?: Pt; meaning: string; inn?: Step; out?: Step | null; arrival?: number;
   label?: { t0: number; t1: number }; plate?: { t0: number };
+  file2?: string; razbor?: Razbor; tag?: Tag; labelText?: { hy: string; sub?: string };
 };
 type Sub = { s: number; e: number; size: number; words: { w: string; s: number }[] };
 type Place = { key: string; x: number; y: number; r: number; label: { hy: string; sub?: string } };
@@ -64,6 +68,100 @@ function cardK(q: PlanItem, t: number) {
   return { k: Math.min(kin, kout), reveal, visible };
 }
 
+const ptsOf = (P: Pt[]) => P.map((p) => `${p[0]},${p[1]}`).join(' ');
+const gray = (v: number) => { const c = Math.round(clamp(v) * 255); return `rgb(${c},${c},${c})`; };
+const FALL = 1.25, G = 2600;
+
+/** Главный кадр (два настоящих снимка одной точки, B совмещён в кадр A): большая церковь уходит кусками по рядам кладки,
+ *  под ними — второй снимок; маленькая стоит на месте. Куски — пиксели снимка A (только режутся и падают), ничего не дорисовано. */
+const RazborImg: React.FC<{ q: PlanItem; t: number }> = ({ q, t }) => {
+  const r = q.rect!, Z = q.razbor!, id = q.id.replace(/[^a-z0-9]/gi, '');
+  const A = staticFile(q.file!), B = staticFile(q.file2!);
+  const dO = smoother(seg(t, Z.outside[0], Math.max(0.01, Z.outside[1] - Z.outside[0])));
+  const dS = smoother(seg(t, Z.smallSwap[0], Z.smallSwap[1]));
+  const gone = Z.pieces.filter((p) => t >= p.t);
+  const falling = gone.map((p, i) => ({ p, i })).filter(({ p }) => t < p.t + FALL);
+  const full = { x: 0, y: 0, width: r.w, height: r.h };
+  return (
+    <svg width={r.w} height={r.h} style={{ position: 'absolute', inset: 0 }}>
+      <defs>
+        <clipPath id={`big-${id}`}><polygon points={ptsOf(Z.big)} /></clipPath>
+        <clipPath id={`sm-${id}`}><polygon points={ptsOf(Z.small)} /></clipPath>
+        <filter id={`soft-${id}`} x="-5%" y="-5%" width="110%" height="110%"><feGaussianBlur stdDeviation={7} /></filter>
+        <mask id={`mA-${id}`} maskUnits="userSpaceOnUse" {...full}>
+          <rect {...full} fill={gray(1 - dO)} />
+          {/* край силуэта большой — мягкий: снаружи небо и земля k1 медленно становятся k2, без черты по краю */}
+          <polygon points={ptsOf(Z.big)} fill="#fff" filter={`url(#soft-${id})`} />
+          <g clipPath={`url(#big-${id})`}>{gone.map((p, k) => <rect key={k} x={p.r[0]} y={p.r[1]} width={p.r[2]} height={p.r[3]} fill="#000" stroke="#000" strokeWidth={1.6} />)}</g>
+          <polygon points={ptsOf(Z.small)} fill={gray(1 - dS)} />
+        </mask>
+        {falling.map(({ p, i }) => (
+          <mask key={i} id={`mp-${id}-${i}`} maskUnits="userSpaceOnUse" x={-r.w} y={-r.h} width={3 * r.w} height={3 * r.h}>
+            <g clipPath={`url(#big-${id})`}><rect x={p.r[0]} y={p.r[1]} width={p.r[2]} height={p.r[3]} fill="#fff" /></g>
+            <polygon points={ptsOf(Z.small)} fill="#000" />
+          </mask>
+        ))}
+      </defs>
+      <image href={B} {...full} preserveAspectRatio="none" />
+      <image href={A} {...full} preserveAspectRatio="none" mask={`url(#mA-${id})`} />
+      {falling.map(({ p, i }) => {
+        const u = t - p.t, dx = p.vx * u, dy = p.vy * u + 0.5 * G * u * u, rot = p.rot * u * 1.5;
+        const cx = p.r[0] + p.r[2] / 2, cy = p.r[1] + p.r[3] / 2;
+        return (
+          <g key={i} transform={`translate(${dx.toFixed(2)} ${dy.toFixed(2)}) rotate(${rot.toFixed(3)} ${cx.toFixed(1)} ${cy.toFixed(1)})`} style={{ filter: 'drop-shadow(0 5px 5px rgba(25,12,4,.45))' }}>
+            <image href={A} {...full} preserveAspectRatio="none" mask={`url(#mp-${id}-${i})`} />
+          </g>
+        );
+      })}
+      {/* маленькая — впереди: задняя стена большой падает за ней */}
+      {falling.length ? (
+        <g clipPath={`url(#sm-${id})`}>
+          <image href={B} {...full} preserveAspectRatio="none" />
+          <image href={A} {...full} preserveAspectRatio="none" opacity={1 - dS} />
+        </g>
+      ) : null}
+    </svg>
+  );
+};
+
+/** Ярлык на карточке: год (1936) или счёт лет (1694 → 1936 на слове). Появляется плавно, стоит. */
+const TagPlate: React.FC<{ tag: Tag; t: number; mat: number }> = ({ tag, t, mat }) => {
+  const a = land(seg(t, tag.t0, 0.45));
+  if (a <= 0) return null;
+  const val = tag.from != null ? String(Math.round(lerp(tag.from, tag.to!, inOut(seg(t, tag.ton!, tag.dur ?? 1.5))))) : tag.text!;
+  const arm = /[\u0530-\u058F]/.test(val);
+  return (
+    <div style={{ position: 'absolute', left: mat + 22, top: mat + 22, padding: arm ? '10px 22px 14px' : '6px 22px 10px', borderRadius: 16, background: 'rgba(29,23,20,0.9)',
+      color: '#f8efdc', fontFamily: arm ? 'SArmBlack' : 'SSerif', fontWeight: 700, fontSize: arm ? 46 : 64, lineHeight: 1.05, letterSpacing: arm ? 0 : 1,
+      fontVariantNumeric: 'tabular-nums', boxShadow: '0 2px 3px rgba(20,10,5,.3), 0 12px 26px rgba(20,10,5,.3)',
+      opacity: clamp(a * 2), transform: `translateY(${((1 - a) * -18).toFixed(2)}px)` }}>{val}</div>
+  );
+};
+
+/** Свет по строкам надписи: тёплая полоса идёт по каждой строке слева направо, прочитанное остаётся светлым, вокруг — тише. */
+const Lines: React.FC<{ m: Move; t: number; r: Rect }> = ({ m, t, r }) => {
+  const L = m.lines!, per = m.per ?? 0.9, t0 = m.t0 ?? 0;
+  const dimK = land(seg(t, t0 - 0.2, 0.5));
+  return (
+    <>
+      <div style={{ position: 'absolute', inset: 0, background: 'rgba(28,18,10,0.42)', opacity: dimK }} />
+      {L.map(([x0, y0, x1, y1], i) => {
+        const u = inOut(seg(t, t0 + i * per, per)), X0 = x0 * r.w, X1 = x1 * r.w, Y0 = y0 * r.h, Y1 = y1 * r.h, hgt = Y1 - Y0;
+        if (u <= 0) return null;
+        const head = X0 + (X1 - X0) * u;
+        return (
+          <React.Fragment key={i}>
+            <div style={{ position: 'absolute', left: X0 - hgt * 0.3, top: Y0 - hgt * 0.15, width: head - X0 + hgt * 0.3, height: hgt * 1.3, borderRadius: hgt * 0.5,
+              background: 'rgba(255,232,190,0.30)', mixBlendMode: 'screen', boxShadow: `0 0 ${hgt * 0.6}px rgba(255,226,170,0.35)` }} />
+            {u < 1 ? <div style={{ position: 'absolute', left: head - hgt, top: Y0 - hgt * 0.4, width: hgt * 2, height: hgt * 1.8, borderRadius: '50%',
+              background: 'radial-gradient(closest-side, rgba(255,238,200,0.75), rgba(255,238,200,0))', mixBlendMode: 'screen' }} /> : null}
+          </React.Fragment>
+        );
+      })}
+    </>
+  );
+};
+
 /** Содержимое карточки: снимок или съёмка, одно движение со смыслом (свет, обводка, подъезд). */
 const Photo: React.FC<{ q: PlanItem; t: number }> = ({ q, t }) => {
   const r = q.rect!, m = q.move;
@@ -74,16 +172,19 @@ const Photo: React.FC<{ q: PlanItem; t: number }> = ({ q, t }) => {
   return (
     <>
       <div style={{ position: 'absolute', inset: 0, transform: `scale(${zoom.toFixed(5)})`, transformOrigin: `${at[0] * 100}% ${at[1] * 100}%` }}>
-        {q.kind === 'video'
+        {q.razbor ? <RazborImg q={q} t={t} />
+          : q.kind === 'video'
           ? <OffthreadVideo src={staticFile(q.file!)} muted style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
           : <Img src={staticFile(q.file!)} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />}
       </div>
+      {m?.type === 'lines' && <Lines m={m} t={t} r={r} />}
       {m?.type === 'light' && (
         <div style={{ position: 'absolute', inset: 0, opacity: land(k),
           background: `radial-gradient(circle at ${at[0] * 100}% ${at[1] * 100}%, rgba(255,236,200,0.14) 0px, rgba(255,236,200,0) ${(m.r ?? 0.2) * r.w}px, rgba(30,20,12,0.6) ${(m.r ?? 0.2) * r.w * 1.9}px)` }} />
       )}
       {m?.type === 'outline' && pts.length > 2 && (
-        <svg width={r.w} height={r.h} style={{ position: 'absolute', inset: 0, overflow: 'visible', filter: 'drop-shadow(0 2px 3px rgba(30,15,5,.45))' }}>
+        <svg width={r.w} height={r.h} style={{ position: 'absolute', inset: 0, overflow: 'visible', filter: 'drop-shadow(0 2px 3px rgba(30,15,5,.45))',
+          opacity: m.toff != null ? 1 - smoother(seg(t, m.toff, 0.9)) : 1 }}>
           <path d={smoothPath(pts)} pathLength={1} fill="none" stroke={C.accent} strokeWidth={7} strokeLinejoin="round" strokeLinecap="round"
             strokeDasharray="1 1" strokeDashoffset={1 - inOut(k)} />
         </svg>
@@ -124,6 +225,7 @@ const Card: React.FC<{ q: PlanItem; t: number; mat: number; anchor: Pt }> = ({ q
       <div style={{ position: 'absolute', inset: 0, clipPath: `inset(${insY.toFixed(2)}px ${insX.toFixed(2)}px round ${rad.toFixed(2)}px)` }}>
         <div style={{ position: 'absolute', inset: 0, background: C.cream, borderRadius: 8, clipPath: clip }}>
           <div style={{ position: 'absolute', left: mat, top: mat, width: r.w, height: r.h, overflow: 'hidden', borderRadius: 3 }}><Photo q={q} t={t} /></div>
+          {q.tag ? <TagPlate tag={q.tag} t={t} mat={mat} /> : null}
         </div>
         {ring}
       </div>
@@ -149,12 +251,13 @@ const plateStyle: React.CSSProperties = { background: '#1d1714', color: '#fbf5e9
 const Label: React.FC<{ q: PlanItem; place: Place; t: number }> = ({ q, place, t }) => {
   const L = q.label!, a = crit(t - L.t0, 0.45), b = crit(t - L.t0 - 0.4, 0.45), o = smoother(seg(t, L.t1, 0.3));
   if (a <= 0 || o >= 1) return null;
+  const lab = q.labelText ?? place.label;
   return (
     <div style={{ position: 'absolute', left: 120, width: 760, top: 880, textAlign: 'center', opacity: 1 - o, transform: `translateY(${(40 * o).toFixed(2)}px)` }}>
       <div style={{ ...plateStyle, display: 'inline-block', padding: '16px 34px 22px', fontFamily: 'SArmBlack', fontSize: 66, lineHeight: 1.05, whiteSpace: 'nowrap',
-        opacity: clamp(a * 2.2), transform: `translateY(${lerp(30, 0, a).toFixed(2)}px) scale(${lerp(0.94, 1, a).toFixed(4)})` }}>{place.label.hy}</div>
-      {place.label.sub ? <div style={{ marginTop: 12, fontFamily: 'SArmMed', fontSize: 38, color: C.ink, opacity: b, transform: `translateY(${lerp(16, 0, b).toFixed(2)}px)`,
-        textShadow: '0 1px 0 rgba(255,250,240,.95), 0 0 14px rgba(255,250,240,1), 0 0 4px rgba(255,250,240,1)' }}>{place.label.sub}</div> : null}
+        opacity: clamp(a * 2.2), transform: `translateY(${lerp(30, 0, a).toFixed(2)}px) scale(${lerp(0.94, 1, a).toFixed(4)})` }}>{lab.hy}</div>
+      {lab.sub ? <div style={{ marginTop: 12, fontFamily: 'SArmBlack, SSerif', fontWeight: 900, fontSize: 44, color: C.ink, opacity: b, transform: `translateY(${lerp(16, 0, b).toFixed(2)}px)`,
+        textShadow: '0 1px 0 rgba(255,250,240,.95), 0 0 14px rgba(255,250,240,1), 0 0 4px rgba(255,250,240,1)' }}>{lab.sub}</div> : null}
     </div>
   );
 };
@@ -188,7 +291,7 @@ const Subs: React.FC<{ subs: Sub[]; t: number; y: number }> = ({ subs, t, y }) =
   return (
     <div style={{ position: 'absolute', left: 120, width: 760, top: y, transform: 'translateY(-50%)', display: 'flex', justifyContent: 'center' }}>
       <div style={{ background: C.plate, borderRadius: 22, padding: '12px 28px 16px', boxShadow: '0 2px 3px rgba(20,10,5,.3), 0 14px 30px rgba(20,10,5,.28)', whiteSpace: 'nowrap',
-        opacity: inK * (1 - outK), transform: `scale(${(0.96 + 0.04 * inK).toFixed(4)})`, display: 'flex', gap: size * 0.3, fontFamily: 'SArmBlack', fontSize: size, lineHeight: 1.15 }}>
+        opacity: inK * (1 - outK), transform: `scale(${(0.96 + 0.04 * inK).toFixed(4)})`, display: 'flex', gap: size * 0.3, fontFamily: 'SArmBlack, SSerif', fontWeight: 900, fontSize: size, lineHeight: 1.15 }}>
         {s.words.map((w, i) => {
           const k = land(seg(t, w.s - 0.04, 0.16));
           return <span key={i} style={{ color: mix(goldK(i)), opacity: 0.38 + 0.62 * k, transform: `translateY(${((1 - k) * -3).toFixed(2)}px)`, display: 'inline-block' }}>{w.w}</span>;
