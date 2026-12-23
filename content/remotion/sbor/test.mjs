@@ -179,8 +179,14 @@ const outer = (q) => ({ x0: q.rect.x - LAYOUT.mat, x1: q.rect.x + q.rect.w + LAY
   const qv5 = byId('veka');
   check('240 լет: счёт 0 → 240 на чертеже на «երկու հարյուր քառասուն» (не на «հազար երկու…»)', !q2.tag && qv5.kind === 'draw' && qv5.tag.from === 0 && qv5.tag.to === 240 && qv5.tag.unit === 'տարի' && Math.abs(qv5.tag.ton - W('երկու', 2).s) < 1e-6 && qv5.tag.t0 >= qv5.tag.ton - 0.41, JSON.stringify(qv5.tag));
   check('240 լет: за счётом день и ночь обходят план (≥ 0,45 с на круг), маленькая за штукатуркой', qv5.drawing.dn && Math.abs(qv5.drawing.dn.t0 - qv5.tag.ton) < 1e-6 && qv5.drawing.dn.d / qv5.drawing.dn.turns >= 0.45 && qv5.drawing.hidden && qv5.drawing.start_big);
-  check('штукатурка: живая съёмка закрывает маленькую по контуру на «Պատերը», до ухода карточки', q2.move2.type === 'plaster' && JSON.stringify(q2.move2.path) === JSON.stringify(q2.move.path)
-    && Math.abs(moveStart(q2, P, q2.move2) - W('Պատերը').s) < 1e-6 && moveStart(q2, P, q2.move2) + (q2.move2.len / q2.move2.rate) >= q2.out.t0 + q2.out.d - 0.05 && q2.move2.len <= 2.5);
+  // проход 8: известь неподвижная (kadr wall), 4–5 мазков сверху вниз, маленькой не видно к «երևում»; шорох шпателя на каждый мазок
+  const pl0 = moveStart(q2, P, q2.move2), plEv = soundEvents(P, d).filter((e) => /^шпатель /.test(e.what));
+  check('штукатурка: неподвижная известь закрывает маленькую по контуру 4–5 мазками с «Պատերը», вся — до «երևում», стоит до ухода карточки', q2.move2.type === 'plaster' && JSON.stringify(q2.move2.path) === JSON.stringify(q2.move.path)
+    && Math.abs(pl0 - W('Պատերը').s) < 1e-6 && q2.move2.strokes >= 4 && q2.move2.strokes <= 5 && pl0 + q2.move2.d <= W('երևում։').s - 0.1 && pl0 + q2.move2.d < q2.out.t0
+    && q2.move2.len == null && q2.move2.rate == null, JSON.stringify({ pl0, d: q2.move2.d, n: q2.move2.strokes }));
+  check('штукатурка: шорох шпателя на каждый мазок, тихо (≤ −14 dB)', plEv.length === q2.move2.strokes && plEv.every((e) => e.layers.every((L) => L.db <= -14)), JSON.stringify(plEv.map((e) => [e.t, e.what])));
+  const svS = P.subs.filter((x) => x.words.some((w) => w.s >= byId('svechi').start - 0.15 && w.s < byId('svechi').end));
+  check('свечи: субтитр не на пламени — своя строка внутри окна смысла', svS.length > 0 && svS.every((x) => x.y === 720 && x.y - 50 >= WIN.y0 && x.y + 50 <= WIN.y1), JSON.stringify(svS));
   const rowsY = new Set(d.plans[0].pair.rows);
   check('куски по швам кладки', R.razbor.pieces.every((pc) => { const y0 = pc.r[1] * R.crop[3] / R.rect.h + R.crop[1]; return [...rowsY].some((y) => Math.abs(y - y0) < 1); }));
   check('небо меняется один раз, ≤ 1,2 с', R.razbor.outside[1] - R.razbor.outside[0] <= 1.2);

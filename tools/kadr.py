@@ -601,6 +601,87 @@ def make_whole(src, out, start=0.0, length=2.5, trim=(0, 0, 0, 0), prev=None, cf
 
 # ------------------------------------------------------------------ только снежинки (поверх старого снимка, sbor)
 
+def make_wall(src, out, at, photo, path, box=(732, 912), enlarge=1.6, amp=0.035):
+    """Штукатурка из настоящей съёмки, НЕПОДВИЖНАЯ (sbor, move plaster): один кадр src в момент at → самое ровное место стены
+    (меньше всего крупных пятен света и тени) → увеличить ×enlarge и оставить только мелкую фактуру (кадр минус размытый кадр:
+    пятна уходят) → на ровный светлый тон снимка photo (светлые места вокруг контура path, тот же тёплый цвет) + зерно снимка
+    (его самое ровное место, только мелкий шум, зеркальной плиткой). PNG размером box, как карточка (photo кладётся cover).
+    Кадр не дорисовывается: фактура и зерно — пиксели съёмки и снимка."""
+    from scipy import ndimage as ndi
+    W, H = box
+    rep = {'name': os.path.splitext(os.path.basename(out))[0], 'mode': 'wall', 'src': os.path.relpath(src, ROOT) if os.path.abspath(src).startswith(ROOT) else src,
+           'at': at, 'box': list(box), 'enlarge': enlarge, 'refused': []}
+    tmp = tempfile.mkdtemp(prefix='wall-')
+    fr = os.path.join(tmp, 'f.png')
+    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-ss', str(at), '-i', src, '-frames:v', '1', fr], check=True)
+    g = np.asarray(Image.open(fr).convert('L'), dtype=np.float32) / 255.0
+    shutil.rmtree(tmp, ignore_errors=True)
+    # самое ровное место стены: окно размера box/enlarge с наименьшим разбросом крупных пятен
+    ww, wh = int(W / enlarge), int(H / enlarge)
+    if ww > g.shape[1] or wh > g.shape[0]:
+        rep['refused'].append('кадр меньше окна фактуры')
+    low = ndi.gaussian_filter(g, 24)
+    hp = g - ndi.gaussian_filter(g, 5 / enlarge)
+    chips = ndi.gaussian_filter(hp * hp, 12)              # отбитые куски и трещины: мелкая фактура слишком сильная местами
+    best = None
+    for y0 in range(0, g.shape[0] - wh + 1, 40):
+        for x0 in range(0, g.shape[1] - ww + 1, 40):
+            c0 = chips[y0:y0 + wh, x0:x0 + ww]
+            s = float(low[y0:y0 + wh, x0:x0 + ww].std()) + 1.5 * float(c0.max() ** 0.5)
+            if best is None or s < best[0]:
+                best = (s, x0, y0)
+    _, x0, y0 = best
+    rep['window'] = [x0, y0, ww, wh]
+    rep['blotch_std'] = round(best[0], 4)
+    crop = Image.fromarray((g[y0:y0 + wh, x0:x0 + ww] * 255).astype(np.uint8)).resize((W, H), Image.LANCZOS)
+    c = np.asarray(crop, dtype=np.float32) / 255.0
+    # только мелкая фактура: пятна света и тени уходят (σ 5), квадраты сжатия видео — тоже (σ 1,6)
+    fine = ndi.gaussian_filter(c, 1.6) - ndi.gaussian_filter(c, 5)
+    fine = fine / (fine.std() + 1e-6)
+    fine = np.clip(fine, -1.8, 1.8) * amp
+    # снимок как в карточке (cover)
+    ph = Image.open(photo).convert('RGB')
+    k = max(W / ph.width, H / ph.height)
+    ph = ph.resize((max(W, round(ph.width * k)), max(H, round(ph.height * k))), Image.LANCZOS)
+    ox, oy = (ph.width - W) // 2, (ph.height - H) // 2
+    P = np.asarray(ph.crop((ox, oy, ox + W, oy + H)), dtype=np.float32) / 255.0
+    m = Image.new('L', (W, H), 0)
+    ImageDraw.Draw(m).polygon([(x * W, y * H) for x, y in path], fill=255)
+    inside = np.asarray(m, dtype=np.float32) / 255.0
+    ring = (ndi.binary_dilation(inside > 0.5, iterations=60) & (inside < 0.5))
+    L = P.mean(axis=2)
+    px = P[ring]
+    lum = px.mean(axis=1)
+    light = px[lum >= np.percentile(lum, 85)]
+    base = light.mean(axis=0)                           # светлый тёплый тон снимка (известь), не тёмный камень
+    rep['base_rgb'] = [round(float(v) * 255, 1) for v in base]
+    # зерно снимка: самое ровное место снимка (обычно небо), только мелкий шум, зеркальной плиткой
+    gs = 64
+    lowP = ndi.gaussian_filter(L, 3)
+    bestg = None
+    for y1 in range(0, H - gs, 16):
+        for x1 in range(0, W - gs, 16):
+            s = float(lowP[y1:y1 + gs, x1:x1 + gs].std())
+            if bestg is None or s < bestg[0]:
+                bestg = (s, x1, y1)
+    _, x1, y1 = bestg
+    patch = L[y1:y1 + gs, x1:x1 + gs]
+    patch = patch - ndi.gaussian_filter(patch, 1.2, mode='reflect')
+    tile = np.block([[patch, patch[:, ::-1]], [patch[::-1, :], patch[::-1, ::-1]]])
+    grain = np.tile(tile, (H // tile.shape[0] + 1, W // tile.shape[1] + 1))[:H, :W]
+    rep['grain_from'] = [x1, y1, gs]
+    out_a = np.clip(base[None, None, :] * (1 + fine[..., None]) + grain[..., None], 0, 1)
+    rep['out_std'] = round(float(out_a.mean(axis=2).std()), 4)
+    rep['blotch_out'] = round(float(ndi.gaussian_filter(out_a.mean(axis=2), 24).std()), 4)
+    if rep['blotch_out'] > 0.02:
+        rep['refused'].append('крупные пятна в фактуре: %.3f > 0.02' % rep['blotch_out'])
+    if not rep['refused']:
+        Image.fromarray((out_a * 255).round().astype(np.uint8)).save(out)
+    json.dump(rep, open(out + '.json', 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
+    print('wall', os.path.basename(out), 'окно', rep['window'], 'тон', rep['base_rgb'], 'пятна', rep['blotch_out'], 'ОТКАЗ: ' + '; '.join(rep['refused']) if rep['refused'] else 'ok')
+    return rep
+
+
 def make_flakes(src, out, start=0.0, length=8.0, box=(732, 912), zoom=1.2, floor=0.13, top=0.45, quiet=False):
     """Снег из настоящей съёмки БЕЗ её фона: кадр минус медиана соседних кадров (неподвижная крыша/стена уходит, остаются
     только летящие снежинки) → серое mp4 60 к/с размером box (кроп той же пропорции из середины, ×zoom). Ложится на снимок
@@ -839,6 +920,13 @@ def main(argv=None):
     fl.add_argument('--len', type=float, default=8.0, dest='length')
     fl.add_argument('--box', default='732,912')
     fl.add_argument('--out', required=True)
+    wl = sub.add_parser('wall', help='неподвижная штукатурка: мелкая фактура кадра съёмки на светлом тоне снимка + его зерно (sbor plaster)')
+    wl.add_argument('src')
+    wl.add_argument('--at', type=float, default=0.0)
+    wl.add_argument('--photo', required=True, help='снимок карточки (как в ней, cover)')
+    wl.add_argument('--path', required=True, help='json-файл: контур в долях карточки')
+    wl.add_argument('--box', default='732,912')
+    wl.add_argument('--out', required=True)
     b = sub.add_parser('batch')
     b.add_argument('list')
     b.add_argument('--out', required=True)
@@ -863,6 +951,9 @@ def main(argv=None):
             prev = {'name': p['name'], 'lum': p['stats_out']['lum'], 'tint': p['stats_out']['tint']}
         box = tuple(int(v) for v in args.box.split(',')) if args.box else None
         rep = make_whole(args.src, args.out, args.start, args.length, tuple(float(v) for v in args.trim.split(',')), prev, box=box)
+        return REFUSED if rep['refused'] else 0
+    if args.cmd == 'wall':
+        rep = make_wall(args.src, args.out, args.at, args.photo, json.load(open(args.path, encoding='utf-8')), tuple(int(v) for v in args.box.split(',')))
         return REFUSED if rep['refused'] else 0
     if args.cmd == 'flakes':
         rep = make_flakes(args.src, args.out, args.start, args.length, tuple(int(v) for v in args.box.split(',')))

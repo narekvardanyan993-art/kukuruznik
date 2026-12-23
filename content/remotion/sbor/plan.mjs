@@ -638,7 +638,7 @@ export function buildPlan(desc, opts = {}) {
     if (!cur || cur.words.length >= (desc.sub_max ?? 3) || /[։.!?՞]$/.test(last) || newPlan || long
       || width([...cur.words.map((y) => y.w), x.w]) > S.maxW) {
       // subs_pos "card" — у любой карточки субтитры на одном месте, внизу карточки (как у снимка на всё окно); иначе внизу только у big
-      cur = { words: [], s: x.s, e: 0, pos: (desc.subs_pos === 'card' ? owner?.rect : owner?.big) ? 'bottom' : 'top' };
+      cur = { words: [], s: x.s, e: 0, pos: (desc.subs_pos === 'card' ? owner?.rect : owner?.big) ? 'bottom' : 'top', ...(owner?.subs_y ? { y: owner.subs_y } : {}) };
       subs.push(cur);
     }
     cur.words.push({ w: x.w, s: +x.s.toFixed(3) });
@@ -790,6 +790,12 @@ export function soundEvents(plan, desc) {
       if (!m) continue;
       const t = moveStart(q, plan, m);
       const f = { light: ['soft_bloom-1', -11], outline: ['pencil_line-1', m.thin ? -13 : -9], push: ['soft/soft_swish-1', -13], lines: ['soft/soft_glow-1', -12], melt: ['soft/soft_swish-2', -13], plaster: ['brush_swipe-1', -12] }[m.type];
+      if (m.type === 'plaster' && m.strokes) {
+        // шорох шпателя на каждый мазок, тихо (тайминг мазков — как в Sbor.tsx: шаг 0,75 длины мазка)
+        const sd = (m.d ?? 1.8) / (0.75 * (m.strokes - 1) + 1);
+        for (let i = 0; i < m.strokes; i++) add(t + i * sd * 0.75, `шпатель ${i + 1}/${m.strokes} ${q.id}`, 'brush_swipe-1', -16, { len: Math.min(0.5, sd), fade_out: 0.15 });
+        continue;
+      }
       if (m.warm) add(t, `тёплая нота ${q.id}`, 'warm_hum-1', -11, { len: 2.6, fade_in: 0.15, fade_out: 0.9 });
       else add(t, `${m.type} ${q.id}`, f[0], f[1], { len: m.type === 'outline' || m.type === 'melt' || m.type === 'plaster' ? 0.9 : m.type === 'lines' ? 1.4 : 0.8, fade_out: 0.25 });
     }

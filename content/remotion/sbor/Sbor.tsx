@@ -8,7 +8,7 @@ import { Mir, Pin, camOf, projectOf, useMirData, crit } from './Mir';
 
 type Pt = [number, number];
 type Rect = { x: number; y: number; w: number; h: number };
-type Move = { type: 'light' | 'outline' | 'push' | 'lines' | 'melt' | 'plaster'; amount?: number; dark?: number; file?: string; rate?: number; len?: number; d?: number; at?: Pt; r?: number; zoom?: number; path?: Pt[]; lines?: number[][]; per?: number; t0?: number; toff?: number;
+type Move = { type: 'light' | 'outline' | 'push' | 'lines' | 'melt' | 'plaster'; amount?: number; strokes?: number; dark?: number; file?: string; rate?: number; len?: number; d?: number; at?: Pt; r?: number; zoom?: number; path?: Pt[]; lines?: number[][]; per?: number; t0?: number; toff?: number;
   sharp?: boolean; thin?: boolean; inside?: 'b'; dim?: number; draw?: number; ray?: { from: Pt; to: Pt; w?: number } };
 type Zoom = { at: Pt; z: number; t0: number; t1: number; d: number };
 type Piece = { r: [number, number, number, number]; poly?: number[]; t: number; wave: number; rot: number; vx: number; vy: number };
@@ -29,7 +29,7 @@ export type PlanItem = {
   askT?: { t0: number; t1: number; words: { w: string; s: number }[] };
   file2?: string; razbor?: Razbor; tag?: Tag; labelText?: { hy: string; sub?: string }; move2?: Move; zoomCard?: Zoom[]; big?: boolean; reveal_ring?: boolean;
 };
-type Sub = { s: number; e: number; size: number; pos?: 'top' | 'bottom'; words: { w: string; s: number }[] };
+type Sub = { s: number; e: number; size: number; pos?: 'top' | 'bottom'; y?: number; words: { w: string; s: number }[] };
 type Place = { key: string; x: number; y: number; r: number; label: { hy: string; sub?: string } };
 export type SborPlan = {
   name: string; fps: number; w: number; h: number; dur: number; win: { x0: number; x1: number; y0: number; y1: number }; anchor: Pt;
@@ -240,18 +240,47 @@ const MoveLayer: React.FC<{ q: PlanItem; m: Move; t: number }> = ({ q, m, t }) =
       background: `radial-gradient(circle at ${at[0] * 100}% ${at[1] * 100}%, ${warmIn} 0px, rgba(255,226,170,0) ${R}px, rgba(22,14,8,${dk}) ${R * (m.dark != null ? 1.55 : 1.9)}px)` }} />;
   }
   if (m.type === 'plaster' && m.file && pts.length > 2) {
-    // штукатурка: живая съёмка (свет и тень по штукатурке) закрывает предмет по его контуру слева направо мягким краем — как шпатель
-    const xs = pts.map((p) => p[0]), x0 = Math.min(...xs) - 20, x1 = Math.max(...xs) + 20;
-    const u = inOut(seg(t, m.t0 ?? 0, m.d ?? 1.1)), edge = lerp(x0, x1 + 60, u);
-    const from = Math.round((m.t0 ?? 0) * 60);
+    // штукатурка: неподвижная известь (мелкая фактура съёмки на тоне снимка, kadr wall) закрывает предмет по контуру
+    // strokes мазками шпателя сверху вниз; мазок идёт поперёк (через раз слева / справа), край неровный, соседние заходят друг на друга
     if (t < (m.t0 ?? 0)) return null;
-    const grad = `linear-gradient(90deg, #000 ${(edge - 60).toFixed(1)}px, rgba(0,0,0,0) ${edge.toFixed(1)}px)`;
+    const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+    const x0 = Math.min(...xs) - 14, x1 = Math.max(...xs) + 14, y0 = Math.min(...ys) - 10, y1 = Math.max(...ys) + 10;
+    const n = m.strokes ?? 5, D = m.d ?? 1.8, sd = D / (0.75 * (n - 1) + 1), bh = (y1 - y0) / n, lap = bh * 0.22;
+    const jit = (i: number, j: number) => { const v = Math.sin(i * 127.1 + j * 311.7) * 43758.5453; return v - Math.floor(v) - 0.5; };
+    const edgeY = (i: number, x: number) => {   // неровный край между мазками i-1 и i
+      const j = Math.floor((x - x0) / 26), f = (x - x0) / 26 - j;
+      return y0 + i * bh + lerp(jit(i, j), jit(i, j + 1), f) * 9;
+    };
+    const XS = Array.from({ length: Math.ceil((x1 - x0) / 13) + 1 }, (_, j) => x0 + j * 13);
+    const strokes = Array.from({ length: n }, (_, i) => {
+      const u = inOut(seg(t, (m.t0 ?? 0) + i * sd * 0.75, sd));
+      if (u <= 0) return null;
+      const ltr = i % 2 === 0, head = ltr ? lerp(x0 - 40, x1 + 40, u) : lerp(x1 + 40, x0 - 40, u);
+      const top = XS.map((x) => [x, i === 0 ? y0 - 12 : edgeY(i, x) - lap] as Pt);
+      const bot = XS.map((x) => [x, i === n - 1 ? y1 + 12 : edgeY(i + 1, x) + lap * 0.35] as Pt).reverse();
+      const sh = 1 + (i % 2 ? 0.012 : -0.008);   // мазки чуть разные по свету — видно, что их клали по одному
+      const g = ltr ? [head - 34, head] : [head + 34, head];
+      return (
+        <g key={i} filter={`url(#pl-sh-${q.id})`}>
+          <defs>
+            <linearGradient id={`pl-g-${q.id}-${i}`} gradientUnits="userSpaceOnUse" x1={g[0]} x2={g[1]} y1={0} y2={0}>
+              <stop offset="0" stopColor="#fff" /><stop offset="1" stopColor="#fff" stopOpacity="0" />
+            </linearGradient>
+            <mask id={`pl-m-${q.id}-${i}`} maskUnits="userSpaceOnUse" x={0} y={0} width={r.w} height={r.h}><polygon points={ptsOf([...top, ...bot])} fill={`url(#pl-g-${q.id}-${i})`} /></mask>
+          </defs>
+          <image href={staticFile(m.file)} x={0} y={0} width={r.w} height={r.h} preserveAspectRatio="none" mask={`url(#pl-m-${q.id}-${i})`}
+            style={{ filter: `brightness(${sh})` }} />
+        </g>
+      );
+    });
     return (
-      <div style={{ position: 'absolute', inset: 0, clipPath: `path('${linePath(pts)}')`, WebkitMaskImage: grad, maskImage: grad, filter: 'drop-shadow(0 0 6px rgba(30,15,5,.35))' }}>
-        <Sequence from={from} layout="none">
-          <OffthreadVideo src={staticFile(m.file)} muted playbackRate={m.rate ?? 1} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', filter: 'contrast(0.62) brightness(1.08)' }} />
-        </Sequence>
-      </div>
+      <svg width={r.w} height={r.h} style={{ position: 'absolute', inset: 0 }}>
+        <defs>
+          <clipPath id={`pl-c-${q.id}`}><path d={linePath(pts)} /></clipPath>
+          <filter id={`pl-sh-${q.id}`} x="-5%" y="-5%" width="110%" height="110%"><feDropShadow dx="0" dy="1.5" stdDeviation="1.4" floodColor="rgb(60,40,20)" floodOpacity="0.28" /></filter>
+        </defs>
+        <g clipPath={`url(#pl-c-${q.id})`}>{strokes}</g>
+      </svg>
     );
   }
   if (m.type === 'melt' && pts.length > 2) {
@@ -627,7 +656,7 @@ const Final: React.FC<{ t: number; q: PlanItem; box: { x0: number; x1: number; y
 const Subs: React.FC<{ subs: Sub[]; t: number; y: number; yBottom: number }> = ({ subs, t, y: yTop, yBottom }) => {
   const s = subs.find((x) => x.s - 0.12 <= t && t < x.e + 0.15);
   if (!s) return null;
-  const y = s.pos === 'bottom' ? yBottom : yTop;   // снимок на всё окно — субтитры внизу карточки (над снегом), не на куполе
+  const y = s.y ?? (s.pos === 'bottom' ? yBottom : yTop);   // subs_y плана — своя строка (свечи: ниже пламени); снимок на всё окно — субтитры внизу карточки (над снегом), не на куполе
   const inK = land(seg(t, s.s - 0.12, 0.15)), outK = seg(t, s.e, 0.15);
   const size = s.size;
   const goldK = (i: number) => clamp(seg(t, s.words[i].s - 0.04, 0.12) - (s.words[i + 1] ? seg(t, s.words[i + 1].s - 0.04, 0.12) : 0));

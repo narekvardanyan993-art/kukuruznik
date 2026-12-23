@@ -121,13 +121,11 @@ function kadrAll(plan) {
     for (const key of ['move', 'move2']) {
       const m = q[key];
       if (m?.type !== 'plaster' || !q.rect) continue;
-      const [sw, sh] = mediaSize(m.src), a = q.rect.w / q.rect.h;
-      const tw = Math.min(1, (sh * a) / sw), th = Math.min(1, sw / a / sh);
-      const trim = [(1 - tw) / 2, (1 - th) / 2, (1 - tw) / 2, (1 - th) / 2].map((v) => +v.toFixed(5));
-      const o = path.join(pub, `plaster-${q.id}.mp4`), prevJ = path.join(pub, `p-${q.same_as ?? q.id}.png.json`);
-      const args2 = ['tools/kadr.py', 'whole', path.resolve(ROOT, m.src), '--out', o, '--trim', trim.join(','), '--box', `${q.rect.w},${q.rect.h}`,
-        '--start', String(m.from ?? 0), '--len', String(m.len ?? 2.5)];
-      if (fs.existsSync(prevJ)) args2.push('--prev', prevJ);
+      // неподвижная известь (проход 8): мелкая фактура одного кадра съёмки на светлом тоне снимка карточки + его зерно (kadr wall)
+      const o = path.join(pub, `plaster-${q.id}.png`), pj = path.join(pub, `plaster-${q.id}-path.json`);
+      fs.writeFileSync(pj, JSON.stringify(m.path));
+      const args2 = ['tools/kadr.py', 'wall', path.resolve(ROOT, m.src), '--out', o, '--at', String(m.from ?? 0),
+        '--photo', path.join(pub, `p-${q.same_as ?? q.id}.png`), '--path', pj, '--box', `${q.rect.w},${q.rect.h}`];
       const r = run('python3', args2, { cwd: ROOT });
       process.stdout.write(r.stdout);
       if (fs.existsSync(o + '.json')) fs.copyFileSync(o + '.json', path.join(rep, 'kadr', `${q.id}-plaster.json`));
