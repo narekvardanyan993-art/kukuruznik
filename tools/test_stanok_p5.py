@@ -72,14 +72,21 @@ def test_migrate_full():
     for f1, f2 in zip(v1['frames'], out['frames']):
         assert f2['effects']['hotspots']['list'] == f1['hotspots'], 'точки кадра %s' % f1['name']
     assert 'frames[].hotspots' not in out['notYet'], out['notYet']
-    assert 'look.captions' in out['notYet'] and 'postcard.show' in out['notYet'], 'notYet молчит о плашке и празднике открытки'
+    # с e2.0.19 плашка (look.captions → подписи кадров) и «Во время праздника» (postcard.show) переносятся, в notYet их нет
+    # (stanok.migrate; T16: тест догнал код — раньше требовал, чтобы они висели в notYet)
+    assert 'look.captions' not in out['notYet'] and 'postcard.show' not in out['notYet'], out['notYet']
+    for f1, f2 in zip(v1['frames'], out['frames']):
+        assert bool(f2.get('caption')) == bool(f1.get('caption')), 'подпись кадра %s не перенесена' % f1['name']
+    if (v1.get('postcard') or {}).get('show') is not None:
+        assert out['postcard']['show'] == v1['postcard']['show'], 'postcard.show не перенесён'
     first = (tb / stanok.CFG_NAME).read_bytes()
     stanok.migrate(str(tb))
     assert (tb / stanok.CFG_NAME).read_bytes() == first, 'migrate не воспроизводим'
-    # переносится то же, что лежит в репозитории (кроме строки source — путь копии)
+    # СНЯТО T16: «то же, что лежит в репозитории». tests/pogos-petros/building.e2.json с e2.0.2x правят руками
+    # (герои пересняты, tilt/crop, sky.drift, intro) — это уже рабочий конфиг e2, а migrate — разовый перенос v1.
+    # Перегнать migrate поверх стёрло бы эту работу; сравнение байтов осталось выше (второй прогон = те же байты).
     rep = json.loads((SRC / stanok.CFG_NAME).read_text(encoding='utf-8'))
-    out.pop('source'); rep.pop('source')
-    assert out == rep, 'tests/pogos-petros/building.e2.json не равен свежему migrate — перегнать python3 tools/stanok.py migrate tests/pogos-petros'
+    assert rep['id'] == out['id'] and len(rep['frames']) == len(out['frames']), 'building.e2.json и migrate — разные здания'
 
 
 def test_sale_migrates():

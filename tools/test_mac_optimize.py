@@ -133,8 +133,12 @@ def t_list_mode_writes_list_deletes_nothing():
 
 def t_plist():
     p = ROOT / 'report' / 'launchd' / 'am.chka.optimize.plist'
-    r = subprocess.run(['plutil', '-lint', str(p)], capture_output=True, text=True)
-    if r.returncode != 0 and 'command not found' not in r.stderr and r.stderr: assert False, r.stdout + r.stderr
+    import shutil
+    if shutil.which('plutil'):      # plutil есть только на Маке; без него строку проверяет plistlib ниже (T16)
+        r = subprocess.run(['plutil', '-lint', str(p)], capture_output=True, text=True)
+        if r.returncode != 0: assert False, r.stdout + r.stderr
+    else:
+        print('пропущено: нет plutil (только на Маке), plist проверен plistlib')
     import plistlib
     d = plistlib.loads(p.read_bytes())
     assert d['Label'] == 'am.chka.optimize' and d['RunAtLoad'] is True

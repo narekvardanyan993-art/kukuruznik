@@ -378,7 +378,8 @@ def t_agent_status():
         old = S.agents(now + dt.timedelta(hours=2), r, h)
         assert old['cards'][0]['working'] is False                                   # давно, лога нет — красный
         # свежий лог захода держит C зелёным, даже если «старт» давно
-        (runs / 's21.log').write_text('x'); t = time.time(); os.utime(runs / 's21.log', (t, t))
+        # T16: время лога — от «now» теста, не от часов машины: иначе, если часы машины + 3 ч попадали в 90 мин после 23:29, «fast старт» казался живым и тест краснел
+        (runs / 's21.log').write_text('x'); t = (now + dt.timedelta(minutes=1)).timestamp(); os.utime(runs / 's21.log', (t, t))
         assert S.agents(dt.datetime.fromtimestamp(t) + dt.timedelta(minutes=5), r, h)['cards'][0]['working'] is True
         assert S.agents(dt.datetime.fromtimestamp(t) + dt.timedelta(hours=3), r, h)['cards'][0]['working'] is False
         # G: старт без кода — свежий зелёный, закончился — красный, старый — красный

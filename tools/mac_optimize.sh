@@ -91,7 +91,8 @@ if [ -f "$DONE" ]; then
   while IFS=$'\t' read -r d name _; do
     [[ "$d" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || continue
     [[ "$name" =~ ^[A-Za-z0-9._-]+$ ]] || continue
-    ep="$(date -j -f '%Y-%m-%d %H:%M:%S' "$d 00:00:00" +%s 2>/dev/null)" || continue
+    # BSD date (Мак), иначе GNU date (Linux, облако) — T16: раньше на Linux дата не читалась и ролик не убирался
+    ep="$(date -j -f '%Y-%m-%d %H:%M:%S' "$d 00:00:00" +%s 2>/dev/null || date -d "$d 00:00:00" +%s 2>/dev/null)" || continue
     [ $(( now - ep )) -ge $(( 3 * 86400 )) ] || continue
     f="$ROOT/content/out/$name.mp4"
     [ -f "$f" ] && { drop "$f"; g=$((g+1)); }

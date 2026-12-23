@@ -2,6 +2,7 @@
 """Тесты сторожа Chrome-гейтов (16.11): зависший node-скрипт гейта обязан покраснеть «ТАЙМАУТ» за бюджет, а не висеть вечно.
   python3 tools/test_stanok_guard.py
 """
+import re
 import sys
 import tempfile
 import time
@@ -66,9 +67,17 @@ def test_all_chrome_runs_guarded():
     for p in sorted((ROOT / 'tools').glob('stanok_*.mjs')):
         s = p.read_text(encoding='utf-8')
         if 'puppeteer.launch' in s:
-            assert "from './stanok_guard.mjs'" in s and 'guard(browser' in s, p.name
+            # stanok_gwk.mjs (e2.0.27) зовёт свой браузер «b»: guard(b, name) — тот же сторож (T16: тест догнал код)
+            assert "from './stanok_guard.mjs'" in s and re.search(r'\bguard\((browser|b)\b', s), p.name
+        elif 'launchBrowser(' in s:
+            assert "from './stanok_gwk.mjs'" in s, p.name      # сторожа ставит launchBrowser
     src = (ROOT / 'tools' / 'stanok.py').read_text(encoding='utf-8')
-    assert src.count("subprocess.run(['node'") == 0, 'node мимо run_node'
+    # единственное исключение — webkit_path(): node только спрашивает путь к WebKit у playwright-core, Chrome не запускает,
+    # свой timeout=60 (T16: появилось в e2.0.27 вместе с G16 в WebKit)
+    probe = "subprocess.run(['node', '-e', \"import('playwright-core').then(m => console.log(m.webkit.executablePath()))"
+    assert src.count("subprocess.run(['node'") == src.count(probe) <= 1, 'node мимо run_node'
+    if probe in src:
+        assert 'timeout=60' in src.split(probe, 1)[1].split('\n')[1], 'у запроса пути WebKit нет своего таймаута'
 
 
 if __name__ == '__main__':

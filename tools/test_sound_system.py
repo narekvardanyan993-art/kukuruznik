@@ -81,9 +81,17 @@ def scene():
                       {'setpiece': 'x-b', 'dur': 3.0, 'events': [0.3, 0.6, 0.9, 1.2, 1.5, 1.8, 2.1]}]}
 
 
+class Skip(Exception):
+    """Нет среды теста (T16): строка «пропущено», не красный."""
+
+
 def t_fill_covers_events():
     """Авто-SFX: каждое видимое событие получает звук (кроме слишком тесных), не ближе MIN_GAP, (файл, высота) ≤ 2 раз; финальный аккорд есть."""
     import layouts as lay
+    need = [f for files, _, _ in ss.TABLE.values() for f in files]
+    miss = [f for f in need if not (ss.ROOT / f'{ss.SFX}{f}.mp3').is_file()]
+    if miss:      # content/sfx/*.mp3 вне git (лежат на Маке): без них fill() честно ничего не подбирает
+        raise Skip(f'нет {len(miss)} из {len(need)} звуков content/sfx/*.mp3 (они вне git)')
     S = scene()
     starts = [0.0, 3.0, 5.0]
     ev = []
@@ -260,6 +268,9 @@ if __name__ == '__main__':
         try:
             t()
             print(f'ok   {t.__name__}')
+        except Skip as e:
+            skipped += 1
+            print(f'пропущено {t.__name__}: {e}')
         except ModuleNotFoundError as e:    # T12: нет пакета среды (scipy) — пропуск, а не красный
             if e.name not in ('scipy',):
                 bad += 1

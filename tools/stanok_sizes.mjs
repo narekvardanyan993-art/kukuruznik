@@ -7,6 +7,7 @@
 // страница не шире экрана; кнопка меню целиком в экране и ≥ 44×44; открытая панель целиком в экране; нет ошибок JS.
 // Итог: OUT/sizes-<lang>.json и OUT/sizes-<lang>.jpg (лист). Проверки только читают страницу — движок не меняют.
 import puppeteer from 'puppeteer-core';
+import { guard } from './stanok_guard.mjs';
 import http from 'http';
 import fs from 'fs';
 import path from 'path';
@@ -35,6 +36,7 @@ const origin = 'http://127.0.0.1:' + srv.address().port;
 const SIZES = [[375, 667], [390, 844], [393, 852], [430, 932]];
 const browser = await puppeteer.launch({ executablePath: opt.chrome, headless: 'new', protocolTimeout: 900000,
   args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--no-sandbox', '--hide-scrollbars'] });
+guard(browser, 'SIZES');      // T16: сторож, как у других гейтов станка — убитый по таймауту прогон не оставит Chrome-сироту
 const res = { page: page_, lang, sizes: [], problems: [] };
 const bad = (s) => res.problems.push(s);
 fs.mkdirSync(out, { recursive: true });

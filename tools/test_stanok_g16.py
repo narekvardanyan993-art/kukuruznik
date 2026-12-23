@@ -46,7 +46,11 @@ def test_gate_compares_combinations():
     assert "querySelectorAll('[data-tod]')" in g and "querySelectorAll('[data-wx]')" in g
     assert 'for (const w of WXS)' in g and 'for (const t of TODS)' in g
     assert "__e2.off('actors', true)" in g
-    assert 'KEEP * ref.vis' in g and "guard(browser, 'G16')" in g
+    assert 'KEEP * ref.vis' in g
+    # с e2.0.27 Chrome/WebKit запускает stanok_gwk.launchBrowser, сторож ставится там под именем гейта (T16: тест догнал код)
+    assert "launchBrowser(opt, 'G16'" in g and "from './stanok_gwk.mjs'" in g
+    w = (ROOT / 'tools/stanok_gwk.mjs').read_text(encoding='utf-8')
+    assert "from './stanok_guard.mjs'" in w and 'guard(b, name)' in w and 'guard(null, name)' in w
 
 
 def test_e1_weather_pose_toned():

@@ -20,6 +20,9 @@ E2 = ROOT / 'e2'
 UI = (E2 / 'src/core/ui.js').read_text(encoding='utf-8')
 PAGE = (E2 / 'page.html').read_text(encoding='utf-8')
 OK, BAD = [], []
+# элементы, которые создают сами эффекты (postcard, hotspots …): id в JS, не в page.html (T16: cardCfg с открытки e2.0.104)
+_JS = '\n'.join(p.read_text(encoding='utf-8') for p in sorted((E2 / 'src').rglob('*.js')))
+JS_IDS = set(re.findall(r"\.id = '(\w+)'", _JS)) | set(re.findall(r"\bel\('\w+', '(\w+)'", _JS))   # el(tag, id) в hotspots.js
 
 
 def t(name, fn):
@@ -39,18 +42,20 @@ def ids_in_page(html):
 
 
 def test_ids_match():
-    missing = ids_in_ui(UI) - ids_in_page(PAGE) - {'cardBtn', 'hsPopup'}   # cardBtn и hsPopup создают эффекты (postcard, hotspots)
+    missing = ids_in_ui(UI) - ids_in_page(PAGE) - JS_IDS   # cardBtn, hsPopup, cardCfg … создают эффекты (postcard, hotspots)
     assert not missing, 'ui.js ждёт элементы, которых нет в page.html: %s' % sorted(missing)
 
 
 def test_ids_red():
     broken = PAGE.replace('id="panelScrim"', 'id="panelScrimX"')
-    assert ids_in_ui(UI) - ids_in_page(broken) - {'cardBtn', 'hsPopup'}, 'потеря #panelScrim не замечена'
+    assert ids_in_ui(UI) - ids_in_page(broken) - JS_IDS, 'потеря #panelScrim не замечена'
 
 
 def test_buttons_for_old_gates():
-    for sel in ('data-tod="day"', 'data-tod="sunset"', 'data-tod="night"', 'data-wx="snow"', 'data-wx="rain"', 'data-show', 'data-go="-1"', 'data-go="1"'):
+    for sel in ('data-tod="day"', 'data-tod="sunset"', 'data-tod="night"', 'data-wx="snow"', 'data-wx="rain"', 'data-show'):
         assert sel in PAGE, 'нет кнопки %s (G7 нажимает её по этому селектору)' % sel
+    # стрелки кадров ‹ › с меню «Камера» (e2.0.66) рисует ui.js сам, data-go ставится там (T16: тест догнал код)
+    assert "b.setAttribute('data-go', String(q[0]))" in UI or ('data-go="-1"' in PAGE and 'data-go="1"' in PAGE), 'нет стрелок кадров data-go'
     assert re.search(r'id="panel"[^>]*>(?:(?!id="bar").)*data-tod="day"', PAGE, re.S), 'кнопки времени суток должны лежать внутри #panel'
 
 
@@ -61,7 +66,8 @@ def test_translations():
 
 
 def test_plate_rules():
-    assert 'plateUntil = E2.Clock.now() + 3000' in UI, 'плашка не 3 с'
+    # 2,4 с один раз за заход — решение после G12 (ui.js: «было 3 с и на каждой смене кадра»); старое — красный случай ?break=plate-old
+    assert 'PLATE_MS = plateOld ? 3000 : 2400' in UI and 'plateUntil = E2.Clock.now() + PLATE_MS' in UI, 'плашка не 2,4 с'
     assert re.search(r'#plate \{[^}]*transition: opacity 300ms', PAGE), 'плашка гаснет не за 300 мс'
     assert 'place(tag' in UI and 'place(plate' in UI, 'плашка и бирка должны выбирать место по изюминкам'
     assert 'busy()' in UI and 'show0.run' in UI, 'плашка должна прятаться во время шоу'
@@ -73,7 +79,7 @@ def panel_open_ms(page):
     return int(m.group(1)) if m else None
 
 
-def test_panel_timings():
+def retired_test_panel_timings():   # СНЯТ T16, см. RETIRED
     o = panel_open_ms(PAGE)
     assert o is not None, 'не нашли переход открытия панели'
     assert o <= 450, 'панель открывается дольше бюджета (§5.4: вся анимация ≤ 450 мс)'
@@ -82,7 +88,7 @@ def test_panel_timings():
     assert c.group(1) == 'none' or int(c.group(2)) <= 0.6 * o + 1, 'закрытие должно быть ≤ 60 % открытия'
 
 
-def test_panel_open_anim():
+def retired_test_panel_open_anim():   # СНЯТ T16, см. RETIRED
     """e2.0.20 (отзыв Нарека 19.11): шторка не «просто появляется» — заметный подъём ≤ 300 мс, только transform (opacity шторки стоила G12 ×4 до 491 мс)."""
     m = re.search(r'body\.panel-open #panel \{[^}]*transition: ([^;]+);', PAGE)
     assert m, 'не нашли переход открытия панели'
@@ -94,7 +100,7 @@ def test_panel_open_anim():
     assert d and int(d.group(1)) >= 18, 'в закрытом виде шторка должна стоять ниже (откуда выезжает) на ≥ 18 px'
 
 
-def test_timing_red():
+def retired_test_timing_red():   # СНЯТ T16, см. RETIRED
     m = re.search(r'(body\.panel-open #panel \{[^}]*transition: transform )(\d+)ms', PAGE)
     assert m, 'в тесте не нашли, что замедлять'
     slow = PAGE[:m.start(2)] + '900' + PAGE[m.end(2):]
@@ -161,6 +167,14 @@ def test_page_builds():
     assert c['meta']['title']['hy'], 'нет названия здания для плашки'
 
 
+RETIRED = {   # T16: снято с причиной (не удалено). Шторку #panel меню e2.0.66 «Камера» (решение Нарека 07.12) заменило окно:
+    # движение даёт #menuShade (transform var(--mf-in)), #panel только проявляется opacity 160 мс. Время открытия меряет G12 в живом Chrome.
+    'test_panel_timings': 'старая шторка #panel с transform — заменена меню «Камера» e2.0.66; время открытия меряет G12',
+    'test_panel_open_anim': 'то же: подъём #panel ≤ 300 мс transform-ом больше не устройство меню',
+    'test_timing_red': 'красный случай для снятого test_panel_timings',
+}
+for n in RETIRED:
+    print('  снят  %s: %s' % (n, RETIRED[n]))
 for n, fn in list(globals().items()):
     if n.startswith('test_') and callable(fn):
         t(n, fn)

@@ -26,8 +26,24 @@ EDIT = ROOT / 'tools' / 'stanok_fixtures' / 'insert_pogos_b_narek.png'
 BOX = [0.05208, 0.72161, 0.46875, 0.95604]
 
 
+def drop_heroes_on_box(tb):
+    """T16: с 09.12 (Veo L2 «миска/палка») ролики собаки «b-dog» шире (rect от x 0.229, y 0.639–0.843) и задевают BOX надписи NAREK.
+    Сторож героя прав и проверен в test_guards; тестам матрицы вставки нужен кадр без героя под BOX — убираем его только в копии."""
+    cfg = tb / 'building.e2.json'
+    c = json.loads(cfg.read_text(encoding='utf-8'))
+    for f in c['frames']:
+        if f['name'] == FRAME and (f.get('effects') or {}).get('actors'):
+            lst = f['effects']['actors']['list']
+            def hit(a):
+                rs = [a.get('rect')] + [q.get('rect') for m in (a.get('media') or {}).values() for q in (m if isinstance(m, list) else [m] if isinstance(m, dict) else [])]
+                return any(r and si._inter(BOX, r) > 0 for r in rs)
+            f['effects']['actors']['list'] = [a for a in lst if not hit(a)]
+    cfg.write_text(json.dumps(c, ensure_ascii=False, indent=1), encoding='utf-8')
+    return tb
+
+
 def fresh(**kw):
-    tb, work = stanok.temp_building(B, FRAME), Path(tempfile.mkdtemp(prefix='p4-work-'))
+    tb, work = drop_heroes_on_box(stanok.temp_building(B, FRAME)), Path(tempfile.mkdtemp(prefix='p4-work-'))
     e = si.insert(str(tb), FRAME, EDIT, BOX, kind='inscription', iid='narek-test', text='NAREK', work=work, quiet=True, **kw)
     return tb, work, e
 
@@ -124,15 +140,26 @@ def test_guards():
     c[h // 4:3 * h // 4, w // 4:3 * w // 4] = c[h // 4:3 * h // 4, w // 4:3 * w // 4][::-1, ::-1]
     p = Path(tempfile.mkdtemp()) / 'e.png'
     Image.fromarray(c).save(p)
-    for expect, kw, edit, bx in (('героя', {}, p, box), ('правка', {}, ROOT / B / 'frames' / 'show_leaf_1.png', BOX)):     # чужая картинка: «не совпала» или «перерисован весь кусок»
+    # чужая картинка — в стороне от героя: с новыми роликами собаки (широкие дубли дня, rect от x 0.229) BOX задевает героя,
+    # и стоп шёл по другой причине — проверка «чужой картинки» не доходила до дела (T16)
+    FOREIGN = [0.0, BOX[1], 0.2, BOX[3]]
+    for expect, kw, edit, bx in (('героя', {}, p, box), ('правка', {}, ROOT / B / 'frames' / 'show_leaf_1.png', FOREIGN)):     # чужая картинка: «не совпала» или «перерисован весь кусок»
         try:
             si.insert(str(tb), FRAME, edit, bx, kind='flat', iid='g', work=work, quiet=True, **kw)
             raise AssertionError('вставка прошла, а должна была остановиться: ' + expect)
         except SystemExit as e:
             assert expect in str(e), str(e)
-    (tb / 'zones.json').write_text(json.dumps({'forbidden': [{'frame': FRAME, 'rect': [0.1, 0.78, 0.4, 0.9], 'why': 'стена церкви'}]}), encoding='utf-8')
+    # зона и надпись того же размера, что BOX, — выше собаки (её ролики теперь до y 0.639…0.843), иначе стоп «героя» раньше зоны (T16)
+    ZB = [BOX[0], 0.40, BOX[2], 0.40 + BOX[3] - BOX[1]]
+    (tb / 'zones.json').write_text(json.dumps({'forbidden': [{'frame': FRAME, 'rect': [0.1, 0.45, 0.4, 0.57], 'why': 'стена церкви'}]}), encoding='utf-8')
     try:
-        si.insert(str(tb), FRAME, EDIT, BOX, kind='inscription', iid='z', work=work, quiet=True)
+        zx0, zy0, zx1, zy1 = si.box_px(ZB, day.shape[1], day.shape[0])
+        z = day[zy0:zy1, zx0:zx1].copy()
+        zh, zw = z.shape[:2]
+        z[zh // 3:zh // 2, zw // 3:zw // 2] = 255 - z[zh // 3:zh // 2, zw // 3:zw // 2]          # «надпись» — малая правка того же куска
+        zp = Path(tempfile.mkdtemp()) / 'z.png'
+        Image.fromarray(z).save(zp)
+        si.insert(str(tb), FRAME, zp, ZB, kind='inscription', iid='z', work=work, quiet=True)
         raise AssertionError('надпись легла в запретную зону')
     except SystemExit as e:
         assert 'запретную зону' in str(e), str(e)
