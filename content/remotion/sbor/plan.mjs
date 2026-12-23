@@ -24,7 +24,11 @@ export const SUB_LEAD = 0.12, SUB_TAIL = 0.2, SUB_FADE = 0.15;
 export const CHAR_W = 0.8;  // ширина буквы Noto Armenian Black ≈ 0,8 кегля (с запасом)
 // виды планов для пар переходов студии (pairs.json)
 // line — линия времени поверх карты (переход между мыслями), draw — чертёж линиями на бумаге карточки (схема)
-export const KIND = { photo: 'photo', video: 'photo', map: 'map', final: 'final', line: 'timeline', draw: 'scheme' };
+export const KIND = { photo: 'photo', video: 'photo', map: 'map', final: 'final', line: 'timeline', draw: 'scheme',
+  depth: 'photo', swap: 'photo', desk: 'photo', sketch: 'photo', grow: 'photo', quiet: 'photo' };
+// приёмы 24.12 (README «Приёмы»): план-сцена на всё окно смысла, свой вход и выход — соседние сцены стыкуются без возврата к карте
+export const STAGE = new Set(['depth', 'swap', 'desk', 'sketch', 'grow', 'quiet']);
+export const PR = { inD: 0.45, cutD: 0.45, swapD: [0.8, 2.5], drawD: 1.6, fillD: 1.1, goD: 2.4, growD: 2.6, quietMax: 6, deskMove: 0.6 };
 // линия времени: ось y на экране, поле x; длина хода головы (с) — 0,5–0,7 (задание 23.12, п. А)
 export const TL = { y: 760, x0: 150, x1: 850, move: 0.6, base: 0.5 };
 // чертёж (п. Б): метры → пиксели карточки; s1 — маленькая одна, s2 — большая вокруг; сдвиг маленькой от восточной стены зала, м
@@ -179,6 +183,88 @@ export function worldPlaces(world) {
     ...(p.data_origin ? { dox: +((p.data_origin[1] - p.lon) * KX).toFixed(1), doy: +(-(p.data_origin[0] - p.lat) * KY).toFixed(1) } : {}) }));
 }
 
+/** Приём: окно сцены (как снимок big — 760 × 940 с паспарту, всё окно смысла) и обрез снимка под него (kadr --trim, --box). */
+export function stageFrame(q, bad) {
+  const f = frameCard({ size: q.size || [1000, 1000], trim: q.trim, focus: q.focus, big: true });
+  q.stage = f.rect; q.kadrTrim = f.kadrTrim; q.crop = f.crop;
+  const mapPts = (pts) => pts.map(f.toCard);
+  if (q.kind === 'swap') {
+    // граница «было — стало» идёт по контуру предмета (contour — доли снимка A целиком, ≥ 6 точек); B совмещается с A (align_pair)
+    if (!q.pair?.src || !q.pair?.align) bad.push(`план ${q.id}: было — стало без второго снимка, совмещённого с первым (pair.src, pair.align)`);
+    if ((q.contour?.length ?? 0) < 6) bad.push(`план ${q.id}: было — стало — контур предмета меньше 6 точек (граница пойдёт прямой шторкой)`);
+    else q.contourC = mapPts(q.contour);
+  }
+  if (q.kind === 'quiet') {
+    // живой предмет — настоящая съёмка в маленьком окне (box), кадр вокруг poi; окно и слова — в окне смысла
+    const v = q.live || {};
+    if (!v.src) bad.push(`план ${q.id}: тишина без живого предмета (live.src — настоящая съёмка)`);
+    const box = v.box || [300, 380], [Wd, Hd] = v.size || [1920, 1080], z = v.zoom ?? 0.3;
+    const ch = Hd * z, cw = ch * box[0] / box[1], poi = v.poi || [0.5, 0.5];
+    const x = Math.min(Math.max(poi[0] * Wd - cw / 2, 0), Wd - cw), y = Math.min(Math.max(poi[1] * Hd - ch / 2, 0), Hd - ch);
+    q.liveTrim = [x / Wd, y / Hd, 1 - (x + cw) / Wd, 1 - (y + ch) / Hd].map((u) => +Math.max(0, u).toFixed(5));
+    q.liveBox = box;
+  }
+  if (q.kind === 'desk') {
+    if (!(q.items?.length >= 2)) bad.push(`план ${q.id}: на столе меньше двух настоящих вещей (items)`);
+    for (const it of q.items || []) if (!it.src) bad.push(`план ${q.id}: вещь на столе без снимка (src)`);
+  }
+  if (q.kind === 'grow' && !q.data) bad.push(`план ${q.id}: город растёт без данных OSM (data — karta/data/<slug>-years.json)`);
+  const o = { x0: q.stage.x - LAYOUT.mat, x1: q.stage.x + q.stage.w + LAYOUT.mat, y0: q.stage.y - LAYOUT.mat, y1: q.stage.y + q.stage.h + LAYOUT.mat };
+  if (o.x0 < WIN.x0 || o.x1 > WIN.x1 || o.y0 < WIN.y0 || o.y1 > WIN.y1) bad.push(`план ${q.id}: сцена приёма вне окна смысла`);
+}
+
+/** Приём во времени: вход на склейке (или с кадра 0), выход на следующей; внутри — движения по словам голоса. Звук — события plan.events. */
+export function stageTime(q, i, { cin, cout, c0, dur, wordIn, events, bad }) {
+  // under — прошлый план тоже приём: он уходит сверху и открывает этот, а этот под ним уже стоит целиком (карта в стыке не видна)
+  const inn = { kind: q.kind, t0: +(i === 0 ? 0 : c0).toFixed(3), d: i === 0 ? 0 : cin?.dur ?? PR.inD, under: i > 0 && STAGE.has(cin?.fromKind) };
+  const out = cout ? { kind: q.kind, t0: +(cout.at - cout.dur / 2).toFixed(3), d: cout.dur } : null;
+  q.inn = inn; q.out = out;
+  const ready = inn.t0 + inn.d, leave = out ? out.t0 : q.end;
+  const at = (w, def, what) => { if (!w) return def; const t = wordIn(q, w); if (t == null) { bad.push(`план ${q.id}: ${what} — слово «${w}» не в этом плане`); return def; } return Math.max(t, ready); };
+  const ev = (t, type, what) => events.push({ t: +t.toFixed(3), type, what: `${what} (${q.id})` });
+  const pr = {};
+  if (i > 0) ev(inn.t0, `${q.kind}_in`, `вход: ${q.kind}`);
+  if (out) ev(out.t0, `${q.kind}_out`, `выход: ${q.kind}`);
+  if (q.kind === 'depth') {
+    // камера медленно проходит внутрь снимка: слои расходятся (дальний ×1,025, средний ×1,06, ближний ×1,12 от низа кадра), приехала — стоит
+    pr.go = { t0: +at(q.go_on, ready + 0.15, 'проход внутрь').toFixed(3), d: q.go_d ?? PR.goD };
+    if (pr.go.t0 + pr.go.d > leave + 0.01) bad.push(`план ${q.id}: проход внутрь не успевает встать до выхода (${(pr.go.t0 + pr.go.d).toFixed(2)} > ${leave.toFixed(2)})`);
+    ev(pr.go.t0, 'depth_go', 'камера идёт внутрь снимка');
+  }
+  if (q.kind === 'swap') {
+    pr.swap = { t0: +at(q.on, ready + 0.3, 'было — стало').toFixed(3), d: q.d ?? 1.4 };
+    if (pr.swap.d < PR.swapD[0] || pr.swap.d > PR.swapD[1]) bad.push(`план ${q.id}: было — стало ${pr.swap.d} с — вне ${PR.swapD.join('–')}`);
+    if (pr.swap.t0 + pr.swap.d + 0.5 > leave) bad.push(`план ${q.id}: «стало» стоит меньше 0,5 с до выхода`);
+    ev(pr.swap.t0, 'swap', 'граница идёт по контуру');
+  }
+  if (q.kind === 'sketch') {
+    pr.draw = { t0: +(ready + 0.05).toFixed(3), d: q.draw_d ?? PR.drawD };
+    pr.fill = { t0: +at(q.fill_on, pr.draw.t0 + pr.draw.d * 0.85, 'линия становится снимком').toFixed(3), d: q.fill_d ?? PR.fillD };
+    if (pr.fill.t0 + pr.fill.d + 0.4 > leave) bad.push(`план ${q.id}: снимок из линий стоит меньше 0,4 с до выхода`);
+    ev(pr.draw.t0, 'sketch_draw', 'карандаш рисует контур снимка'); ev(pr.fill.t0, 'sketch_fill', 'линия становится фотографией');
+  }
+  if (q.kind === 'desk') {
+    // вещи ложатся на стол по одной; камера («рука») переходит к вещи на её слове (on), стоит; выход — внутрь последней вещи
+    pr.land = (q.items || []).map((_, k) => +(ready - 0.1 + k * 0.28).toFixed(3));
+    // соседние вещи — разные звуки бумаги (тот же звук ближе 0,3 с рецепт снимает как кашу)
+    pr.land.forEach((t, k) => ev(t + 0.32, k % 2 ? 'desk_land2' : 'desk_land', `на стол ложится ${q.items[k].type ?? 'снимок'}`));
+    pr.look = [];
+    (q.items || []).forEach((it, k) => { if (!it.on) return; const t = at(it.on, null, 'взгляд к вещи'); if (t != null) { pr.look.push({ k, t0: +t.toFixed(3), d: PR.deskMove }); ev(t, 'desk_move', `рука камеры к вещи ${k + 1}`); } });
+    for (let k = 1; k < pr.look.length; k++) if (pr.look[k].t0 < pr.look[k - 1].t0 + PR.deskMove + 0.5) bad.push(`план ${q.id}: взгляд к вещи ${pr.look[k].k + 1} раньше, чем встал у прошлой (стоит < 0,5 с)`);
+    if (pr.land.length && pr.look[0] && pr.look[0].t0 < pr.land[pr.land.length - 1] + 0.45) bad.push(`план ${q.id}: камера уходит к вещи раньше, чем легла последняя`);
+  }
+  if (q.kind === 'grow') {
+    pr.count = { t0: +at(q.on, ready + 0.5, 'счёт лет').toFixed(3), d: q.d ?? PR.growD, from: q.years?.[0] ?? 1600, to: q.years?.[1] ?? 2026 };
+    if (pr.count.t0 + pr.count.d + 0.4 > leave) bad.push(`план ${q.id}: счёт лет не встаёт до выхода`);
+    ev(ready - 0.3, 'grow_draw', 'квартал рисуется бледно'); ev(pr.count.t0, 'grow_count', `годы ${pr.count.from} → ${pr.count.to}`);
+  }
+  if (q.kind === 'quiet') {
+    pr.open = { t0: +(ready + 0.1).toFixed(3), d: 0.7 };
+    ev(pr.open.t0, 'quiet_open', 'окно живого предмета открывается');
+  }
+  q.pr = pr;
+}
+
 /** Главное: описание → план. */
 export function buildPlan(desc, opts = {}) {
   const bad = [], warn = [];
@@ -260,9 +346,9 @@ export function buildPlan(desc, opts = {}) {
   for (let i = 1; i < P.length; i++) {
     const a = P[i - 1], b = P[i];
     const base = transitionFor(KIND[a.kind], KIND[b.kind]);
-    const tr = { ...base, ...(b.trans || {}) };
+    const tr = { ...base, ...((STAGE.has(a.kind) || STAGE.has(b.kind)) ? { dur: PR.cutD, why: `стык приёма: выход ${a.kind}, вход ${b.kind}` } : {}), ...(b.trans || {}) };
     if (b.match && a.match) { tr.kind = 'ink'; tr.match = true; tr.dur = b.trans?.dur ?? PAIRS.kinds.ink.dur; tr.why = 'до → сегодня одного места: раскрытие от предмета'; }
-    cuts.push({ at: +starts[i].toFixed(3), from: a.id, to: b.id, fromType: KIND[a.kind], toType: KIND[b.kind], ...tr });
+    cuts.push({ at: +starts[i].toFixed(3), from: a.id, to: b.id, fromType: KIND[a.kind], toType: KIND[b.kind], fromKind: a.kind, ...tr });
   }
   bad.push(...checkPlan(cuts));
   // 4) мир: места и у каждого плана — своё место (по умолчанию — место прошлого плана)
@@ -295,6 +381,7 @@ export function buildPlan(desc, opts = {}) {
       if (o.x0 < WIN.x0 || o.x1 > WIN.x1 || o.y0 < WIN.y0 || o.y1 > WIN.y1) bad.push(`план ${q.id}: чертёж вне окна смысла`);
       return;
     }
+    if (STAGE.has(q.kind)) { stageFrame(q, bad); return; }
     if (!(q.kind === 'photo' || (q.kind === 'video' && !q.full))) return;
     if (q.same_as) {
       // тот же кадр, что у плана same_as (layer b — второй снимок пары, уже совмещённый): обрез и карточка те же
@@ -372,7 +459,7 @@ export function buildPlan(desc, opts = {}) {
   const P0 = byKey[plans[0].place] || { x: 0, y: 0 };
   const cam = { init: { x: P0.x, y: P0.y, s: st.s, b: st.b, tilt: st.tilt }, keys: [{ t0: 0, t1: st.fly, to: { x: P0.x, y: P0.y, ...look } }] };
   // холодный старт (снимок с кадра 0): город не рисуется и камера не летит — их звуков нет, первым звучит само место
-  const cold = !!plans[0].cold;
+  const cold = !!plans[0].cold || STAGE.has(plans[0].kind);   // приём первым — стоит с кадра 0, без подлёта
   const events = cold ? [] : [{ t: 0.02, type: 'city', what: 'город рисуется от места' }, { t: 0.05, type: 'fly', what: `подлёт к ${P0.key ?? 'месту'}` }];
   const pins = [], rings = [], pinHide = [];
   const arrive = (key, t) => {
@@ -417,6 +504,7 @@ export function buildPlan(desc, opts = {}) {
       if (q.cam) camPlace = `${q.place}@cam`;   // следующий план того же места вернёт камеру к обычному виду
     }
     q.arrival = +arrival.toFixed(3);
+    if (STAGE.has(q.kind)) { stageTime(q, i, { cin, cout, c0, dur, wordIn, events, bad }); return; }
     if (q.kind === 'line') {
       // линия времени между мыслями: карточка опустилась в метку — голова линии идёт к году (0,5–0,7 с), год встаёт; первый раз линия
       // сначала рисуется до rewind_from и отматывается назад. Вид (view — годы по краям поля) у каждого раза свой: по-разному близко
@@ -625,6 +713,16 @@ export function buildPlan(desc, opts = {}) {
     if (!q.askT.words.length) bad.push(`план ${q.id}: у вопроса нет слов`);
   }
   shownW = shownW.filter((x) => !askRange.some((q) => x.s >= q.askT.s && x.s < q.askT.e));
+  // тишина: слова плана — крупно на пустом листе (это и есть субтитры), строкой не дублируются
+  for (const q of plans.filter((x) => x.kind === 'quiet')) {
+    const ws = shownW.filter((x) => x.s >= q.start - 0.05 && x.s < q.end);
+    if (!ws.length) bad.push(`план ${q.id}: тишина без слов`);
+    if (ws.length > PR.quietMax) bad.push(`план ${q.id}: тишина — ${ws.length} слов (больше ${PR.quietMax}: это уже не одно слово)`);
+    const key = q.word ? ws.findIndex((x) => norm(x.w) === norm(q.word)) : ws.length - 1;
+    if (q.word && key < 0) bad.push(`план ${q.id}: главного слова «${q.word}» нет среди слов плана`);
+    q.pr.words = ws.map((x, k) => ({ w: x.w, s: +x.s.toFixed(3), e: +x.e.toFixed(3), key: k === key }));
+    shownW = shownW.filter((x) => !ws.includes(x));
+  }
   const planStarts = plans.map((q) => q.start);
   shownW.forEach((x, j) => {
     if (width([x.w]) > S.maxW) bad.push(`слово «${x.w}» шире строки субтитров при кегле ${S.size}`);
@@ -692,7 +790,7 @@ export function subsVsVoice(P, words, digits = []) {
   const out = [];
   const wt = P.words;
   const want = digitTokens(words, digits).filter(({ k }) => wt[k]).map(({ k, n, w }) => ({ w, s: wt[k].s, e: wt[k + n - 1]?.e ?? wt[k].e }));
-  const got = [...P.subs.flatMap((x) => x.words), ...P.plans.filter((q) => q.askT).flatMap((q) => q.askT.words)].sort((a, b) => a.s - b.s);
+  const got = [...P.subs.flatMap((x) => x.words), ...P.plans.filter((q) => q.askT).flatMap((q) => q.askT.words), ...P.plans.filter((q) => q.kind === 'quiet' && q.pr?.words).flatMap((q) => q.pr.words)].sort((a, b) => a.s - b.s);
   const n = Math.max(want.length, got.length);
   for (let i = 0; i < n && out.length < 12; i++) {
     const a = want[i], b = got[i];
@@ -763,7 +861,9 @@ export function soundEvents(plan, desc) {
   const ev = [];
   const add = (t, what, file, db, extra = {}) => ev.push({ t: +Math.max(0, t).toFixed(3), what, sound: file, layers: [{ file, db, lp: 5200, fade_in: 0.02, ...extra }] });
   // склейки: звук на начале перехода
+  const stg = new Set(plan.plans.filter((q) => STAGE.has(q.kind)).map((q) => q.id));
   for (const c of plan.cuts) {
+    if (stg.has(c.from) || stg.has(c.to)) continue;   // стык приёма — свой звук входа/выхода (события *_in, *_out)
     if (c.match) add(c.at - c.dur / 2 + 0.02, `раскрытие от предмета ${c.to}`, 'brush_swipe-1', -9, { len: 0.6, fade_out: 0.2 });
     else add(c.at - c.dur / 2 + 0.02, `${c.fromType === 'photo' ? 'уход в метку' : 'название уходит'} → ${c.to}`, 'soft/soft_swish-1', -12, { len: 0.5, fade_out: 0.2 });
   }
@@ -793,6 +893,31 @@ export function soundEvents(plan, desc) {
     sub: ['soft/soft_land-1', -15, { lp: 4200, len: 0.4 }],
     span: ['pencil_line-1', -14, { len: 0.6, fade_out: 0.2 }],
     daynight: ['soft/soft_glow-1', -16, { len: 1.6, fade_in: 0.1, fade_out: 0.5 }],
+    // приёмы 24.12: у каждого свой вход, выход и звук движения
+    depth_in: ['soft/soft_enter-1', -12, { len: 0.6, fade_out: 0.2 }],          // окно открывается из точки
+    depth_go: ['air_move-1', -16, { len: 2.2, fade_in: 0.3, fade_out: 0.8, lp: 3000 }],   // тихий воздух: камера идёт внутрь
+    depth_out: ['air_move-1', -10, { len: 0.7, fade_out: 0.25 }],                // насквозь
+    swap_in: ['paper_slide-1', -12, { len: 0.6, fade_out: 0.2 }],
+    swap: ['ink_bleed-1', -11, { len: 1.6, fade_in: 0.05, fade_out: 0.5 }],     // граница течёт по контуру
+    swap_out: ['paper_slide-2', -12, { len: 0.6, fade_out: 0.2 }],
+    desk_in: ['paper_slide-1', -13, { len: 0.5, fade_out: 0.2 }],
+    desk_land: ['paper_card-1', -12, { len: 0.45, fade_out: 0.15 }],            // отпечаток лёг на стол
+    desk_land2: ['paper_slide-2', -13, { len: 0.45, fade_out: 0.15 }],
+    desk_move: ['soft/soft_swish-1', -15, { len: 0.6, fade_out: 0.2 }],
+    desk_out: ['soft/soft_swish-2', -13, { len: 0.6, fade_out: 0.2 }],
+    sketch_in: ['paper_slide-2', -13, { len: 0.5, fade_out: 0.2 }],
+    sketch_draw: ['eleven/pencil_map-1', -10, { len: 1.6, fade_out: 0.4 }],
+    sketch_fill: ['soft/soft_glow-1', -13, { len: 1.2, fade_in: 0.1, fade_out: 0.4 }],
+    sketch_out: ['soft/soft_swish-2', -14, { len: 0.5, fade_out: 0.2 }],
+    grow_in: ['soft/soft_enter-1', -13, { len: 0.5, fade_out: 0.2 }],
+    grow_draw: ['eleven/pencil_map-1', -14, { len: 0.9, fade_out: 0.3 }],
+    grow_count: ['counter_roll-1', -15, { len: 2.4, fade_out: 0.5 }],
+    grow_year: ['soft/pen_dot-1', -12, { len: 0.3, fade_out: 0.1 }],          // дом с годом встал тёмным
+    grow_out: ['air_move-1', -11, { len: 0.7, fade_out: 0.25 }],
+    quiet_in: ['soft/soft_dreamy-1', -16, { len: 0.9, fade_in: 0.1, fade_out: 0.4 }],
+    quiet_open: ['warm_hum-1', -15, { len: 2.4, fade_in: 0.3, fade_out: 0.9 }],
+    quiet_word: ['soft/soft_plate-1', -13, { len: 0.6 }],
+    quiet_out: ['soft/soft_swish-1', -15, { len: 0.5, fade_out: 0.2 }],
   };
   for (const e of plan.events) {
     const s = SND[e.type];
@@ -828,6 +953,7 @@ export function soundEvents(plan, desc) {
       if (m.warm) add(t, `тёплая нота ${q.id}`, 'warm_hum-1', -11, { len: 2.6, fade_in: 0.15, fade_out: 0.9 });
       else add(t, `${m.type} ${q.id}`, f[0], f[1], { len: m.type === 'outline' || m.type === 'melt' || m.type === 'plaster' ? 0.9 : m.type === 'lines' ? 1.4 : 0.8, fade_out: 0.25 });
     }
+    if (q.kind === 'quiet') for (const w of q.pr?.words ?? []) if (w.key) add(w.s, `главное слово ${q.id}`, 'soft/soft_plate-1', -13, { len: 0.6 });
     if (q.kind === 'final') {
       add(q.plate.t0 + 0.35, 'черта под девизом', 'pencil_line-1', -12, { len: 0.6, fade_out: 0.2 });
       add(q.plate.t0 + 0.75, 'chka.am', 'soft/soft_plate-1', -10, { len: 0.7 });

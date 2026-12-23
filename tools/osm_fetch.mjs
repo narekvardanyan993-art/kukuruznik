@@ -1,5 +1,6 @@
 // Данные карты для приёма «живая карта» (content/remotion/karta/): улицы, река, парки, дома вокруг места — из OpenStreetMap.
 //   node tools/osm_fetch.mjs <slug> <lat> <lon> [--wide 3800] [--near 650]
+//   node tools/osm_fetch.mjs <slug> <lat> <lon> --near 1800 --years   → work/osm/<slug>-years.json (дома с годами OSM для приёма sbor «город растёт»)
 //   → content/remotion/karta/data/<slug>.json (метры от места, +x восток, +y юг; упрощено) + <slug>.osm-raw.json рядом (вне git)
 // Канал — рабочий Chrome «C» (CDP 9222, фоновая вкладка, CLAUDE.md §8): запрос Overpass с его страницы, один заход = 2 запроса.
 // Данные © участники OpenStreetMap, ODbL 1.0 — подпись в content/remotion/karta/LICENSE-DATA.md и в кадре сцены.
@@ -167,6 +168,27 @@ let code = 0;
 try {
   const page = await ctx.newPage();
   // зеркала Overpass по очереди: основной сервер бывает перегружен
+  if (args.includes('--years')) {
+    // годы домов квартала (приём sbor «город растёт»): дома с тегами дат как есть в OSM; года нет — null (дом бледный), годы не выдумываются
+    const Q = `[out:json][timeout:90];way(around:${NEAR},${lat0},${lon0})[building];out geom qt;`;
+    let near = null;
+    for (const h of ['https://overpass-api.de', 'https://overpass.kumi.systems', 'https://maps.mail.ru/osm/tools/overpass', 'https://overpass.private.coffee']) {
+      try { near = await overpass(page, Q, h); console.log('Overpass:', h); break; } catch (e) { console.error('не вышло', h, String(e.message).split('\n')[0]); await sleep(4000); }
+    }
+    if (!near) throw new Error('Overpass недоступен — годов нет (плитки без дат)');
+    const KEYS = ['start_date', 'building:start_date', 'construction_date', 'year_of_construction'];
+    const year = (t) => { for (const k of KEYS) { const m = String(t[k] ?? '').match(/(1[5-9]\d\d|20\d\d)/); if (m) return { y: +m[1], k, v: t[k] }; } return null; };
+    const out = { slug, center: [lat0, lon0], near_m: NEAR, buildings: [], attribution: '© OpenStreetMap contributors, ODbL 1.0', fetched: new Date().toISOString() };
+    for (const e of near.elements || []) {
+      if (!e.geometry) continue; const t = e.tags || {}, p = proj(e.geometry), yr = year(t);
+      const cx = p.reduce((s, q) => s + q[0], 0) / p.length, cy = p.reduce((s, q) => s + q[1], 0) / p.length;
+      out.buildings.push({ id: e.id, c: [Math.round(cx), Math.round(cy)], p: r1(dpRing(p, 0.8)), y: yr?.y ?? null, ...(yr ? { tag: `${yr.k}=${yr.v}` } : {}), ...(t.name ? { n: t['name:hy'] || t.name } : {}) });
+    }
+    const yd = path.join(ROOT, 'work/osm'); fs.mkdirSync(yd, { recursive: true });   // вне git (крупно; ODbL — подпись в посте)
+    fs.writeFileSync(path.join(yd, `${slug}-years.json`), JSON.stringify(out));
+    console.log(`OK ${slug}-years: домов ${out.buildings.length}, с годом ${out.buildings.filter((b) => b.y).length}`);
+    await bgFinish(browser); process.exit(0);
+  }
   let wide = null, near = null;
   for (const h of args.includes('--tiles') ? [] : ['https://overpass-api.de', 'https://overpass.private.coffee']) {
     try {

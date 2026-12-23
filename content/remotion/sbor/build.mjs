@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { buildPlan, soundEvents, moveStart } from './plan.mjs';
+import { buildPlan, soundEvents, moveStart, STAGE } from './plan.mjs';
 
 const HERE = path.dirname(new URL(import.meta.url).pathname);
 const RROOT = path.resolve(HERE, '..');
@@ -65,7 +65,11 @@ function prepare() {
   fs.mkdirSync(path.join(pub, 'fonts'));
   for (const f of ['NotoSansArmenian-Black.woff2', 'NotoSansArmenian-Medium.woff2', 'NotoSerif-latin-var.woff2']) fs.copyFileSync(path.join(RROOT, 'fonts', f), path.join(pub, 'fonts', f));
   fs.copyFileSync(path.join(ROOT, 'content/look/grain.png'), path.join(pub, 'grain.png'));
-  for (const p of desc.plans) if ((p.kind === 'photo' || p.kind === 'video') && !p.same_as) p.size = mediaSize(p.src);
+  for (const p of desc.plans) if ((p.kind === 'photo' || p.kind === 'video' || (STAGE.has(p.kind) && p.src)) && !p.same_as) p.size = mediaSize(p.src);
+  for (const p of desc.plans) {
+    if (p.kind === 'quiet' && p.live?.src) p.live.size = mediaSize(p.live.src);
+    if (p.kind === 'desk') for (const it of p.items || []) it.size = mediaSize(it.src);
+  }
 }
 
 /** Снимки и съёмки → kadr.py (вид content/look/kadr.json): карточка — whole с кадрированием plan.mjs под её размер; full — one (1080×1920 вокруг poi). */
@@ -140,9 +144,86 @@ function kadrAll(plan) {
     q.file = q.layer === 'b' ? o.file2 : o.file;
     if (o.file2) q.file2 = o.file2;   // второй снимок пары — для «проступает изнутри» (outline.inside)
   }
+  prepStages(plan, credits);
   for (const p of plan.places) if (p.post_credit && !credits.includes(p.post_credit)) credits.push(p.post_credit);
   fs.writeFileSync(path.join(pub, 'mir-data.json'), JSON.stringify(worldData(plan.places)));
   return credits;
+}
+
+/** Приёмы 24.12: материал каждой сцены — настоящий снимок через kadr (тот же вид), потом tools/priemy.py режет его (слои глубины,
+ *  поле контура, линии карандаша, дома OSM с годами). Ничего не дорисовывается; отказ любого шага — сборка стоп. */
+function prepStages(plan, credits) {
+  const py = (a, what, q) => {
+    const r = run('python3', ['-W', 'ignore', ...a], { cwd: ROOT });
+    process.stdout.write(r.stdout);
+    if (r.status) { console.error(`${what} отказал план ${q.id}:`, (r.stdout + r.stderr).slice(-600)); process.exit(3); }
+    return r.stdout;
+  };
+  const kadr = (q, src, o, trim, box, extra = []) => {
+    py(['tools/kadr.py', 'whole', path.resolve(ROOT, src), '--out', o, '--trim', trim.join(','), '--box', box.join(','), ...extra], 'kadr', q);
+    if (fs.existsSync(o + '.json')) fs.copyFileSync(o + '.json', path.join(rep, 'kadr', `${path.basename(o)}.json`));
+  };
+  for (const q of plan.plans) {
+    if (!STAGE.has(q.kind)) continue;
+    const box = [q.stage.w, q.stage.h], B = box.join(','), P = (n) => path.join(pub, n), f = {};
+    if (q.credit) credits.push(q.credit);
+    if (q.src) kadr(q, q.src, P(`p-${q.id}.png`), q.kadrTrim, box);
+    if (q.kind === 'depth') {
+      py(['tools/priemy.py', 'depth', P(`p-${q.id}.png`), '--out', P(`d-${q.id}`), '--box', B], 'слои глубины', q);
+      Object.assign(f, { far: `d-${q.id}-far.png`, mid: `d-${q.id}-mid.png`, mid2: `d-${q.id}-mid2.png`, near: `d-${q.id}-near.png` });
+      fs.copyFileSync(P(`d-${q.id}-depth.png`), path.join(rep, 'kadr', `${q.id}-depth.png`));
+    }
+    if (q.kind === 'swap') {
+      const al = P(`al-${q.id}.png`);
+      py(['tools/align_pair.py', path.resolve(ROOT, q.src), path.resolve(ROOT, q.pair.src), '--pts', path.resolve(ROOT, q.pair.align), '--out', al,
+        '--check', path.join(rep, 'kadr', `${q.id}-align.jpg`)], 'совмещение', q);
+      kadr(q, al, P(`p-${q.id}-b.png`), q.kadrTrim, box, ['--prev', P(`p-${q.id}.png`) + '.json']);
+      const pj = P(`c-${q.id}.json`); fs.writeFileSync(pj, JSON.stringify(q.contourC));
+      py(['tools/priemy.py', 'field', P(`p-${q.id}.png`), '--out', P(`f-${q.id}.png`), '--box', B, '--poly', pj], 'поле контура', q);
+      Object.assign(f, { a: `p-${q.id}.png`, b: `p-${q.id}-b.png`, field: `f-${q.id}.png` });
+      if (q.pair.credit) credits.push(q.pair.credit);
+    }
+    if (q.kind === 'sketch') {
+      py(['tools/priemy.py', 'lines', P(`p-${q.id}.png`), '--out', P(`s-${q.id}`), '--box', B, ...(q.sigma ? ['--sigma', String(q.sigma)] : [])], 'линии', q);
+      Object.assign(f, { lines: `s-${q.id}-lines.png`, tline: `s-${q.id}-tline.png`, tfill: `s-${q.id}-tfill.png`, photo: `s-${q.id}-photo.png` });
+      fs.copyFileSync(P(`s-${q.id}-lines.png`), path.join(rep, 'kadr', `${q.id}-lines.png`));
+    }
+    if (q.kind === 'desk') {
+      f.items = q.items.map((it, k) => {
+        const o = P(`i-${q.id}-${k}.png`);
+        kadr(q, it.src, o, it.trim || [0, 0, 0, 0], [900, 900]);
+        if (it.credit) credits.push(it.credit);
+        const [w, h] = it.size, tr = it.trim || [0, 0, 0, 0];
+        return { file: path.basename(o), ar: +((w * (1 - tr[0] - tr[2])) / (h * (1 - tr[1] - tr[3]))).toFixed(4) };
+      });
+    }
+    if (q.kind === 'grow') {
+      const o = P(`g-${q.id}.json`);
+      py(['tools/priemy.py', 'grow', path.resolve(ROOT, q.data), '--out', o, '--box', B, '--r', String(q.r ?? 600), ...(q.anchor ? ['--anchor', q.anchor.join(',')] : [])], 'дома OSM', q);
+      const g = JSON.parse(fs.readFileSync(o, 'utf8'));
+      fs.copyFileSync(o, path.join(rep, 'kadr', `${q.id}-grow.json`));
+      if (g.anchor == null) { console.error(`город растёт: место, которое стоит, не найдено среди домов OSM (план ${q.id})`); process.exit(3); }
+      // дом с годом встаёт тёмным, когда счёт дошёл до его года (год — только из тегов OSM); звук — не чаще раза в 0,3 с
+      const c = q.pr.count; let last = -9;
+      // приём читается, только когда годов хватает: в Ереване OSM знает год у ≈ 0,5 % домов (24.12: 4 дома за 1693–1936 в 1 км от Катогике)
+      const nd = g.buildings.filter((b) => b.y && b.y >= c.from && b.y <= c.to).length;
+      if (nd < (q.min_dated ?? 8)) { console.error(`город растёт: домов с годом в кадре за ${c.from}–${c.to} — ${nd} (< ${q.min_dated ?? 8}): приём не читается, взять другой (план ${q.id})`); process.exit(3); }
+      for (const b of [...g.buildings].filter((b) => b.y && b.y >= c.from && b.y <= c.to).sort((x, y) => x.y - y.y)) {
+        const t = c.t0 + ((b.y - c.from) / (c.to - c.from)) * c.d;
+        if (t - last >= 0.3) { plan.events.push({ t: +t.toFixed(3), type: 'grow_year', what: `дом ${b.y} года (${q.id})` }); last = t; }
+      }
+      plan.events.sort((x, y) => x.t - y.t);
+      q.growStats = g.stats;
+      f.grow = path.basename(o);
+    }
+    if (q.kind === 'quiet') {
+      const o = P(`v-${q.id}.mp4`);
+      kadr(q, q.live.src, o, q.liveTrim, q.liveBox, ['--start', String(q.live.from ?? 0), '--len', String(q.live.len ?? (q.end - q.start + 1))]);
+      if (q.live.credit) credits.push(q.live.credit);
+      f.live = path.basename(o);
+    }
+    q.files = f;
+  }
 }
 
 async function renderVideo(plan, file) {

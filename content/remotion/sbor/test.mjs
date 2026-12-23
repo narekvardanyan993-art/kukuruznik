@@ -299,5 +299,29 @@ const outer = (q) => ({ x0: q.rect.x - LAYOUT.mat, x1: q.rect.x + q.rect.w + LAY
   check('тает плавно (шаг ≤ 1 % на пиксель)', Array.from({ length: 300 }, (_, i) => at(e + i + 1) - at(e + i)).every((v) => v >= 0 && v <= 0.01));
   check('и при наклоне 42 / 50', [42, 50].every((tl) => horizonFade(tl, -3000).stops[1][1] === 0));
 }
+// 11. приёмы 24.12 (priemy-demo.json): свои вход и выход, стык без карты, движения по словам, красное на слабом
+{
+  const dd = JSON.parse(fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'priemy-demo.json'), 'utf8'));
+  const prep = (x) => { for (const p of x.plans) { if (p.src) p.size = [1600, 1200]; if (p.live) p.live.size = [2732, 1440]; for (const it of p.items || []) it.size = [1000, 800]; } return x; };
+  const P = buildPlan(prep(JSON.parse(JSON.stringify(dd))));
+  const st = P.plans.filter((q) => q.stage);
+  check('приёмы: демо зелёное', !P.bad.length, P.bad.join('; '));
+  check('приёмы: сцена — всё окно смысла (760 × 940 с паспарту)', st.every((q) => q.stage.x - 14 === 120 && q.stage.x + q.stage.w + 14 === 880 && q.stage.y - 14 >= 300 && q.stage.y + q.stage.h + 14 <= 1240));
+  check('приёмы: стык приём → приём 0,45 с, следующий стоит под уходящим (карта не видна)', st.slice(1).every((q) => q.inn.d === 0.45 && q.inn.under));
+  check('приёмы: у каждого свой звук входа и выхода', st.slice(1).every((q) => P.events.some((e) => e.type === `${q.kind}_in`)) && st.filter((q) => q.out).every((q) => P.events.some((e) => e.type === `${q.kind}_out`)));
+  const se = soundEvents(P, dd), W1 = (w) => P.words.find((x) => x && x.w === w);
+  const sw = st.find((q) => q.kind === 'swap'), sk = st.find((q) => q.kind === 'sketch'), dk = st.find((q) => q.kind === 'desk'), qt = st.find((q) => q.kind === 'quiet');
+  check('было — стало: граница идёт на слове, по контуру (≥ 6 точек)', sw.pr.swap.t0 === +W1('պատն').s.toFixed(3) && sw.contourC.length >= 6 && se.some((e) => e.sound === 'ink_bleed-1'));
+  check('рисунок: линия → снимок на слове «հին»', sk.pr.fill.t0 === +W1('հին').s.toFixed(3) && sk.pr.draw.t0 < sk.pr.fill.t0);
+  check('стол: вещи ложатся по одной со звуком, взгляд — на словах', dk.pr.land.length === 3 && se.filter((e) => /^на стол ложится/.test(e.what)).length === 3 && dk.pr.look.map((l) => l.k).join() === '0,2');
+  check('тишина: слова крупно вместо субтитров, главное — «կա։»', qt.pr.words.some((w) => w.key && w.w === 'կա։') && !P.subs.some((s) => s.words.some((w) => w.s >= qt.start && w.s < qt.end)));
+  check('субтитры = голос и с приёмами', !P.bad.some((b) => b.startsWith('субтитры')));
+  const bad1 = prep(JSON.parse(JSON.stringify(dd))); bad1.plans.find((p) => p.kind === 'swap').contour = [[0.1, 0.1], [0.5, 0.1], [0.5, 0.5]];
+  check('было — стало без контура предмета (прямая шторка) — красное', buildPlan(bad1).bad.some((b) => b.includes('контур предмета')));
+  const bad2 = prep(JSON.parse(JSON.stringify(dd))); bad2.plans.find((p) => p.kind === 'quiet').words = 'Սայաթ-Նովայի';
+  check('тишина длиннее 6 слов — красное', buildPlan(bad2).bad.some((b) => b.includes('это уже не одно слово')));
+  const bad3 = prep(JSON.parse(JSON.stringify(dd))); bad3.plans.find((p) => p.kind === 'desk').items[2].on = 'եղել։';
+  check('стол: взгляд к вещи раньше, чем встал у прошлой — красное', buildPlan(bad3).bad.some((b) => b.includes('стоит < 0,5 с')));
+}
 console.log(`test sbor: ${ok}/${ok + bad}`);
 process.exit(bad ? 1 : 0);

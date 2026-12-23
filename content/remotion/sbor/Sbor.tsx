@@ -5,6 +5,7 @@
 import React, { useEffect, useState } from 'react';
 import { AbsoluteFill, Easing, Img, OffthreadVideo, Sequence, continueRender, delayRender, staticFile, useCurrentFrame } from 'remotion';
 import { Mir, Pin, camOf, projectOf, useMirData, crit } from './Mir';
+import { Stages, stageK } from './Priemy';
 
 type Pt = [number, number];
 type Rect = { x: number; y: number; w: number; h: number };
@@ -735,13 +736,13 @@ export const Sbor: React.FC<SborProps> = ({ plan }) => {
   const byKey = Object.fromEntries(plan.places.map((p) => [p.key, p]));
   const cards = plan.plans.filter((q) => q.rect && q.inn);
   const up = (key: string) => Math.max(0, ...cards.filter((q) => q.place === key).map((q) => { const c = cardK(q, t); return c.visible ? c.k : 0; }));
-  const dim = 0.1 * Math.max(0, ...cards.map((q) => { const c = cardK(q, t); return c.visible ? c.k : 0; }));
+  const dim = 0.1 * Math.max(stageK(plan.plans, t), ...cards.map((q) => { const c = cardK(q, t); return c.visible ? c.k : 0; }));
   if (!data) return <AbsoluteFill style={{ background: '#efe5d1' }} />;
   if (plan.cover) return <Cover plan={plan} data={data} />;
   const origin: Pt = [plan.places[0]?.x ?? 0, plan.places[0]?.y ?? 0];
   const [qx, qy] = quakeShake(plan, t);
   // линия времени видна, пока карточки опущены; в финале уходит под плашку девиза
-  const kUp = Math.max(0, ...cards.map((q) => { const c = cardK(q, t); return c.visible ? c.k : 0; }));
+  const kUp = Math.max(stageK(plan.plans, t), ...cards.map((q) => { const c = cardK(q, t); return c.visible ? c.k : 0; }));
   const fin = plan.plans.find((q) => q.kind === 'final')?.plate;
   const tlVis = (1 - kUp) * (fin ? 1 - smoother(seg(t, fin.t0 - 0.1, 0.35)) : 1);
   return (
@@ -770,6 +771,7 @@ export const Sbor: React.FC<SborProps> = ({ plan }) => {
         const from = Math.max(0, Math.round(q.inn!.t0 * plan.fps)), to = Math.round(((q.out ? q.out.t0 + q.out.d : plan.dur) + 0.05) * plan.fps);
         return <Sequence key={q.id} from={from} durationInFrames={Math.max(1, to - from)} layout="none"><Full q={q} t={t} H={plan.h} /></Sequence>;
       })}
+      <Stages plans={plan.plans} t={t} fps={plan.fps} />
       {plan.plans.map((q) => (q.kind === 'final' && q.plate && t >= q.plate.t0 ? <Final key={q.id} t={t} q={q} box={plan.layout.final} /> : null))}
       <AbsoluteFill style={{ backgroundImage: `url(${staticFile('grain.png')})`, backgroundSize: '540px 960px', mixBlendMode: 'multiply', opacity: 0.08, pointerEvents: 'none' }} />
       <Subs subs={plan.subs} t={t} y={plan.layout.sub.y} yBottom={plan.layout.sub.yBottom} />
