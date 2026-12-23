@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { buildPlan, soundEvents, moveStart, frameCard, LAYOUT, WIN, CHAR_W, inPoly, digitTokens, TL } from './plan.mjs';
+import { buildPlan, soundEvents, moveStart, frameCard, LAYOUT, WIN, CHAR_W, inPoly, digitTokens, TL, subsVsVoice, splitWords, SUB_LEAD, SUB_FADE } from './plan.mjs';
 import { camAt, project, ANCHOR, farEdgeY, horizonFade } from './kamera.mjs';
 
 const HERE = path.dirname(new URL(import.meta.url).pathname);
@@ -190,15 +190,35 @@ const outer = (q) => ({ x0: q.rect.x - LAYOUT.mat, x1: q.rect.x + q.rect.w + LAY
   const rowsY = new Set(d.plans[0].pair.rows);
   check('куски по швам кладки', R.razbor.pieces.every((pc) => { const y0 = pc.r[1] * R.crop[3] / R.rect.h + R.crop[1]; return [...rowsY].some((y) => Math.abs(y - y0) < 1); }));
   check('небо меняется один раз, ≤ 1,2 с', R.razbor.outside[1] - R.razbor.outside[0] <= 1.2);
-  check('субтитры литературные (v2-sub) и не висят > 2,2 с', P.subs.some((s) => s.words.some((w) => w.w === 'Սկզբում')) && P.bad.every((b) => !b.includes('висит')));
+  // проход 7 (Нарек 23.12 «иногда субтитры не совпадают»): субтитры = голос слово в слово, числа цифрами; программная сверка с текстом голоса
+  const voiceText = fs.readFileSync(path.join(HERE, '../../..', d.text_file), 'utf8');
+  const diff = subsVsVoice(P, splitWords(voiceText), d.digits);
+  check('субтитры = текст голоса слово в слово (кроме чисел цифрами), расхождений 0', diff.length === 0 && !d.subs_lines, diff.join('; '));
+  check('субтитры: слова голоса — «Ու», «Էդպես», «Էսօր», «հետո», «մինչև վերջ քանդում են», без «Եվ», «Այդպես», «անց», «և»',
+    ['Ու', 'Էդպես', 'Էսօր', 'հետո', 'մի պատն'].every((w) => subText.includes(w)) && subText.includes('մինչև վերջ | քանդում են') && !/(^| )(Եվ|Այդպես|Այսօր|անց|և|Ինչպե՞ս)( |$)/.test(subText.replace(/ \| /g, ' ')), subText);
+  check('субтитры: строка встаёт ≤ 0,15 с до голоса и уходит ≤ 0,4 с после конца фразы', P.subs.every((x) => {
+    const ws = P.words.filter((w) => w && x.words.some((y) => Math.abs(y.s - w.s) < 0.02));
+    const last = Math.max(...x.words.map((y) => y.e));
+    return ws.length && ws[0].s - (x.s - SUB_LEAD) <= 0.15 + 1e-6 && x.e + SUB_FADE - last <= 0.4 + 1e-6; }));
+  check('субтитры: у слова конец звучания (золото, пока звучит); у числа — конец последнего его слова', P.subs.every((x) => x.words.every((y) => y.e > y.s))
+    && (() => { const y = P.subs.flatMap((x) => x.words).find((w) => w.w === '1264'); return Math.abs(y.e - W('վաթսունչորս').e) < 1e-6; })());
+  // рычаги: литературный вариант и подменённое слово — красное
+  check('рычаг: subs_lines — красное', buildPlan({ ...d, subs_lines: ['x'] }).bad.some((b) => b.includes('subs_lines')));
+  const Pl = JSON.parse(JSON.stringify(P)); Pl.subs[3].words[0].w = 'Այսօր';
+  check('рычаг: чужое слово в строке — расхождение', subsVsVoice(Pl, splitWords(voiceText), d.digits).length === 1);
+  check('субтитры не висят > 2,2 с', P.bad.every((b) => !b.includes('висит')));
   const qa = byId('t1264');
-  check('вопрос крупно (литературный), слова не дублируются субтитрами, после голоса стоит ≥ 0,6 с', qa.askT.words[0].w === 'Ինչպե՞ս' && qa.askT.words.at(-1).w === 'մեջ։'
-    && !P.subs.some((s) => s.words.some((w) => w.w === 'Ինչպե՞ս')) && qa.askT.t1 - W('մեջ։').e >= 0.6, JSON.stringify(qa.askT));
+  check('вопрос крупно словами голоса («Ո՞նց»), слова не дублируются субтитрами, после голоса стоит ≥ 0,6 с', qa.askT.words[0].w === 'Ո՞նց' && qa.askT.words.at(-1).w === 'մեջ։'
+    && !P.subs.some((s) => s.words.some((w) => w.w === 'Ո՞նց')) && qa.askT.t1 - W('մեջ։').e >= 0.6, JSON.stringify(qa.askT));
   check('снег пошёл на «Ձմեռ» и идёт до конца первой сцены (съёмки хватает)', Math.abs(R.snowT.t0 - W('Ձմեռ').s) < 1e-6 && R.snowT.t1 >= R.out.t0 && (R.snowT.t1 - R.snowT.t0) * R.snowT.rate <= d.plans[0].snow.len + 0.05);
   check('археологи: вокруг темнеет, маленькая в свете — на «հնագետները»', byId('otstoyali').move.dark >= 0.8 && Math.abs(moveStart(byId('otstoyali'), P) - W('հնագետները').s) < 1e-6);
   const full = P.plans.filter((q) => q.full);
-  check('живые съёмки на весь экран: город на «Էսօր», свечи на «անցել ես», каждая ≤ 2,5 с', full.map((q) => q.id).join() === 'gorod,svechi' && full.every((q) => q.out.t0 + q.out.d - q.inn.t0 <= 2.5 && q.len <= 2.5)
-    && Math.abs(full[0].start - (W('Էսօր').s - 0.12)) < 1e-6 && Math.abs(full[1].start - (W('անցել').s - 0.1)) < 1e-6, JSON.stringify(full.map((q) => [q.inn.t0, q.out.t0 + q.out.d])));
+  // проход 7: часов на площади (erevan.mp4) нет — зритель принимал их за церковь; на «Էսօր» карта сразу летит к углу
+  check('живая съёмка на весь экран — только свечи на «անցել ես», ≤ 2,5 с; города нет', full.map((q) => q.id).join() === 'svechi' && full.every((q) => q.out.t0 + q.out.d - q.inn.t0 <= 2.5 && q.len <= 2.5)
+    && Math.abs(full[0].start - (W('անցել').s - 0.1)) < 1e-6 && !d.plans.some((p) => /erevan\.mp4/.test(p.src ?? '')), JSON.stringify(full.map((q) => [q.inn.t0, q.out.t0 + q.out.d])));
+  const qu = byId('ugol'), qn = byId('tnow');
+  check('«Էսօր»: после «Այսօր» на линии сразу карта к углу — перелёт на слове', P.plans[qu.i - 1] === qn && qn.tl.label === 'Այսօր' && Math.abs(qu.start - (W('Էսօր').s - 0.12)) < 0.13
+    && P.cam.keys.some((k) => k.t0 >= qu.start - 0.05 && k.t0 <= W('Էսօր').s + 0.05 && k.to.s >= 2.5), JSON.stringify([qu.start, W('Էսօր').s]));
   check('двор: метка прячется на «թաքնվում», камера ближе на «ինստիտուտի», «մինչև 2008» на «մինչև»', P.pinHide.length === 1 && Math.abs(P.pinHide[0].t0 - W('թաքնվում՝').s) < 1e-6
     && P.cam.keys.some((k) => Math.abs(k.t0 - W('ինստիտուտի').s) < 1e-6) && Math.abs(byId('bak').label.sub - W('մինչև', 2).s) < 1e-6, JSON.stringify([P.pinHide, byId('bak').label]));
   check('«400 տարի» скобкой под линией на «տարի», после того как встал 1679', (() => { const q = byId('t1679'); return Math.abs(q.tl.span?.t0 - W('տարի').s) < 1e-6 && q.tl.span.t0 >= q.tl.tm + q.tl.d; })());

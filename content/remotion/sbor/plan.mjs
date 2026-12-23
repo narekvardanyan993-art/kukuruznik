@@ -19,7 +19,9 @@ export const LAYOUT = {
   sub: { y: 358, yBottom: 1166, x0: 120, x1: 880, size: 54, maxW: 740, pad: 28 },    // субтитры: центр строки по y (yBottom — у снимка на всё окно), один кегль
   final: { x0: 120, x1: 880, y0: 560, y1: 1000 },                      // плашка девиза
 };
-export const CHAR_W = 0.8;   // ширина буквы Noto Armenian Black ≈ 0,8 кегля (с запасом)
+// субтитры по голосу (Нарек 23.12): строка встаёт ≤ SUB_LEAD до первого слова и уходит ≤ SUB_TAIL + SUB_FADE после последнего
+export const SUB_LEAD = 0.12, SUB_TAIL = 0.2, SUB_FADE = 0.15;
+export const CHAR_W = 0.8;  // ширина буквы Noto Armenian Black ≈ 0,8 кегля (с запасом)
 // виды планов для пар переходов студии (pairs.json)
 // line — линия времени поверх карты (переход между мыслями), draw — чертёж линиями на бумаге карточки (схема)
 export const KIND = { photo: 'photo', video: 'photo', map: 'map', final: 'final', line: 'timeline', draw: 'scheme' };
@@ -614,14 +616,12 @@ export function buildPlan(desc, opts = {}) {
   const subs = [];
   let cur = null;
   // слова на экране: из голоса (числа цифрами) или литературный вариант (subs_lines — строка на строку голоса; время — по доле звучания внутри строки)
+  // литературный вариант (subs_lines) запрещён: субтитры = голос слово в слово, числа цифрами (Нарек 23.12 «иногда субтитры не совпадают»)
+  if (desc.subs_lines) bad.push('субтитры: subs_lines запрещены — субтитры = голос слово в слово (Нарек 23.12)');
   let shownW;
-  if (desc.subs_lines) {
-    shownW = subsFromLines(desc.subs_lines, words, wt, lineOf, desc.digits);
-    if (!shownW) bad.push('субтитры: строк литературного варианта не столько, сколько строк голоса');
-  }
   if (!shownW) shownW = digitTokens(words, desc.digits).map(({ k, n, w }) => wt[k] && { w, s: wt[k].s, e: wt[k + n - 1]?.e ?? wt[k].e, k }).filter(Boolean);
   for (const q of askRange) {
-    q.askT.words = shownW.filter((x) => x.s >= q.askT.s && x.s < q.askT.e).map((x) => ({ w: x.w, s: +x.s.toFixed(3) }));
+    q.askT.words = shownW.filter((x) => x.s >= q.askT.s && x.s < q.askT.e).map((x) => ({ w: x.w, s: +x.s.toFixed(3), e: +x.e.toFixed(3) }));
     if (!q.askT.words.length) bad.push(`план ${q.id}: у вопроса нет слов`);
   }
   shownW = shownW.filter((x) => !askRange.some((q) => x.s >= q.askT.s && x.s < q.askT.e));
@@ -641,8 +641,10 @@ export function buildPlan(desc, opts = {}) {
       cur = { words: [], s: x.s, e: 0, pos: (desc.subs_pos === 'card' ? owner?.rect : owner?.big) ? 'bottom' : 'top', ...(owner?.subs_y ? { y: owner.subs_y } : {}) };
       subs.push(cur);
     }
-    cur.words.push({ w: x.w, s: +x.s.toFixed(3) });
-    cur.e = Math.min(planEnd - 0.05, x.e + 0.9, x.s + 2.0);
+    // e слова — конец звучания (у числа — конец последнего его слова): золото горит, пока слово звучит
+    cur.words.push({ w: x.w, s: +x.s.toFixed(3), e: +x.e.toFixed(3) });
+    // строка уходит не позже 0,4 с после конца последнего слова (SUB_TAIL + 0,15 с ухода в Sbor.tsx; Нарек 23.12 «субтитры не совпадают»)
+    cur.e = Math.min(planEnd - 0.05, x.e + SUB_TAIL, x.s + 2.0);
   });
   subs.forEach((s, i) => { if (subs[i + 1]) s.e = Math.min(s.e, subs[i + 1].s); s.e = +s.e.toFixed(3); s.s = +s.s.toFixed(3); s.size = S.size; });
   // кусок не висит без смены дольше 2,2 с (смена — новое слово или уход)
@@ -651,6 +653,8 @@ export function buildPlan(desc, opts = {}) {
     const hold = Math.max(...ts.slice(1).map((v, i) => v - ts[i]));
     if (hold > 2.2) bad.push(`субтитр «${s.words.map((w) => w.w).join(' ')}» висит без смены ${hold.toFixed(2)} с`);
   }
+  // субтитры = голос: слово в слово (числа цифрами), строка не раньше голоса > 0,15 с и не дольше 0,4 с после конца фразы
+  if (wt.some(Boolean)) for (const m of subsVsVoice({ subs, plans, words: wt }, words, desc.digits)) bad.push(`субтитры ≠ голос: ${m}`);
   cam.keys.forEach((k) => { k.t0 = +k.t0.toFixed(3); k.t1 = +k.t1.toFixed(3); });
   events.sort((a, b) => a.t - b.t);
   // 8) что нового видит зритель и когда (задание 23.12 «не скучно»): события плана (кроме ухода карточки), движения со смыслом,
@@ -681,7 +685,32 @@ export function buildPlan(desc, opts = {}) {
     places, cam, pins, rings, pinHide, events, seen, holes, tailGap: +tailGap.toFixed(2), plans, cuts, subs, words: wt, voiceGaps, firstMotion, bad, warn };
 }
 
-/** Литературные субтитры по времени голоса: строка субтитров = строка голоса; слово получает время по доле звучания внутри строки
+/** Сверка субтитров с голосом (Нарек 23.12): всё, что видно словами (строки субтитров + вопрос крупно), по порядку времени —
+ *  ровно слова текста голоса (числа — цифрами по desc.digits), каждое на своём времени; строка встаёт не раньше голоса > 0,15 с
+ *  (SUB_LEAD) и уходит не позже 0,4 с после последнего слова (SUB_TAIL + SUB_FADE). Возвращает список расхождений (пусто — зелёное). */
+export function subsVsVoice(P, words, digits = []) {
+  const out = [];
+  const wt = P.words;
+  const want = digitTokens(words, digits).filter(({ k }) => wt[k]).map(({ k, n, w }) => ({ w, s: wt[k].s, e: wt[k + n - 1]?.e ?? wt[k].e }));
+  const got = [...P.subs.flatMap((x) => x.words), ...P.plans.filter((q) => q.askT).flatMap((q) => q.askT.words)].sort((a, b) => a.s - b.s);
+  const n = Math.max(want.length, got.length);
+  for (let i = 0; i < n && out.length < 12; i++) {
+    const a = want[i], b = got[i];
+    if (!a || !b) { out.push(`слово ${i + 1}: голос «${a?.w ?? '—'}», на экране «${b?.w ?? '—'}»`); continue; }
+    if (a.w !== b.w) out.push(`слово ${i + 1}: голос «${a.w}», на экране «${b.w}»`);
+    else if (Math.abs(a.s - b.s) > 0.02) out.push(`слово «${a.w}» на экране в ${b.s} с, звучит в ${a.s.toFixed(2)} с`);
+  }
+  const voiced = (w) => want.find((x) => Math.abs(x.s - w.s) <= 0.02);
+  for (const x of P.subs) {
+    const first = voiced(x.words[0]), last = voiced(x.words[x.words.length - 1]);
+    if (!first || !last) continue;
+    if (first.s - (x.s - SUB_LEAD) > 0.15 + 1e-6) out.push(`строка «${x.words.map((w) => w.w).join(' ')}» встаёт за ${(first.s - x.s + SUB_LEAD).toFixed(2)} с до голоса`);
+    if (x.e + SUB_FADE - last.e > 0.4 + 1e-6) out.push(`строка «${x.words.map((w) => w.w).join(' ')}» висит ${(x.e + SUB_FADE - last.e).toFixed(2)} с после голоса`);
+  }
+  return out;
+}
+
+/** (Не используется с 23.12: subs_lines запрещены.) Литературные субтитры по времени голоса: строка субтитров = строка голоса; слово получает время по доле звучания внутри строки
  *  (буквы; число цифрами весит, как его слова в голосе — desc.digits). Паузы голоса сохраняются: слово на границе встаёт на начало следующего. */
 export function subsFromLines(lines, words, wt, lineOf, digits = []) {
   const L = lines.map((l) => splitWords(l));

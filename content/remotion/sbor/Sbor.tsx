@@ -26,10 +26,10 @@ export type PlanItem = {
   file?: string; rect?: Rect; move?: Move; matchC?: Pt; meaning: string; inn?: Step; out?: Step | null; arrival?: number;
   label?: { t0: number; t1: number; sub?: number }; plate?: { t0: number };
   snowFile?: string; snowT?: { t0: number; t1: number; rate: number };
-  askT?: { t0: number; t1: number; words: { w: string; s: number }[] };
+  askT?: { t0: number; t1: number; words: { w: string; s: number; e?: number }[] };
   file2?: string; razbor?: Razbor; tag?: Tag; labelText?: { hy: string; sub?: string }; move2?: Move; zoomCard?: Zoom[]; big?: boolean; reveal_ring?: boolean;
 };
-type Sub = { s: number; e: number; size: number; pos?: 'top' | 'bottom'; y?: number; words: { w: string; s: number }[] };
+type Sub = { s: number; e: number; size: number; pos?: 'top' | 'bottom'; y?: number; words: { w: string; s: number; e?: number }[] };
 type Place = { key: string; x: number; y: number; r: number; label: { hy: string; sub?: string } };
 export type SborPlan = {
   name: string; fps: number; w: number; h: number; dur: number; win: { x0: number; x1: number; y0: number; y1: number }; anchor: Pt;
@@ -50,6 +50,8 @@ const loadFonts = () => (fontsReady ??= Promise.all(FONTS.map(async ([fam, file,
 const clamp = (x: number, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
 const seg = (t: number, a: number, d: number) => clamp((t - a) / d);
+// золото слова гаснет, когда слово отзвучало (e — конец звучания; у числа — конец последнего его слова), но не позже начала следующего
+const goldOff = (ws: { s: number; e?: number }[], i: number) => Math.min(ws[i + 1] ? ws[i + 1].s - 0.04 : 1e9, (ws[i].e ?? ws[i].s + 0.6) + 0.04);
 // быстрый старт, мягкая посадка (docs/VIDEO.md «Кривые»); переход — inOut студии
 const land = Easing.bezier(0.2, 0.7, 0.15, 1);
 const inOut = Easing.bezier(0.65, 0, 0.35, 1);
@@ -659,7 +661,7 @@ const Subs: React.FC<{ subs: Sub[]; t: number; y: number; yBottom: number }> = (
   const y = s.y ?? (s.pos === 'bottom' ? yBottom : yTop);   // subs_y плана — своя строка (свечи: ниже пламени); снимок на всё окно — субтитры внизу карточки (над снегом), не на куполе
   const inK = land(seg(t, s.s - 0.12, 0.15)), outK = seg(t, s.e, 0.15);
   const size = s.size;
-  const goldK = (i: number) => clamp(seg(t, s.words[i].s - 0.04, 0.12) - (s.words[i + 1] ? seg(t, s.words[i + 1].s - 0.04, 0.12) : 0));
+  const goldK = (i: number) => clamp(seg(t, s.words[i].s - 0.04, 0.12) - seg(t, goldOff(s.words, i), 0.12));
   const mix = (k: number) => `rgb(${[[248, 242], [241, 196], [227, 109]].map(([a, b]) => Math.round(a + (b - a) * k)).join(',')})`;
   return (
     <div style={{ position: 'absolute', left: 120, width: 760, top: y, transform: 'translateY(-50%)', display: 'flex', justifyContent: 'center' }}>
@@ -682,8 +684,7 @@ const Ask: React.FC<{ a: NonNullable<PlanItem['askT']>; t: number }> = ({ a, t }
   const FS = 60, maxW = 700, lines: { w: string; s: number; i: number }[][] = [[]];
   let wcur = 0;
   a.words.forEach((x, i) => { const ww = x.w.length * 0.64 * FS + FS * 0.3; if (wcur + ww > maxW && lines[lines.length - 1].length) { lines.push([]); wcur = 0; } lines[lines.length - 1].push({ ...x, i }); wcur += ww; });
-  const last = a.words.length - 1;
-  const goldK = (i: number) => clamp(seg(t, a.words[i].s - 0.04, 0.12) - (i < last ? seg(t, a.words[i + 1].s - 0.04, 0.12) : seg(t, a.words[i].s + 0.9, 0.3)));
+  const goldK = (i: number) => clamp(seg(t, a.words[i].s - 0.04, 0.12) - seg(t, goldOff(a.words, i), 0.12));
   const mix = (g: number) => `rgb(${[[248, 242], [241, 196], [227, 109]].map(([p, q]) => Math.round(p + (q - p) * g)).join(',')})`;
   return (
     <div style={{ position: 'absolute', left: 120, width: 760, top: 330, display: 'flex', justifyContent: 'center', opacity: clamp(k * 2) * (1 - o),
