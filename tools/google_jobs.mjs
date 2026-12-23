@@ -290,10 +290,18 @@ async function flowSubmit(page, job, text) {
   noCaptcha(page);
   if (loggedOut(page)) throw new Error('Flow: нужен вход в аккаунт');
   // «Новый проект»: ярлык зависит от языка → ищем кнопку по тексту/иконке add
-  const created = await page.evaluate(() => {
+  const newProject = () => page.evaluate(() => {
     const b = [...document.querySelectorAll('button,a')].find((e) => /новый проект|new project|nouveau projet/i.test(e.innerText || e.getAttribute('aria-label') || ''));
     if (b) b.click(); return !!b;
   });
+  let created = await newProject();
+  if (!created) { // 23.12: новая главная flow.google.com — приветствие «Skip», кнопка «Новый проект» только на вкладке «Проекты»
+    await page.getByRole('button', { name: /^(Skip|Пропустить)$/ }).first().click({ timeout: 3000 }).catch(() => {});
+    await page.waitForTimeout(1500);
+    await page.getByText(/^(Проекты|Projects)$/).first().click({ timeout: 8000 }).catch(() => {});
+    await page.waitForTimeout(4000);
+    created = await newProject();
+  }
   if (!created) throw new Error('Flow: нет кнопки «Новый проект» (окно согласия / первый вход?)');
   await page.waitForURL(/\/project\//, { timeout: 30000 });
   await page.waitForTimeout(2500);
