@@ -1,0 +1,116 @@
+/* chka.am/ny — новогодняя открытка. Кривые — docs/ANIMATION.md; шрифт и бумага — общие файлы сайта. */
+@font-face { font-family: "Chka Serif"; font-weight: 100 900; font-display: swap; src: url("../engine/fonts/NotoSerifArmenian-armenian.woff2") format("woff2"); unicode-range: U+0530-058F, U+FB13-FB17; }
+@font-face { font-family: "Chka Serif"; font-weight: 100 900; font-display: swap; src: url("../engine/fonts/NotoSerif-cyrillic.woff2") format("woff2"); unicode-range: U+0400-052F, U+2DE0-2DFF, U+A640-A69F; }
+@font-face { font-family: "Chka Serif"; font-weight: 100 900; font-display: swap; src: url("../engine/fonts/NotoSerif-latin.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+:root { --spring: cubic-bezier(0.22, 1, 0.36, 1); --ios: cubic-bezier(0.32, 0.72, 0, 1); --out: cubic-bezier(0.16, 1, 0.3, 1);
+  --night: #11142b; --cream: #fff8ec; --warm: #f2d39a; --paper: #f3e9d4; --ink: #2f2620; --ink2: #75665a;
+  --st: env(safe-area-inset-top, 0px); --sb: env(safe-area-inset-bottom, 0px); }
+* { box-sizing: border-box; margin: 0; -webkit-tap-highlight-color: transparent; }
+[hidden] { display: none !important; }
+html, body { height: 100%; background: var(--night); overflow: hidden; overscroll-behavior: none; }
+body { font: 400 16px/1.35 "Chka Serif", Georgia, serif; color: var(--cream); -webkit-text-size-adjust: 100%; }
+button, input { font: inherit; color: inherit; background: none; border: 0; border-radius: 0; padding: 0; }
+button, a { cursor: pointer; touch-action: manipulation; }
+a { color: inherit; text-decoration: none; }
+input:focus-visible { outline: none; }
+:where(button, a):focus-visible { outline: 2px solid var(--warm); outline-offset: 3px; }
+
+#stage { position: relative; height: 100vh; height: 100svh; width: min(100vw, 62svh); max-width: 100vw; margin: 0 auto; overflow: hidden; background: var(--night); user-select: none; -webkit-user-select: none; }
+.get #stage { height: 100dvh; }
+@media (max-width: 560px) { #stage { width: 100vw; } }
+@media (min-width: 561px) { #stage { box-shadow: 0 0 90px rgba(0, 0, 0, 0.5); } }
+#gl, #front, #shade { position: absolute; left: 0; top: 0; width: 100%; height: calc(100% - var(--ph, 0px)); }
+#front { pointer-events: none; }
+#gl { touch-action: none; background-size: cover; background-position: 50% 45%; }
+#shade { pointer-events: none; background: linear-gradient(to top, rgba(13, 15, 34, 0.92) 0, rgba(13, 15, 34, 0.55) 9%, rgba(13, 15, 34, 0) 26%); opacity: 0; transition: opacity 1.6s var(--out); }
+.get .done ~ #shade, .get #stage.done #shade { opacity: 1; }
+
+/* поздравление — в небе */
+#greet { position: absolute; left: 6%; right: 6%; text-align: center; pointer-events: none; font-size: calc(var(--k, 1) * 1px); text-shadow: 0 1px 2px rgba(8, 10, 28, 0.55), 0 0 26px rgba(8, 10, 28, 0.7); will-change: transform; }
+#greet .g { font-size: 36em; line-height: 1.22; max-width: 9.2em; margin: 0 auto; letter-spacing: 0.012em; }
+#greet.one .g { font-size: 28em; max-width: none; white-space: nowrap; }
+#greet .sub { font-size: max(12px, 14em); line-height: 1.3; letter-spacing: 0.06em; opacity: 0.74; margin-top: 0.35em; }
+#greet .n { font-size: calc(47em * var(--n, 1)); line-height: 1.2; color: var(--warm); margin-top: 0.14em; }
+#greet .f { font-size: max(12px, calc(18em * var(--n, 1))); line-height: 1.3; margin-top: 0.55em; opacity: 0.9; }
+#greet .w { display: inline-block; white-space: nowrap; }
+#greet .cut .w { white-space: normal; }
+#greet .w > span { display: inline-block; white-space: pre; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.in .w > span { animation: fall 1500ms var(--out) both; animation-delay: calc(var(--d) * 1ms); }
+@keyframes fall { from { opacity: 0; transform: translate3d(0, -0.42em, 0) rotate(-3deg); } }
+
+/* лист бумаги с полями */
+#panel { position: absolute; left: 0; right: 0; bottom: 0; color: var(--ink); background: var(--paper) url("../engine/paper/old-paper-1.webp") 50% 40% / 230% auto; background-blend-mode: soft-light; box-shadow: 0 -14px 40px rgba(8, 9, 24, 0.5), inset 0 1px 0 rgba(255, 252, 244, 0.85); padding: 14px 20px calc(16px + var(--sb)); }
+.get #panel, .get #langs { display: none; }
+.view { display: grid; gap: 14px; }
+.fields { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+label { display: block; border-bottom: 1px solid rgba(47, 38, 32, 0.38); transition: border-color 300ms; }
+label:focus-within { border-color: var(--ink); }
+label > span { display: block; font-size: 12.5px; line-height: 1.3; color: var(--ink2); }
+label input { width: 100%; height: 34px; font-size: 19px; line-height: 34px; outline: none; user-select: text; -webkit-user-select: text; }
+label.ask { animation: ask 700ms var(--spring); border-color: #a4472c; }
+label.ask > span { color: #a4472c; }
+@keyframes ask { 0% { transform: translateX(0); } 22% { transform: translateX(7px); } 48% { transform: translateX(-4px); } 100% { transform: none; } }
+.row { display: flex; gap: 16px; align-items: center; }
+.two > * { flex: 1; }
+.two .main { font-size: 15.5px; padding: 0 8px; }
+#scenes { display: flex; gap: 8px; flex: none; }
+#scenes button { width: 46px; height: 52px; overflow: hidden; border-radius: 3px; position: relative; opacity: 0.72; transition: opacity 300ms, box-shadow 300ms; }
+#scenes img { width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none; }
+#scenes [aria-checked="true"] { opacity: 1; box-shadow: 0 0 0 2px var(--paper), 0 0 0 3.5px var(--ink); }
+.main { flex: 1; min-height: 52px; border-radius: 4px; background: #262a4c; color: var(--cream); font-size: 17px; letter-spacing: 0.01em; padding: 0 12px; box-shadow: 0 6px 16px rgba(30, 28, 50, 0.26); transition: transform 420ms var(--spring), background 300ms; }
+.main:active { transform: scale(0.975); background: #1c2040; }
+.main.soft { background: none; color: var(--ink); box-shadow: inset 0 0 0 1px rgba(47, 38, 32, 0.45); }
+#said { font-size: 16px; line-height: 22px; min-height: 22px; text-align: center; }
+.quiet { display: flex; justify-content: space-between; font-size: 14.5px; color: var(--ink2); }
+.quiet > * { padding: 6px 0; }
+#ready { gap: 10px; }
+.view.swap { animation: swap 620ms var(--out); }
+@keyframes swap { from { opacity: 0; transform: translate3d(0, 10px, 0); } }
+
+/* уголок: язык · звук · наклон */
+#corner { position: absolute; right: 8px; top: calc(6px + var(--st)); display: flex; align-items: center; z-index: 3; }
+#langs button { min-width: 44px; height: 40px; font-size: 13px; opacity: 0.62; text-shadow: 0 1px 6px rgba(8, 10, 28, 0.8); }
+#langs [aria-pressed="true"] { opacity: 1; }
+#corner svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; display: block; }
+#mute, #tilt { height: 44px; min-width: 44px; display: flex; align-items: center; justify-content: center; opacity: 0.72; animation: late 1.2s var(--out); }
+#tilt { gap: 6px; font-size: 13px; padding: 0 6px; }
+#mute .off, #mute[aria-pressed="true"] .on { display: none; } #mute[aria-pressed="true"] .off { display: inline; }
+@keyframes late { from { opacity: 0; } }
+
+/* две строки после открытки */
+#after { position: absolute; left: 0; right: 0; bottom: calc(20px + var(--sb)); text-align: center; z-index: 3; }
+#after a { display: block; width: fit-content; margin: 0 auto; animation: late 1.8s var(--out) both; }
+#after .own { font-size: 18px; padding: 13px 26px; border-radius: 4px; background: rgba(255, 248, 236, 0.94); color: #23274a; box-shadow: 0 8px 26px rgba(6, 8, 24, 0.45); }
+#after .old { font-size: 14.5px; padding: 13px 16px 6px; opacity: 0.8; text-shadow: 0 1px 6px rgba(8, 10, 28, 0.9); animation-delay: 500ms; }
+
+/* закрытая открытка: сложенный лист, на нём карандашный рисунок */
+#seal { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 4; perspective: 1500px; color: var(--ink); display: block; outline-offset: -8px; }
+.leaf { position: absolute; top: 0; bottom: 0; width: 50.05%; overflow: hidden; background: var(--paper) url("../engine/paper/old-paper-1.webp"); background-size: 200% 100%; will-change: transform; backface-visibility: hidden; -webkit-backface-visibility: hidden; }
+.leaf.l { left: 0; transform-origin: 0 50%; background-position: 0 0; }
+.leaf.r { right: 0; transform-origin: 100% 50%; background-position: 100% 0; }
+.leaf i { position: absolute; top: var(--ct, 12%); width: 200%; aspect-ratio: 640 / 1138; background: var(--cover) 0 0 / 100% 100% no-repeat; mix-blend-mode: multiply; opacity: 0.92; }
+.leaf.l i { left: 0; } .leaf.r i { right: 0; }
+.leaf b { position: absolute; inset: 0; background: linear-gradient(to right, rgba(24, 16, 30, 0.0) 55%, rgba(24, 16, 30, 0.16) 100%); }
+.leaf.r b { background: linear-gradient(to left, rgba(24, 16, 30, 0.0) 62%, rgba(24, 16, 30, 0.10) 100%); }
+.slip { position: absolute; left: 50%; top: calc(7% + var(--st)); transform: translateX(-50%); width: 78%; text-align: center; display: block; }
+.slip small { display: block; font-size: 15px; color: var(--ink2); }
+.slip em { display: block; font-style: normal; font-size: calc(38px * var(--n, 1)); line-height: 1.22; margin: 4px 0 10px; overflow-wrap: anywhere; }
+.slip .tap { display: inline-block; font-size: 15px; color: var(--ink2); animation: tap 2.8s ease-in-out infinite; }
+@keyframes tap { 50% { opacity: 0.45; } }
+#seal.go { pointer-events: none; }
+#seal.go .slip { opacity: 0; transform: translate(-50%, -8px); transition: opacity 340ms ease-out, transform 500ms var(--out); }
+#seal.go .leaf { transition: transform 2300ms cubic-bezier(0.5, 0.04, 0.16, 1) 160ms, opacity 420ms linear 1500ms; opacity: 0; }
+#seal.go .leaf.l { transform: rotateY(-104deg); } #seal.go .leaf.r { transform: rotateY(104deg); }
+#seal.go .leaf b { background-color: rgba(18, 14, 34, 0.32); transition: background-color 1500ms var(--ios) 180ms; }
+
+#pic { position: absolute; inset: 0; z-index: 6; background: rgba(10, 12, 28, 0.94); display: grid; place-content: center; justify-items: center; gap: 14px; }
+#pic img { max-height: 78svh; max-width: 82%; border-radius: 3px; -webkit-touch-callout: default; user-select: auto; -webkit-user-select: auto; }
+#pic p { font-size: 15px; opacity: 0.8; }
+
+@media (max-height: 420px) { #stage { min-height: 420px; } }
+@media (prefers-reduced-motion: reduce) {
+  .in .w > span { animation: late 700ms linear both; animation-delay: 0ms; }
+  #seal.go .leaf { transform: none !important; transition: opacity 600ms linear; }
+  .slip .tap, .view.swap, label.ask { animation: none; }
+}
