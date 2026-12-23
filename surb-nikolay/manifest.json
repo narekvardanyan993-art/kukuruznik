@@ -1,0 +1,30 @@
+{
+  "name": "Никольский собор",
+  "short_name": "Никольский",
+  "description": "Սուրբ Նիկոլայ տաճարը (1890-ականներ – մոտ 1930) Երևանի Մայր տաճարի հրապարակում՝ վերակենդանացած գծանկարով։ Թեքեք նկարը, փոխեք օրվա ժամը և թերթեք կադրերը։",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f5ecda",
+  "theme_color": "#f5ecda",
+  "icons": [
+    {
+      "src": "../assets/icon-180.png",
+      "sizes": "180x180",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "../assets/icon-180.png",
+      "sizes": "180x180",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "../assets/favicon-32.png",
+      "sizes": "32x32",
+      "type": "image/png"
+    }
+  ]
+}
