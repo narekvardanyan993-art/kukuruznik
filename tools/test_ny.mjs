@@ -49,7 +49,7 @@ async function suite(name, browser) {
     const c = await phone(w, h), p = await page(c), at = `${name} ${w}×${h}`;
     // --- три алфавита, имя не уходит на сервер ---
     let k = 0;
-    for (const [s, l, to, from] of [['a', 0, 'Անահիտ', 'Նարեկ'], ['c', 1, 'Александра', 'Нарек и Лилит'], ['f', 2, 'Elizabeth', 'Narek']]) {
+    for (const [s, l, to, from] of [['a', 0, 'Սոնա', 'Արամ'], ['c', 1, 'Александра', 'Арам и Сона'], ['f', 2, 'Elizabeth', 'Aram']]) {
       p.net.length = 0; p.bytes = 0; p.wait = []; const hash = link(s, l, to, from); await open(p, hash);
       const adr = await p.evaluate(() => [location.href, JSON.stringify(performance.getEntries()), document.title, document.documentElement.lang].join(' '));
       ok(!adr.includes('#'), `${at} ${to}: имя убрано из адреса и замеров до счётчика`, (adr.match(/.{60}#.{20}/) || [''])[0]); ok(adr.endsWith(['hy', 'ru', 'en'][l]), `${at} ${to}: язык ссылки`, adr);
