@@ -13,10 +13,14 @@ type Move = { type: 'light' | 'outline' | 'push' | 'lines' | 'melt'; amount?: nu
 type Zoom = { at: Pt; z: number; t0: number; t1: number; d: number };
 type Piece = { r: [number, number, number, number]; poly?: number[]; t: number; wave: number; rot: number; vx: number; vy: number };
 type Razbor = { pieces: Piece[]; big: Pt[]; small: Pt[]; outside: [number, number]; smallSwap: [number, number] };
-type Tag = { text?: string; from?: number; to?: number; ton?: number; dur?: number; t0: number };
+type Tag = { text?: string; from?: number; to?: number; ton?: number; dur?: number; t0: number; unit?: string; big?: boolean };
 type Step = { kind: string; t0: number; d: number };
+type TLine = { t0: number; base: number; tm: number; d: number; from: number; year: number; label: string; view: [number, number]; prevView: [number, number]; first: boolean; quake?: number };
+type Drawing = { s1: number; s2: number; c1: Pt; c2: Pt; small: Pt; big: Pt; inset: number; grow: number; zoom: number; ready: number; tBig: number | null; start_big: boolean;
+  morph: { t0: number; d: number; path: Pt[] } | null };
 export type PlanItem = {
-  id: string; i: number; kind: 'photo' | 'video' | 'map' | 'final'; start: number; end: number; place?: string; full?: boolean;
+  tl?: TLine; drawing?: Drawing;
+  id: string; i: number; kind: 'photo' | 'video' | 'map' | 'final' | 'line' | 'draw'; start: number; end: number; place?: string; full?: boolean;
   file?: string; rect?: Rect; move?: Move; matchC?: Pt; meaning: string; inn?: Step; out?: Step | null; arrival?: number;
   label?: { t0: number; t1: number }; plate?: { t0: number };
   file2?: string; razbor?: Razbor; tag?: Tag; labelText?: { hy: string; sub?: string }; move2?: Move; zoomCard?: Zoom[]; big?: boolean; reveal_ring?: boolean;
@@ -25,7 +29,7 @@ type Sub = { s: number; e: number; size: number; pos?: 'top' | 'bottom'; words: 
 type Place = { key: string; x: number; y: number; r: number; label: { hy: string; sub?: string } };
 export type SborPlan = {
   name: string; fps: number; w: number; h: number; dur: number; win: { x0: number; x1: number; y0: number; y1: number }; anchor: Pt;
-  layout: any; places: Place[]; cam: any; pins: { place: string; t: number }[]; rings: { place: string; t: number }[]; plans: PlanItem[]; subs: Sub[];
+  layout: any; tlGeo?: { y: number; x0: number; x1: number }; places: Place[]; cam: any; pins: { place: string; t: number }[]; rings: { place: string; t: number }[]; plans: PlanItem[]; subs: Sub[];
   cover?: { plan: string; t: number; title: string[]; card: { y0: number; y1: number }; title_box: { y0: number; y1: number; size: number }; pos?: Pt };
 };
 export type SborProps = { plan: SborPlan };
@@ -141,13 +145,17 @@ const TagPlate: React.FC<{ tag: Tag & { settle?: number }; t: number; mat: numbe
   // счёт лет — событие: крупно посередине верха карточки, потом (на начале обводки) садится в угол
   const big = tag.from != null ? 1 - land(seg(t, tag.settle ?? 1e9, 0.5)) : 0;
   const fs0 = arm ? 46 : 64, fs = lerp(fs0, 132, big);
-  const pw = 4 * 0.6 * fs + 44;
-  const left = lerp(mat + 22, (w - pw) / 2, big), top = lerp(mat + 22, mat + 40, big);
+  // счёт — цифры одной ширины (плашка не прыгает), единица (տարի) мельче рядом; крупный счёт — по середине карточки
+  const digits = tag.from != null ? String(tag.to).length : 0;
+  const left = lerp(mat + 22, w / 2, big), top = lerp(mat + 22, mat + 40, big);
   return (
     <div style={{ position: 'absolute', left, top, padding: arm ? '10px 22px 14px' : '6px 22px 10px', borderRadius: lerp(16, 26, big), background: 'rgba(29,23,20,0.9)',
-      color: '#f8efdc', fontFamily: arm ? 'SArmBlack' : 'SSerif', fontWeight: 700, fontSize: fs, lineHeight: 1.05, letterSpacing: arm ? 0 : 1,
-      fontVariantNumeric: 'tabular-nums', boxShadow: '0 2px 3px rgba(20,10,5,.3), 0 12px 26px rgba(20,10,5,.3)',
-      opacity: clamp(a * 2), transform: `translateY(${((1 - a) * -18).toFixed(2)}px)` }}>{val}</div>
+      color: '#f8efdc', fontFamily: arm ? 'SArmBlack' : 'SSerif', fontWeight: 700, fontSize: fs, lineHeight: 1.05, letterSpacing: arm ? 0 : 1, whiteSpace: 'nowrap',
+      fontVariantNumeric: 'tabular-nums', boxShadow: '0 2px 3px rgba(20,10,5,.3), 0 12px 26px rgba(20,10,5,.3)', display: 'flex', alignItems: 'baseline', gap: fs * 0.22,
+      opacity: clamp(a * 2), transform: `translateX(${(-50 * big).toFixed(3)}%) translateY(${((1 - a) * -18).toFixed(2)}px)` }}>
+      <span style={{ display: 'inline-block', minWidth: digits ? `${digits * 0.62}em` : undefined, textAlign: 'right' }}>{val}</span>
+      {tag.unit ? <span style={{ fontFamily: 'SArmBlack', fontSize: fs * 0.4, letterSpacing: 0 }}>{tag.unit}</span> : null}
+    </div>
   );
 };
 
@@ -283,6 +291,188 @@ const Photo: React.FC<{ q: PlanItem; t: number }> = ({ q, t }) => {
   );
 };
 
+/** Замкнутая ломаная → N точек на равном шаге по длине, от первой точки (для перетекания одного контура в другой). */
+function resample(p: Pt[], N: number): Pt[] {
+  const segs = p.map((a, i) => { const b = p[(i + 1) % p.length]; return { a, b, l: Math.hypot(b[0] - a[0], b[1] - a[1]) }; });
+  const L = segs.reduce((s, x) => s + x.l, 0), out: Pt[] = [];
+  let j = 0, acc = 0;
+  for (let k = 0; k < N; k++) {
+    const d = (k / N) * L;
+    while (j < segs.length - 1 && acc + segs[j].l < d) { acc += segs[j].l; j++; }
+    const u = segs[j].l ? (d - acc) / segs[j].l : 0;
+    out.push([lerp(segs[j].a[0], segs[j].b[0], u), lerp(segs[j].a[1], segs[j].b[1], u)]);
+  }
+  return out;
+}
+
+const INK = '#2b231d', DIMC = '#5d4c3d';
+/** Размерная линия чертежа: выносные, черта с засечками, подпись по середине (вертикальная — повёрнута). k — сколько нарисовано. */
+const Dim: React.FC<{ a: Pt; b: Pt; off: number; label: string; k: number; o: number }> = ({ a, b, off, label, k, o }) => {
+  if (k <= 0 || o <= 0) return null;
+  const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy) || 1, nx = -dy / L, ny = dx / L;
+  const A: Pt = [a[0] + nx * off, a[1] + ny * off], B: Pt = [b[0] + nx * off, b[1] + ny * off];
+  const tick = (p: Pt) => `M${p[0] - 9} ${p[1] + 9} L${p[0] + 9} ${p[1] - 9}`;
+  const sg = Math.sign(off) || 1;   // подпись — снаружи размерной черты, не на ней
+  const mid: Pt = [(A[0] + B[0]) / 2 + nx * 30 * sg, (A[1] + B[1]) / 2 + ny * 30 * sg];
+  const vert = Math.abs(dy) > Math.abs(dx);
+  return (
+    <g opacity={o}>
+      <path d={`M${a[0] + nx * 8} ${a[1] + ny * 8} L${A[0] + nx * 10} ${A[1] + ny * 10} M${b[0] + nx * 8} ${b[1] + ny * 8} L${B[0] + nx * 10} ${B[1] + ny * 10}`} stroke={DIMC} strokeWidth={2} opacity={clamp(k * 3)} />
+      <path d={`M${A[0]} ${A[1]} L${B[0]} ${B[1]}`} stroke={DIMC} strokeWidth={2.6} pathLength={1} strokeDasharray="1 1" strokeDashoffset={1 - inOut(k)} />
+      <path d={tick(A) + tick(B)} stroke={DIMC} strokeWidth={2.6} opacity={clamp(k * 2 - 1)} />
+      <text x={mid[0]} y={mid[1]} transform={vert ? `rotate(-90 ${mid[0]} ${mid[1]})` : undefined} textAnchor="middle" dominantBaseline="central"
+        fontFamily="SArmMed" fontSize={36} fill="#3a2e26" opacity={smoother(seg(k, 0.6, 0.4))}>{label}</text>
+    </g>
+  );
+};
+
+/** Чертёж (схема, точного обмера нет): линиями на бумаге карточки, как рисуется карта. Маленькая (5,4 × 7,5 м) рисуется, внутри тёплый свет;
+ *  на слове вокруг неё вырастает зал большой (14 × 19,3 м), вид отъезжает; в конце контур маленькой перетекает в контур маленькой на снимке. */
+const Chertezh: React.FC<{ q: PlanItem; t: number }> = ({ q, t }) => {
+  const D = q.drawing!, r = q.rect!, id = q.id.replace(/[^a-z0-9]/gi, '');
+  const [sw, sh] = D.small, [bw, bh] = D.big;
+  const ws: Pt = [0, -bh / 2 + D.inset + sh / 2];   // маленькая — у восточной стены зала (вверху), по оси
+  const z = D.tBig != null ? inOut(seg(t, D.tBig, D.zoom)) : 0;
+  const s = Math.exp(lerp(Math.log(D.s1), Math.log(D.s2), z));
+  const P: Pt = [lerp(ws[0], 0, z), lerp(ws[1], 0, z)], Cc: Pt = [lerp(D.c1[0], D.c2[0], z), lerp(D.c1[1], D.c2[1], z)];
+  const sc = (p: Pt): Pt => [Cc[0] + s * (p[0] - P[0]), Cc[1] + s * (p[1] - P[1])];
+  const rectW = (c: Pt, w: number, h: number): Pt[] => [[c[0] - w / 2, c[1] + h / 2], [c[0] - w / 2, c[1] - h / 2], [c[0] + w / 2, c[1] - h / 2], [c[0] + w / 2, c[1] + h / 2]];
+  const small = rectW(ws, sw, sh).map(sc);
+  const first = D.tBig == null && !D.start_big;
+  const wallK = first ? seg(t, D.ready + 0.05, 0.7) : 1;
+  const fillK = first ? smoother(seg(t, D.ready + 0.4, 0.5)) : 1;
+  const sDimK = first ? seg(t, D.ready + 0.6, 0.38) : 1;
+  const sDimO = D.tBig != null ? 1 - smoother(seg(t, D.tBig, 0.3)) : 1;
+  const g = D.tBig != null ? land(seg(t, D.tBig + 0.1, D.grow)) : 0;
+  const bigR = rectW([lerp(ws[0], 0, g), lerp(ws[1], 0, g)], lerp(sw, bw, g), lerp(sh, bh, g)).map(sc);
+  const bDimK = D.tBig != null ? seg(t, D.tBig + 0.1 + D.grow - 0.15, 0.45) : 0;
+  const mk = D.morph ? inOut(seg(t, D.morph.t0, D.morph.d)) : 0;
+  const rest = 1 - smoother(seg(t, D.morph?.t0 ?? 1e9, D.morph ? D.morph.d * 0.8 : 1));
+  // контур маленькой: прямоугольник чертежа → (перетекание) контур маленькой на снимке, та же карточка
+  let smallPath = linePath(small);
+  if (mk > 0 && D.morph) {
+    const N = 96, A = resample(small, N), B = resample(D.morph.path.map(([x, y]) => [x * r.w, y * r.h] as Pt), N);
+    smallPath = linePath(A.map((p, i) => [lerp(p[0], B[i][0], mk), lerp(p[1], B[i][1], mk)] as Pt));
+  }
+  const cx = (small[0][0] + small[2][0]) / 2, cy = (small[0][1] + small[2][1]) / 2;
+  const glow = (0.75 + 0.25 * g) * fillK * (1 - 0.6 * mk);
+  const grid: string[] = [];
+  for (let x = 30; x < r.w; x += 40) grid.push(`M${x} 0 V${r.h}`);
+  for (let y = 26; y < r.h; y += 40) grid.push(`M0 ${y} H${r.w}`);
+  return (
+    <svg width={r.w} height={r.h} style={{ position: 'absolute', inset: 0 }}>
+      <defs>
+        <radialGradient id={`warm-${id}`} cx={cx} cy={cy} r={Math.max(small[2][0] - small[0][0], small[0][1] - small[2][1]) * 0.75} gradientUnits="userSpaceOnUse">
+          <stop offset="0" stopColor="rgb(255,226,150)" stopOpacity="0.95" /><stop offset="0.6" stopColor="rgb(246,196,100)" stopOpacity="0.7" /><stop offset="1" stopColor="rgb(236,170,80)" stopOpacity="0.45" />
+        </radialGradient>
+        <filter id={`gl-${id}`} x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation={18} /></filter>
+        <filter id={`sh-${id}`} x="-10%" y="-10%" width="120%" height="120%"><feDropShadow dx="0" dy="2" stdDeviation="1.6" floodColor="rgb(40,25,10)" floodOpacity="0.35" /></filter>
+      </defs>
+      {/* бумага чертежа: тонкая сетка */}
+      <path d={grid.join('')} stroke="rgba(120,90,60,0.10)" strokeWidth={1.2} opacity={rest} />
+      {/* зал большой — вырастает вокруг маленькой */}
+      {g > 0 ? <path d={linePath(bigR)} fill="rgba(90,70,50,0.05)" stroke={INK} strokeWidth={7} strokeLinejoin="miter" opacity={clamp(g * 4) * rest} filter={`url(#sh-${id})`} /> : null}
+      <Dim a={bigR[1]} b={bigR[2]} off={-34} label={`${String(bw).replace('.', ',')} մ`} k={bDimK} o={rest} />
+      <Dim a={bigR[0]} b={bigR[1]} off={-34} label={`${String(bh).replace('.', ',')} մ`} k={bDimK} o={rest} />
+      {/* маленькая: тёплая, залита светом */}
+      {/* свет внутри идёт за контуром и при перетекании (не остаётся квадратом) */}
+      <path d={smallPath} fill={`url(#warm-${id})`} opacity={glow} filter={`url(#gl-${id})`} />
+      <path d={smallPath} fill={`url(#warm-${id})`} opacity={glow} />
+      <path d={smallPath} fill="none" stroke={C.accent} strokeWidth={6} strokeLinejoin="miter" pathLength={mk > 0 ? undefined : 1}
+        strokeDasharray={mk > 0 ? undefined : '1 1'} strokeDashoffset={mk > 0 ? undefined : 1 - inOut(wallK)} filter={`url(#sh-${id})`} />
+      <Dim a={small[1]} b={small[2]} off={-30} label={`${String(sw).replace('.', ',')} մ`} k={sDimK} o={sDimO * rest} />
+      <Dim a={small[2]} b={small[3]} off={-30} label={`${String(sh).replace('.', ',')} մ`} k={sDimK} o={sDimO * rest} />
+      <text x={r.w - 26} y={40} textAnchor="end" fontFamily="SArmMed" fontSize={30} fill="#5d4c3d" opacity={0.75 * rest}>սխեմա</text>
+    </svg>
+  );
+};
+
+/** Линия времени поверх карты (переход между мыслями): одна и та же линия, голова идёт от метки к метке (0,5–0,7 с), год встаёт;
+ *  первый раз ось рисуется и голова отматывается назад; на землетрясении линия вздрагивает, как запись сейсмографа, и снова ровная. */
+const Timeline: React.FC<{ plan: SborPlan; t: number; vis: number }> = ({ plan, t, vis }) => {
+  const L = plan.plans.filter((q) => q.tl).map((q) => q.tl!);
+  const G = plan.tlGeo ?? { y: 760, x0: 150, x1: 850 };
+  const ci = L.map((x) => x.t0 <= t).lastIndexOf(true);
+  if (ci < 0 || vis <= 0.002) return null;
+  const cur = L[ci];
+  const e = inOut(seg(t, cur.tm, cur.d));
+  const head = lerp(cur.from, cur.year, e);
+  const v0 = lerp(cur.prevView[0], cur.view[0], e), v1 = lerp(cur.prevView[1], cur.view[1], e);
+  const X = (yr: number) => G.x0 + ((yr - v0) / (v1 - v0)) * (G.x1 - G.x0);
+  const marks = [...new Set([L[0].from, ...L.map((x) => x.year)])].sort((a, b) => a - b);
+  const startYr = L[0].year;   // жизнь маленькой — от первой метки (1264)
+  const baseK = L[0].first ? inOut(seg(t, L[0].t0, L[0].base)) : 1;
+  const bx0 = X(marks[0]) - 80, bx1 = X(marks[marks.length - 1]) + 80;
+  // сейсмограф: волна у года землетрясения, затухает за ~1,1 с; голова на этом году — как перо самописца
+  const qk = L.find((x) => x.quake != null && t >= x.quake && t < x.quake + 1.3);
+  const wig = (x: number) => {
+    if (!qk) return 0;
+    const u = t - qk.quake!, xq = X(qk.year), A = 30 * Math.exp(-3.2 * u) * clamp(u / 0.05) * (1 - smoother(seg(u, 0.9, 0.35)));
+    return A * Math.sin((2 * Math.PI * (x - xq)) / 18 - 2 * Math.PI * 12 * u) * Math.exp(-Math.pow((x - xq) / 70, 2));
+  };
+  const showBold = !(ci === 0 && cur.first && t < cur.tm + cur.d);
+  const hx = X(head);
+  let bold = '';
+  if (showBold) { const a = X(startYr); for (let x = a; x <= hx; x += 3) bold += `${x === a ? 'M' : 'L'}${x.toFixed(1)} ${(G.y + wig(x)).toFixed(2)}`; bold += `L${hx.toFixed(1)} ${(G.y + wig(hx)).toFixed(2)}`; }
+  // подписи: текущий год — плашка над осью; прошлые — мелко под осью
+  type Lab = { year: number; text: string; tBig: number; tSmall: number; tEnd?: number };
+  const labs: Lab[] = [];
+  L.forEach((x, i) => {
+    if (x.first) labs.push({ year: x.from, text: String(x.from), tBig: x.t0 + x.base * 0.6, tSmall: x.tm });
+    labs.push({ year: x.year, text: x.label, tBig: x.tm + x.d, tSmall: L[i + 1]?.t0 ?? 1e9 });
+  });
+  // тот же год снова стал текущим (1936 второй раз) — прежняя мелкая подпись уходит, когда встаёт новая плашка
+  labs.forEach((l, i) => { const again = labs.slice(i + 1).find((o) => o.year === l.year); if (again) l.tEnd = again.tBig - 0.3; });
+  const headIn = L[0].first ? smoother(seg(t, L[0].t0 + L[0].base * 0.5, 0.3)) : 1;
+  const fadeX = `linear-gradient(90deg, rgba(0,0,0,0) 110px, #000 150px, #000 850px, rgba(0,0,0,0) 890px)`;
+  return (
+    <AbsoluteFill style={{ opacity: vis, pointerEvents: 'none' }}>
+      {/* спокойная бумага под линией — читается поверх улиц */}
+      <div style={{ position: 'absolute', left: 60, top: G.y - 190, width: 880, height: 340, background: 'radial-gradient(closest-side, rgba(251,245,233,0.92) 0%, rgba(251,245,233,0.75) 55%, rgba(251,245,233,0) 100%)' }} />
+      <div style={{ position: 'absolute', inset: 0, WebkitMaskImage: fadeX, maskImage: fadeX }}>
+        <svg width={plan.w} height={plan.h} style={{ position: 'absolute', inset: 0, overflow: 'visible' }}>
+          <defs><filter id="tlsh" x="-5%" y="-50%" width="110%" height="200%"><feDropShadow dx="0" dy="3" stdDeviation="2.5" floodColor="rgb(40,25,10)" floodOpacity="0.35" /></filter></defs>
+          <path d={`M${bx0} ${G.y} L${bx1} ${G.y}`} stroke="#7a6654" strokeWidth={4.5} strokeLinecap="round" pathLength={1} strokeDasharray="1 1" strokeDashoffset={1 - baseK} opacity={0.75} />
+          {marks.map((m) => { const x = X(m), reached = labs.some((l) => l.year === m && t >= l.tBig);
+            return <path key={m} d={`M${x} ${G.y - 18} L${x} ${G.y + 18}`} stroke={reached ? INK : '#8a7562'} strokeWidth={reached ? 5.5 : 4} strokeLinecap="round" opacity={(reached ? 1 : 0.7) * clamp(baseK * 2 - (x - bx0) / (bx1 - bx0))} />; })}
+          {bold ? <path d={bold} fill="none" stroke={INK} strokeWidth={11} strokeLinecap="round" strokeLinejoin="round" filter="url(#tlsh)" /> : null}
+          <g opacity={headIn} filter="url(#tlsh)"><circle cx={hx} cy={G.y + wig(hx)} r={17} fill={C.accent} stroke={C.cream} strokeWidth={6} /></g>
+        </svg>
+      </div>
+      {/* подписи — над маской краёв: плашка у края поля не режется, а встаёт внутрь окна */}
+      <div style={{ position: 'absolute', inset: 0 }}>
+        {labs.map((l, i) => {
+          if (t < l.tBig - 0.01) return null;
+          const big = land(seg(t, l.tBig, 0.38)) * (1 - inOut(seg(t, l.tSmall, 0.35))), small = inOut(seg(t, l.tSmall, 0.35)) * (1 - smoother(seg(t, l.tEnd ?? 1e9, 0.3)));
+          const xr = X(l.year), arm = /[԰-֏]/.test(l.text);
+          if (small > 0.002 && big <= 0.002 && (xr < 125 || xr > 875)) return null;   // прошлый год ушёл за край поля
+          const x = big > 0.002 ? clamp(xr, 215, 785) : xr;
+          return (
+            <React.Fragment key={i}>
+              {big > 0.002 ? <div style={{ position: 'absolute', left: x, top: G.y - 58, transform: `translate(-50%, -100%) translateY(${((1 - big) * 22).toFixed(2)}px) scale(${lerp(0.85, 1, big).toFixed(4)})`,
+                ...plateStyle, borderRadius: 18, padding: arm ? '8px 24px 14px' : '4px 24px 10px', fontFamily: arm ? 'SArmBlack' : 'SSerif', fontWeight: 700, fontSize: arm ? 56 : 72, lineHeight: 1.05,
+                whiteSpace: 'nowrap', opacity: clamp(big * 1.6) }}>{l.text}</div> : null}
+              {small > 0.002 ? <div style={{ position: 'absolute', left: x, top: G.y + 32, transform: 'translateX(-50%)', fontFamily: arm ? 'SArmBlack' : 'SSerif', fontWeight: 700, fontSize: 42,
+                color: '#3a2e26', opacity: small * 0.9, whiteSpace: 'nowrap', textShadow: '0 0 8px rgba(251,245,233,1), 0 0 3px rgba(251,245,233,1)' }}>{l.text}</div> : null}
+            </React.Fragment>
+          );
+        })}
+      </div>
+    </AbsoluteFill>
+  );
+};
+
+/** Землетрясение: карта коротко качнулась и встала (≈ 0,7 с, затухает). */
+function quakeShake(plan: SborPlan, t: number): Pt {
+  for (const q of plan.plans) {
+    const tq = q.tl?.quake; if (tq == null) continue;
+    const u = t - tq; if (u < 0 || u > 0.75) continue;
+    const a = Math.exp(-5 * u) * (1 - smoother(seg(u, 0.55, 0.2)));
+    return [12 * a * Math.sin(2 * Math.PI * 8 * u), 7 * a * Math.sin(2 * Math.PI * 11 * u + 0.7)];
+  }
+  return [0, 0];
+}
+
 /** Карточка на карте: встаёт из метки (круг → карточка), стоит, уходит обратно в метку; при «до → сегодня» — раскрытие от предмета. */
 const Card: React.FC<{ q: PlanItem; t: number; mat: number; anchor: Pt }> = ({ q, t, mat, anchor }) => {
   const { k, reveal } = cardK(q, t);
@@ -314,8 +504,8 @@ const Card: React.FC<{ q: PlanItem; t: number; mat: number; anchor: Pt }> = ({ q
       </svg>
       <div style={{ position: 'absolute', inset: 0, clipPath: `inset(${insY.toFixed(2)}px ${insX.toFixed(2)}px round ${rad.toFixed(2)}px)` }}>
         <div style={{ position: 'absolute', inset: 0, background: C.cream, borderRadius: 8, clipPath: clip }}>
-          <div style={{ position: 'absolute', left: mat, top: mat, width: r.w, height: r.h, overflow: 'hidden', borderRadius: 3 }}><Photo q={q} t={t} /></div>
-          {q.tag ? <TagPlate tag={{ ...q.tag, settle: q.move?.type === 'outline' ? q.move.t0 : undefined }} t={t} mat={mat} w={r.w + 2 * mat} /> : null}
+          <div style={{ position: 'absolute', left: mat, top: mat, width: r.w, height: r.h, overflow: 'hidden', borderRadius: 3 }}>{q.drawing ? <Chertezh q={q} t={t} /> : <Photo q={q} t={t} />}</div>
+          {q.tag ? <TagPlate tag={{ ...q.tag, settle: q.tag.big ? (q.tag.ton ?? 0) + (q.tag.dur ?? 1.5) + 1.0 : q.move?.type === 'outline' ? q.move.t0 : undefined }} t={t} mat={mat} w={r.w + 2 * mat} /> : null}
         </div>
         {ring}
       </div>
@@ -430,9 +620,16 @@ export const Sbor: React.FC<SborProps> = ({ plan }) => {
   if (!data) return <AbsoluteFill style={{ background: '#efe5d1' }} />;
   if (plan.cover) return <Cover plan={plan} data={data} />;
   const origin: Pt = [plan.places[0]?.x ?? 0, plan.places[0]?.y ?? 0];
+  const [qx, qy] = quakeShake(plan, t);
+  // линия времени видна, пока карточки опущены; в финале уходит под плашку девиза
+  const kUp = Math.max(0, ...cards.map((q) => { const c = cardK(q, t); return c.visible ? c.k : 0; }));
+  const fin = plan.plans.find((q) => q.kind === 'final')?.plate;
+  const tlVis = (1 - kUp) * (fin ? 1 - smoother(seg(t, fin.t0 - 0.1, 0.35)) : 1);
   return (
     <AbsoluteFill style={{ background: '#efe5d1' }}>
-      <Mir t={t} cam={cam} data={data} places={plan.places} rings={plan.rings} origin={origin} dim={dim} />
+      <AbsoluteFill style={{ transform: qx || qy ? `translate(${qx.toFixed(2)}px, ${qy.toFixed(2)}px)` : undefined }}>
+        <Mir t={t} cam={cam} data={data} places={plan.places} rings={plan.rings} origin={origin} dim={dim} />
+      </AbsoluteFill>
       {/* метки мест: падают, когда камера прилетела; под стоящей карточкой прячутся (карточка встала из метки) */}
       {plan.pins.map((p) => {
         const pl = byKey[p.place]; if (!pl) return null;
@@ -442,6 +639,7 @@ export const Sbor: React.FC<SborProps> = ({ plan }) => {
         return <Pin key={p.place} x={sp.x} y={sp.y} scale={sp.f * 0.95 * lerp(1, 0.4, hide)} drop={(1 - pk) * -340 * sp.f} opacity={clamp(pk * 4) * (1 - hide)} />;
       })}
       {plan.plans.map((q) => (q.kind === 'map' && q.label ? <Label key={q.id} q={q} place={byKey[q.place!]} t={t} /> : null))}
+      <Timeline plan={plan} t={t} vis={tlVis} />
       {cards.map((q) => {
         const c = cardK(q, t);
         return c.visible ? <Card key={q.id} q={q} t={t} mat={mat} anchor={anchor} /> : null;
