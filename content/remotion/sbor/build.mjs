@@ -35,35 +35,61 @@ const tmps = [];
 const pub = fs.mkdtempSync(path.join(os.tmpdir(), 'sbor-pub-')); tmps.push(pub);
 fs.mkdirSync(path.join(rep, 'kadr'), { recursive: true });
 
+// размер снимка или съёмки целиком (до кадрирования): кадрирование под карточку считает plan.mjs
+function mediaSize(src) {
+  const r = run(FP, ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'json', path.resolve(ROOT, src)]);
+  const s = JSON.parse(r.stdout || '{}').streams?.[0];
+  if (!s) { console.error(`не читается ${src}`); process.exit(3); }
+  return [s.width, s.height];
+}
+
+/** Мир ролика: данные карты всех мест в одних координатах (метры от первого места). Широкие дороги, реки и парки — первого места; кварталы — каждого. */
+function worldData(places) {
+  const out = { roads: [], water: [], parks: [], streets: [], buildings: [] };
+  const done = [];   // уже взятые кварталы: [x, y, радиус] — дома на пересечении не дублируются
+  places.forEach((pl, i) => {
+    const d = JSON.parse(fs.readFileSync(path.resolve(ROOT, pl.data), 'utf8'));
+    const sh = (p) => p.map(([x, y]) => [+(x + pl.x).toFixed(1), +(y + pl.y).toFixed(1)]);
+    const taken = (w) => done.some(([x, y, r]) => Math.hypot(w[0] - x, w[1] - y) < r);
+    if (i === 0) { out.roads = d.roads.map((r) => ({ r: r.r, p: r.p })); out.water = d.water; out.parks = d.parks; }
+    out.streets.push(...d.streets.filter((s) => s.r !== 9).map((s) => ({ r: s.r, p: sh(s.p) })).filter((s) => !s.p.every(taken)));
+    out.buildings.push(...d.buildings.map((b) => ({ lv: b.lv, c: sh([b.c])[0], p: sh(b.p) })).filter((b) => !taken(b.c)));
+    done.push([pl.x, pl.y, d.near_m ?? 650]);
+  });
+  return out;
+}
+
 function prepare() {
   fs.mkdirSync(path.join(pub, 'fonts'));
   for (const f of ['NotoSansArmenian-Black.woff2', 'NotoSansArmenian-Medium.woff2', 'NotoSerif-latin-var.woff2']) fs.copyFileSync(path.join(RROOT, 'fonts', f), path.join(pub, 'fonts', f));
   fs.copyFileSync(path.join(ROOT, 'content/look/grain.png'), path.join(pub, 'grain.png'));
+  for (const p of desc.plans) if (p.kind === 'photo' || p.kind === 'video') p.size = mediaSize(p.src);
+}
+
+/** Снимки и съёмки → kadr.py (вид content/look/kadr.json): карточка — whole с кадрированием plan.mjs под её размер; full — one (1080×1920 вокруг poi). */
+function kadrAll(plan) {
   let prev = null;
   const credits = [];
-  for (const p of desc.plans) {
-    if (p.kind === 'photo' || p.kind === 'video') {
-      const ext = p.kind === 'video' ? 'mp4' : 'png';
-      const o = path.join(pub, `p-${p.id}.${ext}`);
-      const a = ['tools/kadr.py', 'whole', path.resolve(ROOT, p.src), '--out', o, '--trim', (p.trim || [0, 0, 0, 0]).join(',')];
-      if (p.kind === 'video') a.push('--start', String(p.start ?? 0), '--len', String(p.len ?? p.dur ?? 2.5));
-      if (prev) a.push('--prev', prev);
-      const r = run('python3', a, { cwd: ROOT });
-      process.stdout.write(r.stdout);
-      fs.copyFileSync(o + '.json', path.join(rep, 'kadr', `${p.id}.json`));
-      if (r.status) { console.error(`kadr отказал план ${p.id}:`, r.stderr.slice(-600)); process.exit(3); }
-      const k = JSON.parse(fs.readFileSync(o + '.json', 'utf8'));
-      p.size = k.trimmed; p.file = path.basename(o); prev = o + '.json';
-      if (p.credit) credits.push(p.credit);
+  for (const q of plan.plans) {
+    if (!(q.kind === 'photo' || q.kind === 'video')) continue;
+    const ext = q.kind === 'video' ? 'mp4' : 'png';
+    const o = path.join(pub, `p-${q.id}.${ext}`);
+    let a;
+    if (q.full) a = ['tools/kadr.py', 'one', path.resolve(ROOT, q.src), '--out', o, '--poi', (q.poi || [0.5, 0.5]).join(','), '--start', String(q.start_s ?? q.from ?? 0), '--len', String(q.len ?? q.dur ?? 2.5)];
+    else {
+      a = ['tools/kadr.py', 'whole', path.resolve(ROOT, q.src), '--out', o, '--trim', q.kadrTrim.join(','), '--box', `${q.rect.w},${q.rect.h}`];
+      if (q.kind === 'video') a.push('--start', String(q.from ?? 0), '--len', String(q.len ?? q.dur ?? 2.5));
     }
-    if (p.kind === 'map') {
-      const pl = JSON.parse(fs.readFileSync(path.resolve(ROOT, p.place), 'utf8'));
-      fs.copyFileSync(path.resolve(ROOT, pl.data || `content/remotion/karta/data/${pl.slug}.json`), path.join(pub, 'karta-data.json'));
-      fs.copyFileSync(path.resolve(ROOT, pl.photo.file), path.join(pub, 'photo.jpg'));
-      p.placeObj = { ...pl, timing: { ...(pl.timing || {}), ...(p.timing || {}) } };
-      if (pl.post_credit) credits.push(pl.post_credit);
-    }
+    if (prev) a.push('--prev', prev);
+    const r = run('python3', a, { cwd: ROOT });
+    process.stdout.write(r.stdout);
+    if (fs.existsSync(o + '.json')) fs.copyFileSync(o + '.json', path.join(rep, 'kadr', `${q.id}.json`));
+    if (r.status) { console.error(`kadr отказал план ${q.id}:`, (r.stdout + r.stderr).slice(-600)); process.exit(3); }
+    q.file = path.basename(o); prev = o + '.json';
+    if (q.credit) credits.push(q.credit);
   }
+  for (const p of plan.places) if (p.post_credit && !credits.includes(p.post_credit)) credits.push(p.post_credit);
+  fs.writeFileSync(path.join(pub, 'mir-data.json'), JSON.stringify(worldData(plan.places)));
   return credits;
 }
 
@@ -125,12 +151,13 @@ function verify(plan) {
 }
 
 try {
-  const credits = prepare();
+  prepare();
   const plan = buildPlan(desc);
   for (const q of plan.plans) if (q.move) q.move = { ...q.move, t0: moveStart(q, plan) };
   for (const w of plan.warn) log('внимание:', w);
   for (const c of plan.cuts) log(`склейка ${c.at} ${c.from} → ${c.to}: ${c.kind} ${c.dur} с — ${c.why}`);
   if (plan.bad.length && !args.includes('--force')) { console.error('КРАСНОЕ плана:\n  ' + plan.bad.join('\n  ')); process.exit(1); }
+  const credits = kadrAll(plan);
   fs.writeFileSync(path.join(rep, 'plan.json'), JSON.stringify(plan, null, 1));
   fs.mkdirSync(path.dirname(out), { recursive: true });
   const vtmp = path.join(os.tmpdir(), `sbor-${process.pid}.video.mp4`); tmps.push(vtmp);

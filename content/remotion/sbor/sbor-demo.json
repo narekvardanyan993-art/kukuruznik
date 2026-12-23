@@ -1,48 +1,55 @@
 {
- "_": "Описание ролика для сборки sbor (образец). Планы: photo (старый или сегодняшний снимок через tools/kadr.py whole), video (живая съёмка: src mp4, start, len — тоже через kadr.py whole), map (живая карта content/remotion/karta, место — файл places/<slug>.json), final (девиз и chka.am). У каждого плана: words — слова голоса, на которых он начинается, meaning — смысл в одну строку. Демо без голоса: dur у каждого плана, слова субтитров идут темпом чтения; с голосом — voice {file, words, text}, время планов — из words.json.",
- "name": "sbor-demo",
- "out": "content/out/sbor-demo.mp4",
+ "_": "Описание ролика для сборки sbor (образец, проход 2). Мир ролика — живая карта: world.places — места (файлы content/remotion/karta/places/<slug>.json), у каждого плана place — где он стоит на карте. Планы: photo (снимок через tools/kadr.py whole, крупно на всю ширину окна, режется под вертикаль вокруг focus; whole — целиком), video (живая съёмка; full — на весь экран), map (камера летит к месту, метка и название), final (девиз и chka.am). Точки (focus, match, move.at, move.path) — доли снимка целиком. У каждого плана: words — слова голоса, на которых он начинается, meaning — смысл в одну строку. Демо без голоса: dur у каждого плана.",
+ "name": "sbor-demo-2",
+ "out": "content/out/sbor-demo-2.mp4",
  "voice": null,
  "text": "Ամեն օր անցնո՞ւմ ես «Մոսկվա» կինոթատրոնի մոտով։ Այստեղ հին Երևանի ամենահին եկեղեցին էր։ Իսկ սա Կուկուռուզնիկն էր՝ Երիտասարդական պալատը։",
  "_text": "черновик демо: фразы 1–2 — из сценария r7; фраза 3 — новая, вычитать. Голоса нет (новый голос выбирает Нарек).",
  "sound": { "target_lufs": -20, "ref_dbfs": -20, "_": "без голоса −20 LUFS, как у сцены «живая карта»; с голосом — −14 (docs/VIDEO.md)" },
+ "world": {
+  "places": { "pogos": "content/remotion/karta/places/pogos-petros.json", "kuk": { "place": "content/remotion/karta/places/kukuruznik.json", "data": "content/remotion/karta/data/kukuruznik-wide.json" } },
+  "s": 1.35, "bearing": -12, "tilt": 46,
+  "start": { "s": 0.8, "fly": 0.8, "tilt": 42, "bearing": 0 },
+  "final_px": 460
+ },
  "plans": [
   {
-   "id": "segodnya", "kind": "photo", "dur": 3.3,
+   "id": "segodnya", "kind": "photo", "dur": 3.3, "place": "pogos",
    "src": "pogos-petros/sources/commons/c_now_2014.jpg",
+   "focus": [0.458, 0.5],
    "words": "Ամեն օր",
-   "meaning": "сегодня: «Москва», мимо которой ходят каждый день",
-   "move": { "type": "light", "at": [0.5, 0.45], "r": 0.2, "on": "կինոթատրոնի" },
-   "match": [0.5, 0.45],
+   "meaning": "сегодня: «Москва», мимо которой ходят каждый день — снимок встаёт на карте у метки",
+   "move": { "type": "light", "at": [0.465, 0.45], "r": 0.24, "on": "կինոթատրոնի" },
+   "match": [0.465, 0.45],
    "credit": "Travis K. Witt, CC BY-SA 4.0 (Wikimedia Commons)"
   },
   {
-   "id": "1927", "kind": "photo", "dur": 3.0,
+   "id": "1927", "kind": "photo", "dur": 3.0, "place": "pogos",
    "src": "pogos-petros/sources/pastvu/pv1958878_1927.jpg", "trim": [0, 0, 0, 0.024],
    "words": "Այստեղ հին",
-   "meaning": "то же место до: церковь Погос-Петрос, 1927",
-   "match": [0.515, 0.47],
-   "move": { "type": "outline", "on": "ամենահին", "path": [[0.52, 0.09], [0.66, 0.31], [0.65, 0.49], [0.39, 0.49], [0.38, 0.31]] },
+   "meaning": "то же место до: церковь Погос-Петрос, 1927 — раскрывается от колокольни на той же точке",
+   "match": [0.512, 0.393],
+   "move": { "type": "outline", "on": "ամենահին", "_path": "край колокольни (крест, шатёр, барабан до верха основания), пиксели исходника 1064×1630 → доли",
+    "path": [[0.5197, 0.1374], [0.5273, 0.1816], [0.532, 0.2025], [0.5752, 0.2626], [0.6278, 0.3313], [0.6241, 0.3436], [0.6165, 0.3558], [0.6156, 0.4049], [0.6137, 0.4552], [0.5122, 0.4577], [0.407, 0.4552], [0.406, 0.4049], [0.4041, 0.3558], [0.3966, 0.3448], [0.3929, 0.3344], [0.4417, 0.2699], [0.4953, 0.2086], [0.5103, 0.184]] },
    "credit": "pastvu 1958878, аноним, 1927"
   },
   {
-   "id": "karta", "kind": "map", "dur": 3.0,
-   "place": "content/remotion/karta/places/kukuruznik.json",
-   "timing": { "fly": 0.3, "flyEnd": 1.5, "streets": 0.8, "houses": 1.05, "pin": 1.6, "label": 2.0, "sub": 2.4 },
+   "id": "karta", "kind": "map", "dur": 3.0, "place": "kuk",
    "words": "Իսկ սա",
-   "meaning": "где стоял Кукурузник: город рисуется, метка и название"
+   "meaning": "камера летит к месту Кукурузника: метка и название"
   },
   {
-   "id": "kuk", "kind": "photo", "dur": 2.7,
+   "id": "kuk", "kind": "photo", "dur": 2.7, "place": "kuk",
    "src": "kukuruznik/gallery-source/hillview.jpg",
+   "focus": [0.589, 0.55],
    "words": "Երիտասարդական պալատը։",
-   "meaning": "каким он был: башня над ущельем",
-   "move": { "type": "push", "at": [0.59, 0.42], "zoom": 1.3, "delay": 0.55 },
+   "meaning": "каким он был: башня над ущельем — встаёт у той же метки",
+   "move": { "type": "push", "at": [0.589, 0.47], "zoom": 1.3, "delay": 0.25 },
    "credit": "Музей Карена Демирчяна, CC BY-SA 4.0 (Wikimedia Commons)"
   },
   {
-   "id": "final", "kind": "final", "dur": 2.4,
-   "meaning": "последний экран: девиз «Չկա, բայց կա» и chka.am"
+   "id": "final", "kind": "final", "dur": 2.6,
+   "meaning": "последний экран: камера поднимается над обоими местами, девиз «Չկա, բայց կա» и chka.am"
   }
  ]
 }

@@ -1,0 +1,11 @@
+{
+  "slug": "pogos-petros",
+  "city": "Երևան",
+  "label": { "hy": "Պողոս-Պետրոս", "sub": "կինոթատրոն «Մոսկվա»" },
+  "lat": 40.18165,
+  "lon": 44.5175,
+  "coords_source": "pastvu: снимки церкви 1929–1936 (geo в pogos-petros/sources/pastvu/meta.jsonl), середина",
+  "data": "content/remotion/karta/data/pogos-petros.json",
+  "post_credit": "Քարտեզ՝ © OpenStreetMap contributors, ODbL 1.0 · OpenMapTiles · OpenFreeMap",
+  "site_radius_m": 45
+}

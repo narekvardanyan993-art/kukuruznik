@@ -1,0 +1,29 @@
+{
+ "_": "ПРОВЕРОЧНЫЙ КЛИП режима full (живая съёмка на весь экран). Это НЕ сток и не ролик: work/sbor-check/pan-hillview-NOT-STOCK.mp4 — проводка ffmpeg по снимку hillview (crop с ходом вниз, 30 к/с), сделана только чтобы проверить путь kadr.py one → кадр на весь экран → въезд и уход (push студии). В ролики не идёт; настоящий сток ставится тем же полем src.",
+ "name": "sbor-full-check",
+ "out": "report/sbor/sbor-full-check/sbor-full-check.mp4",
+ "voice": null,
+ "text": "Իսկ սա Կուկուռուզնիկն էր՝ Երիտասարդական պալատը։",
+ "sound": { "target_lufs": -20, "ref_dbfs": -20 },
+ "world": {
+  "places": { "kuk": { "place": "content/remotion/karta/places/kukuruznik.json", "data": "content/remotion/karta/data/kukuruznik-wide.json" } },
+  "start": { "s": 0.5, "fly": 0.7 }
+ },
+ "plans": [
+  {
+   "id": "karta", "kind": "map", "dur": 2.4, "place": "kuk",
+   "words": "Իսկ սա",
+   "meaning": "проверка: карта и метка до съёмки"
+  },
+  {
+   "id": "full", "kind": "video", "full": true, "dur": 2.6, "place": "kuk",
+   "src": "work/sbor-check/pan-hillview-NOT-STOCK.mp4", "from": 0.2, "len": 2.9, "poi": [0.5, 0.45],
+   "words": "Երիտասարդական",
+   "meaning": "проверка режима full: съёмка на весь экран въезжает и уходит (НЕ сток)"
+  },
+  {
+   "id": "final", "kind": "final", "dur": 2.4,
+   "meaning": "последний экран"
+  }
+ ]
+}
