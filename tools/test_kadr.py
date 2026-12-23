@@ -125,5 +125,16 @@ check('ч/б снимок принят, стоит, тонировка', not r['
 rep = json.load(open(os.path.join(T, 'o-bw.mp4.json'), encoding='utf-8'))
 check('отчёт рядом с клипом', rep['out'] and rep['crop']['inside'])
 
+# 4. целиком (whole, для сборки sbor): без вертикального кропа, срез полосы архива, тот же вид; съёмка — 60 к/с размером места
+r = K.make_whole(PHOTO, os.path.join(T, 'w.png'), trim=(0, 0, 0, 0.1), cfg=cfg, quiet=True, box=(600, 600))
+wi = Image.open(os.path.join(T, 'w.png'))
+check('снимок целиком: пропорция источника без полосы снизу', not r['refused'] and wi.size == (1600, 810) and r['display'] == [600, 304], (r.get('refused'), wi.size, r.get('display')))
+check('снимок целиком: вид без мрака', np.asarray(wi.convert('L')).min() >= 255 * (cfg['look']['black'] - 0.02))
+r = K.make_whole(os.path.join(T, 'tiny.png'), os.path.join(T, 'w-tiny.png'), cfg=cfg, quiet=True, box=(760, 760))
+check('мелкий снимок целиком → отказ (увеличение > max_upscale)', any('мало точек' in x for x in r['refused']), r['refused'])
+r = K.make_whole(pan, os.path.join(T, 'w-pan.mp4'), 0.2, 1.5, cfg=cfg, quiet=True, box=(480, 480))
+q = K.probe(os.path.join(T, 'w-pan.mp4')) if not r['refused'] else {}
+check('съёмка целиком: 480×270, 60 к/с', (q.get('w'), q.get('h'), q.get('fps')) == (480, 270, 60.0), (r['refused'], q))
+
 print('test_kadr: %d/%d' % (ok, ok + bad))
 sys.exit(1 if bad else 0)

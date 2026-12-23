@@ -512,7 +512,8 @@ def run(cmd):
 # под словом звук уступает голосу ТОЛЬКО в полосе речи 1–4 кГц и только на время слова (sidechain по самому голосу);
 # 3) перед ударом — короткая почти полная тишина (hush_before), перед главным событием — самая длинная тишина;
 # 4) громкость события — от голоса (db к голосу), а не от файла; 5) без компрессии всей смеси: усиление + лимитер,
-# поэтому громкость живая (LRA), а не сплющенная loudnorm.
+# поэтому громкость живая, а не сплющенная loudnorm. LRA только меряется и пишется в отчёт, порога нет: голос ровный
+# (порог LRA ≥ 5 снят 23.12 — ошибка советника; ровный голос окном 3 с даёт LRA ≈ 1).
 # Рецепт (JSON): name, video, out, dur, voice {file, keep [[от, до]…], peak_db}, params {ключи RECIPE}, events [{t, what,
 # sound, hush_before?, layers [{file, sync, from, len, db, rate, lp, hp, fade_in, fade_out}]}]; t — секунда события
 # (удар/касание), sync — где удар внутри куска файла (кусок ставится на t − sync).
@@ -529,8 +530,8 @@ RECIPE = {
     'voice_floor_db': 30.0,   # голос «звучит», где RMS 20 мс выше (громкие − 30 dB)
     'hush_ramp': 0.025,       # с — вход/выход тишины (без щелчка)
     'pause_over_db': 20.0,    # звук в паузе громче тишины вокруг не меньше чем на столько
-    'lra_min': 5.0,
     'lufs_tol': 1.0,
+    'ref_dbfs': -20.0,        # рецепт без голоса: db звука — к этому уровню вместо голоса
 }
 
 
@@ -686,10 +687,11 @@ def recipe_mix(R, log=print):
     dur = float(R['dur'])
     n = int(round(dur * SR))
     rate = 100
-    vo = recipe_voice(R['voice'], n)
+    V = R.get('voice') or {}
+    vo = recipe_voice(V, n) if V.get('file') else np.zeros((n, 2))   # без голоса (демо): db — к опорному уровню ref_dbfs
     act = voice_words(vo, P, rate)
     _, vdb = frame_db(vo, 0.05, 1 / rate)
-    vref = float(np.percentile(vdb[:len(act)][act[:len(vdb)]], 90)) if act.any() else -20.0
+    vref = float(np.percentile(vdb[:len(act)][act[:len(vdb)]], 90)) if act.any() else float(P['ref_dbfs'])
     bufs, cuts = [], []                                  # слои (начало, звук) и окна тишины [от, до)
     rows = []
     for ev in R['events']:
@@ -838,8 +840,6 @@ def recipe_run(path, log=print):
         bv = e.get('band_vs_voice_db')
         if e['where'] == 'слово' and bv is not None and (bv > -lw or (bv < -hw and e.get('band_share', 0) >= 0.05)):
             bad.append(f'{e["t"]} с {e["what"]}: в полосе 1–4 кГц {bv} dB к голосу (нужно −{hw:g}…−{lw:g})')
-    if LRA < P['lra_min']:
-        bad.append(f'LRA {LRA} < {P["lra_min"]}')
     if abs(I - P['target_lufs']) > P['lufs_tol']:
         bad.append(f'громкость {I} LUFS (нужно {P["target_lufs"]} ±{P["lufs_tol"]})')
     if TP > P['tp_max']:

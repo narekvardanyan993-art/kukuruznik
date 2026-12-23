@@ -261,8 +261,23 @@ def t_recipe_voice_and_silence():
     assert float(np.abs(srest + sm - s).max()) < 1e-9                            # полоса + остальное = звук без потерь
 
 
+def t_recipe_no_voice_no_lra():
+    """Рецепт без голоса (демо sbor): звук ставится к ref_dbfs, слов нет; порога LRA в рецепте нет (снят 23.12)."""
+    assert 'lra_min' not in ss.RECIPE
+    rng = np.random.default_rng(5)
+    sf = TMP / 'hit2.wav'
+    hit = rng.standard_normal(int(0.3 * SR)) * 0.2 * np.exp(-np.arange(int(0.3 * SR)) / (0.08 * SR))
+    ss.write_wav(sf, np.stack([hit, hit], axis=1))
+    R = {'dur': 1.0, 'voice': None, 'params': {'ref_dbfs': -20},
+         'events': [{'t': 0.3, 'what': 'удар', 'layers': [{'file': str(sf), 'db': -6, 'len': 0.3}]}]}
+    x, v, s, act, rows, P = ss.recipe_mix(R, log=None)
+    assert not act.any() and float(np.abs(v).max()) == 0.0
+    _, d = ss.frame_db(s, 0.05, 0.01)
+    assert abs(float(d.max()) - (-26)) < 0.6, float(d.max())                  # пик 50 мс = ref −20 + db −6
+
+
 if __name__ == '__main__':
-    tests = [v for k, v in sorted(globals().items()) if k.startswith('t_') and callable(v)]
+    tests =[v for k, v in sorted(globals().items()) if k.startswith('t_') and callable(v)]
     bad = skipped = 0
     for t in tests:
         try:

@@ -5,6 +5,9 @@
   python3 tools/kadr.py one  вход.mp4|снимок.jpg --start 3.2 --len 2.5 --poi 0.62,0.40 --out out/kadr/a.mp4 [--prev out/kadr/z.mp4.json]
   python3 tools/kadr.py batch content/look/kadr-demo.json --out out/kadr-demo      # клипы по списку + лист «до / после» + 10 с подряд
   python3 tools/kadr.py sheet out/kadr-demo   |   python3 tools/kadr.py reel out/kadr-demo --total 10
+  python3 tools/kadr.py whole снимок.jpg|съёмка.mp4 --out x.png|x.mp4 [--trim 0,0,0,0.024] [--start --len] [--prev]
+      # ЦЕЛИКОМ, без вертикального кропа — для сборки роликов content/remotion/sbor (фото на весь экран нельзя);
+      # trim срезает полосу архива (pastvu) и поля скана; отказ — увеличение на экране > whole.max_upscale
 
 Что делает:
 1. Вход: видео (start, len) или снимок (len — сколько стоит). --poi — точка интереса в долях исходного кадра (x, y).
@@ -485,6 +488,117 @@ def make_clip(src, out, start=0.0, length=2.5, poi=(0.5, 0.5), prev=None, cfg=No
     return rep
 
 
+# ------------------------------------------------------------------ целиком (для сборки роликов sbor: фото на весь экран нельзя)
+
+def fit_box(w, h, box):
+    k = min(box[0] / w, box[1] / h)
+    return int(round(w * k / 2) * 2), int(round(h * k / 2) * 2), k
+
+
+def make_whole(src, out, start=0.0, length=2.5, trim=(0, 0, 0, 0), prev=None, cfg=None, name=None, box=None, quiet=False):
+    """Снимок или съёмка ЦЕЛИКОМ (без вертикального кропа) тем же видом: снимок → PNG в разрешении источника (≤ long_max),
+    съёмка → mp4 60 к/с размером вписанного в box. trim — доли (слева, сверху, справа, снизу): срезать подпись архива
+    (полоса pastvu) или поля скана, не сам снимок. Отказ: увеличение на экране > max_upscale, полосы, тряска, водяной знак."""
+    cfg = cfg or load_cfg()
+    O, WH = cfg['out'], cfg['whole']
+    box = tuple(box or WH['box'])
+    pr = probe(src)
+    l, t, r, b = trim
+    x0, y0 = int(round(l * pr['w'])), int(round(t * pr['h']))
+    tw = int((pr['w'] - x0 - int(round(r * pr['w']))) // 2 * 2)
+    th = int((pr['h'] - y0 - int(round(b * pr['h']))) // 2 * 2)
+    dw, dh, k = fit_box(tw, th, box)
+    rep = {'name': name or os.path.splitext(os.path.basename(out))[0], 'mode': 'whole',
+           'src': os.path.relpath(src, ROOT) if os.path.abspath(src).startswith(ROOT) else src,
+           'kind': pr['kind'], 'size': [pr['w'], pr['h']], 'trim': list(trim), 'trimmed': [tw, th], 'fps_src': pr['fps'],
+           'start': start, 'len': length, 'display': [dw, dh], 'upscale': round(k, 3), 'refused': [], 'checks': {}}
+    if k > WH['max_upscale']:
+        rep['refused'].append('мало точек: на экране %d×%d из %d×%d — увеличение ×%.2f (можно ≤ ×%.2f)' % (dw, dh, tw, th, k, WH['max_upscale']))
+    cropd = {'x': x0, 'y': y0, 'w': tw, 'h': th}
+    if pr['kind'] == 'video':
+        if pr['dur'] and start + length > pr['dur'] + 0.05:
+            rep['refused'].append('отрезок %.2f–%.2f с за концом видео (%.2f с)' % (start, start + length, pr['dur']))
+        pre = 'crop=%d:%d:%d:%d' % (tw, th, x0, y0)
+        samp = ff_frames(src, start, length, 480, fps='%.4f' % max(12 / max(length, 0.1), 0.5), vf_pre=pre, src_wh=(tw, th))
+        mot = ff_frames(src, start, min(length, 3.0), 640, gray=True, vf_pre=pre, src_wh=(tw, th))
+        rep['checks']['bands'], bad = edge_bands(samp, cfg)
+        rep['refused'] += bad
+        rep['checks']['shake_permille'], bad = shake(mot, pr['fps'], cfg)
+        rep['refused'] += bad
+        rep['checks']['watermark'], bad = watermark(samp, cfg)
+        rep['refused'] += bad
+    else:
+        img = still_rgb(src)[y0:y0 + th, x0:x0 + tw]
+        samp = small(img, 480)[None]
+        rep['checks']['bands'], bad = edge_bands(samp, cfg)
+        rep['refused'] += bad
+    if rep['refused']:
+        rep['out'] = None
+        _write_json(out + '.json', rep)
+        if not quiet:
+            print('kadr: ОТКАЗ %s — %s' % (rep['name'], '; '.join(rep['refused'])))
+        return rep
+    cs = samp.reshape(-1, 3)
+    st = stats(cs)
+    st['_sample'] = cs[:: max(1, len(cs) // 40000)].astype(np.float64) / 255.0
+    fn, info = look_fn(st, cfg, prev)
+    rep['look'] = info
+    y = fn(st['_sample'])
+    m = y.mean(axis=0)
+    rep['stats_out'] = {'lum': round(float(lum(m)), 4), 'tint': [round(float(v), 4) for v in m / max(float(lum(m)), 1e-6)]}
+    os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
+    if pr['kind'] == 'still':
+        im = Image.fromarray(img)
+        lm = WH['long_max']
+        if max(im.size) > lm:
+            s = lm / max(im.size)
+            im = im.resize((int(im.width * s), int(im.height * s)), Image.LANCZOS)
+        a = np.asarray(im, dtype=np.float64) / 255.0
+        # вид через ту же таблицу 33³, что у видео (одинаковый цвет снимка и съёмки), трилинейно
+        n = 33
+        g = np.clip(a, 0, 1) * (n - 1)
+        i0 = np.minimum(np.floor(g).astype(int), n - 2)
+        f = g - i0
+        grid = np.linspace(0, 1, n)
+        rr, gg, bb = np.meshgrid(grid, grid, grid, indexing='ij')
+        L = fn(np.stack([rr, gg, bb], axis=-1).reshape(-1, 3)).reshape(n, n, n, 3)
+        res = np.zeros_like(a)
+        for dr in (0, 1):
+            for dg in (0, 1):
+                for db in (0, 1):
+                    w = (f[..., 0] if dr else 1 - f[..., 0]) * (f[..., 1] if dg else 1 - f[..., 1]) * (f[..., 2] if db else 1 - f[..., 2])
+                    res += w[..., None] * L[i0[..., 0] + dr, i0[..., 1] + dg, i0[..., 2] + db]
+        Image.fromarray(np.clip(res * 255 + 0.5, 0, 255).astype(np.uint8)).save(out)
+        rep['fps'] = {'method': 'still', 'why': 'снимок; движение — в сборке, только со смыслом'}
+        rep['out_check'] = {'size': list(im.size)}
+    else:
+        tmp = tempfile.mkdtemp(prefix='kadr-')
+        try:
+            cube = os.path.join(tmp, 'look.cube')
+            write_cube(fn, cube)
+            fc = fps_choice(src, start, length, pr['fps'], cropd, cfg)
+            rep['fps'] = fc
+            mid = cfg['fps']['interp'].format(fps=O['fps']) if fc['method'] == 'interp' else 'fps=%d' % O['fps']
+            vf = ','.join(['crop=%d:%d:%d:%d' % (tw, th, x0, y0), "lut3d=file='%s'" % cube.replace("'", "\\'"), mid,
+                           'scale=%d:%d:flags=lanczos,setsar=1,noise=alls=%d:allf=t,format=yuv420p' % (dw, dh, cfg['look']['grain'])])
+            tin = length + 0.3 if not pr['dur'] else min(length + 0.3, max(length, pr['dur'] - start))
+            cmd = ['ffmpeg', '-v', 'error', '-y', '-ss', '%.3f' % start, '-t', '%.3f' % tin, '-i', src, '-an', '-vf', vf, '-r', str(O['fps']),
+                   '-frames:v', str(int(round(length * O['fps']))), '-c:v', 'libx264', '-preset', 'medium', '-crf', str(O['crf']),
+                   '-pix_fmt', 'yuv420p', '-movflags', '+faststart', out]
+            rr_ = subprocess.run(cmd, capture_output=True, text=True)
+            if rr_.returncode:
+                raise SystemExit('kadr: ffmpeg упал на %s: %s' % (src, rr_.stderr[-400:]))
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+        q = probe(out)
+        rep['out_check'] = {'size': [q['w'], q['h']], 'fps': q['fps'], 'dur': round(q['dur'], 3)}
+    rep['out'] = os.path.relpath(out, ROOT) if os.path.abspath(out).startswith(ROOT) else out
+    _write_json(out + '.json', rep)
+    if not quiet:
+        print('kadr: %s → %s целиком (%s, %s)' % (rep['name'], out, 'ч/б тонировка' if info['bw'] else 'цвет', rep['fps']['method']))
+    return rep
+
+
 def _write_json(p, d):
     with open(p, 'w', encoding='utf-8') as f:
         json.dump(d, f, ensure_ascii=False, indent=1)
@@ -666,6 +780,14 @@ def main(argv=None):
     a.add_argument('--poi', default='0.5,0.5')
     a.add_argument('--out', required=True)
     a.add_argument('--prev', help='отчёт <клип>.mp4.json соседнего клипа — подогнать яркость и цвет к нему')
+    w = sub.add_parser('whole', help='целиком, без вертикального кропа (для сборки sbor): снимок → PNG, съёмка → mp4')
+    w.add_argument('src')
+    w.add_argument('--start', type=float, default=0.0)
+    w.add_argument('--len', type=float, default=2.5, dest='length')
+    w.add_argument('--trim', default='0,0,0,0', help='доли слева,сверху,справа,снизу (полоса архива, поля скана)')
+    w.add_argument('--box', default=None, help='ширина,высота места на экране (по умолчанию whole.box)')
+    w.add_argument('--out', required=True)
+    w.add_argument('--prev')
     b = sub.add_parser('batch')
     b.add_argument('list')
     b.add_argument('--out', required=True)
@@ -682,6 +804,14 @@ def main(argv=None):
             prev = {'name': p['name'], 'lum': p['stats_out']['lum'], 'tint': p['stats_out']['tint']}
         poi = tuple(float(v) for v in args.poi.split(','))
         rep = make_clip(args.src, args.out, args.start, args.length, poi, prev)
+        return REFUSED if rep['refused'] else 0
+    if args.cmd == 'whole':
+        prev = None
+        if args.prev:
+            p = json.load(open(args.prev, encoding='utf-8'))
+            prev = {'name': p['name'], 'lum': p['stats_out']['lum'], 'tint': p['stats_out']['tint']}
+        box = tuple(int(v) for v in args.box.split(',')) if args.box else None
+        rep = make_whole(args.src, args.out, args.start, args.length, tuple(float(v) for v in args.trim.split(',')), prev, box=box)
         return REFUSED if rep['refused'] else 0
     if args.cmd == 'batch':
         batch(args.list, args.out)
