@@ -2422,6 +2422,22 @@ def parity(bdir, out, chrome, frames=None, states='day,sunset,night,rain,snow', 
     return code
 
 
+def beta_stale_out(site, page, slug, tag=''):
+    """Бета пишется поверх прошлой выкладки: файл, снятый из здания (например, `stanok actor --replace`), остаётся в frames/ беты
+    и G13 справедливо краснеет («лежит в папке кадров, но его нет в manifest.json»). Такие файлы выносятся из страницы беты
+    переносом (не удалением) в report/beta-stale/<slug>-<метка>/ — в коммит беты они уходят как убранные. Возвращает список имён."""
+    fdir = Path(site) / page / 'frames'
+    man = json.loads((fdir / 'manifest.json').read_text(encoding='utf-8'))['files']
+    stale = [p for p in sorted(fdir.iterdir()) if p.is_file() and p.name != 'manifest.json' and p.name not in man]
+    if stale:
+        dest = ROOT / 'report' / 'beta-stale' / ('%s-%s' % (slug, __import__('datetime').datetime.now().strftime('%Y%m%d-%H%M%S')))
+        dest.mkdir(parents=True, exist_ok=True)
+        for p in stale:
+            shutil.move(str(p), str(dest / p.name))
+        print('%sсо страницы беты убрано лишнее (нет в manifest.json): %s → %s' % (tag, ', '.join(p.name for p in stale), dest.relative_to(ROOT)))
+    return [p.name for p in stale]
+
+
 def publish_beta_e2(bdir, dry=False):
     """Бета e2 на сайт (только советник; агент из промпта не запускает): временный worktree от origin/main → страница
     beta/tests/<slug>-e2/ + движок beta/e/<версия>/ → G5 и G13 на собранном → коммит ТОЛЬКО этих папок → обычный пуш в main.
@@ -2438,6 +2454,7 @@ def publish_beta_e2(bdir, dry=False):
     try:
         pb.git(ROOT, 'worktree', 'add', '--detach', str(tmp), base)
         build(bdir, tmp, page, eng_root='beta/')
+        beta_stale_out(tmp, page, slug, tag)
         probs = gate_g5(tmp, page, bdir) + gate_g13(tmp, page)
         if probs:
             raise SystemExit('%sпубликация остановлена: %s' % (tag, '; '.join(probs[:5])))
