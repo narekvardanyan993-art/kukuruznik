@@ -634,38 +634,62 @@ window.E2_langPick = function () {
 };
 </script>
 <script>
-/* Скорость (П6; e2.0.105 — выше welcome-*.js: те качались синхронно и держали предзагрузку кадра до ~0,95 с на 4G): файлы первого кадра начинают качаться сразу, параллельно с движком, а не после его запуска и старта воркера. Те же адреса и тот же режим запроса (fetch,
-   cors, cookie своего сайта), что у воркера подготовки (core/prep.js), — браузер берёт файл из своей предзагрузки, второй раз не качает. Личная ссылка ?n= — другой первый кадр: не угадываем. */
+/* Скорость (П6; e2.0.105 — выше welcome-*.js). e2.0.110 (задача «живые страницы быстро»): файлы первого кадра качаются сразу и ОДИН раз — в общий
+   кэш страницы E2_PRE (адрес → Blob). Из него берут карандаш приветствия, плоский рисунок, подготовка кадра (воркеру уходит уже скачанный Blob,
+   сам он не качает) и миниатюры меню. До e2.0.110 — <link rel=preload>, а воркер, карандаш, плоский рисунок и миниатюры брали тот же адрес
+   каждый сам: при выключенном кэше (DevTools, Safari с «не кэшировать») рисунок кадра шёл по сети до 5 раз. ?break=load-dup — как было.
+   Личная ссылка ?n= — другой первый кадр: не угадываем (кэш наполнится, когда кадр попросит движок). */
 (function () {
+  var PRE = window.E2_PRE = {}, dup = /[?&]break=load-dup(&|$)/.test(location.search);
+  window.E2_blob = function (u, pri) {     // Promise<Blob>; сбой — запись забыта (следующий вызов качает снова)
+    u = new URL(u, location.href).href;
+    if (dup || !window.fetch) return Promise.reject(new Error('без общего кэша'));
+    if (!PRE[u]) {
+      var o = { mode: 'cors', credentials: 'same-origin' }; if (pri) o.priority = pri;
+      PRE[u] = fetch(u, o).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status + ' ' + u); return r.blob(); });
+      PRE[u].catch(function () { delete PRE[u]; });
+    }
+    return PRE[u];
+  };
+  window.E2_unblob = function (u) { delete PRE[new URL(u, location.href).href]; };     // подготовка взяла файл — память отдать (рисунок color остаётся)
   try {
     var c = window.E2_BUILDING, q = /[?&]f=(\d+)/.exec(location.search), n = /[?&]n=/.test(location.search), i = q ? +q[1] : 0, f = c && c.frames && c.frames[i];
-    if (n || !f || !f.files || /[?&]noworker=1/.test(location.search)) return;
-    var keys = ['color', 'depth', 'bg', 'building', 'env', 'win', 'lights'];
-    if (f.effects && f.effects.wind && f.effects.wind.on) keys.push('crown', 'windfield');
+    if (n || !f || !f.files || dup) return;
+    // воркер подготовки — сразу, со страницей (prep.js качается вместе с файлами кадра, а не после движка); core/frames.js возьмёт его себе
+    if (window.Worker && window.OffscreenCanvas && window.createImageBitmap && !/[?&]noworker=1(&|$)/.test(location.search)) {
+      try { var wk = window.E2_worker = new Worker(new URL('{{ENGINE}}prep.js?v={{VERSION}}', location.href).href); wk.onerror = function () { window.E2_worker = null; }; } catch (e) { window.E2_worker = null; }
+    }
+    var keys = ['color', 'building', 'depth', 'bg', 'env', 'win', 'lights', 'fig', 'sway'];
+    if (f.effects && f.effects.wind && f.effects.wind.on) keys.push('crown', 'windfield', 'crownN');
     keys.forEach(function (k) {
-      if (typeof f.files[k] !== 'string') return;
-      var l = document.createElement('link'); l.rel = 'preload'; l.as = 'fetch'; l.crossOrigin = 'anonymous'; l.href = new URL(f.files[k], location.href).href;
-      // e2.0.105: рисунок (color — он же карандаш приветствия и плоский рисунок до движка) — первым; карты ветра и окон — после остального
-      if (k === 'color') l.setAttribute('fetchpriority', 'high'); else if (/^(crown|windfield|lights|win)$/.test(k)) l.setAttribute('fetchpriority', 'low');
-      document.head.appendChild(l);
+      // рисунок (color — он же карандаш приветствия и плоский рисунок до движка) — первым; карты ветра и окон — после остального
+      if (typeof f.files[k] === 'string') window.E2_blob(f.files[k], k === 'color' ? 'high' : (/^(crown|crownN|windfield|lights|win|fig|sway)$/.test(k) ? 'low' : null)).catch(function () {});
     });
   } catch (e) { /* без предзагрузки страница работает как раньше */ }
 })();
 </script>
-<script src="{{ENGINE}}welcome-letters.js?v={{VERSION}}"></script>
-<script src="{{ENGINE}}welcome-loader.js?v={{VERSION}}"></script>
 <script>
 /* e2.0.30: экран загрузки, как на живом сайте (e1.62): приветствие здания и буквы, которые пишет перо, — сразу, до движка и кадров; минимум 3 с,
    уходит само, когда пришёл первый кадр (core/boot.js: __wl.loaded()). Компонент — копия e1.62 (e2/lib/welcome-*.js, G5 сверяет байты).
    Проверки по виртуальным часам (?vt=1) снимают сцену без него; ?wl=1 включает его и там (G20, часть «загрузка»). */
 (function () {
   var q = location.search, c = window.E2_BUILDING;
-  if (!window.WelcomeLoader || !c || (/[?&]vt=1(&|$)/.test(q) && !/[?&]wl=1(&|$)/.test(q))) return;
+  if (!c || (/[?&]vt=1(&|$)/.test(q) && !/[?&]wl=1(&|$)/.test(q))) return;
   if (document.body.animate && !/[?&]wl=1(&|$)/.test(q)) return;     // e2.0.83: приветствие (блок ниже) вместо этого экрана; прежний — ?wl=1 и браузеры без Web Animations
-  var l = window.E2_langPick ? window.E2_langPick() : 'hy';
-  var w = (c.text && c.text.welcome) || (c.text && c.text.title) || {};
-  window.__wl = WelcomeLoader.create({ parent: document.body, fixed: true, lang: l, minMs: 3000, letters: window.WL_LETTERS || [],
-    text: function (k, lg) { return w[lg] || w.en || ''; } });
+  // e2.0.110: welcome-*.js качаются только здесь (запасной экран). До e2.0.110 — два синхронных <script> для всех: держали разбор страницы
+  // и старт приветствия до ~1,1 с на 4G, хотя обычному приветствию не нужны
+  var l = window.E2_langPick ? window.E2_langPick() : 'hy', w = (c.text && c.text.welcome) || (c.text && c.text.title) || {}, sk = [], done = 0;
+  function make() {
+    if (!window.WelcomeLoader) return;
+    window.__wl = WelcomeLoader.create({ parent: document.body, fixed: true, lang: l, minMs: 3000, letters: window.WL_LETTERS || [],
+      text: function (k, lg) { return w[lg] || w.en || ''; } });
+    var st = document.documentElement.getAttribute('data-e2'); if (st === 'first' || st === 'all') window.__wl.loaded();
+  }
+  ['welcome-letters.js', 'welcome-loader.js'].forEach(function (n) {
+    var s = document.createElement('script'); s.async = false; s.src = '{{ENGINE}}' + n + '?v={{VERSION}}';
+    s.onload = s.onerror = function () { if (++done === 2) make(); };
+    document.head.appendChild(s);
+  });
 })();
 </script>
 <style>
@@ -763,7 +787,9 @@ window.E2_langPick = function () {
     var s = url(p[1]) || url('color'); if (!s) return;
     var e = el('img', p[0], pz); e.alt = ''; e.decoding = 'async'; e.crossOrigin = 'anonymous'; im[p[0]] = e; wait.push(e);
     // e2.0.105: тот же запрос, что у предзагрузки (fetch, cors) — браузер качает рисунок один раз (картинка <img> качала его второй раз: +0,4 МБ до первого кадра)
-    if (window.fetch && window.URL && URL.createObjectURL) fetch(s, { mode: 'cors', credentials: 'same-origin' }).then(function (r) { if (!r.ok) throw 0; return r.blob(); }).then(function (b) { e.src = URL.createObjectURL(b); }, function () { e.src = s; });
+    // e2.0.110: из общего кэша страницы E2_PRE (тот же Blob берёт подготовка кадра) — файл по сети один раз при любом кэше браузера
+    if (window.E2_blob && window.URL && URL.createObjectURL) window.E2_blob(s, p[0] === 'g1' ? 'high' : null).then(function (b) { e.src = URL.createObjectURL(b); }, function () { e.src = s; });
+    else if (window.fetch && window.URL && URL.createObjectURL) fetch(s, { mode: 'cors', credentials: 'same-origin' }).then(function (r) { if (!r.ok) throw 0; return r.blob(); }).then(function (b) { e.src = URL.createObjectURL(b); }, function () { e.src = s; });
     else e.src = s;
   });
   // где на экране лежит кадр — тот же ход, что у сцены (core/stage.js resize + project при наклоне 0): cover по #stage, затем baseScale от центра, затем crop кадра
@@ -923,7 +949,12 @@ window.E2_langPick = function () {
     if (state === 'hold' && (loaded || flatOn())) leave(0, 0.6); else if (state === 'hold' && !idles.length) idleFx();
   }
   // рисунок пришёл, когда действие уже кончилось и кадра движка всё нет — уход на плоский рисунок сразу (не ждать движок)
-  if (im.g1) im.g1.addEventListener('load', function () { if (state === 'hold' && !loaded && flatOn()) { idles.forEach(function (a) { a.cancel(); }); leave(0, T.skip ? 0.6 : 1); } });
+  // e2.0.110: рисунок пришёл ещё во время действия — уход на плоский рисунок ставится заранее на свой миг (plan, часы анимаций), как для готового
+  // кадра: таймер конца действия под нагрузкой (CPU ×4, разбор движка) опаздывал на 0,15–0,2 с. Сам уход и его длина — прежние.
+  if (im.g1) im.g1.addEventListener('load', function () {
+    if (state === 'hold' && !loaded && flatOn()) { idles.forEach(function (a) { a.cancel(); }); leave(0, T.skip ? 0.6 : 1); }
+    else if (state === 'act' && !loaded && !planned && !/[?&]break=intro-late(&|$)/.test(q) && flatOn()) plan();
+  });
   body.appendChild(root); body.appendChild(pz); place();
   document.documentElement.setAttribute('data-intro', '1');
   var go = function () {

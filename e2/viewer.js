@@ -1,7 +1,7 @@
-/* chka.am — движок e2 e2.0.109. СОБРАННЫЙ ФАЙЛ: не править. Исходники — e2/src/, сборка — tools/build_engine.py. */
+/* chka.am — движок e2 e2.0.110. СОБРАННЫЙ ФАЙЛ: не править. Исходники — e2/src/, сборка — tools/build_engine.py. */
 (function () {
 'use strict';
-var E2 = { version: 'e2.0.109', fx: [], effect: function (e) { E2.fx.push(e); return e; } };
+var E2 = { version: 'e2.0.110', fx: [], effect: function (e) { E2.fx.push(e); return e; } };
 window.E2 = E2;
 
 // ===== core/util.js =====
@@ -379,7 +379,7 @@ E2.Frames = (function () {
     }
     if (window.Worker && window.OffscreenCanvas && window.createImageBitmap && E2.query('noworker') !== '1') {
       try {
-        worker = new Worker(url);
+        worker = window.E2_worker || new Worker(url); window.E2_worker = null;     // e2.0.110: воркер уже создан страницей (page.html) — prep.js качался с её началом
         worker.onmessage = function (e) { var m = e.data, q = pend[m.id]; delete pend[m.id]; if (q) { if (m.ok) q.res(m.res); else q.rej(new Error(m.err)); } };
         worker.onerror = function () { worker = null; Object.keys(pend).forEach(function (id) { var q = pend[id]; delete pend[id]; viaMain(q.method, q.args).then(q.res, q.rej); }); };
         worker.postMessage({ id: ++seq, method: 'init', args: [pc] });
@@ -390,11 +390,23 @@ E2.Frames = (function () {
       return new Promise(function (res, rej) { var id = ++seq; pend[id] = { res: res, rej: rej, method: method, args: args }; worker.postMessage({ id: id, method: method, args: args }); });
     };
   }
+  // e2.0.110: файлы дня — Blob из общего кэша страницы (page.html E2_blob): воркер их не качает второй раз, карандаш приветствия, плоский рисунок и
+  // миниатюры берут тот же Blob. Кэша нет (старая страница, ?break=load-dup) или файл не скачался — подготовке уходит адрес, как до e2.0.110.
+  function blobs(o, used) {
+    var keys = Object.keys(o);
+    return Promise.all(keys.map(function (k) {
+      var v = o[k];
+      if (typeof v !== 'string') return v && typeof v === 'object' ? blobs(v, used) : Promise.resolve(v);
+      if (!window.E2_blob || !window.Blob) return Promise.resolve(v);
+      return window.E2_blob(v).then(function (b) { used.push(v); return b; }, function () { return v; });
+    })).then(function (vals) { var r = {}; keys.forEach(function (k, j) { r[k] = vals[j]; }); return r; });
+  }
   function loadDay(i) {
     if (dayP[i]) return dayP[i];
-    var f = cfg.frames[i], files = {};
+    var f = cfg.frames[i], files = {}, used = [], keep = ['color', 'building'].map(function (k) { return f.files && typeof f.files[k] === 'string' ? abs(f.files[k]) : null; });
     fx.forEach(function (e) { if (e.frameFiles) { var a = absAll(e.frameFiles(f)); Object.keys(a).forEach(function (k) { files[k] = a[k]; }); } });
-    dayP[i] = prep('day', [files, i]).then(function (r) {
+    dayP[i] = blobs(files, used).then(function (fb) { return prep('day', [fb, i]); }).then(function (r) {
+      if (window.E2_unblob) used.forEach(function (u) { if (keep.indexOf(u) < 0) window.E2_unblob(u); });     // остаются рисунок (плоский рисунок, миниатюра меню) и слой здания (маска открытки)
       var entry = { idx: i, name: f.name, cfg: f, w: r.w, h: r.h, depthMap: r.depth };
       var chain = Promise.resolve();
       fx.forEach(function (e) { if (e.upload) chain = chain.then(function () { e.upload(G, entry, r); return E2.Clock.pause(); }); });
@@ -435,9 +447,33 @@ E2.Frames = (function () {
     list.forEach(function (k) {
       var u = cfg.frames[k] && cfg.frames[k].files && cfg.frames[k].files.color;
       if (typeof u !== 'string') return;
+      if (window.E2_blob) { window.E2_blob(abs(u)).catch(function () {}); return; }     // e2.0.110: в общий кэш — его же возьмёт подготовка соседа
       var im = new Image(); im.crossOrigin = 'anonymous'; im.decoding = 'async'; im.src = abs(u);
     });
   }
+  // e2.0.110 (задача «живые страницы быстро»): по живым часам — только то, что видно и что рядом. Пришли на кадр k → дни его соседей, потом его
+  // закат и ночь (они же несут карты снега и дождя). Кадры дальше соседей и версии кадров, где зритель не был, не качаются, пока не понадобятся
+  // (зритель на них пришёл; меню их не трогает — кнопки «Закат», «Ночь», погода работают с кадром на экране). Проверки по виртуальным часам и
+  // ?break=load-all — всё подряд, как до e2.0.110 (гейты снимают все кадры во всех версиях).
+  function around(k) {
+    var n = cfg.frames.length, p = loadDay(k), nb = [];
+    [k + 1, k - 1].forEach(function (j) { j = ((j % n) + n) % n; if (j !== k && nb.indexOf(j) < 0) nb.push(j); });
+    p = p.then(function () { return aliveWait(k); }).then(function () { flatWarm(nb); });
+    nb.forEach(function (j) { p = p.then(function () { return loadDay(j); }); });
+    return p.then(function () { return loadStates(k); });
+  }
+  // кадр «ожил»: герой с роликом (не вода/пламя loop) вышел — вес ≥ 0,5; у кадра нет героев с роликом — сразу; не дольше 3 с (ролик не идёт —
+  // соседи всё равно нужны). До этого сеть — только текущему кадру (до e2.0.110 соседи стартовали, когда ролик был готов играть, — до выхода героя).
+  function aliveWait(k) {
+    var t0 = E2.Clock.now();
+    return new Promise(function (res) {
+      (function poll() {
+        var st = store[k] && store[k].actors, live = st ? st.actors.filter(function (A) { return !A.cfg.loop && Object.keys(A.vars).some(function (n) { return !!A.vars[n].cfg.video; }); }) : [];
+        if (!live.length || live.some(function (A) { return (A.cw || 0) >= 0.5; }) || E2.Clock.now() - t0 > 3000) res(); else E2.Clock.after(100, poll);
+      })();
+    });
+  }
+  var lazy = false, seen = {};
   return {
     init: function (c, effects) { cfg = c; fx = effects; G = E2.GL; prep = makePrep(); },
     get: function (i) { return store[i]; },
@@ -463,6 +499,10 @@ E2.Frames = (function () {
         var order = [first]; for (i = 0; i < n; i++) if (i !== first) order.push(i);
         return order.reduce(function (p, k) { return p.then(function () { return loadDay(k); }).then(function () { return loadStates(k); }); }, assets(p0));
       }
+      if (!E2.Clock.virtual && !E2.brk('load-all')) {
+        lazy = true; seen[first] = 1;
+        return around(first).then(function () { return assets(Promise.resolve()); });
+      }
       var nb = [], rest = [];
       for (var d = 1; d <= Math.floor(n / 2); d++) [first + d, first - d].forEach(function (k) { k = ((k % n) + n) % n; if (k !== first && nb.concat(rest).indexOf(k) < 0) (d === 1 ? nb : rest).push(k); });
       var p = p0.then(heroWait).then(function () { flatWarm(nb); });
@@ -473,7 +513,10 @@ E2.Frames = (function () {
       rest.forEach(function (k) { p = p.then(function () { return loadDay(k); }).then(function () { return loadStates(k); }); });
       return p;
     },
-    reset: function () { store.length = 0; dayP = []; stateP = []; }
+    // кадр на экране сменился (core/stage.js): его соседи и его версии — следом (только при ленивой загрузке)
+    visit: function (k) { if (!lazy || seen[k]) return; seen[k] = 1; around(k).catch(function (err) { E2.err('кадр ' + (k + 1), err); }); },
+    lazy: function () { return lazy; },
+    reset: function () { store.length = 0; dayP = []; stateP = []; seen = {}; }
   };
 })();
 
@@ -490,7 +533,7 @@ E2.Stage = (function () {
   // e2.0.105 (Нарек 23.12 21:47 «вправо-влево нажал, не переходило»): касание не теряется. Кадр ещё не загружен или идёт смена — переход
   // запоминается (want) и идёт сам, как только можно; до готовности кадра на экране его плоский рисунок (flat — тот же файл color, в той же
   // геометрии, что сцена: cover × baseScale × crop), глубина и живое подходят под ним. ?break=tap-drop — как было: go() молча возвращал false.
-  var want = null, flat = null, flatFor = -1, flatA = null, asked = 0, done = 0;
+  var want = null, flat = null, flatFor = -1, flatA = null, asked = 0, done = 0, visited = 0;
   function flatPlace(i) {
     var f = cfg.frames[i], c = (f.effects && f.effects.parallax && f.effects.parallax.crop) || [0, 0, 1, 1], BS = cfg.effects.parallax.baseScale || 1;
     var X = function (u) { return ((((u - c[0]) / (c[2] - c[0])) - 0.5) * BS + 0.5 - base.x) / base.w * lastW; };
@@ -506,7 +549,12 @@ E2.Stage = (function () {
       flat.style.cssText = 'position:absolute;max-width:none;pointer-events:none;opacity:0;will-change:opacity;z-index:1';
       stageEl.appendChild(flat);
     }
-    if (flatFor !== i) { flatFor = i; flat.src = new URL(u, location.href).href; }
+    if (flatFor !== i) {
+      flatFor = i; var fu = new URL(u, location.href).href, me = flat;
+      flat.src = fu;
+      // e2.0.110: тот же Blob, что у подготовки кадра (общий кэш страницы) — по сети второй раз не идёт; пока Blob не пришёл — адрес (кэш браузера)
+      if (window.E2_blob && window.URL && URL.createObjectURL) window.E2_blob(fu).then(function (b) { if (flat === me && flatFor === i) flat.src = URL.createObjectURL(b); }, function () {});
+    }
     flatPlace(i);
     var o = +getComputedStyle(flat).opacity || 0;
     if (flatA) flatA.cancel();
@@ -632,6 +680,7 @@ E2.Stage = (function () {
       else { S.mix = E2.clamp(E2.EASE(p), 0, 1); zoomA = E2.RM ? 1 : 1 + 0.06 * S.mix; zoomB = E2.RM ? 1 : 1.04 - 0.04 * S.mix; }     // e2.0.106: «Уменьшить движение» — без приближения, чистое растворение
     }
     pending();
+    if (frameIndex !== visited) { visited = frameIndex; E2.Frames.visit(frameIndex); }     // e2.0.110: соседи и версии кадра на экране (core/frames.js)
     if (ret) {
       if (ret.t0 === null) ret.t0 = now;
       var e = E2.EASE((now - ret.t0) / P.returnMs);
@@ -745,7 +794,7 @@ E2.Stage = (function () {
         if (want && want.i === i) return true;
         if (!want && fade && fade.to === i) return true;
         want = { i: i, ms: ms };
-        if (!E2.Frames.get(i)) { flatShow(i); E2.Frames.loadDay(i); }
+        if (!E2.Frames.get(i)) { flatShow(i); E2.Frames.loadDay(i); E2.Frames.visit(i); }
         else if (flatFor >= 0 && flatFor !== i) flatHide();
         return true;
       }
@@ -921,7 +970,8 @@ E2.UI = {
       var cv = thumbsEl.children[i].firstChild;
       var fallback = function () { var im = new Image(); im.alt = ''; im.decoding = 'async'; im.onload = function () { cv.width = 180; cv.height = 225; cv.getContext('2d').drawImage(im, 0, 0, 180, 225); }; im.src = u; };
       if (!window.createImageBitmap || !window.fetch) return fallback();
-      fetch(u).then(function (r) { return r.blob(); }).then(function (bl) { return createImageBitmap(bl, { resizeWidth: 180, resizeQuality: 'medium' }); })
+      // e2.0.110: файл — из общего кэша страницы (тот же Blob, что у подготовки кадра)
+      (window.E2_blob ? window.E2_blob(u) : fetch(u).then(function (r) { return r.blob(); })).then(function (bl) { return createImageBitmap(bl, { resizeWidth: 180, resizeQuality: 'medium' }); })
         .then(function (bm) { cv.width = bm.width; cv.height = bm.height; cv.getContext('2d').drawImage(bm, 0, 0); if (bm.close) bm.close(); }).catch(fallback);
     }
     function fillThumbs() {
@@ -1376,7 +1426,8 @@ E2.UI = {
         if ((b.getAttribute('aria-disabled') === 'true') !== d) b.setAttribute('aria-disabled', d ? 'true' : 'false');
         if (b.getAttribute('data-tip') !== k || b.getAttribute('aria-label') !== tx(k)) { b.setAttribute('data-tip', k); b.setAttribute('aria-label', tx(k)); }
       });
-      if (st === 'all' && !thumbsSet) fillThumbs();
+      // e2.0.110: при ленивой загрузке (core/frames.js) кадры дальше соседей не качаются — миниатюры всех кадров только при открытии меню
+      if (st === 'all' && !thumbsSet && !E2.Frames.lazy()) fillThumbs();
       var cardHidden = !cardBtn, acts = $('pnActs');
       if (fsHidden !== $('pnActs').querySelector('.act-fs').hidden) $('pnActs').querySelector('.act-fs').hidden = fsHidden;
       acts.hidden = fsHidden && cardHidden; if ($('mfViewG').hidden !== acts.hidden) $('mfViewG').hidden = acts.hidden;   // группа «Вид» без кнопок — без заголовка
@@ -2730,24 +2781,53 @@ E2.effect({
       var im = new Image(); im.crossOrigin = 'anonymous';
       im.onload = function () { E2.safe('actors ' + file, function () { var cv = document.createElement('canvas'); cv.width = ww; cv.height = hh; var x = cv.getContext('2d', { willReadFrequently: true }); x.drawImage(im, 0, 0, ww, hh); fn(x.getImageData(0, 0, ww, hh).data); st.dirty = true; }); };
       im.onerror = function () { E2.err('actors', file + ' не загрузился'); V.bad = true; };
-      im.src = files[file];
+      // e2.0.110: маска уже в общем кэше страницы (early) — тот же Blob, второй раз по сети не идёт; кэша нет — адрес, как до e2.0.110
+      if (window.E2_blob && window.URL && URL.createObjectURL) window.E2_blob(files[file]).then(function (b) { im.src = URL.createObjectURL(b); }, function () { im.src = files[file]; });
+      else im.src = files[file];
     }
     if (v.image) pixels(v.image, function (d) { V.img = d; }, V.iw, V.ih);
     if (v.mask) pixels(v.mask, function (d) { var m = new Uint8Array(bw * bh); for (var i = 0; i < m.length; i++) m[i] = d[i * 4]; V.mask = m; });
     if (v.video) { V.cv = document.createElement('canvas'); V.cv.width = bw; V.cv.height = bh; V.cx = V.cv.getContext('2d', { willReadFrequently: true }); this.all.push(V); }
     return V;
   },
+  // e2.0.110 (задача «живые страницы быстро»: герой двигался на 3,5 с — ролик начинал качаться только после подготовки первого кадра, ~2,7 с):
+  // при запуске движка — ролик, с которого герой войдёт в кадр на экране (тот же выбор, что в upload «actors.early»), и маски/картинки вариантов
+  // этого кадра (без них герой не выходит — prepare) — в сеть сразу, пока воркер готовит кадр. ?break=actors-lateload — как было.
+  pre: {},
+  early: function (cfg, first) {
+    if (E2.brk('actors-lateload') || E2.Clock.virtual) return;
+    var f = cfg.frames[first], L = f && ((f.effects || {}).actors || {}).list, self = this, files = f && f.files;
+    if (!L || !L.length || !files) return;
+    L.forEach(function (a, k) {
+      var A = { cfg: a, vars: {} };
+      Object.keys(a.media).forEach(function (sl) {
+        var m = a.media[sl]; if (m === 'drawing' || !m) return;
+        (Array.isArray(m) ? m : [m]).forEach(function (v) {
+          if (!A.vars[v.name]) A.vars[v.name] = { cfg: v, bad: false };
+          [v.mask, v.image].forEach(function (fn) { if (fn && files[fn] && window.E2_blob) window.E2_blob(files[fn], 'low').catch(function () {}); });
+        });
+      });
+      var pool = self.poolOf(A, self.slotNow({}));
+      if (!pool.length) return;
+      var V0 = pool[Math.floor(E2.hash(first * 131 + k, 1) * pool.length) % pool.length];
+      if (V0 && V0.cfg.video) self.video({ cfg: V0.cfg, files: files });
+    });
+  },
   video: function (V) {   // ролик создаётся при первом показе (без звука, inline, в скрытом слое документа — так он стартует на iPhone)
     if (V.vid || !V.cfg.video) return V.vid;
+    var key = V.files[V.cfg.video] + '|' + V.files[V.cfg.webm];
+    if (this.pre[key]) { V.vid = this.pre[key]; delete this.pre[key]; V.vid.__V = V; return V.vid; }     // e2.0.110: уже качается с запуска (early)
     var vd = document.createElement('video'), f = V.files;
     vd.muted = true; vd.defaultMuted = true; vd.playsInline = true; vd.preload = 'auto'; vd.crossOrigin = 'anonymous';
     vd.setAttribute('muted', ''); vd.setAttribute('playsinline', ''); vd.setAttribute('webkit-playsinline', '');
     vd.style.cssText = 'position:fixed;left:0;top:0;width:2px;height:2px;opacity:0;pointer-events:none;z-index:-1';
-    vd.addEventListener('error', function () { E2.err('actors', V.cfg.video + ' не загрузился'); V.bad = true; });
-    vd.addEventListener('seeked', function () { V.seekDone = true; });
+    vd.__V = V;     // e2.0.110: ролик, начатый в early, получает своего героя позже — события идут тому, кто им владеет сейчас
+    vd.addEventListener('error', function () { E2.err('actors', V.cfg.video + ' не загрузился'); vd.__V.bad = true; });
+    vd.addEventListener('seeked', function () { vd.__V.seekDone = true; });
     document.body.appendChild(vd);
     var mp4 = vd.canPlayType('video/mp4; codecs="avc1.4d401f"');
     vd.src = mp4 ? f[V.cfg.video] : f[V.cfg.webm];      // нет H.264 (облачный Chromium) — запасной WebM; у обоих свой ?v из manifest
+    if (!V.box) { this.pre[key] = vd; return vd; }     // early: героя ещё нет (кадр готовится) — ролик ждёт его в pre
     V.vid = vd;
     return vd;
   },
@@ -4262,7 +4342,9 @@ E2.Card = (function () {
     return fontsP;
   }
   // A19 (G12 «длинные задачи loadAll под ×4»): маски зданий — не разом и не во время плашки: после её ухода (≥ 4,5 с часов движка), по одной через 250 мс
-  function loadAll() { fontsLoad(); cfg.frames.forEach(function (f, i) { E2.Clock.after(250 * i, function () { bldLoad(i); }); }); }
+  // e2.0.110: при ленивой загрузке (core/frames.js) заранее — только кадры, которые уже загружены; остальные — при открытии открытки (стр. ниже)
+  // и сама маска кадра на экране (mask). До e2.0.110 на 15-й секунде качались слои здания всех кадров (~1 МБ у Погоса).
+  function loadAll() { fontsLoad(); cfg.frames.forEach(function (f, i) { if (E2.Frames.lazy() && !E2.Frames.get(i)) return; E2.Clock.after(250 * i, function () { bldLoad(i); }); }); }
   function bldLoad(i) {   // альфа слоя здания кадра, 144 px по ширине (тот же файл, что у движка — из кэша)
     var u = (cfg.frames[i].files || {}).building;
     if (i in bld || !u) return;
@@ -4275,7 +4357,8 @@ E2.Card = (function () {
     }
     if (!window.createImageBitmap || !window.fetch) { viaImg(); return; }
     // A19: декод и уменьшение до 144 px вне главного потока (как миниатюры меню) — полный слой здания в главном потоке давал длинные задачи под ×4
-    fetch(u).then(function (r) { return r.blob(); }).then(function (b) { return createImageBitmap(b, { resizeWidth: 144, resizeQuality: 'medium' }); })
+    // e2.0.110: тот же Blob, что у подготовки кадра (общий кэш страницы page.html E2_blob)
+    (window.E2_blob ? window.E2_blob(u) : fetch(u).then(function (r) { return r.blob(); })).then(function (b) { return createImageBitmap(b, { resizeWidth: 144, resizeQuality: 'medium' }); })
       .then(function (bm) { var c = document.createElement('canvas'); c.width = bm.width; c.height = bm.height; c.getContext('2d').drawImage(bm, 0, 0); if (bm.close) bm.close(); bld[i] = c; })
       .catch(viaImg);
   }
@@ -4816,6 +4899,7 @@ E2.boot = function () {
   } catch (e) { E2.err('boot', e); document.documentElement.setAttribute('data-e2', 'error'); fail('boot'); return; }
   var first = Math.min(Math.max(0, +(E2.query('f') || 0) | 0), cfg.frames.length - 1);
   if (E2.Insc && E2.Insc.first() !== null) first = E2.Insc.first();   // личная ссылка ?n=<id> — сразу кадр надписи
+  fx.forEach(function (e) { if (e.early) E2.safe(e.name + '.early', function () { e.early(cfg, first); }); });     // e2.0.110: ролик героя — в сеть, пока готовится кадр
   E2.Frames.loadDay(first).then(function () { document.documentElement.setAttribute('data-e2', 'first'); if (window.E2_ok) window.E2_ok(); if (window.__wl) window.__wl.loaded(); if (first) E2.Stage.go(first, window.__intro ? 1 : 0); },     // e2.0.88: под приветствием кадр ставится сразу — без наезда смены кадра под карандашом
     function () { document.documentElement.setAttribute('data-e2', 'error'); fail('frame'); });
   E2.Frames.loadAll(first).then(function () { document.documentElement.setAttribute('data-e2', 'all'); });

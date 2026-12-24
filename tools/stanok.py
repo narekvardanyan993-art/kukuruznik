@@ -98,6 +98,7 @@
 """
 import copy
 import hashlib
+import io
 import json
 import os
 import re
@@ -218,8 +219,19 @@ def build(bdir, site, page=None, e2=E2, building=None, quiet=False, eng_root='',
         manifest['files'][d['file']] = {'sha256': sha(data), 'bytes': len(data), 'derived': d['maker']}
         tgt = cfg['frames'][d['frame']] if d['frame'] is not None else cfg
         tgt.setdefault('derived', {})[d['key']] = meta
+    # e2.0.110 (задача «живые страницы быстро»): PNG кадра (маски, крона, погода, огни) уходят на сайт WebP без потерь — те же пиксели (сверка
+    # после сжатия, альфа и цвет под прозрачным — exact), на треть легче. Исходники в frames/ — прежние PNG. STANOK_PNG=1 — как до e2.0.110.
+    lossless = {}
+    for fn in list(files) + list(made):
+        if fn.lower().endswith('.png') and fn not in lossless:
+            data = made[fn][0] if fn in made else (src / fdir_name / fn).read_bytes()
+            w = png_to_webp(data)
+            if w is not None:
+                lossless[fn] = (webp_name(fn, set(files) | set(made)), w)
+                manifest['files'][lossless[fn][0]] = {'sha256': sha(w), 'bytes': len(w), 'lossless': fn}
     for f in cfg['frames'] + [cfg]:      # файлы кадров и файлы здания (лист частиц)
-        f['files'] = {k: 'frames/%s?v=%s' % (fn, manifest['files'][fn]['sha256'][:8]) for k, fn in f.get('files', {}).items()}
+        f['files'] = {k: 'frames/%s?v=%s' % ((lossless[fn][0], manifest['files'][lossless[fn][0]]['sha256'][:8]) if fn in lossless else (fn, manifest['files'][fn]['sha256'][:8]))
+                      for k, fn in f.get('files', {}).items()}
     depth = page.count('/')
     cfg['engine'] = {'base': '../' * depth + eng_root + 'e/%s/' % ver, 'version': ver}
     man_text = json.dumps(manifest, ensure_ascii=False, indent=1, sort_keys=True) + '\n'
@@ -241,12 +253,50 @@ def build(bdir, site, page=None, e2=E2, building=None, quiet=False, eng_root='',
         shutil.copyfile(src / fdir_name / fn, out / 'frames' / fn)
     for fn, (data, _) in made.items():
         (out / 'frames' / fn).write_bytes(data)
+    for fn, (wn, data) in lossless.items():      # рядом с PNG (его страница больше не просит; прямые ссылки на старый адрес не ломаются)
+        (out / 'frames' / wn).write_bytes(data)
     (out / 'frames' / 'manifest.json').write_text(man_text, encoding='utf-8')
     (out / 'build.json').write_text(json.dumps(stamp, indent=1, sort_keys=True) + '\n', encoding='utf-8')
     (out / 'index.html').write_text(html, encoding='utf-8')
     if not quiet:
         print('собрано: %s (e2 %s, кадров %d, файлов %d + производных %d)' % (page, ver, len(cfg['frames']), len(files), len(made)))
     return page
+
+
+def webp_name(fn, taken):
+    """x_mask.png → x_mask.webp; занято другим файлом кадра — x_mask.png.webp."""
+    w = fn[:-4] + '.webp'
+    return w if w not in taken else fn + '.webp'
+
+
+def png_to_webp(data):
+    """PNG → WebP без потерь, если пиксели после сжатия те же и файл легче на ≥ 10 %; иначе None (остаётся PNG).
+    Не трогаются: PNG с цветовым профилем или гаммой (iCCP/gAMA/cHRM — браузер показал бы <img> иначе), 16 бит, без Pillow, STANOK_PNG=1."""
+    if os.environ.get('STANOK_PNG') == '1':
+        return None
+    if any(t in data[:4096] for t in (b'iCCP', b'gAMA', b'cHRM')):
+        return None
+    try:
+        from PIL import Image
+    except ImportError:
+        return None
+    try:
+        im = Image.open(io.BytesIO(data))
+        if im.mode not in ('L', 'LA', 'RGB', 'RGBA', 'P'):
+            return None
+        if im.mode in ('P', 'LA'):
+            im = im.convert('RGBA')
+        b = io.BytesIO()
+        im.save(b, 'WEBP', lossless=True, quality=100, method=4, exact=True)
+        w = b.getvalue()
+        if len(w) > 0.9 * len(data):
+            return None
+        back = Image.open(io.BytesIO(w))
+        if back.size != im.size or back.convert('RGBA').tobytes() != im.convert('RGBA').tobytes():
+            return None
+        return w
+    except Exception:
+        return None
 
 
 LIB_FROM_E1 = 'engine'     # e2/lib/ — копии файлов e1.62 (открытка: postcard.js, paper/, fonts/); правятся только вместе с оригиналом, G5 сверяет байты

@@ -22,6 +22,11 @@
   function load(url, tries) {
     tries = tries == null ? 2 : tries;
     var p;
+    if (typeof url !== 'string' && url && typeof Blob !== 'undefined' && url instanceof Blob) {     // e2.0.110: файл уже скачан страницей (общий кэш E2_PRE)
+      if (IN_WORKER) return createImageBitmap(url, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+      var bu = URL.createObjectURL(url);
+      return load(bu, tries);
+    }
     if (IN_WORKER) {
       p = fetch(url).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status + ' ' + url); return r.blob(); })
         .then(function (b) { return createImageBitmap(b, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }); });

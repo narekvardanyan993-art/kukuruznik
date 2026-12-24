@@ -130,7 +130,8 @@ E2.UI = {
       var cv = thumbsEl.children[i].firstChild;
       var fallback = function () { var im = new Image(); im.alt = ''; im.decoding = 'async'; im.onload = function () { cv.width = 180; cv.height = 225; cv.getContext('2d').drawImage(im, 0, 0, 180, 225); }; im.src = u; };
       if (!window.createImageBitmap || !window.fetch) return fallback();
-      fetch(u).then(function (r) { return r.blob(); }).then(function (bl) { return createImageBitmap(bl, { resizeWidth: 180, resizeQuality: 'medium' }); })
+      // e2.0.110: файл — из общего кэша страницы (тот же Blob, что у подготовки кадра)
+      (window.E2_blob ? window.E2_blob(u) : fetch(u).then(function (r) { return r.blob(); })).then(function (bl) { return createImageBitmap(bl, { resizeWidth: 180, resizeQuality: 'medium' }); })
         .then(function (bm) { cv.width = bm.width; cv.height = bm.height; cv.getContext('2d').drawImage(bm, 0, 0); if (bm.close) bm.close(); }).catch(fallback);
     }
     function fillThumbs() {
@@ -585,7 +586,8 @@ E2.UI = {
         if ((b.getAttribute('aria-disabled') === 'true') !== d) b.setAttribute('aria-disabled', d ? 'true' : 'false');
         if (b.getAttribute('data-tip') !== k || b.getAttribute('aria-label') !== tx(k)) { b.setAttribute('data-tip', k); b.setAttribute('aria-label', tx(k)); }
       });
-      if (st === 'all' && !thumbsSet) fillThumbs();
+      // e2.0.110: при ленивой загрузке (core/frames.js) кадры дальше соседей не качаются — миниатюры всех кадров только при открытии меню
+      if (st === 'all' && !thumbsSet && !E2.Frames.lazy()) fillThumbs();
       var cardHidden = !cardBtn, acts = $('pnActs');
       if (fsHidden !== $('pnActs').querySelector('.act-fs').hidden) $('pnActs').querySelector('.act-fs').hidden = fsHidden;
       acts.hidden = fsHidden && cardHidden; if ($('mfViewG').hidden !== acts.hidden) $('mfViewG').hidden = acts.hidden;   // группа «Вид» без кнопок — без заголовка

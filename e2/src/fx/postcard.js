@@ -38,7 +38,9 @@ E2.Card = (function () {
     return fontsP;
   }
   // A19 (G12 «длинные задачи loadAll под ×4»): маски зданий — не разом и не во время плашки: после её ухода (≥ 4,5 с часов движка), по одной через 250 мс
-  function loadAll() { fontsLoad(); cfg.frames.forEach(function (f, i) { E2.Clock.after(250 * i, function () { bldLoad(i); }); }); }
+  // e2.0.110: при ленивой загрузке (core/frames.js) заранее — только кадры, которые уже загружены; остальные — при открытии открытки (стр. ниже)
+  // и сама маска кадра на экране (mask). До e2.0.110 на 15-й секунде качались слои здания всех кадров (~1 МБ у Погоса).
+  function loadAll() { fontsLoad(); cfg.frames.forEach(function (f, i) { if (E2.Frames.lazy() && !E2.Frames.get(i)) return; E2.Clock.after(250 * i, function () { bldLoad(i); }); }); }
   function bldLoad(i) {   // альфа слоя здания кадра, 144 px по ширине (тот же файл, что у движка — из кэша)
     var u = (cfg.frames[i].files || {}).building;
     if (i in bld || !u) return;
@@ -51,7 +53,8 @@ E2.Card = (function () {
     }
     if (!window.createImageBitmap || !window.fetch) { viaImg(); return; }
     // A19: декод и уменьшение до 144 px вне главного потока (как миниатюры меню) — полный слой здания в главном потоке давал длинные задачи под ×4
-    fetch(u).then(function (r) { return r.blob(); }).then(function (b) { return createImageBitmap(b, { resizeWidth: 144, resizeQuality: 'medium' }); })
+    // e2.0.110: тот же Blob, что у подготовки кадра (общий кэш страницы page.html E2_blob)
+    (window.E2_blob ? window.E2_blob(u) : fetch(u).then(function (r) { return r.blob(); })).then(function (b) { return createImageBitmap(b, { resizeWidth: 144, resizeQuality: 'medium' }); })
       .then(function (bm) { var c = document.createElement('canvas'); c.width = bm.width; c.height = bm.height; c.getContext('2d').drawImage(bm, 0, 0); if (bm.close) bm.close(); bld[i] = c; })
       .catch(viaImg);
   }

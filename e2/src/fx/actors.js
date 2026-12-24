@@ -129,24 +129,53 @@ E2.effect({
       var im = new Image(); im.crossOrigin = 'anonymous';
       im.onload = function () { E2.safe('actors ' + file, function () { var cv = document.createElement('canvas'); cv.width = ww; cv.height = hh; var x = cv.getContext('2d', { willReadFrequently: true }); x.drawImage(im, 0, 0, ww, hh); fn(x.getImageData(0, 0, ww, hh).data); st.dirty = true; }); };
       im.onerror = function () { E2.err('actors', file + ' не загрузился'); V.bad = true; };
-      im.src = files[file];
+      // e2.0.110: маска уже в общем кэше страницы (early) — тот же Blob, второй раз по сети не идёт; кэша нет — адрес, как до e2.0.110
+      if (window.E2_blob && window.URL && URL.createObjectURL) window.E2_blob(files[file]).then(function (b) { im.src = URL.createObjectURL(b); }, function () { im.src = files[file]; });
+      else im.src = files[file];
     }
     if (v.image) pixels(v.image, function (d) { V.img = d; }, V.iw, V.ih);
     if (v.mask) pixels(v.mask, function (d) { var m = new Uint8Array(bw * bh); for (var i = 0; i < m.length; i++) m[i] = d[i * 4]; V.mask = m; });
     if (v.video) { V.cv = document.createElement('canvas'); V.cv.width = bw; V.cv.height = bh; V.cx = V.cv.getContext('2d', { willReadFrequently: true }); this.all.push(V); }
     return V;
   },
+  // e2.0.110 (задача «живые страницы быстро»: герой двигался на 3,5 с — ролик начинал качаться только после подготовки первого кадра, ~2,7 с):
+  // при запуске движка — ролик, с которого герой войдёт в кадр на экране (тот же выбор, что в upload «actors.early»), и маски/картинки вариантов
+  // этого кадра (без них герой не выходит — prepare) — в сеть сразу, пока воркер готовит кадр. ?break=actors-lateload — как было.
+  pre: {},
+  early: function (cfg, first) {
+    if (E2.brk('actors-lateload') || E2.Clock.virtual) return;
+    var f = cfg.frames[first], L = f && ((f.effects || {}).actors || {}).list, self = this, files = f && f.files;
+    if (!L || !L.length || !files) return;
+    L.forEach(function (a, k) {
+      var A = { cfg: a, vars: {} };
+      Object.keys(a.media).forEach(function (sl) {
+        var m = a.media[sl]; if (m === 'drawing' || !m) return;
+        (Array.isArray(m) ? m : [m]).forEach(function (v) {
+          if (!A.vars[v.name]) A.vars[v.name] = { cfg: v, bad: false };
+          [v.mask, v.image].forEach(function (fn) { if (fn && files[fn] && window.E2_blob) window.E2_blob(files[fn], 'low').catch(function () {}); });
+        });
+      });
+      var pool = self.poolOf(A, self.slotNow({}));
+      if (!pool.length) return;
+      var V0 = pool[Math.floor(E2.hash(first * 131 + k, 1) * pool.length) % pool.length];
+      if (V0 && V0.cfg.video) self.video({ cfg: V0.cfg, files: files });
+    });
+  },
   video: function (V) {   // ролик создаётся при первом показе (без звука, inline, в скрытом слое документа — так он стартует на iPhone)
     if (V.vid || !V.cfg.video) return V.vid;
+    var key = V.files[V.cfg.video] + '|' + V.files[V.cfg.webm];
+    if (this.pre[key]) { V.vid = this.pre[key]; delete this.pre[key]; V.vid.__V = V; return V.vid; }     // e2.0.110: уже качается с запуска (early)
     var vd = document.createElement('video'), f = V.files;
     vd.muted = true; vd.defaultMuted = true; vd.playsInline = true; vd.preload = 'auto'; vd.crossOrigin = 'anonymous';
     vd.setAttribute('muted', ''); vd.setAttribute('playsinline', ''); vd.setAttribute('webkit-playsinline', '');
     vd.style.cssText = 'position:fixed;left:0;top:0;width:2px;height:2px;opacity:0;pointer-events:none;z-index:-1';
-    vd.addEventListener('error', function () { E2.err('actors', V.cfg.video + ' не загрузился'); V.bad = true; });
-    vd.addEventListener('seeked', function () { V.seekDone = true; });
+    vd.__V = V;     // e2.0.110: ролик, начатый в early, получает своего героя позже — события идут тому, кто им владеет сейчас
+    vd.addEventListener('error', function () { E2.err('actors', V.cfg.video + ' не загрузился'); vd.__V.bad = true; });
+    vd.addEventListener('seeked', function () { vd.__V.seekDone = true; });
     document.body.appendChild(vd);
     var mp4 = vd.canPlayType('video/mp4; codecs="avc1.4d401f"');
     vd.src = mp4 ? f[V.cfg.video] : f[V.cfg.webm];      // нет H.264 (облачный Chromium) — запасной WebM; у обоих свой ?v из manifest
+    if (!V.box) { this.pre[key] = vd; return vd; }     // early: героя ещё нет (кадр готовится) — ролик ждёт его в pre
     V.vid = vd;
     return vd;
   },

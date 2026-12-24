@@ -10,7 +10,7 @@ E2.Stage = (function () {
   // e2.0.105 (Нарек 23.12 21:47 «вправо-влево нажал, не переходило»): касание не теряется. Кадр ещё не загружен или идёт смена — переход
   // запоминается (want) и идёт сам, как только можно; до готовности кадра на экране его плоский рисунок (flat — тот же файл color, в той же
   // геометрии, что сцена: cover × baseScale × crop), глубина и живое подходят под ним. ?break=tap-drop — как было: go() молча возвращал false.
-  var want = null, flat = null, flatFor = -1, flatA = null, asked = 0, done = 0;
+  var want = null, flat = null, flatFor = -1, flatA = null, asked = 0, done = 0, visited = 0;
   function flatPlace(i) {
     var f = cfg.frames[i], c = (f.effects && f.effects.parallax && f.effects.parallax.crop) || [0, 0, 1, 1], BS = cfg.effects.parallax.baseScale || 1;
     var X = function (u) { return ((((u - c[0]) / (c[2] - c[0])) - 0.5) * BS + 0.5 - base.x) / base.w * lastW; };
@@ -26,7 +26,12 @@ E2.Stage = (function () {
       flat.style.cssText = 'position:absolute;max-width:none;pointer-events:none;opacity:0;will-change:opacity;z-index:1';
       stageEl.appendChild(flat);
     }
-    if (flatFor !== i) { flatFor = i; flat.src = new URL(u, location.href).href; }
+    if (flatFor !== i) {
+      flatFor = i; var fu = new URL(u, location.href).href, me = flat;
+      flat.src = fu;
+      // e2.0.110: тот же Blob, что у подготовки кадра (общий кэш страницы) — по сети второй раз не идёт; пока Blob не пришёл — адрес (кэш браузера)
+      if (window.E2_blob && window.URL && URL.createObjectURL) window.E2_blob(fu).then(function (b) { if (flat === me && flatFor === i) flat.src = URL.createObjectURL(b); }, function () {});
+    }
     flatPlace(i);
     var o = +getComputedStyle(flat).opacity || 0;
     if (flatA) flatA.cancel();
@@ -152,6 +157,7 @@ E2.Stage = (function () {
       else { S.mix = E2.clamp(E2.EASE(p), 0, 1); zoomA = E2.RM ? 1 : 1 + 0.06 * S.mix; zoomB = E2.RM ? 1 : 1.04 - 0.04 * S.mix; }     // e2.0.106: «Уменьшить движение» — без приближения, чистое растворение
     }
     pending();
+    if (frameIndex !== visited) { visited = frameIndex; E2.Frames.visit(frameIndex); }     // e2.0.110: соседи и версии кадра на экране (core/frames.js)
     if (ret) {
       if (ret.t0 === null) ret.t0 = now;
       var e = E2.EASE((now - ret.t0) / P.returnMs);
@@ -265,7 +271,7 @@ E2.Stage = (function () {
         if (want && want.i === i) return true;
         if (!want && fade && fade.to === i) return true;
         want = { i: i, ms: ms };
-        if (!E2.Frames.get(i)) { flatShow(i); E2.Frames.loadDay(i); }
+        if (!E2.Frames.get(i)) { flatShow(i); E2.Frames.loadDay(i); E2.Frames.visit(i); }
         else if (flatFor >= 0 && flatFor !== i) flatHide();
         return true;
       }
