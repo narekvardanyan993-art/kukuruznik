@@ -1,0 +1,32 @@
+{
+ "name": "detskiy-1",
+ "idea": "замёрзшая витрина: зритель — ребёнок у стекла; иней — настоящая съёмка p12; каждая сцена открывается по-своему",
+ "voice": {"file": "content/vo/detskiy-v1.wav", "words": "content/vo/detskiy-v1-words.json", "text": "content/vo/detskiy-v1-tekst.txt"},
+ "digits": [[[61, 62, 63, 64], "1937"], [[81], "1995"], [[21], "5"]],
+ "out": "content/out/detskiy-1.mp4",
+ "start_clip": {"out": "content/out/detskiy-1-start.mp4", "sec": 6},
+ "cover": "content/out/detskiy-1-cover.jpg",
+ "report": "report/vitrina/detskiy-1",
+ "prep": "report/vitrina/detskiy-1/prep",
+ "tail": 5.6,
+ "target_lufs": -14,
+ "src": {
+  "frost": {"file": "work/detskiy/stok/p12_moroz_okno.mp4", "t": 6.0, "crop": [875, 0, 810, 1440]},
+  "walk": {"file": "work/detskiy/stok/p15_rebenok_sneg.mp4"},
+  "carousel": {"file": "work/detskiy/stok/p4_ten_karusel.mp4", "crop": [0, 700, 1440, 1516]},
+  "top": {"file": "work/detskiy/stok/p8_yula_krupno.mp4"},
+  "snowbw": {"file": "work/detskiy/stok/p13_sneg_chb.mp4"},
+  "bokeh": {"file": "work/detskiy/stok/p1_yula_trotuar.mp4", "t": 4.0, "crop": [0, 0, 1080, 1137]},
+  "glass": {"file": "work/detskiy/stok/p16_steklo.mp4"},
+  "facet": {"file": "work/detskiy/stok/p17_gran.mp4"},
+  "fabric": {"file": "work/detskiy/stok/p18_tkan.mp4"},
+  "d01": {"file": "work/detskiy/commons/d01_univermag_1939.jpg", "crop": [0, 560, 2310, 2432], "sign": [1950, 1945]},
+  "d10": {"file": "work/detskiy/commons/d10_armag_2013_2.jpg", "pts": [[1860, 285, 1680, 262], [1745, 2085, 1530, 1740]], "view": [340, 190, 1960, 2063]}
+ },
+ "sfx_dir": "content/sfx/eleven",
+ "credits": [
+  "1939: Central Department Store in Yerevan — Wikimedia Commons (work/detskiy/commons/ISTOCHNIKI.md)",
+  "2013: «Մանկական աշխարհ» ArmAg — Wikimedia Commons (work/detskiy/commons/ISTOCHNIKI.md)",
+  "Съёмки: Pexels (work/detskiy/stok/ISTOCHNIKI.md)"
+ ]
+}
