@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Карусель Google-аккаунтов в рабочем Chrome «C» (CDP 9222). Адреса — только в _private/google-pool.json.
-//   node tools/google_pool.mjs list [--no-probe]   номер, маска, роль, кредиты Flow сегодня
+//   node tools/google_pool.mjs list [--no-probe] [--only=#N] [--verbose]   номер, маска, роль, кредиты Flow сегодня
 //   node tools/google_pool.mjs pick flow|gemini     номер аккаунта (#N) с остатком; never не выдаёт
 //   node tools/google_pool.mjs spend flow|gemini N [кредиты] [заметка]   записать трату в учёт
 //   node tools/google_pool.mjs submit|collect|status …   отправить и уйти / забрать готовое / сводка (tools/google_jobs.mjs)
@@ -57,7 +57,8 @@ async function flowCredits(page, n) {
     .map((d) => (d.getAttribute('aria-label') || d.querySelector('h1,h2')?.innerText || '').trim())
     .filter((t) => /конфиденциальн|privacy|terms|услов|marketing|рассылк/i.test(t + ' ')).join('|')
     || ([...document.querySelectorAll('[role="dialog"]')].some((d) => /рассылк|marketing/i.test(d.innerText)) ? 'onboarding' : ''));
-  return { status: gate ? 'consent-gate' : 'ok', gate, credits: m ? parseInt(m[1].replace(/[\s,.]/g, ''), 10) : null, refresh: (txt.match(/(?:обновляются|refresh)[^\n]*/i) || [''])[0] };
+  return { status: gate ? 'consent-gate' : 'ok', gate, credits: m ? parseInt(m[1].replace(/[\s,.]/g, ''), 10) : null, refresh: (txt.match(/(?:обновляются|обновятся|обновлени|refresh|reset|renew)[^\n]*/i) || [''])[0],
+    around: (() => { const ls = txt.split('\n').map((x) => x.trim()).filter(Boolean); const i = ls.findIndex((x) => /бонус|кредит|credit|bonus/i.test(x)); return i < 0 ? '' : ls.slice(Math.max(0, i - 2), i + 4).join(' | ').replace(/[^\s|]+@[^\s|]+/g, '***@***'); })() };
 }
 
 async function geminiOk(page, n) {
@@ -82,14 +83,17 @@ if (['submit', 'collect', 'status'].includes(cmd)) { // «поставил и п
 
 if (cmd === 'list') {
   const noProbe = process.argv.includes('--no-probe');
+  const verbose = process.argv.includes('--verbose'); // строка меню вокруг кредитов (когда обновятся)
+  const only = (process.argv.find((x) => x.startsWith('--only=')) || '').slice(7);
   const l = ledger(); const d = day(l);
   console.log('№   маска  тип      роль   flow_кредитов  потрачено_сегодня(flow/gemini)  статус');
   for (const p of pool()) {
+    if (only && p.num !== only) continue;
     let cr = '-', st = '';
     if (!usable(p)) st = 'never';
     else if (noProbe) { cr = d.flow[p.num]?.credits ?? '-'; st = 'кэш'; }
     else {
-      try { const r = await probe('flow', p); cr = r.credits ?? '?'; st = r.status; d.flow[p.num] = { ...(d.flow[p.num] || {}), credits: r.credits, seen: new Date().toISOString() }; }
+      try { const r = await probe('flow', p); cr = r.credits ?? '?'; st = r.status; d.flow[p.num] = { ...(d.flow[p.num] || {}), credits: r.credits, seen: new Date().toISOString() }; if (verbose) st += `  [${r.refresh || '-'}] {${r.around || '-'}}`; }
       catch (e) { st = 'ошибка: ' + String(e.message).split('\n')[0].slice(0, 60); }
     }
     const sp = `${d.flow[p.num]?.spent ?? 0}/${d.gemini[p.num]?.spent ?? 0}`;
