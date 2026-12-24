@@ -67,8 +67,8 @@
     "ts": "mtime",
     "late_grace_min": 15,
     "tail_lines": 80,
-    "alarm_re": "→ (WRONGPLACE|ERR|NOTFOUND|NOREPLYBOX)\\b",
-    "repeat_re": "→ (DUP|WRONGPLACE|ERR|NOTFOUND|NOREPLYBOX)\\b",
+    "alarm_re": "→ (WRONGPLACE|КАПЧА)",
+    "repeat_re": "→ (DUP|WRONGPLACE)\\b",
     "repeat_reset_re": "^нечего лайкать",
     "repeat_min": 3
    }

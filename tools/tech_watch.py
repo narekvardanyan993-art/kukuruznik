@@ -28,7 +28,7 @@ ROOT = Path(__file__).resolve().parents[1]
 REG = 'content/automations.json'
 TAIL_BYTES = 60000
 TAIL_LINES = 400
-COMMENT_WAIT_H = 6
+COMMENT_WAIT_H = 4   # 24.12: одна строка «комментарий без ответа дольше 4 часов» вместо тревог «не нашёл поле» (застрявшее уходит в stuck.txt)
 QUEUE_WAIT_H = 2
 COMMENT_LOOKBACK_D = 7
 LEVEL = {'ok': 0, 'nodata': 0, 'idle': 0, 'late': 1, 'warn': 1, 'broken': 2}
@@ -311,8 +311,8 @@ def lane_last(item, sl):
 
 def alarm_phrase(item, line):
     if 'WRONGPLACE' in line: return 'Ответ на комментарий ушёл не веткой, а отдельным комментарием — его надо найти и проверить'
+    if 'КАПЧА' in line and item.get('id') == 'replies': return '%s: площадка показала капчу — остановлена на 6 ч, капчу не решаем' % item['name']
     if 'КАПЧА' in line: return '%s остановлен: Google попросил подтвердить, что это человек' % item['name']
-    if 'NOTFOUND' in line or 'NOREPLYBOX' in line: return '%s: не нашёл комментарий или поле ответа' % item['name']
     return '%s: заход закончился ошибкой' % item['name']
 
 
@@ -373,8 +373,8 @@ def extra_checks(c, items):
     old = comments_waiting(c)
     if old:
         out.append({'id': 'comments_wait', 'name': 'Комментарии ждут', 'state': 'broken', 'last': None, 'board': False, 'since': old[0].isoformat(sep=' '),
-                    'why': [{'level': 'broken', 'text': '%d %s ждут ответа, лайка или пометки «игнор» больше 6 часов, самый старый — с %s'
-                             % (len(old), plural(len(old), 'комментарий', 'комментария', 'комментариев'), hm(old[0], c.now)), 'since': old[0].isoformat(sep=' ')}]})
+                    'why': [{'level': 'broken', 'text': '%d %s без ответа дольше %d часов (самый старый — с %s)'
+                             % (len(old), plural(len(old), 'комментарий', 'комментария', 'комментариев'), COMMENT_WAIT_H, hm(old[0], c.now)), 'since': old[0].isoformat(sep=' ')}]})
     out += board_alerts(c)
     for it in items:
         for q in it.get('queues', []) if it.get('kind') != 'runner' else []:
