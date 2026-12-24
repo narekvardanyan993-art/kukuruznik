@@ -18,6 +18,7 @@
 //   node tools/comments_collect.mjs head [--ids a,b] [--dry-run]
 //       Без браузера: принять готовый разбор head/out-*.txt (проверка кодом → replies-queue/likes-queue, игнор → ignored.md, отказ → stuck.txt)
 //       и поставить разбор ожидающих (sonnet, _private/queue-fast + ~/chka-helper/inbox/fast-lane, не чаще раза в час). Правила разбора — tools/comments_head_prompt.md.
+//   node tools/comments_collect.mjs fixown --ids id1,id2 [--text …] [--dry-run] — исправить СВОЙ ответ на Facebook (меню «…» → «Изменить»), снимок в report/kommentator/.
 //   node tools/comments_collect.mjs parse <raw.txt> --kind facebook|instagram|tiktok — разобрать сохранённый текст страницы (проверка без браузера).
 // Голова (24.12): collect сам ставит разбор новых; reply/like сами принимают разбор. Неудача по строке 3 раза → stuck.txt; не больше 10 ответов
 // и 10 лайков в час на площадку; капча → стоп площадки на 6 ч и строка в _private/narek.md.
@@ -48,7 +49,7 @@ function loadPlaywright() {
 
 // ---------- аргументы ----------
 const argv = process.argv.slice(2);
-const mode = ['collect', 'reply', 'like', 'verify', 'peek', 'delwrong', 'stickers', 'head', 'parse'].includes(argv[0]) ? argv.shift() : 'collect';
+const mode = ['collect', 'reply', 'like', 'verify', 'peek', 'delwrong', 'fixown', 'stickers', 'head', 'parse'].includes(argv[0]) ? argv.shift() : 'collect';
 const opt = { days: '14', platforms: 'tiktok,youtube,instagram,facebook' };
 let replyFile = null;
 const likeFiles = [];
@@ -1006,6 +1007,96 @@ async function delwrong() {
   console.log('delwrong ' + opt.ids + ' → ' + res);
   await page.close({ runBeforeUnload: false }).catch(() => {}); await bgFinish(browser);
 }
+// fixown --ids ID [--text «чистый текст»] [--dry-run] [--debug]: исправить СВОЙ ответ музея на Facebook (24.12: «Имя Фами‹текст›лия»).
+// Только ответ «Չկա Museum» веткой под комментарием ID; меню «…» → «Изменить» → поле целиком очищается → чистый текст (без упоминания) →
+// сверка черновика до сохранения (не совпало — Escape, ничего не сохраняется) → Enter → страница заново, текст ответа = чистый. Чужое не трогаем, ничего не удаляем.
+// Текст по умолчанию — seen.replies[ID].text (как в replies-log.md). Снимок — report/kommentator/fixown-<id>.png. --dry-run — дойти до поля правки, вписать, сверить, Escape.
+const stripE = s => norm((s || '').replace(/\p{Extended_Pictographic}|️|‍/gu, ''));
+async function ownReply(page, c, text) {   // наш ответ веткой: блок текста с отступом от родителя, в карточке автора «Չկա Museum»
+  const key = c.text.slice(0, 22), mkey = stripE(text).slice(0, 16);
+  const vis = async l => { const o = []; for (const e of await l.all()) { if (!(await e.isVisible().catch(() => false))) continue; const b = await e.boundingBox(); if (b) o.push({ e, b }); } return o; };
+  const par = (await vis(page.getByText(key, { exact: false })))[0];
+  if (!par) return { err: 'родитель не найден' };
+  const mine = [];
+  for (const m of await vis(page.getByText(mkey, { exact: false }))) {
+    if (m.b.x - par.b.x <= 15 || m.b.y < par.b.y || m.b.y - par.b.y > 600) continue;   // не веткой под ЭТИМ комментарием
+    const head = await m.e.evaluate(el => { let p = el; for (let i = 0; i < 6 && p; i++) { p = p.parentElement; if (p && /Չկա Museum/.test(p.innerText) && p.innerText.length < 1500) return p.innerText; } return ''; });
+    if (/^\s*Չկա Museum/m.test(head)) mine.push({ ...m, raw: await m.e.innerText() });
+  }
+  if (mine.length !== 1) return { err: 'наших ответов-кандидатов ' + mine.length };
+  return { ...mine[0], par };
+}
+async function fixown() {
+  const seen = readSeen(); const ids = (opt.ids || '').split(',').map(x => x.trim()).filter(Boolean);
+  if (!ids.length) die('fixown: нужен --ids');
+  const OUT = path.join(ROOT, 'report/kommentator'); fs.mkdirSync(OUT, { recursive: true });
+  const browser = await connect(); const ctx = bgCtx(browser); const rows = [];
+  for (const id of ids) {
+    const c = seen.items[id], text = (ids.length === 1 && opt.text) || (seen.replies[id] || {}).text;
+    if (!c || c.platform !== 'facebook' || !text) { rows.push(`${id} → ERR (не FB-комментарий или нет нашего текста в seen.replies)`); continue; }
+    const page = await newPage(ctx); let res = 'ERR';
+    try {
+      await openFor(page, c); await captchaCheck(page, c.platform, seen);
+      await placement(page, c, text);   // раскрыть ветку этой карточки
+      const o = await ownReply(page, c, text); if (o.err) throw new Error(o.err);
+      console.log(`  ${id} сейчас: «${norm(o.raw)}»`);
+      if (stripE(o.raw) === stripE(text) && !opt.force) { res = 'CLEAN (уже чистый)'; throw null; }
+      await o.e.scrollIntoViewIfNeeded(); await page.mouse.move(950, 600); await page.mouse.wheel(0, -200); await page.waitForTimeout(900);
+      let wb = await o.e.boundingBox(); await page.mouse.move(wb.x + 60, wb.y + 10); await page.waitForTimeout(900); wb = await o.e.boundingBox();
+      let more = null, best = 1e9; const cands = [];
+      for (const b of await page.locator('[role="button"][aria-label], div[aria-haspopup]').all()) {
+        const bb = await b.boundingBox().catch(() => null); if (!bb || !(await b.isVisible().catch(() => false))) continue;
+        const lab = (await b.getAttribute('aria-label')) || ''; cands.push(lab + '@' + Math.round(bb.x) + ',' + Math.round(bb.y));
+        const dy = Math.abs((bb.y + bb.height / 2) - (wb.y + 12));
+        if (/Изменить|Ещё|Ещe|Ред|удал|More|Edit|Действ|Опции/i.test(lab) && bb.x > wb.x && dy < 70 && dy < best) { best = dy; more = b; }
+      }
+      if (opt.debug) console.log('  кандидаты «…»:', cands.join(' | '), 'выбран dy', best);
+      if (!more) { await page.screenshot({ path: path.join(CHK, `fixown-nomore-${id}.png`) }); throw new Error('кнопка «…» не найдена'); }
+      const mb = await more.boundingBox(); await page.mouse.click(mb.x + mb.width / 2, mb.y + mb.height / 2); await page.waitForTimeout(1200);
+      await page.screenshot({ path: path.join(CHK, `fixown-menu-${id}.png`) });
+      const ed = page.getByRole('menuitem', { name: /^(Редактировать|Изменить)/ }).or(page.getByText(/^(Редактировать|Изменить)$/)).first();   // Business Suite 24.12: «Редактировать»
+      if (!(await ed.isVisible().catch(() => false))) { await page.keyboard.press('Escape'); throw new Error('в меню нет «Редактировать/Изменить» (правка недоступна, ничего не трогаю)'); }
+      const before = await editSig(page);
+      await ed.click(); await page.waitForTimeout(1500);
+      // поле правки: новое, около нашего ответа, уже содержит старый текст
+      let box = null;
+      const all = page.locator(EDIT); const n = await all.count();
+      for (let i = 0; i < n; i++) {
+        const e = all.nth(i), b = await e.boundingBox(); if (!b) continue;
+        const t = norm(await e.innerText().catch(() => ''));
+        if (t.includes(mkeyOf(text)) && Math.abs(b.y - wb.y) < 200) { box = e; break; }
+        const sig = [i, Math.round(b.x), Math.round(b.y), (await e.getAttribute('aria-label')) || (await e.getAttribute('placeholder')) || ''].join('|');
+        if (!box && !before.includes(sig) && Math.abs(b.y - wb.y) < 200 && t) box = e;
+      }
+      if (!box) { await page.screenshot({ path: path.join(CHK, `fixown-nobox-${id}.png`) }); await page.keyboard.press('Escape'); throw new Error('поле правки не найдено'); }
+      await box.click(); await page.keyboard.press('Meta+A'); await page.keyboard.press('Backspace'); await page.waitForTimeout(300);
+      if (norm(await box.innerText().catch(() => ''))) { await page.keyboard.press('Meta+A'); await page.keyboard.press('Backspace'); await page.waitForTimeout(300); }
+      const left = norm(await box.innerText().catch(() => ''));
+      if (left) { await page.keyboard.press('Escape'); throw new Error('поле не очистилось: «' + left.slice(0, 60) + '» — не сохраняю'); }
+      await page.keyboard.insertText(text); await page.waitForTimeout(600);
+      const draft = stripE(await box.innerText().catch(() => ''));
+      await page.screenshot({ path: path.join(CHK, `fixown-draft-${id}.png`) });
+      if (draft !== stripE(text)) { await page.keyboard.press('Escape'); throw new Error('черновик не совпал: «' + draft.slice(0, 100) + '» — не сохраняю'); }
+      if (opt.dry) { await page.keyboard.press('Escape'); await page.waitForTimeout(800); res = 'DRY (черновик цел, правка отменена)'; throw null; }
+      await page.keyboard.press('Enter'); await page.waitForTimeout(4000);
+      await openFor(page, c); await placement(page, c, text);
+      const o2 = await ownReply(page, c, text); if (o2.err) throw new Error('после сохранения: ' + o2.err);
+      const ok = stripE(o2.raw) === stripE(text);
+      await o2.e.scrollIntoViewIfNeeded(); await page.waitForTimeout(600);
+      const pb = o2.par.b, b2 = await o2.e.boundingBox(); const top = Math.max(0, Math.min(pb.y, b2.y) - 70);
+      await page.screenshot({ path: path.join(OUT, `fixown-${id}.png`), clip: { x: Math.max(0, pb.x - 70), y: top, width: 560, height: Math.min(1000 - top, b2.y + b2.height + 90 - top) } }).catch(() => page.screenshot({ path: path.join(OUT, `fixown-${id}.png`) }));
+      res = ok ? 'FIXED' : 'CHECK (на странице: «' + norm(o2.raw).slice(0, 100) + '»)';
+      fs.appendFileSync(path.join(DIR, 'replies-log.md'), `- ${new Date().toISOString()} facebook ${c.author} ${c.link} | ${ok ? 'ИСПРАВЛЕН (fixown, упоминание убрано)' : 'ПРАВКА НЕ СОШЛАСЬ'} | ${text}\n`);
+    } catch (e) { if (e) { res = 'ERR ' + String(e.message || e).split('\n')[0]; await page.screenshot({ path: path.join(CHK, `fixown-error-${id}.png`) }).catch(() => {}); } }
+    rows.push(`${id} ${c.author} → ${res}`); console.log('- ' + rows.at(-1));
+    await page.close({ runBeforeUnload: false }).catch(() => {});
+    if (id !== ids.at(-1)) await new Promise(r => setTimeout(r, 4000 + Math.random() * 4000));
+  }
+  await bgFinish(browser);
+  console.log('\nИТОГ FIXOWN' + (opt.dry ? ' (dry-run)' : '')); for (const r of rows) console.log('- ' + r);
+  process.exit(rows.every(r => /→ (FIXED|CLEAN|DRY)/.test(r)) ? 0 : 1);
+}
+const mkeyOf = t => stripE(t).slice(0, 16);
 // peek --url U [--name N]: только чтение — открыть страницу в фоне, раскрыть ответы, скрин + текст в report/reply-check/
 async function peek() {
   if (!opt.url) die('peek: нужен --url');
@@ -1076,4 +1167,4 @@ if (mode === 'parse') {
   console.log(JSON.stringify({ hdr: r.hdr || 0, items: r.map(c => ({ author: c.author, text: c.text, when: c.when, replied: c.replied })) }, null, 1));
   process.exit(0);
 }
-if (mode === 'stickers') await stickers(); else if (mode === 'delwrong') await delwrong(); else if (mode === 'peek') await peek(); else if (mode === 'verify') await verify(); else if (mode === 'reply') await reply(); else if (mode === 'like') await like(); else await collect();
+if (mode === 'stickers') await stickers(); else if (mode === 'fixown') await fixown(); else if (mode === 'delwrong') await delwrong(); else if (mode === 'peek') await peek(); else if (mode === 'verify') await verify(); else if (mode === 'reply') await reply(); else if (mode === 'like') await like(); else await collect();
