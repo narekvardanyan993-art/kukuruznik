@@ -707,6 +707,272 @@ class VarB:
         return self.windows(mv, cache['plate'], compose(mat(self.pR, self.pR, self.S3(t)), self.M0))
 
 
+# ======================= ВАРИАНТ C: буквы → Օ → кофе сверху → спираль → следующая чашка =======================
+C_PT = np.array([540.0, 960.0])     # центр круга кофе на экране (планы 2 и 3)
+
+
+class VarC:
+    """Лучшее из A и B. Доли: пролёт сквозь Օ — b(4); замирание (слышно только, как льётся) — перед спиралью;
+    шов спирали — b(7) в самой быстрой точке вращения; последняя буква слова садится на b(9)."""
+    t_fly = b(4)                    # 2.182
+    t_cut = b(7)                    # 3.819
+    t_land = b(9)                   # 4.910
+    D_FLY_IN, D_FLY_OUT = 0.18, 0.14
+    FZ0, FZ1 = 2.86, 3.36           # замирание: кадр стоит, музыка уходит, льётся кофе
+    SP0 = 3.52                      # начало спирали (разгон 0,30 с — смазанных кадров мало)
+    D_IN = 0.40                     # спираль во второй чашке — торможение
+    A_OUT = 100.0                   # угол разгона, градусы
+    MV_C, MV_R, KM = (1300.0, 729.0), 376.0, 1.25       # moloko-verh: круг кофе в съёмке
+    CH_C, CH_R, KC = (888.0, 678.0), 316.0, 1.41        # chashka-sverhu
+    Z_OUT = 1.06                    # наезд в круг на разгоне спирали (мал: вторая чашка входит без апскейла)
+
+    def __init__(self):
+        self.vi = Clip('moloko-vihr')
+        self.mv = Clip('moloko-verh')
+        self.ch = Clip('chashka-sverhu')
+        self.st = {n: clip_stats(n) for n in ('moloko-vihr', 'moloko-verh', 'chashka-sverhu')}
+        # слово-окна (как B, но уже — всё в окне смысла x 120–880)
+        self.wa, self.ws = word_alpha(['ԱՅՍ', 'ՕՐ'], BLACK, 680, gap=0.07, track=0.02, fit_rows=True)
+        self.center = np.array([540.0, 790.0])
+        self.M0 = place(self.wa, self.ws, self.center)
+        a0 = warp(self.wa, self.M0, cv2.BORDER_CONSTANT)
+        self.bb = bbox_of(a0)
+        m = (a0 > 0.5).astype(np.uint8)
+        n, lab, stt, cen = cv2.connectedComponentsWithStats((1 - m).astype(np.uint8))
+        cand = [i for i in range(1, n) if stt[i, cv2.CC_STAT_AREA] < 200000 and cen[i][1] > self.center[1] and stt[i, cv2.CC_STAT_LEFT] > 0]
+        rnd = lambda i: stt[i, cv2.CC_STAT_AREA] / (stt[i, cv2.CC_STAT_WIDTH] * stt[i, cv2.CC_STAT_HEIGHT])
+        io = max(cand, key=lambda i: stt[i, cv2.CC_STAT_AREA] * rnd(i))
+        self.pO = np.array(cen[io], float)
+        self.rO = math.sqrt(stt[io, cv2.CC_STAT_AREA] / math.pi)
+        self.hole_full = (lab == io).astype(np.float32)
+        self.needO = cover(self.pO, self.rO)
+        # кадры планов (финальные)
+        self.MVf = mat(self.MV_C, C_PT, self.KM)
+        self.CHf = mat(self.CH_C, C_PT, self.KC)
+        # в дырке Օ — вся чашка (белый обод чуть меньше дырки), растёт медленнее слова (параллакс)
+        self.z0 = 0.92 * self.rO / (505 * self.KM)
+        self.zfly = 1.10
+        self.q = math.log(self.zfly / self.z0) / math.log(self.needO)
+        # согласование шва спирали: радиусы круга равны, угловые скорости равны
+        self.r_cut = self.MV_R * self.KM * self.Z_OUT
+        self.z_in = self.r_cut / (self.CH_R * self.KC)
+        D_OUT = self.t_cut - self.SP0
+        self.B_IN = self.A_OUT * self.D_IN / D_OUT
+        self.s_mv = self._s_mv()
+        self.prep_ch()
+        self.wfin, self.wfs = word_alpha([WORD], SERIF, 660, var=800, track=0.04)
+        self.letters = self._split_letters()
+        self.match = None
+
+    # ---- время съёмок ----
+    def _s_mv(self):
+        """moloko-verh: в дырке Օ — 1×; после пролёта 1,5× с замедлением к замиранию; стоп; разгон в спираль."""
+        ts = np.linspace(0, self.t_cut + 0.2, 800)
+        v = np.ones_like(ts)
+        v[ts >= self.t_fly] = 1.5
+        k = (ts > self.FZ0 - 0.30) & (ts < self.FZ0)
+        v[k] = np.interp(ts[k], [self.FZ0 - 0.30, self.FZ0], [1.5, 0.0])
+        v[(ts >= self.FZ0) & (ts < self.FZ1)] = 0.0
+        k = ts >= self.FZ1
+        v[k] = np.clip((ts[k] - self.FZ1) / 0.35, 0, 1) * 2.2
+        s = 3.55 + np.concatenate([[0], np.cumsum((v[1:] + v[:-1]) / 2 * np.diff(ts))])
+        return lambda t: float(np.interp(t, ts, s))
+
+    def s_ch(self, t):
+        return 3.0 + 0.8 * max(0.0, t - self.t_cut)
+
+    def prep_ch(self):
+        """Пар второй чашки: кадр минус «тарелка» (нижний процентиль по времени) — настоящий пар съёмки."""
+        p = os.path.join(WORK, 'cache', 'ch-plate.npz')
+        if os.path.exists(p):
+            self.ch_plate = np.load(p)['plate']
+            return
+        c = self.ch
+        fr = [c.raw(int(c.fps * (2.6 + 6.8 * k / 31))).astype(np.float32) for k in range(32)]
+        self.ch_plate = np.percentile(np.stack(fr), 10, axis=0).astype(np.float32)
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        np.savez_compressed(p, plate=self.ch_plate)
+
+    def _split_letters(self):
+        """Маска слова → отдельные буквы (по столбцам), чтобы садились по одной."""
+        a = self.wfin
+        cols = np.where(a.max(0) > 0.1)[0]
+        groups, st = [], cols[0]
+        for x0, x1 in zip(cols[:-1], cols[1:]):
+            if x1 - x0 > 6:
+                groups.append((st, x0 + 1))
+                st = x1
+        groups.append((st, cols[-1] + 1))
+        out = []
+        for x0, x1 in groups:
+            m = np.zeros_like(a)
+            m[:, x0:x1] = a[:, x0:x1]
+            ys = np.where(m.max(1) > 0.1)[0]
+            out.append((m, np.array([(x0 + x1) / 2, (ys.min() + ys.max()) / 2])))
+        return out
+
+    # ---- масштабы и камеры ----
+    def S1(self, t):
+        t0 = self.t_fly - self.D_FLY_IN
+        if t < 0.6:
+            return 1.0
+        if t < t0 - 0.12:          # медленный наезд, к концу — почти стоп (замедление перед ударом)
+            return lg(1.0, 1.06, eo((t - 0.6) / (t0 - 0.12 - 0.6), 2.2))
+        if t < t0:
+            return 1.06
+        if t <= self.t_fly:
+            return lg(1.06, self.needO, ei((t - t0) / self.D_FLY_IN, 3))
+        return lg(self.needO, self.needO * 4, eo((t - self.t_fly) / self.D_FLY_OUT, 2))
+
+    def mv_M(self, t):
+        """Кадр moloko-verh: в Օ — привязан к дырке, после пролёта садится; на спирали — поворот и наезд вокруг круга."""
+        if t <= self.t_fly:
+            z = self.z0 * self.S1(t) ** self.q
+            return compose(mat(self.pO, self.pO, z), compose(mat(C_PT, self.pO, 1.0), self.MVf))
+        u = eo((t - self.t_fly) / 0.50, 3)
+        z = lg(self.zfly, 1.0, u)
+        o = self.pO + (C_PT - self.pO) * u
+        M = compose(mat(C_PT, o, z), self.MVf)
+        if t > self.SP0:
+            w = cl((t - self.SP0) / (self.t_cut - self.SP0))
+            th = self.A_OUT * ei(w, 6)
+            zs = lg(1.0, self.Z_OUT, ei(w, 3))
+            M = compose(mat(C_PT, C_PT, zs, 1.0, th), M)
+        return M
+
+    def ch_M(self, t):
+        u = cl((t - self.t_cut) / self.D_IN)
+        th = -self.B_IN * (1 - eo(u, 6))
+        z = lg(self.z_in, 1.0, eo(u, 3))
+        return compose(mat(C_PT, C_PT, z, 1.0, th), self.CHf)
+
+    def phase(self, t):
+        return 0 if t < self.t_fly else 1 if t < self.t_cut else 2
+
+    def cam(self, t, ph):
+        """Матрица, по которой меряем смазанность (то, что движется в кадре этой фазы)."""
+        t = min(max(t, 0.0), T - 1e-6)
+        lo, hi = [(0, self.t_fly), (self.t_fly, self.t_cut), (self.t_cut, T)][ph]
+        tt = min(max(t, lo + 1e-4), hi - 1e-4)
+        f = (lambda x: compose(mat(self.pO, self.pO, self.S1(x)), self.M0)) if ph == 0 else self.mv_M if ph == 1 else self.ch_M
+        M = f(tt)
+        if tt != t:                      # подкадр за швом — продолжение движения этой же фазы
+            d = 1e-3 if t > tt else -1e-3
+            M = M + (M - f(tt - d)) * (t - tt) / d
+        return M
+
+    # ---- цвет на шве спирали ----
+    def disc_lab(self, img, M, r):
+        msk = np.zeros((H, W), np.uint8)
+        cv2.circle(msk, (int(C_PT[0]), int(C_PT[1])), int(r * 0.92), 255, -1)
+        f = warp(img, M).astype(np.float32) / 255
+        lab = cv2.cvtColor(f, cv2.COLOR_BGR2Lab)
+        return np.array(cv2.mean(lab, msk)[:3])
+
+    def prep_match(self):
+        if self.match is not None:
+            return
+        a = self.disc_lab(grade(self.mv.at(self.s_mv(self.t_cut - 1 / FPS)), self.st['moloko-verh']), self.mv_M(self.t_cut - 1e-4), self.r_cut)
+        bb = self.disc_lab(grade(self.ch.at(self.s_ch(self.t_cut)), self.st['chashka-sverhu']), self.ch_M(self.t_cut), self.r_cut)
+        self.match = a - bb          # сдвиг Lab второй чашки на шве; уходит за 0,6 с
+
+    def shift(self, img, d, k):
+        if k <= 0:
+            return img
+        lab = cv2.cvtColor(img / 255.0, cv2.COLOR_BGR2Lab)
+        lab = lab + (d * k).astype(np.float32)
+        lab[..., 0] = np.clip(lab[..., 0], 0, 100)
+        return np.clip(cv2.cvtColor(lab, cv2.COLOR_Lab2BGR), 0, 1) * 255
+
+    # ---- слои ----
+    def plate(self, img):
+        sm = cv2.resize(img, (W // 16, H // 16), interpolation=cv2.INTER_AREA)
+        sm = cv2.GaussianBlur(sm, (0, 0), 6)
+        bg = cv2.resize(sm, (W, H), interpolation=cv2.INTER_CUBIC)
+        g = bg.mean(2, keepdims=True)
+        bg = g * 0.5 + bg * 0.5
+        return bg * np.array([0.17, 0.20, 0.25], np.float32) + np.array([5, 8, 12], np.float32)
+
+    windows = VarB.windows
+
+    def word_layer(self, base, steam, tc):
+        """Слово на кофе второй чашки: буквы садятся по одной (плотные, без прозрачности), над ними — пар."""
+        n = len(self.letters)
+        step, dur = 0.11, 0.17
+        t0 = self.t_land - dur - step * (n - 1)
+        Mw = place(self.wfin, self.wfs, (540, 960))
+        A = np.zeros((H, W), np.float32)
+        for j, (m, c) in enumerate(self.letters):
+            u = cl((tc - (t0 + j * step)) / dur)
+            if u <= 0:
+                continue
+            sc = lg(1.9, 1.0, eo(u, 3))
+            pc = cv2.transform(c[None, None], Mw)[0, 0]
+            Mj = compose(mat(pc, pc, sc), Mw)
+            A = np.maximum(A, warp(m, Mj, cv2.BORDER_CONSTANT))
+        if A.max() <= 0:
+            return base
+        L = cv2.cvtColor(np.clip(base, 0, 255).astype(np.uint8), cv2.COLOR_BGR2GRAY).astype(np.float32)
+        Lb = cv2.GaussianBlur(L, (0, 0), 2.0)
+        rip = np.clip(0.88 + (Lb - 20) / 140, 0.8, 1.08)[..., None]
+        sh1 = cv2.GaussianBlur(np.roll(A, (18, 10), (0, 1)), (0, 0), 12) * 0.45
+        sh2 = cv2.GaussianBlur(np.roll(A, (5, 3), (0, 1)), (0, 0), 3) * 0.30
+        sh = np.clip(sh1 + sh2, 0, 0.7) * (1 - A)
+        ink = np.array([168, 214, 240], np.float32)
+        out = base * (1 - sh[..., None])
+        out = out * (1 - A[..., None]) + (ink * rip + steam * 1.6) * A[..., None]
+        return out
+
+    def render(self, tc):
+        ph = self.phase(tc)
+        cache = {}
+        if ph == 0:
+            vi = grade(self.vi.at(0.8 + 0.85 * tc), self.st['moloko-vihr'])
+            cache['vi'] = vi
+            cache['plate'] = self.plate(warp(vi, mat((1265, 760), (540, 960), 1.4)))
+            cache['mv'] = grade(self.mv.at(self.s_mv(tc)), self.st['moloko-verh'])
+        elif ph == 1:
+            cache['mv'] = grade(self.mv.at(self.s_mv(tc)), self.st['moloko-verh'])
+        else:
+            self.prep_match()
+            raw = self.ch.at(self.s_ch(tc))
+            steam = cv2.GaussianBlur(np.clip(raw - self.ch_plate - 2, 0, None), (0, 0), 1.5)
+            g = grade(raw, self.st['chashka-sverhu'])
+            cache['ch'] = self.shift(g, self.match, 1 - ss((tc - self.t_cut) / 0.6))
+            cache['steam'] = steam
+        Mc = self.cam(tc, ph)
+
+        def probe(t):
+            return cv2.transform(PROBE_PTS[None], compose(self.cam(t, ph), inv(Mc)))[0]
+
+        def one(t):
+            return self.frame(t, ph, cache)
+        f = blur_motion(one, tc, probe, shutter=0.25 if ph else 0.35)
+        if ph == 2:
+            steam_s = warp(cache['steam'], self.ch_M(tc))
+            f = self.word_layer(f, steam_s, tc)
+        return f
+
+    def frame(self, t, ph, cache):
+        if ph == 0:
+            S = self.S1(t)
+            Mw = compose(mat(self.pO, self.pO, S), self.M0)
+            vi = warp(cache['vi'], compose(mat(self.pO, self.pO, S ** 0.5), mat((1265, 760), (540, 960), 1.4)))
+            comp = self.windows(vi, cache['plate'], Mw)
+            if t < 0.5:     # окна наполняются снизу вверх — как молоко в стакан
+                y_lvl = self.bb[3] + 30 - (self.bb[3] - self.bb[1] + 60) * eo(t / 0.5, 2.2)
+                yy = np.arange(H, dtype=np.float32)[:, None]
+                fm = np.clip((yy - y_lvl) / 18 + 0.5, 0, 1)[..., None]
+                comp = comp * fm + cache['plate'] * (1 - fm)
+            hole = warp(self.hole_full, mat(self.pO, self.pO, S), cv2.BORDER_CONSTANT)
+            hole = cv2.GaussianBlur(hole, (0, 0), 0.7) * eo((t - 0.3) / 0.3, 2)
+            mv = warp(cache['mv'], self.mv_M(t))
+            return comp * (1 - hole[..., None]) + mv * hole[..., None]
+        if ph == 1:
+            return warp(cache['mv'], self.cam(t, 1))
+        return warp(cache['ch'], self.cam(t, 2))
+
+
 # ---------- проба скорости (общая) ----------
 def make_probe(var):
     def pr(t):
@@ -720,7 +986,7 @@ _VAR = None
 
 def _init(which):
     global _VAR
-    _VAR = VarA() if which == 'A' else VarB()
+    _VAR = VarA() if which == 'A' else VarB() if which == 'B' else VarC()
 
 
 def _speed_pts(var, t, dt):
@@ -803,6 +1069,19 @@ def audio(which, out_wav):
         for c in cuts:
             ev += [(c - 0.20, S('whoosh_thin'), -9, 0.5), (c, S('impact_soft-1'), -4, 0.6)]
         ev += [(VarA.cuts[2] + 0.1, S('cafe_steam-1'), -14, 1.5), (VarA.land - 0.02, S('impact_soft-1'), -6, 0.6), (VarA.land, S('cafe_cup-1'), -12, 0.5)]
+    elif which == 'C':
+        C = VarC
+        cfg['music']['duck'] = (C.FZ0 - 0.04, C.FZ1, 0.06)     # замирание: музыка уходит, слышно только, как льётся
+        cfg['ambience']['duck'] = (C.FZ0 - 0.04, C.FZ1, 0.0)
+        ev += [(0.0, S('cafe_pour-1'), -8, 1.6), (0.05, S('soft_bloom-1'), -14, 1.2),
+               (C.t_fly - 0.20, S('whoosh_thin'), -9, 0.5), (C.t_fly, S('impact_soft-1'), -4, 0.6),
+               (C.FZ0 - 0.10, S('cafe_pour-1'), -3, C.FZ1 - C.FZ0 + 0.25),
+               (C.t_cut - 0.34, S('whoosh_simple'), -9, 0.5), (C.t_cut, S('impact_soft-1'), -3, 0.6),
+               (C.t_cut + 0.15, S('cafe_steam-1'), -13, 1.6)]
+        n = 5
+        for j in range(n):
+            ev += [(C.t_land - 0.11 * (n - 1 - j) - 0.03, S('soft_drop-1'), -16 + 2 * j, 0.35)]
+        ev += [(C.t_land, S('cafe_cup-1'), -11, 0.5), (C.t_land + 0.02, S('soft_settle-1'), -12, 0.6)]
     else:
         ev += [(0.0, S('cafe_pour-1'), -6, 1.4), (0.05, S('soft_bloom-1'), -14, 1.2)]
         for c in (VarB.t_fly, VarB.t_cut2):
@@ -832,8 +1111,48 @@ def joints(mp4, cuts, out_jpg):
     cv2.imwrite(out_jpg, np.vstack(rows), [cv2.IMWRITE_JPEG_QUALITY, 88])
 
 
+def measure_joints(mp4, cuts, r=300, segs=None):
+    """Замер стыков по готовому mp4: круг r вокруг (540, 960) — скачок яркости Y и цвета a/b (доля шкалы 0..255)
+    между соседними кадрами −4…+3 от шва; мутные кадры — резкость Лапласа < 0,35 медианы всего ролика, самая длинная серия."""
+    cap = cv2.VideoCapture(mp4)
+    msk = np.zeros((H, W), np.uint8)
+    cv2.circle(msk, (540, 960), r, 255, -1)
+    lab, sharp = [], []
+    while True:
+        ok, f = cap.read()
+        if not ok:
+            break
+        lab.append(np.array(cv2.mean(cv2.cvtColor(f, cv2.COLOR_BGR2Lab), msk)[:3]))
+        g = cv2.cvtColor(cv2.resize(f, (540, 960), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY)
+        sharp.append(float(cv2.Laplacian(g, cv2.CV_32F).var()))
+    lab, sharp = np.array(lab), np.array(sharp)
+    med = float(np.median(sharp))
+    # опора резкости — своя у каждого плана (80-й процентиль плана): съёмки разные по фактуре
+    edges = [0] + [int(round(c * FPS)) for c in (segs or [])] + [len(sharp)]
+    ref = np.zeros_like(sharp)
+    for a, b_ in zip(edges[:-1], edges[1:]):
+        ref[a:b_] = np.percentile(sharp[a:b_], 80)
+    mud = sharp < 0.35 * ref
+    runs, cur, worst = [], 0, (0, 0)
+    for i, m in enumerate(mud):
+        cur = cur + 1 if m else 0
+        if cur > worst[0]:
+            worst = (cur, i - cur + 1)
+    res = []
+    for c in cuts:
+        i0 = int(round(c * FPS))
+        d = np.abs(np.diff(lab[max(0, i0 - 4):i0 + 4], axis=0)) / 255
+        res.append({'t': round(c, 3), 'dY': round(float(d[:, 0].max()) * 100, 1), 'da': round(float(d[:, 1].max()) * 100, 1),
+                    'db': round(float(d[:, 2].max()) * 100, 1)})
+    return {'joints': res, 'mud_max_run': worst[0], 'mud_run_at_frame': worst[1], 'mud_frames': int(mud.sum()), 'sharp_median': round(med, 1)}
+
+
 def main():
     which = sys.argv[1]
+    if '--measure' in sys.argv:
+        cuts = {'C': [VarC.t_fly, VarC.FZ0, VarC.t_cut, VarC.t_land]}[which]
+        print(json.dumps(measure_joints(os.path.join(OUT, f'kafe-{which}-6s.mp4'), cuts, segs=[VarC.t_fly, VarC.t_cut, VarC.t_land - 0.61]), ensure_ascii=False))
+        return
     if '--still' in sys.argv:
         stills(which, [float(x) for x in sys.argv[sys.argv.index('--still') + 1].split(',')])
         return
@@ -857,13 +1176,15 @@ def main():
                     '-shortest', '-movflags', '+faststart', out], check=True)
     for p in parts:
         os.remove(p[3])
-    cuts = VarA.cuts + [VarA.land] if which == 'A' else [VarB.t_fly, VarB.t_in2, VarB.t_cut2, VarB.t_out]
+    cuts = VarA.cuts + [VarA.land] if which == 'A' else [VarB.t_fly, VarB.t_in2, VarB.t_cut2, VarB.t_out] if which == 'B' else [VarC.t_fly, VarC.FZ0, VarC.t_cut, VarC.t_land]
     joints(out, cuts, os.path.join(OUT, f'kafe-{which}-6s-joints.jpg'))
     o = subprocess.run([FP, '-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height,r_frame_rate,nb_frames', '-of', 'json', out],
                        capture_output=True, text=True)
     info = json.loads(o.stdout)['streams'][0]
     I2, pk2 = K_measure(out)
     rep = {'out': out, 'video': info, 'lufs': I2, 'peak': pk2, 'cuts': cuts}
+    if which == 'C':
+        rep['joints_check'] = measure_joints(out, cuts, segs=[VarC.t_fly, VarC.t_cut, VarC.t_land - 0.61])
     json.dump(rep, open(os.path.join(OUT, f'kafe-{which}-6s-check.json'), 'w'), ensure_ascii=False, indent=1)
     print(json.dumps(rep, ensure_ascii=False))
     ok = info['width'] == W and info['height'] == H and info['r_frame_rate'] == '60/1' and abs(I2 + 14) <= 1

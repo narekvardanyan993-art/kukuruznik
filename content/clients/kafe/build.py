@@ -756,13 +756,19 @@ def build_audio(cfg, events, out_wav):
     T = cfg['T']
     m = cfg['music']
     inputs = ['-ss', str(m.get('offset', 0)), '-t', f'{T + 0.1:.3f}', '-i', P(m['file'])]
-    fl = [f"[0:a]aformat=sample_rates=48000:channel_layouts=stereo,volume={m.get('db', -6)}dB,afade=t=in:d=0.12,afade=t=out:st={T - 1.2:.3f}:d=1.2[mus]"]
+    def duck(d):
+        # провал громкости (начало, конец, остаток): вход 40 мс, выход 60 мс
+        if not d:
+            return ''
+        a, b_, k = d
+        return f",volume='1-{1 - k:.3f}*max(0,min(1,min((t-{a:.3f})/0.04,({b_:.3f}-t)/0.06)))':eval=frame"
+    fl = [f"[0:a]aformat=sample_rates=48000:channel_layouts=stereo,volume={m.get('db', -6)}dB{duck(m.get('duck'))},afade=t=in:d=0.12,afade=t=out:st={T - 1.2:.3f}:d=1.2[mus]"]
     labels = ['[mus]']
     idx = 1
     amb = cfg.get('ambience')
     if amb:
         inputs += ['-stream_loop', '-1', '-t', f'{T + 0.1:.3f}', '-i', P(amb['file'])]
-        fl.append(f"[{idx}:a]aformat=sample_rates=48000:channel_layouts=stereo,volume={amb.get('db', -24)}dB,afade=t=in:d=0.3,afade=t=out:st={T - 1:.3f}:d=1[amb]")
+        fl.append(f"[{idx}:a]aformat=sample_rates=48000:channel_layouts=stereo,volume={amb.get('db', -24)}dB{duck(amb.get('duck'))},afade=t=in:d=0.3,afade=t=out:st={T - 1:.3f}:d=1[amb]")
         labels.append('[amb]')
         idx += 1
     for t, f, db, ln in events:
