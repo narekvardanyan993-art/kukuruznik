@@ -1,6 +1,6 @@
 {
  "building": "pogos-petros",
- "engine": "e2.0.109",
+ "engine": "e2.0.110",
  "files": {
   "pogos_a.webp": {
    "bytes": 205414,
@@ -19,10 +19,20 @@
    "derived": "crown",
    "sha256": "70cd65c7deb2a269bf9bea7347244c4f7d9fb9166aa34411bd8578033cd11019"
   },
+  "pogos_a_crown.webp": {
+   "bytes": 37766,
+   "lossless": "pogos_a_crown.png",
+   "sha256": "2f2f0f43da4abd3611b1020d47f8edc278f7600dfe7d5e4722d62cb6cf896981"
+  },
   "pogos_a_crownN.png": {
    "bytes": 57599,
    "derived": "crownN",
    "sha256": "62046e01cd2d15b2261b789abdc9377e42701dc8ea7c46755dd56f56e0409b2d"
+  },
+  "pogos_a_crownN.webp": {
+   "bytes": 31244,
+   "lossless": "pogos_a_crownN.png",
+   "sha256": "8ae6ebac775d944b4307dc651cce5f9d6cce391b55ea40f2e6c004f3c3742b1c"
   },
   "pogos_a_depth.webp": {
    "bytes": 30604,
@@ -36,6 +46,11 @@
    "bytes": 17557,
    "derived": "lights",
    "sha256": "8e0e7fbe2a95f874d314415d4fdd6c761fd569f9f94ba6557728b2bb866e696a"
+  },
+  "pogos_a_lights.webp": {
+   "bytes": 12064,
+   "lossless": "pogos_a_lights.png",
+   "sha256": "89ce820e754d1cf8139bc96a20bdc659a5762bf0b9e18da647a70c2b581a6219"
   },
   "pogos_a_night.webp": {
    "bytes": 137638,
@@ -57,6 +72,11 @@
    "bytes": 10769,
    "derived": "windfield",
    "sha256": "5e5f5fbddf0ba0768dcb0513f2e41ed923b0bc4e1c1b425855e70ba27fb962e8"
+  },
+  "pogos_a_windfield.webp": {
+   "bytes": 6512,
+   "lossless": "pogos_a_windfield.png",
+   "sha256": "da233494b8165c7544429faedd105976930358cbfcb716ff27f6d3146ab1bd1b"
   },
   "pogos_a_wx.webp": {
    "bytes": 5264,
@@ -80,10 +100,20 @@
    "derived": "crown",
    "sha256": "4965757edb9c57d903db6ce5d6d92ff96176d193719669108ca3aa700b163398"
   },
+  "pogos_b_crown.webp": {
+   "bytes": 46774,
+   "lossless": "pogos_b_crown.png",
+   "sha256": "a703c29a0ad5843e518cc0d32bcd1f41b4da6023ac353642e63ce137f21147a2"
+  },
   "pogos_b_crownN.png": {
    "bytes": 59213,
    "derived": "crownN",
    "sha256": "ba76444e84a03cf4515bef3a6d10c2ee9aa2f8cc65884dca97e4efd1839e13ad"
+  },
+  "pogos_b_crownN.webp": {
+   "bytes": 33548,
+   "lossless": "pogos_b_crownN.png",
+   "sha256": "57302c22f02f3b8aab37de181c5df310328e75adb1d68225956d55928226fe96"
   },
   "pogos_b_depth.webp": {
    "bytes": 31196,
@@ -97,6 +127,11 @@
    "bytes": 12222,
    "derived": "lights",
    "sha256": "43d29c2b471e9d424acba98afc596331d9fedf5cc1215812094d9ff635ddd59a"
+  },
+  "pogos_b_lights.webp": {
+   "bytes": 8060,
+   "lossless": "pogos_b_lights.png",
+   "sha256": "9f346ec2763090f1c182df1355ecc158b1f44ec5bae30f84b81b120f963e2c2a"
   },
   "pogos_b_night.webp": {
    "bytes": 137908,
@@ -123,6 +158,11 @@
    "derived": "windfield",
    "sha256": "aee1704fe901e81114a5205d40a0484930cc948170e548af2220fdb8b294da5e"
   },
+  "pogos_b_windfield.webp": {
+   "bytes": 5752,
+   "lossless": "pogos_b_windfield.png",
+   "sha256": "887b694a9070844eada1c9fb027f68d60a36645765ecea75023779290e06100b"
+  },
   "pogos_b_wx.webp": {
    "bytes": 5554,
    "derived": "wx",
@@ -145,10 +185,20 @@
    "derived": "crown",
    "sha256": "1ae5622b6bd12797cf70c7a541b53bcd8bd02c6dc64362ce9279cc3a41f68406"
   },
+  "pogos_c_crown.webp": {
+   "bytes": 43974,
+   "lossless": "pogos_c_crown.png",
+   "sha256": "403296b60046fef03f89cd50c6756060590651402991b394703767db6339df46"
+  },
   "pogos_c_crownN.png": {
    "bytes": 57005,
    "derived": "crownN",
    "sha256": "eefd53a4cc8d7e63a2e2950a5bb81c0db1ee6f023dc84e3a0dc59d0bb17f00fe"
+  },
+  "pogos_c_crownN.webp": {
+   "bytes": 32086,
+   "lossless": "pogos_c_crownN.png",
+   "sha256": "d447f7e3dcde4f247665cba18df12b2144b52cc0dcdf7728c8b50b2ba94ad9a8"
   },
   "pogos_c_depth.webp": {
    "bytes": 43410,
@@ -162,6 +212,11 @@
    "bytes": 17497,
    "derived": "lights",
    "sha256": "ed7a8e83a3ebdfc2f7447dc9298a812263f428fb174b9498b05ab8771d0e7ded"
+  },
+  "pogos_c_lights.webp": {
+   "bytes": 12196,
+   "lossless": "pogos_c_lights.png",
+   "sha256": "03d2388e115e9c1ea3e9854c97a5da5a31bf05c830e42f10aeecd74539a9c202"
   },
   "pogos_c_night.webp": {
    "bytes": 152260,
@@ -183,6 +238,11 @@
    "bytes": 4791,
    "derived": "windfield",
    "sha256": "57a9784bbaab693c056f983407394d64733b350096c646a53970d5c985fe8b60"
+  },
+  "pogos_c_windfield.webp": {
+   "bytes": 3222,
+   "lossless": "pogos_c_windfield.png",
+   "sha256": "c289964d15385e45d0366bea7e37e9c6a89d941efbbea45e34c7469ed1c48ab1"
   },
   "pogos_c_wx.webp": {
    "bytes": 6412,
@@ -213,6 +273,11 @@
    "bytes": 13314,
    "derived": "lights",
    "sha256": "906a8f33a23c1b20a3f92ee7b4797e2d3968437617c7988022a83142d6aa4139"
+  },
+  "pogos_d_lights.webp": {
+   "bytes": 8642,
+   "lossless": "pogos_d_lights.png",
+   "sha256": "ab01be13a2264f2b57a7251a4ec9d84137ac5bf5415dfd18e251f5b565bbb3b3"
   },
   "pogos_d_night.webp": {
    "bytes": 181158,
@@ -251,6 +316,11 @@
    "derived": "lights",
    "sha256": "ef6f14acd6fc8ec5ca03e64c65e165910f3a4b442dce650a78dcc14057ce304d"
   },
+  "pogos_e_lights.webp": {
+   "bytes": 16748,
+   "lossless": "pogos_e_lights.png",
+   "sha256": "22d32342390b12c275562050a90faf020a9ac3acaa151f630d84e2ac31051308"
+  },
   "pogos_e_night.webp": {
    "bytes": 238332,
    "sha256": "1e929e809b7c589797a53337786072b7239ac05837d99ad651ac327303943147"
@@ -287,6 +357,11 @@
    "bytes": 23606,
    "derived": "lights",
    "sha256": "ef07af1075df1990f138d19ee3810362c74179a233a7f17dcda4cec0ae3f34c6"
+  },
+  "pogos_f_lights.webp": {
+   "bytes": 16788,
+   "lossless": "pogos_f_lights.png",
+   "sha256": "0cb599ff6a7286a0e82d66d164977d448e28318fda2ab989e3d239cc2bac3819"
   },
   "pogos_f_night.webp": {
    "bytes": 153292,
@@ -329,29 +404,64 @@
    "bytes": 153362,
    "sha256": "9c659b56f5281b40f106d330493e3322965700230a7a98fdcfe130c8a708ceb8"
   },
+  "show_wx_a_rain.webp": {
+   "bytes": 93874,
+   "lossless": "show_wx_a_rain.png",
+   "sha256": "82c5c70643e04eb0552f3b32f7beb5db793bb40a3fc06a0cbc9b672d6fa7a8f5"
+  },
   "show_wx_a_rainbow.png": {
    "bytes": 142131,
    "sha256": "6f7eab415e7b10f2327176df2dc6212088ce9827ba97d64a18619c8dd9303485"
+  },
+  "show_wx_a_rainbow.webp": {
+   "bytes": 110462,
+   "lossless": "show_wx_a_rainbow.png",
+   "sha256": "7c1e7047e99bee443ea6ee2a031de605b0e5987033e7737ccff37861ff58ead3"
   },
   "show_wx_a_snow.png": {
    "bytes": 151806,
    "sha256": "4f432c03fcb44ceeb673ac61802fdfca6339a5fe5e11dd78f4950c3daa60e6d2"
   },
+  "show_wx_a_snow.webp": {
+   "bytes": 94224,
+   "lossless": "show_wx_a_snow.png",
+   "sha256": "2a94d888a16c618b9e1d8315f231629c07d1e201c84eb807ada0ff8b0547e1d4"
+  },
   "show_wx_b_kennel.png": {
    "bytes": 106038,
    "sha256": "e9fc490984f5724625e71c0d1481a7fe18f69d0cf92c287205edbac6788cd3aa"
+  },
+  "show_wx_b_kennel.webp": {
+   "bytes": 68950,
+   "lossless": "show_wx_b_kennel.png",
+   "sha256": "52577dad0f14128af2fea5a50768c1e790851bb47c5cd25995fc61aaf3135bf6"
   },
   "show_wx_b_kennel_snow.png": {
    "bytes": 112535,
    "sha256": "04a07cd0ad98f8f9250f5b074f5a272cf988959a64c502e8bdf60e6f076f7ae8"
   },
+  "show_wx_b_kennel_snow.webp": {
+   "bytes": 74124,
+   "lossless": "show_wx_b_kennel_snow.png",
+   "sha256": "bbe1d20dd7a907cc0c50e4274c3b27a677342e955cb0810fcced32d6ed02cd05"
+  },
   "show_wx_f_fountain_snow.png": {
    "bytes": 731415,
    "sha256": "a4bf5f95038141c4bedf8c7b54aea0bf467664f72019e806bfeb163b84ebe4a7"
   },
+  "show_wx_f_fountain_snow.webp": {
+   "bytes": 487780,
+   "lossless": "show_wx_f_fountain_snow.png",
+   "sha256": "748bc702c0eaa31c46900c8c730536181e37b4966b7dbb8badccdc577694b3cf"
+  },
   "show_wx_f_umbrella.png": {
    "bytes": 164991,
    "sha256": "14a6c5a71acc968822c7a79375beac8aac41cd065b09eaf8f29815b803238d02"
+  },
+  "show_wx_f_umbrella.webp": {
+   "bytes": 103586,
+   "lossless": "show_wx_f_umbrella.png",
+   "sha256": "80233bdd8cbbf77c0a1d9f30d168d9e7cfdcc67925bfb9cffffa4abea8f1702a"
   },
   "vid_a_old.mp4": {
    "bytes": 279733,
@@ -365,6 +475,11 @@
    "bytes": 30389,
    "sha256": "77831f5190010dc4580b5787440ad9bdca16b1ed584163c7f1c1c98bc8511a95"
   },
+  "vid_a_old_mask.webp": {
+   "bytes": 18658,
+   "lossless": "vid_a_old_mask.png",
+   "sha256": "edd2103169638c6fabccec37aac8b7a95ccd5fe050ac15a4a955fbc6cddcbc80"
+  },
   "vid_a_old_night.mp4": {
    "bytes": 130512,
    "sha256": "ff9e1fd16c7c31c176d05b677659a16d175b0ad721ac38cc4c7443e23467101f"
@@ -376,6 +491,11 @@
   "vid_a_old_night_mask.png": {
    "bytes": 18554,
    "sha256": "0e3443dedc665f8d82f9a4c5cecd73d13ec56753e2582727d4b3d553a172ca1a"
+  },
+  "vid_a_old_night_mask.webp": {
+   "bytes": 11570,
+   "lossless": "vid_a_old_night_mask.png",
+   "sha256": "01c330e5a1e56cc8e3705a49865c6aa69724c8f289869d3736a596d5b4b0322b"
   },
   "vid_a_old_rain.mp4": {
    "bytes": 290778,
@@ -389,6 +509,11 @@
    "bytes": 30768,
    "sha256": "861ef4a783a9c7ab5badcad7af3e98f0cd976748041045594fcd138d54201b4b"
   },
+  "vid_a_old_rain_mask.webp": {
+   "bytes": 19246,
+   "lossless": "vid_a_old_rain_mask.png",
+   "sha256": "c7ef60259cdabc0caefd05e71992e66763c4632d814d8bacdf33350ab8e16b01"
+  },
   "vid_a_old_snow.mp4": {
    "bytes": 346967,
    "sha256": "b3473389fa1f7acad92df541d7e105ec50150f3b7c7a6a307c8bd0e8d747267a"
@@ -401,6 +526,11 @@
    "bytes": 16797,
    "sha256": "4e0f1086fa6a2e27b29ab8ea5d857d44484e03457ddf4073144ea9b86af57892"
   },
+  "vid_a_old_snow_mask.webp": {
+   "bytes": 9532,
+   "lossless": "vid_a_old_snow_mask.png",
+   "sha256": "12c32c46effbeb62a21657679dd4a6f8b7d1328a3c35932224936a6f64e90d7c"
+  },
   "vid_a_show.mp4": {
    "bytes": 422773,
    "sha256": "d9104751b6a1658916b33cc38d1abf25f0f25b9cc5c39e1395c38ee7c9d14312"
@@ -412,6 +542,11 @@
   "vid_a_show_mask.png": {
    "bytes": 18833,
    "sha256": "122ee6f39a54df503a4873119a0c63550080c2375aca1ea2aee2ad1ad97ff4e8"
+  },
+  "vid_a_show_mask.webp": {
+   "bytes": 11078,
+   "lossless": "vid_a_show_mask.png",
+   "sha256": "ec0c8d30b76ad52b6f013b1ec9a0b84148d4bd9033f075048dffb23359fb2f41"
   },
   "vid_b_dog.mp4": {
    "bytes": 82362,
@@ -433,6 +568,11 @@
    "bytes": 34784,
    "sha256": "76efa8923ace3f02c314d823f25b34dad714244dfdfc86f5d73a72d6335ba22d"
   },
+  "vid_b_dog_am_mask.webp": {
+   "bytes": 24932,
+   "lossless": "vid_b_dog_am_mask.png",
+   "sha256": "0c4024c1a92611750450b47ff5450956d54eadc2dc09009716e1ffdbf3caba54"
+  },
   "vid_b_dog_butterfly.mp4": {
    "bytes": 329084,
    "sha256": "d409055b2b8642acc030b0e61943a634c906f76f51cf3fd0e31c7736670a40de"
@@ -444,6 +584,11 @@
   "vid_b_dog_butterfly_mask.png": {
    "bytes": 21961,
    "sha256": "0841b8627c95634c8f991e5d3c4aede38e8fbde0e1a9010adc54c84668b26890"
+  },
+  "vid_b_dog_butterfly_mask.webp": {
+   "bytes": 13692,
+   "lossless": "vid_b_dog_butterfly_mask.png",
+   "sha256": "55fd3c29f97b541a10fec0cc5a7ce82543b76d8d68d5d18eea2c6dfa25bf1736"
   },
   "vid_b_dog_day.mp4": {
    "bytes": 219831,
@@ -465,9 +610,19 @@
    "bytes": 28427,
    "sha256": "7284b3fa91cbaf0818929964a2a994d61b74389ec7e83ab5eb39eb3104df08de"
   },
+  "vid_b_dog_day2_mask.webp": {
+   "bytes": 21962,
+   "lossless": "vid_b_dog_day2_mask.png",
+   "sha256": "816041f1cf095769f40d216293bc0886d34f764c1e021df738b2e6d052f62d07"
+  },
   "vid_b_dog_day_mask.png": {
    "bytes": 32555,
    "sha256": "580f76078d4860c5561f52d2d9a9a382e276f222e4d84822056654cd9baf6160"
+  },
+  "vid_b_dog_day_mask.webp": {
+   "bytes": 21268,
+   "lossless": "vid_b_dog_day_mask.png",
+   "sha256": "a9db82e18a2b69fc6b7b10dacbfa180e0b43e2e4147a701196b5ee37a15ea892"
   },
   "vid_b_dog_kennel.mp4": {
    "bytes": 155692,
@@ -481,6 +636,11 @@
    "bytes": 42560,
    "sha256": "f6e8b9372e4bab9c9b71e64c87f62209e78908afcebee3891f8b108ecef4623c"
   },
+  "vid_b_dog_kennel_mask.webp": {
+   "bytes": 27224,
+   "lossless": "vid_b_dog_kennel_mask.png",
+   "sha256": "2befb49a20dea269973ba76e14fd3bc0bc42bf0ae9a3c00e400bf6a4bb25144c"
+  },
   "vid_b_dog_kennel_snow.mp4": {
    "bytes": 228051,
    "sha256": "2bcf7c28214bbf13d996a7a81292f656a7eee4408ec7861fd399b013e187cf1a"
@@ -493,9 +653,19 @@
    "bytes": 12900,
    "sha256": "e059d25169c751ca6067eb8a12b605d0285a53e7d8879cef511a33d31820b787"
   },
+  "vid_b_dog_kennel_snow_mask.webp": {
+   "bytes": 7626,
+   "lossless": "vid_b_dog_kennel_snow_mask.png",
+   "sha256": "035b22a1c5513d38edce3662e8e47a2eeff1f85eaa5d19f37e2cfca9c6115781"
+  },
   "vid_b_dog_mask.png": {
    "bytes": 17204,
    "sha256": "e9e61427010f4fa6105552c50d113503091dfbe3f8bee082b7b1684611175d00"
+  },
+  "vid_b_dog_mask.webp": {
+   "bytes": 11346,
+   "lossless": "vid_b_dog_mask.png",
+   "sha256": "50e2991394983af771fdc8aa1d78bfe233eed1f152c0bfb3d7de6d982c0764e0"
   },
   "vid_b_dog_night.mp4": {
    "bytes": 205316,
@@ -509,6 +679,11 @@
    "bytes": 34961,
    "sha256": "57d75c9b9f4d7294ab67a3c377034bcf20228206ad6c708257d04826b55358e1"
   },
+  "vid_b_dog_night_mask.webp": {
+   "bytes": 23002,
+   "lossless": "vid_b_dog_night_mask.png",
+   "sha256": "20658e7aec1f1690854fb4085a06520fdd55b1fe7d817c9dd31f1ea93a74d394"
+  },
   "vid_b_dog_tap.mp4": {
    "bytes": 185074,
    "sha256": "442b3a433e708f8dee06917c433822cc0608eb72c9bfc19d39172f3d2ad93fe6"
@@ -520,6 +695,11 @@
   "vid_b_dog_tap_mask.png": {
    "bytes": 36402,
    "sha256": "23968d147223e629080b1d2418124ac2753fd0d529328800c8925623058a5a68"
+  },
+  "vid_b_dog_tap_mask.webp": {
+   "bytes": 24098,
+   "lossless": "vid_b_dog_tap_mask.png",
+   "sha256": "09a225d968bec48c0e3e80f4825713e1a813e1535efdb6028dff1c7e504cad6f"
   },
   "vid_b_show.mp4": {
    "bytes": 3397799,
@@ -533,6 +713,11 @@
    "bytes": 37892,
    "sha256": "187245ccf4b21d524c97ec3d9c774099ff6503f0e7fd06d6fee69ff40a36a284"
   },
+  "vid_b_show_mask.webp": {
+   "bytes": 22104,
+   "lossless": "vid_b_show_mask.png",
+   "sha256": "21355a88cf5c5007342dd472163381bbe2a16a6642646212521fb27a7da56839"
+  },
   "vid_c_aryk.mp4": {
    "bytes": 801498,
    "sha256": "f4c9854313fd43555669f2e4ae57d7fe9508013dcc11da52eaffb07779feea35"
@@ -544,6 +729,11 @@
   "vid_c_aryk_mask.png": {
    "bytes": 81737,
    "sha256": "7fa75f6778f4c9e6446445444375d503b9cf9b59cd81fab807bbdda820cfb6ff"
+  },
+  "vid_c_aryk_mask.webp": {
+   "bytes": 58164,
+   "lossless": "vid_c_aryk_mask.png",
+   "sha256": "26c7ecdf20e20647605a7e0f0c265e8b59014ce02c0a1f3d3bdeae89dc3a45f4"
   },
   "vid_c_show.mp4": {
    "bytes": 581054,
@@ -557,6 +747,11 @@
    "bytes": 50960,
    "sha256": "83d1adb17ce5d02bc151ca5a50f728a4b5975d5a7d034a76cf46d0bd8f23374c"
   },
+  "vid_c_show_mask.webp": {
+   "bytes": 33180,
+   "lossless": "vid_c_show_mask.png",
+   "sha256": "597203a3e2b51415fe6ab7b09a8b6fcbe307bed267191bda5747fd9cc2d8c30f"
+  },
   "vid_d_candle.mp4": {
    "bytes": 515661,
    "sha256": "d8377d044fe6f9c0b566539da027ef6508fcbade984ac6a4d612da1e7f2960af"
@@ -568,6 +763,11 @@
   "vid_d_candle_mask.png": {
    "bytes": 8179,
    "sha256": "1b879167f583245951afe174ea8fd2b5cb4b9093d07ff979aeaff754d1c3d3d9"
+  },
+  "vid_d_candle_mask.webp": {
+   "bytes": 5316,
+   "lossless": "vid_d_candle_mask.png",
+   "sha256": "1e213ee14c2039b0ad840e82d79c6fe1477662ae2570621fd04dfba23518bf78"
   },
   "vid_f_fountain.mp4": {
    "bytes": 649982,
@@ -581,6 +781,11 @@
    "bytes": 68168,
    "sha256": "fda50f8ed706e7a1c0267a162d956e2f8b149ec515fa00bf273b652d663a77fb"
   },
+  "vid_f_fountain_mask.webp": {
+   "bytes": 49588,
+   "lossless": "vid_f_fountain_mask.png",
+   "sha256": "4a1366c5f77d5e4750ff2e3f76bb1c62d3b6f4701ae6d7dfe74e4711bbe41e9a"
+  },
   "vid_f_pair.mp4": {
    "bytes": 171138,
    "sha256": "1cca92b62a21b6c53864151c75e8e2058ce5212862bfc8e2141dacf8c0f04b40"
@@ -592,6 +797,11 @@
   "vid_f_pair_mask.png": {
    "bytes": 44884,
    "sha256": "c5c043430f4885f7b8939154d25f01ffe7181fb933446c41a706bb5e69d259bd"
+  },
+  "vid_f_pair_mask.webp": {
+   "bytes": 28622,
+   "lossless": "vid_f_pair_mask.png",
+   "sha256": "592c15d536c623020a74601f68dec45c01a1e04df8d65412921c80513fe6b186"
   },
   "vid_f_pair_night.mp4": {
    "bytes": 541086,
@@ -605,6 +815,11 @@
    "bytes": 66060,
    "sha256": "62b0cab9361b65f04c5467c2c843c9249fa1b53ff644f92d35b88ba7432ecad4"
   },
+  "vid_f_pair_night_mask.webp": {
+   "bytes": 49624,
+   "lossless": "vid_f_pair_night_mask.png",
+   "sha256": "f691c9ea1e46ba78e4dee0fbb2688b5aa0d34c06c0c85829dde7424049310c28"
+  },
   "vid_f_pair_umbrella.mp4": {
    "bytes": 283660,
    "sha256": "8cf912e249e94e7cb810a044ac4765792f736894f183313d9c39f8b4a944f3be"
@@ -617,10 +832,20 @@
    "bytes": 42817,
    "sha256": "fb37465ff423954f73bebcaa3bf4b9081e9d247d42b90a4d68eefdd1d7418e77"
   },
+  "vid_f_pair_umbrella_mask.webp": {
+   "bytes": 27346,
+   "lossless": "vid_f_pair_umbrella_mask.png",
+   "sha256": "261e3c096de1ae194344ceb67f7d1e5d35d9ff31d6ebe8a61c291ab28ffe8ef6"
+  },
   "wx_atlas.png": {
    "bytes": 75600,
    "derived": "atlas",
    "sha256": "319b21ae576181b7bae293618affce165d975a08f495cf31068ed66c900c3d77"
+  },
+  "wx_atlas.webp": {
+   "bytes": 54048,
+   "lossless": "wx_atlas.png",
+   "sha256": "29c68a7ef309ca1fc82733ac13d4eec56ae2c6d6fb3a2ebdad40ff08ab32693c"
   }
  },
  "schema": 1
