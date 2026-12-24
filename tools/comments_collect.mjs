@@ -510,7 +510,7 @@ function headKick(seen, freshIds = []) {
   }
   fs.writeFileSync(inF, md);
   fs.writeFileSync(path.join(HEAD, 'facts.md'), '# Справка фактов музея (только отсюда можно брать факты для ответов)' + factsDigest() + '\n');
-  const task = `sonnet|comments\nПАПКА: ${DIR}\n${HEAD_RULES.replace(/\{IN\}/g, `head/in-${stamp}.md`).replace(/\{OUT\}/g, outRel)}`;
+  const task = `sonnet|comments\nПАПКА: ${DIR}\nПОЧЕМУ C: ответ от лица музея на живом армянском и русском сразу и без ошибок; лимит кончился на обоих — раннер отдаст насосу Gemini\n${HEAD_RULES.replace(/\{IN\}/g, `head/in-${stamp}.md`).replace(/\{OUT\}/g, outRel)}`;
   const tf = path.join(FASTQ, `${stamp}-comments-head.task`);
   fs.writeFileSync(tf + '.tmp', task); fs.renameSync(tf + '.tmp', tf);
   try { fs.mkdirSync(INBOX, { recursive: true }); fs.writeFileSync(path.join(INBOX, 'fast-lane'), ''); } catch {}
@@ -530,8 +530,47 @@ function replyProblem(t) {
   if (/\d\s*(драм|dram|֏|\$|€|руб|usd|amd)|(\$|€|֏)\s*\d/i.test(t)) return 'цена';
   return null;
 }
+// 24.12: разбор от насоса Gemini (лимит Claude кончился на обоих аккаунтах, tools/pick_worker.py to-gemini) приходит в head/gem-<stamp>.txt.
+// Сначала проверка ЦЕЛИКОМ: «# КОНЕЦ», каждая строка «id | действие | …» по формату, id только из входного файла, у каждого id решение,
+// тексты ответов проходят replyProblem. Годен → head/out-<stamp>.txt (дальше обычный приём, как у sonnet). Кривой → head/bad/,
+// ничего не отправляется, комментарии этого разбора возвращаются в ожидание (headPending).
+function headFormatProblem(txt, ids) {
+  if (!/^# КОНЕЦ\s*$/m.test(txt)) return 'нет строки «# КОНЕЦ»';
+  const got = new Set();
+  for (const raw of txt.split('\n')) {
+    const l = raw.trim(); if (!l || l.startsWith('#')) continue;
+    const [id, act0, a = ''] = l.split('|').map(s => s.trim()); const act = (act0 || '').toLowerCase();
+    if (!ids.includes(id)) return `чужой или кривой id в строке «${l.slice(0, 60)}»`;
+    if (!['like', 'ignore', 'игнор', 'reply', 'check'].includes(act)) return `непонятное действие в строке «${l.slice(0, 60)}»`;
+    if (act === 'reply' || act === 'check') { const bad = replyProblem(a); if (bad) return `ответ ${id}: ${bad}`; }
+    got.add(id);
+  }
+  const miss = ids.filter(id => !got.has(id));
+  return miss.length ? 'нет решения для ' + miss.join(', ') : null;
+}
+function gemIngest(seen) {
+  for (const f of fs.readdirSync(HEAD).filter(f => /^gem-[\w-]+\.txt$/.test(f)).sort()) {
+    const stamp = f.slice(4, -4), inF = path.join(HEAD, `in-${stamp}.md`);
+    const txt = fs.readFileSync(path.join(HEAD, f), 'utf8').replace(/^\s*```[a-z]*\s*$/gim, '').trim() + '\n';
+    const ids = fs.existsSync(inF) ? [...fs.readFileSync(inF, 'utf8').matchAll(/^## (\S+)\s*$/gm)].map(m => m[1]) : [];
+    const why = ids.length ? headFormatProblem(txt, ids) : 'нет входного файла in-' + stamp + '.md';
+    if (!why) {
+      fs.writeFileSync(path.join(HEAD, `out-${stamp}.txt`), txt);
+      fs.mkdirSync(path.join(HEAD, 'done'), { recursive: true }); fs.renameSync(path.join(HEAD, f), path.join(HEAD, 'done', f));
+      log(`голова: разбор Gemini ${f} прошёл проверку формата → out-${stamp}.txt`);
+      continue;
+    }
+    fs.mkdirSync(path.join(HEAD, 'bad'), { recursive: true }); fs.renameSync(path.join(HEAD, f), path.join(HEAD, 'bad', f));
+    seen.headPending ||= [];
+    let back = 0;
+    for (const [id, c] of Object.entries(seen.items)) if (c.headAsked === stamp && !c.head) { delete c.headAsked; if (!seen.headPending.includes(id)) seen.headPending.push(id); back++; }
+    fs.appendFileSync(STUCK, `- ${new Date().toISOString()} разбор Gemini ${f} | отклонён проверкой формата: ${why} | ничего не отправлено, комментариев в ожидание: ${back}\n`);
+    log(`голова: разбор Gemini ${f} кривой (${why}) → head/bad/, ничего не отправлено, ${back} комментариев снова ждут разбора`);
+  }
+}
 function headIngest(seen) {
   if (!fs.existsSync(HEAD)) return;
+  gemIngest(seen);
   const outs = fs.readdirSync(HEAD).filter(f => /^out-.*\.txt$/.test(f)).sort();
   if (!outs.length) return;
   const RQ = path.join(DIR, 'replies-queue.txt'), LQ = path.join(DIR, 'likes-queue.txt');

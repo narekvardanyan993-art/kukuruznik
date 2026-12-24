@@ -65,7 +65,8 @@ WHO = {'run': 'советник', 'gemini': 'советник', 'mp4': 'сове
        'board': 'советник', 'install': 'советник (поставить: inbox/launchd-install)'}
 CH_ITEM = {'runner': 'runner_c', 'pump': 'geminipump', 'nemo': 'nemo'}
 SELF_ID = 'duty'
-NO_HEAL_KEY = re.compile(r'^(reg|script|chain):')   # «нет в реестре», «не установлено», цепочка: перезапуск не поможет — сразу дальше по лестнице
+NO_HEAL_KEY = re.compile(r'^(reg|script|chain|sig):')
+SIG_DIR = 'duty-signals'      # 24.12: случаи файлом от раннера и «G» (tools/pick_worker.py signal set|clear): живёт файл — живёт поломка   # «нет в реестре», «не установлено», цепочка: перезапуск не поможет — сразу дальше по лестнице
 
 
 # ---------------------------------------------------------------- мелочи
@@ -362,6 +363,7 @@ def helper_runs(c):
     for l in TW.tail(c.home / 'chka-helper' / 'helper.log', 200000):
         m = re.match(r'(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) (\S+)\s*$', l)
         if m: out.append([dt.datetime.fromisoformat(m[1]), m[2], None]); continue
+        if re.match(r'\s+G ', l): continue      # 24.12: «G» идёт в фоне (_private/g-run.sh) — его «код=» не про строку выше; его падение — сигнал g-run
         m = re.search(r'код=(\d+)', l)
         if m and out and out[-1][2] is None: out[-1][2] = int(m[1])
     return out
@@ -469,6 +471,18 @@ def problems(c, items, status):
     return res, installs
 
 
+def signals(c):
+    """[(key, {'what','since','no_task'})] из _private/duty-signals/*.json; битый файл — тоже случай (а не тишина)."""
+    out = []
+    d = c.priv / SIG_DIR
+    for p in sorted(d.glob('*.json')) if d.is_dir() else []:
+        s = jload(p)
+        if not isinstance(s, dict) or not s.get('what'):
+            s = {'what': 'сигнал %s не читается' % p.name, 'since': at(mtime(p))}
+        out.append(('sig:' + p.stem, s))
+    return out
+
+
 def human_needed(texts):
     return bool(HUMAN_RE.search(' '.join(texts)))
 
@@ -500,6 +514,7 @@ def task_text(c, case, it):
     return '\n'.join([
         'opus',
         'ЗАДАЧА: починка «%s» (дежурный, случай %s). Сломано: %s' % (name, case['id'], ' / '.join(case['what'])),
+        'ПОЧЕМУ C: найти причину поломки, которую не вылечил перезапуск, — это трудное (agents.json, rules).',
         'С какого времени: %s. Что уже пробовал дежурный: %s — не помогло.' % (case.get('since') or case['opened'], tries),
         'ПОЧИНЕНО = %s. Дежурный (tools/duty.py) закроет случай сам, когда увидит этот результат; «скрипт запустился» — не починено.'
         % (case.get('fix') or p.get('what') or 'строка «%s» на странице «Музей сегодня» больше не «сломано»' % name),
@@ -591,6 +606,9 @@ def run(c):
         iid = key if key in byid else None
         probs.setdefault(key, {'item': iid, 'what': [], 'since': None, 'kind': 'problem'})
         if what not in probs[key]['what']: probs[key]['what'].append(what)
+    for key, s in signals(c):
+        probs.setdefault(key, {'item': None, 'what': [], 'since': s.get('since'), 'kind': 'problem', 'no_task': bool(s.get('no_task'))})
+        if s['what'] not in probs[key]['what']: probs[key]['what'].append(s['what'])
     # упавшее поручение помощника: случай держится, пока именно оно не пройдёт с код=0 (другая удачная команда — не результат)
     open_by_key = {v['key']: v for v in inc['cases'].values() if v.get('status') == 'open'}
     hc = open_by_key.get('helper')
@@ -605,7 +623,7 @@ def run(c):
         if not case:
             cid = '%s-%s' % (slug(key), c.now.strftime('%m%d-%H%M'))
             case = {'id': cid, 'key': key, 'item': p['item'], 'what': p['what'], 'since': p['since'] or at(c.now), 'opened': at(c.now),
-                    'tries': [], 'stage': 'heal', 'status': 'open', 'human': human_needed(p['what'])}
+                    'tries': [], 'stage': 'narek' if p.get('no_task') else 'heal', 'status': 'open', 'human': human_needed(p['what'])}
             if key == 'helper' and helper_failed(c):
                 case['cmd'], t = helper_failed(c); case['cmd_at'] = at(t)
                 case['what'] = p['what'] = ['поручение помощнику «%s» упало %s' % (case['cmd'], hm(t, c.now))] + p['what']

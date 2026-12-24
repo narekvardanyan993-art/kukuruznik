@@ -89,6 +89,37 @@ def t_head_drill():
     assert not s2.get('headPending'), s2.get('headPending')
 
 
+def t_head_gemini_answer_checked():
+    """24.12: лимит на обоих аккаунтах → разбор сделал насос Gemini (head/gem-*.txt). Годный — принят как разбор sonnet;
+    кривой — в head/bad/, ничего не в очередях отправки, комментарии снова ждут разбора."""
+    for good in (True, False):
+        tmp = sandbox(); cdir = tmp / '_private/comments'
+        s = json.loads((cdir / 'seen.json').read_text())
+        for i, t in {'g1': 'Помню это здание', 'g2': '🙏'}.items():
+            s['items'][i] = {'id': i, 'platform': 'facebook', 'author': 'A' + i, 'text': t, 'video': 'v', 'link': 'https://fb/p#c=' + i, 'replied': False}
+        s['headPending'] = ['g1', 'g2']
+        (cdir / 'seen.json').write_text(json.dumps(s))
+        node(tmp, 'head')
+        stamp = next((tmp / 'fast').glob('*-comments-head.task')).name.split('-comments')[0]
+        task = next((tmp / 'fast').glob('*-comments-head.task')).read_text()
+        assert task.split('\n')[2].startswith('ПОЧЕМУ C: '), task[:300]
+        ans = ('```\ng1 | reply | Как здорово, что вы помните! Мы бережём эту историю\ng2 | like\n# КОНЕЦ\n```\n' if good else
+               'Вот мой разбор:\ng1 | reply | Пишите мне на mail@example.com\n# КОНЕЦ\n')
+        (cdir / 'head' / f'gem-{stamp}.txt').write_text(ans)
+        r = node(tmp, 'head')
+        rq = (cdir / 'replies-queue.txt').read_text() if (cdir / 'replies-queue.txt').exists() else ''
+        lq = (cdir / 'likes-queue.txt').read_text() if (cdir / 'likes-queue.txt').exists() else ''
+        s2 = json.loads((cdir / 'seen.json').read_text())
+        if good:
+            assert '#c=g1 → Как здорово' in rq and '#c=g2 → like' in lq, (rq, lq, r.stdout)
+            assert (cdir / 'head/done' / f'gem-{stamp}.txt').exists() and s2['items']['g1'].get('head'), r.stdout
+        else:
+            assert not rq and not lq, (rq, lq)
+            assert (cdir / 'head/bad' / f'gem-{stamp}.txt').exists(), r.stdout
+            assert sorted(s2.get('headPending') or []) == ['g1', 'g2'] and not s2['items']['g1'].get('headAsked'), s2.get('headPending')
+            assert 'отклонён проверкой формата' in (cdir / 'stuck.txt').read_text()
+
+
 def t_like_queue_pruned_once():
     tmp = sandbox(); q = tmp / 'likes-queue.txt'
     q.write_text('# шапка: «ссылка#c=ID → текст»\nhttps://t/#c=aaa1\nhttps://t/#c=bbb2\nhttps://t/#c=zzz9\n')

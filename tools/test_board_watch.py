@@ -227,6 +227,11 @@ with tempfile.TemporaryDirectory() as tmp:
     check('149 файла из «Дано» нет', any(i[0] == 'tools/net_takogo.py' for i in bad('sonnet\nДано:\n- tools/net_takogo.py\nСДЕЛАТЬ: 1. прочитать\nГОТОВО, когда: ок\n')))
     check('149 запрещённый скрипт из b-deny', any('publish_hub' in i[0] for i in bad('sonnet\nпрогнать publish_hub.py --dry-run\nГОТОВО, когда: ок\n')))
     check('149 модель с @a и haiku — нормально', not bad('haiku@a\nЗАДАЧА\nГОТОВО, когда: ок\n'))
+    why = lambda t: B.lint_text(t, repo, allow, deny, 'x', why_c=True)
+    check('24.12 --lint: без «ПОЧЕМУ C:» задача не проходит', any('ПОЧЕМУ C' in i[0] for i in why('sonnet\nЗАДАЧА: опись\nГОТОВО, когда: ок\n')))
+    check('24.12 --lint: со строкой «ПОЧЕМУ C: …» проходит', not why('sonnet\nЗАДАЧА: движок\nПОЧЕМУ C: правка e2/src, ошибка останавливает сайт\nГОТОВО, когда: ок\n'))
+    tf = Path(repo) / 'lint-why.task'; tf.write_text('sonnet\nЗАДАЧА: опись\nГОТОВО, когда: ок\n')
+    check('24.12 --lint: код 1, если не проходит', B.main(['--root', str(repo), '--lint', str(tf)]) == 1)
     # сторож сам: очереди → тревоги и строки в board.md
     (pv / 'queue' / '140-a.task').write_text(T140); (pv / 'queue-fast' / '144-d.task').write_text(T144)
     o, md = go(repo, board)

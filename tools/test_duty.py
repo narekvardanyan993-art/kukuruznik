@@ -182,6 +182,27 @@ def t_2b_heal_works_first_time_but_closes_only_by_result():
         c = e.case('comments'); assert c['status'] == 'closed' and len([t for t in c['tries'] if t['step'] == 'heal']) == 1, c
 
 
+def t_signal_files_from_runner_and_g():
+    """24.12: случаи файлом (tools/pick_worker.py signal): «нечего делать» — сразу строка (без задачи «C»), «G» упал — задача «C»;
+    файл снят (mv в done/) — случай закрыт."""
+    with tempfile.TemporaryDirectory() as tmp:
+        e = Env(tmp)
+        sd = e.r / '_private' / 'duty-signals'; sd.mkdir(parents=True)
+        (sd / 'nothing-to-do.json').write_text(json.dumps({'key': 'nothing-to-do', 'what': 'Нечего делать: у «C» есть лимит, очередь и запас пусты 25 мин',
+                                                          'since': at(NOW), 'no_task': True}, ensure_ascii=False))
+        (sd / 'g-run.json').write_text(json.dumps({'key': 'g-run', 'what': '«G» упал: gp-1 код=1', 'since': at(NOW)}, ensure_ascii=False))
+        r = e.tick(5)
+        assert 'sig:nothing-to-do' in r['problems'] and 'sig:g-run' in r['problems'], r['problems']
+        n = e.case('sig:nothing-to-do'); g = e.case('sig:g-run')
+        assert n['stage'] == 'narek' and not n.get('task') and 'Нечего делать' in e.narek(), (n, e.narek())
+        assert g['stage'] == 'task' and e.queue() == [g['task'] + '.task'] and e.inbox() == [], (g, e.queue(), e.inbox())
+        (sd / 'done').mkdir(); os.replace(sd / 'nothing-to-do.json', sd / 'done' / 'nothing-to-do-1.json')
+        e.tick(5)
+        assert e.case('sig:nothing-to-do')['status'] == 'closed' and e.case('sig:g-run')['status'] == 'open'
+        (sd / 'broken.json').write_text('{не json')
+        assert 'sig:broken' in e.tick(5)['problems']
+
+
 def t_3_runner_silent():
     with tempfile.TemporaryDirectory() as tmp:
         e, c = drill('runner_c', lambda e: e.row('channel:runner', 'broken', 'молчит 3 ч, хотя в очереди 1 дело'),

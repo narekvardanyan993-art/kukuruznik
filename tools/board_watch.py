@@ -311,13 +311,17 @@ def find_commands(text):
     return cmds
 
 
-def lint_text(text, root, allow, deny, self_name='', depth=0, structure=True):
-    """→ [(что, причина, чем заменить)]. Без ИИ: только разбор текста задачи против b-allow/b-deny."""
+def lint_text(text, root, allow, deny, self_name='', depth=0, structure=True, why_c=False):
+    """→ [(что, причина, чем заменить)]. Без ИИ: только разбор текста задачи против b-allow/b-deny.
+    why_c (24.12, --lint новых задач): у задачи «C» обязана быть строка «ПОЧЕМУ C: …» — «всю фигню — слабым агентам в первую очередь»."""
     issues, seen = [], set()
     def add(what, why, fix):
         if (what, why) not in seen:
             seen.add((what, why)); issues.append((what, why, fix))
     lines = text.splitlines()
+    if why_c and not re.search(r'^\s*ПОЧЕМУ C:\s*\S', text, re.M):
+        add('«ПОЧЕМУ C»', 'нет строки «ПОЧЕМУ C: …» — не видно, почему это не по силам «G», Gemini или Nemotron',
+            'добавить строку «ПОЧЕМУ C: <чем трудно>» или отдать работу низшему (python3 tools/pick_worker.py explain <вид>)')
     if structure:
         first = (lines[0] if lines else '').strip()
         model = re.sub(r'@\w+$', '', first)
@@ -614,10 +618,12 @@ def main(argv=None):
     a = ap.parse_args(argv)
     if a.lint:
         allow, deny = load_rules(a.root)
+        bad = 0
         for f in a.lint:
-            iss = lint_text(Path(f).read_text(encoding='utf-8', errors='replace'), a.root, allow, deny, Path(f).stem)
+            iss = lint_text(Path(f).read_text(encoding='utf-8', errors='replace'), a.root, allow, deny, Path(f).stem, why_c=True)
+            bad += bool(iss)
             print('%s: %s' % (Path(f).stem, 'проходит' if not iss else stuck_line({'task': Path(f).stem, 'issues': iss})))
-        return 0
+        return 1 if bad else 0                      # 24.12: не проходит — код 1 (видно и скрипту, и человеку)
     now = dt.datetime.fromisoformat(a.now) if a.now else None
     try:
         o, md = run(a.root, a.board_dir, now, not a.no_write)

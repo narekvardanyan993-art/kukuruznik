@@ -479,7 +479,7 @@
    "short": "«C»",
    "kind": "runner",
    "what": "Раннер берёт большие дела из очереди и запускает на них Claude",
-   "schedule": "сам, пока в очереди есть дела; при лимите ждёт по 30 минут",
+   "schedule": "сам, пока в очереди есть дела; лимит — сразу следующий аккаунт или Gemini (tools/pick_worker.py), пусто везде — спит до ближайшего сброса; очередь пуста 20 мин — задача из _private/queue-zapas",
    "log": "_private/runs/_runner.out",
    "ok_hint": "строки «старт» и «готово»; при непустой очереди лог не молчит дольше 2 часов",
    "outputs": [
@@ -508,7 +508,7 @@
    "label": "am.chka.brunner",
    "calls": [
     "_private/b-runner.sh",
-    "_private/b-pick.py",
+    "tools/pick_worker.py",
     "tools/run_stream.py",
     "tools/chrome_guard.sh"
    ]
@@ -577,7 +577,8 @@
    "heal": [],
    "label": "am.chka.helper",
    "calls": [
-    "~/chka-helper/helper.sh"
+    "~/chka-helper/helper.sh",
+    "_private/g-run.sh"
    ]
   },
   {
