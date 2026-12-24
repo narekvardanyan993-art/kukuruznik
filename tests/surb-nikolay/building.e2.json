@@ -233,7 +233,7 @@
           ],
           "video": "vid_a_coachman_c.mp4",
           "mask": "vid_a_coachman_c_mask.png",
-          "end": 6.92
+          "end": 6.88
          },
          {
           "name": "vid_a_coachman_d",
@@ -725,6 +725,20 @@
           "mask": "vid_c_candle_g82_mask.png",
           "end": 7.92
          }
+        ],
+        "night": [
+         {
+          "name": "vid_c_candle_night",
+          "rect": [
+           0.5,
+           0.49817,
+           0.875,
+           0.61685
+          ],
+          "video": "vid_c_candle_night.mp4",
+          "mask": "vid_c_candle_night_mask.png",
+          "end": 5.47
+         }
         ]
        }
       },
@@ -750,6 +764,20 @@
           "video": "vid_c_cat_g81.mp4",
           "mask": "vid_c_cat_g81_mask.png",
           "end": 7.92
+         }
+        ],
+        "night": [
+         {
+          "name": "vid_c_cat_night",
+          "rect": [
+           0.3125,
+           0.63004,
+           0.8125,
+           0.78828
+          ],
+          "video": "vid_c_cat_night.mp4",
+          "mask": "vid_c_cat_night_mask.png",
+          "end": 7.67
          }
         ]
        }
@@ -1191,15 +1219,15 @@
        "media": {
         "day": [
          {
-          "name": "vid_e_twins_g90",
+          "name": "vid_e_twins_b",
           "rect": [
-           0.58333,
-           0.60513,
+           0.52083,
+           0.59048,
            1.0,
-           0.737
+           0.74212
           ],
-          "video": "vid_e_twins_g90.mp4",
-          "mask": "vid_e_twins_g90_mask.png",
+          "video": "vid_e_twins_b.mp4",
+          "mask": "vid_e_twins_b_mask.png",
           "end": 7.55
          }
         ]

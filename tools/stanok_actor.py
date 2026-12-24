@@ -526,7 +526,7 @@ SLOTS = ('day', 'sunset', 'night', 'rain', 'snow', 'tap')
 
 def actor(bdir, name, clip_path, window, aid, slot='day', vname=None, back_path=None, seg=None, out_end=None, away=1.0, mode='auto',
           scale=2.0, hours=None, image=None, image_rect=None, emotion=None, hit=None, night_drawing=False, pingpong=False, kind='hero',
-          crf=20, max_kb=900, work=None, dry=False, quiet=False, _post_shift=None, _reverse_back=False, mask_mode='diff', mask_clip=None):
+          crf=20, max_kb=900, work=None, dry=False, quiet=False, _post_shift=None, _reverse_back=False, mask_mode='diff', mask_clip=None, replace=False):
     """Ролик героя Veo → файлы героя и запись в building.e2.json. mode: loop (герой остаётся в кадре: первый кадр = последний = рисунок),
     exit (герой уходит; нужен ролик возврата back_path — играется вперёд), auto — по ролику. Возвращает отчёт (числа гейтов).
     Красное — остановка: ни файлы кадра, ни настройки не меняются."""
@@ -690,7 +690,7 @@ def actor(bdir, name, clip_path, window, aid, slot='day', vname=None, back_path=
     else:
         cur = a['media'].get(slot)
         cur = cur if isinstance(cur, list) else []
-        a['media'][slot] = [q for q in cur if q.get('name') != vname] + [variant]
+        a['media'][slot] = ([] if replace else [q for q in cur if q.get('name') != vname]) + [variant]   # --replace: прежние варианты слота уходят из ротации (файлы остаются)
     if night_drawing:
         a['media']['night'] = 'drawing'
     if emotion is not None:
