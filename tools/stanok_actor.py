@@ -1256,6 +1256,51 @@ def clip_end(video, mask_path=None):
     return round(end, 2), round(dur, 2), r
 
 
+def slim(bdir, names, max_kb=360, crf=26, key_s=None, dry=False):
+    """stanok slim <здание> <vid_…>[,<vid_…>] (e2.0.109, задача 179: кучер Никольского 660–730 КБ — герой выходил на 5,6 с): ролик героя, уже лежащий
+    в frames/, — заново в mp4 не крупнее max_kb (crf от 26 шагами по 2, не выше crf + 10; при crf 26 SSIM с роликом станка (crf 20) 0,986). Ключ — как у
+    кодера (key_s — ключ каждые key_s с: замер 24.12 — ключ раз в 0,5 с удваивает размер зернистого ролика Veo). webm не трогается (он только у браузеров
+    без H.264). Кадры, маска, окно и настройки не меняются (число и размер кадров сверяются). Пишет во временный рядом и ставит целиком."""
+    import json as _json
+    fdir = si.frames_dir(bdir)
+    ff = ffmpeg()
+    fp = shutil.which('ffprobe', path=str(Path(ff).parent) + os.pathsep + os.environ.get('PATH', '')) or 'ffprobe'
+    probe = lambda p: _json.loads(subprocess.run([fp, '-v', 'error', '-count_frames', '-select_streams', 'v', '-show_entries',
+                                                  'stream=width,height,nb_read_frames,r_frame_rate', '-of', 'json', str(p)],
+                                                 capture_output=True, text=True).stdout)['streams'][0]
+    keys = lambda p: subprocess.run([fp, '-v', 'error', '-select_streams', 'v', '-show_entries', 'packet=flags', '-of', 'csv=p=0', str(p)],
+                                    capture_output=True, text=True).stdout.count('K')
+    rows = []
+    for nm in names:
+        src = fdir / (nm + '.mp4')
+        if not src.is_file():
+            raise ActorError('нет ролика %s' % src, 'slim')
+        a = probe(src)
+        rate = a['r_frame_rate']
+        g = max(1, int(round(float(rate.split('/')[0]) / float(rate.split('/')[1] or 1) * key_s))) if key_s else None
+        ka = ['-g', str(g), '-keyint_min', str(g), '-sc_threshold', '0'] if g else []
+        row = {'name': nm, 'kb0': src.stat().st_size // 1024, 'keys0': keys(src)}
+        if dry:
+            rows.append(row)
+            continue
+        tmp = src.with_name(nm + '.slim.tmp.mp4')
+        for c in range(crf, crf + 11, 2):
+            _run([ff, '-y', '-v', 'error', '-i', str(src), '-an'] + MP4_ARGS + ka + ['-crf', str(c), str(tmp)], 'slim')
+            if tmp.stat().st_size <= max_kb * 1024:
+                break
+        b = probe(tmp)
+        if (b['width'], b['height'], b['nb_read_frames']) != (a['width'], a['height'], a['nb_read_frames']):
+            os.replace(tmp, tmp.with_suffix('.bad'))
+            raise ActorError('%s: после сжатия другие кадры (%s против %s) — не записано' % (nm, b, a), 'slim')
+        os.replace(tmp, src)
+        row.update(crf=c, kb=src.stat().st_size // 1024, keys=keys(src))
+        rows.append(row)
+    for r in rows:
+        print('  %-26s mp4 %4d КБ, ключей %3d → %s' % (r['name'], r['kb0'], r['keys0'],
+                                                     ('%d КБ (crf %d), ключей %d' % (r['kb'], r['crf'], r['keys'])) if 'kb' in r else 'без записи (--dry-run)'))
+    return rows
+
+
 def ends(bdir, dry=False, quiet=False):
     """stanok ends <здание>: у каждого ролика героя — end (секунда, где кончилось движение). Запись через схему, как config."""
     cfg, p = load_cfg(bdir)

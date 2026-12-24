@@ -25,12 +25,16 @@ E2.effect({
   name: 'actors',
   low: 'on',            // изюминки отключаются последними (§5.1)
   // e2.0.93 (отзыв 09.12 «паузы короче»): днём 2–6 с (было 3–11), ночью 1–3,5 с (было 1,5–5)
-  REST_S: [2, 6],       // пауза героя в рисунке между роликами, секунд (случайно по часам движка, своя у каждого выхода)
+  // e2.0.105 (Нарек 23.12 «всё статично»): герой не стоит дольше 2 с — днём 1–1,5 с, ночью 0,95–1,3 с (G21 ловит «посреди паузы рисунок»
+  // через fadeS + 0,3 с после конца ролика, поэтому пауза не короче ~1 с)
+  // e2.0.109 (задача 179): G21 на 1–1,5 с не находил ни одной паузы — замер «посреди паузы рисунок» ждёт fadeS + 0,3 с от начала паузы и ещё 0,5 с
+  // до следующего выхода (шаг выборки 0,5 с) → пауза нужна ≥ 1,5 с. Днём 1,5–2 с, ночью 1,45–1,9 с — герой по-прежнему не стоит дольше 2 с.
+  REST_S: [1.5, 2],     // пауза героя в рисунке между роликами, секунд (случайно по часам движка, своя у каждого выхода)
   // e2.0.45 (отзыв Нарека 02.12 «ночью всё замерзает — пара на последнем кадре застывает»): ночью рисунок тёмный и неподвижен (ни теней облаков,
   // ни полуденного света), и пауза 3–11 с плюс тихий хвост ролика (у пары 2,5 с) читались как «заморозка» до 14 с. Ночью пауза короче;
   // ролик кончается там, где кончилось движение героя (variant.end — считает станок, `stanok ends`), а не в конце файла.
   // ?break=life-nightrest — ночью дневная пауза; ?break=life-tail — ролик доигрывает тихий хвост (красные случаи G22 «стоит рисунком»).
-  REST_NIGHT_S: [1, 3.5],
+  REST_NIGHT_S: [1.45, 1.9],
   FIRST_S: [0.6, 5],    // первый выход героя после показа кадра — своя задержка у каждого героя (не синхронно)
   loopMode: function () { return E2.query('life') === 'loop' || E2.brk('life-loop'); },
   RELIGHT: [24, 64],    // отличие ролика от дневного рисунка (0..255, наибольший канал): ниже — тон «отличием» (дождь, блики), выше — пиксель ролика в тоне версии (силуэт сдвинулся; e2.0.20)
@@ -40,7 +44,7 @@ E2.effect({
     this.nightDim = TN && TN.dim != null ? TN.dim : 1;     // шейдер ночи: тёмное ×dim (fx/tod.js) — ночной кусок героя его возмещает (nightK)
     this.all = [];        // все варианты всех кадров с роликом (пауза, когда кадр не на экране)
     var self = this;
-    this.reduced = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) && !E2.Clock.virtual;
+    this.reduced = E2.RM && E2.brk('rm-still') && !E2.Clock.virtual;     // e2.0.106: мягкий режим — герои идут и при «Уменьшить движение» (core/util.js E2.RM)
     this.tapIn = null;
     var el = document.getElementById('stage');
     if (el) {
@@ -102,6 +106,15 @@ E2.effect({
         (Array.isArray(m) ? m : [m]).forEach(function (v) { if (!A.vars[v.name]) A.vars[v.name] = self.variant(entry, st, v); });
       });
       st.actors.push(A);
+      // e2.0.105 (Нарек 23.12 «всё статично», герой — к 3-й секунде): ролик, с которого герой войдёт в кадр (тот же выбор, что у pick при первом
+      // выходе), начинает качаться сразу, вместе с масками, а не после всех масок и картинок непогоды (+0,3–0,6 с на 4G). ?break=actors-lateload — как было.
+      if (!E2.brk('actors-lateload') && !E2.Clock.virtual) E2.safe('actors.early', function () {
+        if (E2.Stage.target && entry.idx !== E2.Stage.target()) return;     // только кадр на экране; соседи — своим чередом (core/frames.js loadAll)
+        var pool = self.poolOf(A, self.slotNow(entry));
+        if (!pool.length) return;
+        var V0 = pool[Math.floor(E2.hash(entry.idx * 131 + k, 1) * pool.length) % pool.length];
+        if (V0 && V0.cfg.video) self.video(V0);
+      });
     });
     entry.actors = st;
   },
@@ -224,6 +237,10 @@ E2.effect({
     // свой ночной или погодный ролик Veo уже в своём свете — его отличие от ДНЕВНОГО рисунка во всё окно, подъём рисовал рамку окна
     A.dayClip = slot === 'day' || slot === 'sunset' || fromDay || ((slot === 'rain' || slot === 'snow') && p === undefined);
     if ((slot === 'rain' || slot === 'snow') && p === undefined) p = m.day;     // погоды у героя нет — живёт как днём
+    // e2.0.109 (задача 179, G16 «Ночь + Снег»: фотограф Никольского пропадал — 2726 точек против 7704 днём): погодный слот, записанный тем же
+    // ДНЕВНЫМ роликом (media.snow = vid_e_photographer, как media.day), — тоже дневной ролик: ночью ему нужен тот же подъём тона, что fromDay
+    if (!A.dayClip && (slot === 'rain' || slot === 'snow') && Array.isArray(p) && Array.isArray(m.day) && p.length && !E2.brk('actors-wxdayclip') &&
+        p.every(function (v) { return m.day.some(function (d) { return d.name === v.name; }); })) A.dayClip = true;
     if (p === 'drawing' || !p) return [];
     p = p.map(function (v) { return A.vars[v.name]; }).filter(function (V) { return V && !V.bad; });
     if (slot === 'day' || slot === 'sunset' || fromDay) {                         // часы зрителя: утренний и дневной ролик (?vt=1 — 12:00)
@@ -243,6 +260,13 @@ E2.effect({
     if (A.cur && A.cw > 0.01) { if (A.prev && A.prev !== A.cur) this.stopVid(A.prev); A.prev = A.cur; A.pw0 = A.cw; A.tp = now; if (!E2.brk('actors-overlap')) gap = this.C.fadeS * 1000; } else if (A.cur) this.stopVid(A.cur);
     else if (A.prev && A.pw > 0.002 && !E2.brk('actors-overlap')) gap = Math.max(0, this.C.fadeS * 1000 - (now - A.tp));     // прежний ещё гаснет после паузы-нуля
     var off = A.enterOff || 0; A.enterOff = 0;      // e2.0.93: вход в кадр — ролик с середины (enter), с этой секунды
+    // e2.0.109 (задача 179, Никольский: кучер выходил на 5,6 с): середина ролика ещё не скачана — не ждать её, а играть с первого готового куска
+    // (кадр 0 ролика = рисунок, герой просто начинает движение). Проверки по виртуальным часам — как было (там ролик ставится на свой миг).
+    if (off > 0 && V.vid && !E2.Clock.virtual && !E2.brk('actors-midwait')) {
+      var bf = V.vid.buffered, got = 0;
+      try { for (var bi = 0; bi < bf.length; bi++) if (bf.start(bi) <= 0.05) got = Math.max(got, bf.end(bi)); } catch (e) { got = 0; }
+      if (got < off + 0.5) off = got > 1.7 ? got - 1.2 : 0;
+    }
     A.cur = V; A.cw = 0; A.tc = now + gap; V.t0 = now + gap - off * 1000; V.ended = false; V.endAt = 0; V.vT = -1; V.want = -1;
     if (off > 0) A.tc = now - this.C.fadeS * 1000;   // герой уже виден целиком — кадр сам проявляется сменой кадров
     A.phase = 'play'; A.lastV = V; A.plays = (A.plays || 0) + 1;
@@ -351,6 +375,7 @@ E2.effect({
   },
   frameStep: function (f, S) {
     var st = f.actors, self = this, now = S.t, C = this.C;
+    if (E2.brk('actors-late') && now < 4000) return;     // красный случай G25: герои стоят первые 4 с
     if (!st.ready && (st.ready = this.prepare(f, st))) st.dirty = true;
     // e2.0.93 (отзыв Нарека 09.12 «при входе на кадр пара сначала стоит, через пару секунд говорит и снова замирает»): кадр вне экрана не шагает,
     // и при возврате расписание шло со старых часов — ролик «давно кончился», и герой вставал в паузу. Теперь каждый вход в кадр (шага не было
@@ -450,9 +475,39 @@ E2.effect({
     vd.loop = loop;
     if (frozen) { this.stopVid(V); return; }
     if (now < V.t0) { this.stopVid(V); if (vd.currentTime > 0.01 && !vd.seeking) { try { vd.currentTime = 0; } catch (e) {} } return; }     // e2.0.92: ждёт, пока прежний ролик погаснет
-    if (vd.paused && !V.ended) { var pr = vd.play(); if (pr && pr.catch) pr.catch(function () {}); }
+    // e2.0.105: iPhone в «Экономии энергии» (и любой браузер без автозапуска) отказывает play() даже беззвучному ролику — тогда ролик идёт
+    // перемоткой по часам движка (кадр за кадром, ~15 раз в секунду): герой движется и без play(); первое касание страницы пробует play() снова.
+    // ?break=actors-noplay — отказ play() нарочно (проверка запасного хода G25)
+    if (V.noplay || E2.brk('actors-noplay')) { this.scrub(V, A, st, now, vd, dur, endS, loop); return; }
+    if (vd.paused && !V.ended) {
+      var pr = vd.play(), self = this;
+      if (pr && pr.catch) pr.catch(function (er) { if (er && er.name === 'NotAllowedError') { V.noplay = true; self.noplay = (self.noplay || 0) + 1; self.wakeOnTouch(); } });
+    }
     if (!loop && now - V.t0 > 500 && (vd.ended || (dur > 0 && vd.currentTime >= endS - 0.06))) { V.ended = true; V.endAt = now; }   // 0,5 с — перемотка на 0 после повтора ещё идёт
     if (vd.readyState >= 2 && !vd.seeking && vd.currentTime !== V.vT) this.grab(V, st, vd.currentTime);
+  },
+  scrub: function (V, A, st, now, vd, dur, endS, loop) {
+    if (!(vd.readyState >= 1) || !(dur > 0)) { try { if (vd.preload !== 'auto') vd.preload = 'auto'; if (vd.networkState === 0) vd.load(); } catch (e) {} return; }
+    var tt = Math.max(0, (now - V.t0) / 1000);
+    if (!loop && tt >= endS - 0.05) { if (!V.ended) { V.ended = true; V.endAt = V.t0 + (endS - 0.05) * 1000; } tt = endS - 0.05; }
+    if (loop) tt = tt % Math.max(0.1, dur - 0.05);
+    tt = Math.round(tt * 15) / 15;
+    if (tt !== V.want && !vd.seeking) { V.want = tt; try { vd.currentTime = tt; } catch (e) {} }
+    if (vd.readyState >= 2 && !vd.seeking && vd.currentTime !== V.vT) this.grab(V, st, vd.currentTime);
+  },
+  wakeOnTouch: function () {   // касание страницы — разрешение браузера на play(): ролики снова идут сами, перемотка больше не нужна
+    if (this.woke) return;
+    this.woke = true;
+    var all = this.all;
+    function go() {
+      all.forEach(function (V) { if (V.noplay && V.vid) { var p = V.vid.play(); if (p && p.then) p.then(function () { V.noplay = false; V.vid.pause(); }, function () {}); } });
+    }
+    ['touchend', 'pointerup', 'click'].forEach(function (ev) { document.addEventListener(ev, go, { passive: true, capture: true }); });
+  },
+  moving: function (f) {   // e2.0.105, гейт G25: герои кадра — вес ролика, секунда ролика, перемотка вместо play()
+    var st = f && f.actors;
+    if (!st) return [];
+    return st.actors.map(function (A) { var V = A.cur; return { id: A.cfg.id, loop: !!A.cfg.loop, w: +(A.cw || 0).toFixed(3), vT: V && V.vid ? V.vT : null, phase: A.phase || null, noplay: !!(V && V.noplay), video: !!(V && V.cfg.video) }; });
   },
   grab: function (V, st, t) {
     try { V.cx.drawImage(V.vid, 0, 0, V.bw, V.bh); V.vdata = V.cx.getImageData(0, 0, V.bw, V.bh).data; V.vT = t; st.dirty = true; }

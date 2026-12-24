@@ -62,22 +62,60 @@ E2.Frames = (function () {
     });
     return stateP[i];
   }
+  // Герой текущего кадра первым забирает сеть: ждём, пока его ролик готов играть (или 2,5 с — не дольше). Проверки по виртуальным часам — без ожидания.
+  function heroWait() {
+    if (E2.Clock.virtual) return null;
+    return new Promise(function (res) {
+      var t0 = E2.Clock.now();
+      (function poll() {
+        var vs = [].slice.call(document.querySelectorAll('video')), dt = E2.Clock.now() - t0;
+        var ok = vs.length ? vs.every(function (v) { return v.readyState >= 3 || v.error; }) : dt > 400;     // у кадра нет роликов — не ждать
+        if (ok || dt > 2500) res(); else E2.Clock.after(100, poll);
+      })();
+    });
+  }
+  // плоский рисунок соседей (core/stage.js, касание до готовности кадра) — в кэш браузера заранее: тот же адрес и режим, что у подготовки (cors)
+  function flatWarm(list) {
+    list.forEach(function (k) {
+      var u = cfg.frames[k] && cfg.frames[k].files && cfg.frames[k].files.color;
+      if (typeof u !== 'string') return;
+      var im = new Image(); im.crossOrigin = 'anonymous'; im.decoding = 'async'; im.src = abs(u);
+    });
+  }
   return {
     init: function (c, effects) { cfg = c; fx = effects; G = E2.GL; prep = makePrep(); },
     get: function (i) { return store[i]; },
     count: function () { return cfg.frames.length; },
     prepCfg: function () { return prepCfg; },   // что получила подготовка картинок (гейт G8: ключ-эхо)
     loadDay: loadDay, loadStates: loadStates,
-    loadAll: function (first) {   // первый кадр, файлы здания (лист частиц), версии первого кадра, затем остальные кадры по одному
-      var order = [first]; for (var i = 0; i < cfg.frames.length; i++) if (i !== first) order.push(i);
-      var p0 = loadDay(first);
-      fx.forEach(function (e) {
-        (e.assets ? e.assets(cfg) : []).forEach(function (a) {
-          p0 = p0.then(function () { return prep('raw', [abs(a[1])]); }).then(function (r) { e.uploadAsset(G, a[0], r); return E2.Clock.pause(); })
-            .catch(function (err) { E2.err('файл здания ' + a[0], err); });
+    // e2.0.105 (Нарек 23.12 «очень медленно», советник: за 4 с 3–4,3 МБ): сначала текущий кадр и его герой, потом соседние кадры (дневной
+    // рисунок — стрелка и смах готовы), потом версии текущего (закат, ночь) и файлы здания, остальное — по удалению от текущего, по одному.
+    // До e2.0.105 — первый, файлы здания, версии первого, затем кадры подряд 1, 2, 3… (сосед «назад» по кругу грузился последним);
+    // ?break=load-old — так, как было.
+    loadAll: function (first) {
+      var n = cfg.frames.length, i, p0 = loadDay(first);
+      function assets(p) {
+        fx.forEach(function (e) {
+          (e.assets ? e.assets(cfg) : []).forEach(function (a) {
+            p = p.then(function () { return prep('raw', [abs(a[1])]); }).then(function (r) { e.uploadAsset(G, a[0], r); return E2.Clock.pause(); })
+              .catch(function (err) { E2.err('файл здания ' + a[0], err); });
+          });
         });
-      });
-      return order.reduce(function (p, i) { return p.then(function () { return loadDay(i); }).then(function () { return loadStates(i); }); }, p0);
+        return p;
+      }
+      if (E2.brk('load-old')) {
+        var order = [first]; for (i = 0; i < n; i++) if (i !== first) order.push(i);
+        return order.reduce(function (p, k) { return p.then(function () { return loadDay(k); }).then(function () { return loadStates(k); }); }, assets(p0));
+      }
+      var nb = [], rest = [];
+      for (var d = 1; d <= Math.floor(n / 2); d++) [first + d, first - d].forEach(function (k) { k = ((k % n) + n) % n; if (k !== first && nb.concat(rest).indexOf(k) < 0) (d === 1 ? nb : rest).push(k); });
+      var p = p0.then(heroWait).then(function () { flatWarm(nb); });
+      nb.forEach(function (k) { p = p.then(function () { return loadDay(k); }); });
+      p = p.then(function () { return loadStates(first); });
+      p = assets(p);
+      nb.forEach(function (k) { p = p.then(function () { return loadStates(k); }); });
+      rest.forEach(function (k) { p = p.then(function () { return loadDay(k); }).then(function () { return loadStates(k); }); });
+      return p;
     },
     reset: function () { store.length = 0; dayP = []; stateP = []; }
   };

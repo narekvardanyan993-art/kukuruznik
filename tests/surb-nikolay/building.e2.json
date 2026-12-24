@@ -77,6 +77,12 @@
   },
   "actors": {
    "nightMinK": 0.9
+  },
+  "wind": {
+   "swayPx": 16,
+   "leanPx": 5,
+   "maxPx": 16,
+   "gustS": 10
   }
  },
  "frames": [
@@ -309,6 +315,20 @@
           "mask": "vid_a_dog_g76_mask.png",
           "end": 5.97
          }
+        ],
+        "night": [
+         {
+          "name": "vid_a_dog_night",
+          "rect": [
+           0.0,
+           0.84249,
+           0.33333,
+           0.94799
+          ],
+          "video": "vid_a_dog_night.mp4",
+          "mask": "vid_a_dog_night_mask.png",
+          "end": 7.63
+         }
         ]
        }
       }
@@ -465,6 +485,20 @@
           "video": "vid_b_caravan_g78.mp4",
           "mask": "vid_b_caravan_g78_mask.png",
           "end": 7.01
+         }
+        ],
+        "night": [
+         {
+          "name": "vid_b_caravan_night",
+          "rect": [
+           0.03906,
+           0.55311,
+           0.5599,
+           0.71795
+          ],
+          "video": "vid_b_caravan_night.mp4",
+          "mask": "vid_b_caravan_night_mask.png",
+          "end": 7.59
          }
         ]
        }
@@ -948,6 +982,62 @@
     },
     "parallax": {
      "tilt": 0.7
+    },
+    "actors": {
+     "list": [
+      {
+       "id": "d-ox",
+       "emotion": false,
+       "rect": [
+        0.36458,
+        0.68864,
+        0.90625,
+        0.86007
+       ],
+       "media": {
+        "day": [
+         {
+          "name": "vid_d_ox_g85",
+          "rect": [
+           0.36458,
+           0.68864,
+           0.90625,
+           0.86007
+          ],
+          "video": "vid_d_ox_g85.mp4",
+          "mask": "vid_d_ox_g85_mask.png",
+          "end": 7.55
+         }
+        ]
+       }
+      },
+      {
+       "id": "d-elder",
+       "emotion": false,
+       "rect": [
+        0.08333,
+        0.66813,
+        0.58333,
+        0.82637
+       ],
+       "media": {
+        "day": [
+         {
+          "name": "vid_d_elder_g84",
+          "rect": [
+           0.08333,
+           0.66813,
+           0.58333,
+           0.82637
+          ],
+          "video": "vid_d_elder_g84.mp4",
+          "mask": "vid_d_elder_g84_mask.png",
+          "end": 7.59
+         }
+        ]
+       }
+      }
+     ]
     }
    }
   },
@@ -1085,6 +1175,32 @@
           "video": "vid_e_photographer.mp4",
           "mask": "vid_e_photographer_mask.png",
           "end": 7.51
+         }
+        ]
+       }
+      },
+      {
+       "id": "e-twins",
+       "emotion": false,
+       "rect": [
+        0.58333,
+        0.60513,
+        1.0,
+        0.737
+       ],
+       "media": {
+        "day": [
+         {
+          "name": "vid_e_twins_g90",
+          "rect": [
+           0.58333,
+           0.60513,
+           1.0,
+           0.737
+          ],
+          "video": "vid_e_twins_g90.mp4",
+          "mask": "vid_e_twins_g90_mask.png",
+          "end": 7.55
          }
         ]
        }

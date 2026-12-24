@@ -6,7 +6,23 @@
 <meta name="robots" content="noindex">
 <meta name="engine-version" content="{{VERSION}}">
 <meta name="build-stamp" content="{{STAMP}}">
-<title>{{TITLE}} · e2</title>
+<title>{{TITLE}}</title>
+<script>/* e2.0.105: «· e2» в названии вкладки — только на бете */ if (/\/beta\//.test(location.pathname)) document.title += ' · e2';</script>
+<script>
+/* e2.0.105 (Нарек 23.12 «вправо-влево нажал, не переходило»): касания с первой миллисекунды. Пока движка нет, касание и смах записываются здесь;
+   движок (core/ui.js) при запуске проигрывает их по порядку: кнопка под пальцем (стрелка, меню, точка), край или смах — соседний кадр. */
+(function () {
+  var q = [], s = null, off = false;
+  addEventListener('pointerdown', function (e) { if (!off && e.isPrimary) s = { x: e.clientX, y: e.clientY, t: e.timeStamp, id: e.pointerId }; }, true);
+  addEventListener('pointerup', function (e) {
+    if (off || !s || e.pointerId !== s.id) return;
+    var dx = e.clientX - s.x, dy = e.clientY - s.y, dt = Math.max(1, e.timeStamp - s.t); s = null;
+    if (Math.abs(dx) >= 50 && Math.abs(dy) < Math.abs(dx) * 0.6 && dt <= 600) q.push({ k: 'swipe', dx: dx });
+    else if (Math.abs(dx) < 14 && Math.abs(dy) < 14 && dt < 800) q.push({ k: 'tap', x: e.clientX, y: e.clientY });
+  }, true);
+  window.__e2early = { take: function () { off = true; var r = q; q = []; return r; }, n: function () { return q.length; } };
+})();
+</script>
 <style>
   /* Страница e2: сцена, кнопки состояний, точки, надписи (?n=), открытка (П5). Панель и плашка — П6 (core/ui.js). */
   html, body { margin: 0; height: 100%; background: #f5ecda; overflow: hidden; }
@@ -184,7 +200,7 @@
     #menuShade, body.panel-open #menuShade { transform: none; transition: opacity 200ms ease; }
     body.panel-open .mf-row, body.panel-open #menuBtn .pb-ic.ic-x { animation: none; }
     body.panel-open #stage { transform: none; }
-    .seg-ind, .m-about-body, .m-about-in { transition-duration: 1ms; }
+    .seg-ind, .m-about-body, .m-about-in { transition-duration: 200ms; }     /* e2.0.105: мягко, а не скачком в 1 мс */
   }
   html[data-ui="0"] #bar, html[data-ui="0"] #panel, html[data-ui="0"] #panelScrim, html[data-ui="0"] #plate, html[data-ui="0"] #plateTag, html[data-ui="0"] #immExit { display: none; }
   /* смена языка и размера текста (как у e1.62): текст гаснет 120 мс → меняется → проявляется снизу; только opacity/transform */
@@ -307,7 +323,8 @@
   #plateTag { position: fixed; z-index: 4; left: calc(var(--e2-sx) + 10px); max-width: calc(var(--e2-sw) * 0.46); min-height: 32px; box-sizing: border-box; padding: 4px 10px; font: 400 13px/1.2 var(--font); color: var(--ink); background: rgba(245, 236, 218, .85);
     border: 1px solid rgba(47, 42, 37, .7); border-radius: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; touch-action: manipulation; opacity: 0; visibility: hidden; transition: opacity 300ms var(--ease), visibility 0s 300ms; }
   #plateTag.on { opacity: 1; visibility: visible; transition-delay: 0s; }
-  @media (prefers-reduced-motion: reduce) { #panel, #plate { transition-duration: 1ms; } }
+  /* e2.0.106 мягкий режим: «Уменьшить движение» — плашка не съезжает, а мягко проявляется (было 1 мс — резкий скачок) */
+  @media (prefers-reduced-motion: reduce) { #plate, #plate.on { transform: translate(-50%, 0); transition: opacity 300ms var(--ease), visibility 0s 300ms; } #plate.on { transition-delay: 0s; } }
   /* «Фото» (fx/original.js, e2.0.90, Нарек 09.12 20:25): сравнение «фото → рисунок» ползунком прямо на сцене — как «Разрез» карточек главной (assets/hub-museum.css .pic-cut/.pic-knob).
      Слева от линии — архивное фото (закрывает сцену, точка центра над серединой рисунка), справа — живой рисунок; линия тонкая, светлая, с мягкой тенью; ручка 44 px — «Стекло».
      Сверху — стеклянная табличка «Фото · год», автор/архив мелко на фото. Пока открыто — края кадров, точки и свайп кадров спят, бирка меню = «Закрыть». Двигаются только transform, opacity, clip-path. */
@@ -339,7 +356,7 @@
   body.orig-on #bar { z-index: 12; }
   body.orig-on #hotspots { opacity: 0; pointer-events: none; transition: opacity 200ms; }
   body.orig-on .pb-ic.ic-menu { display: none; } body.orig-on:not(.show-on) .pb-ic.ic-x { display: block; }
-  @media (prefers-reduced-motion: reduce) { #orig, #orig .og-img, #orig .og-plate, #orig .og-dot { transition-duration: 1ms; } }
+  @media (prefers-reduced-motion: reduce) { #orig { transition: opacity 240ms var(--ease); } #orig .og-dot, #orig.dragging .og-dot { transform: none; transition: none; } #orig .og-plate { transform: translate(-50%, 0) !important; transition: opacity 300ms var(--ease); } }   /* e2.0.105: проявление вместо скачка, без сдвигов */
   /* Шрифт открытки и карточек — Noto Serif (OFL, fonts/LICENSE.txt), как у e1.62; файлы рядом с движком e/<версия>/fonts/ */
   @font-face { font-family: "Chka Serif"; font-style: normal; font-weight: 400 700; font-display: swap;
     src: url({{ENGINE}}fonts/NotoSerif-latin.woff2?v={{VERSION}}) format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
@@ -423,7 +440,7 @@
   #cardToast.on { display: block; animation: luRow 460ms var(--lu-rise) backwards; }
   body.card-open #cardCfg > * { animation: luRow 460ms var(--lu-rise) backwards; animation-delay: calc(var(--ci, 0) * 60ms); }
   html.no-anim #cardCfg, html.no-anim #cardCfg > * { transition: none !important; animation: none !important; }
-  @media (prefers-reduced-motion: reduce) { #cardCfg { transform: none; transition-duration: 1ms; } body.card-open #cardCfg > * { animation: luFade 300ms ease backwards; } }
+  @media (prefers-reduced-motion: reduce) { #cardCfg, body.card-open #cardCfg { transform: none; transition: opacity 200ms ease, visibility 0s linear 200ms; } body.card-open #cardCfg { transition: opacity 200ms ease, visibility 0s; } body.card-open #cardCfg > * { animation: luFade 300ms ease backwards; } }   /* e2.0.105: проявление вместо скачка */
   /* «Фото», плашка кадра и бирка — тоже «Стекло» (e2.0.75): матовая плашка, волосяная кромка тенью, тонкий шрифт; линия сравнения (e2.0.90) — светлая, как «Разрез» главной */
   :root #plate, :root #plateTag, :root #orig .og-plate, :root #orig .og-tag { color: var(--lu-ink); border: 0; border-radius: var(--lu-r);
     background: linear-gradient(170deg, rgba(255, 252, 246, 0.76), rgba(246, 240, 230, 0.64)); -webkit-backdrop-filter: blur(14px) saturate(1.4); backdrop-filter: blur(14px) saturate(1.4);
@@ -616,6 +633,25 @@ window.E2_langPick = function () {
   return 'hy';
 };
 </script>
+<script>
+/* Скорость (П6; e2.0.105 — выше welcome-*.js: те качались синхронно и держали предзагрузку кадра до ~0,95 с на 4G): файлы первого кадра начинают качаться сразу, параллельно с движком, а не после его запуска и старта воркера. Те же адреса и тот же режим запроса (fetch,
+   cors, cookie своего сайта), что у воркера подготовки (core/prep.js), — браузер берёт файл из своей предзагрузки, второй раз не качает. Личная ссылка ?n= — другой первый кадр: не угадываем. */
+(function () {
+  try {
+    var c = window.E2_BUILDING, q = /[?&]f=(\d+)/.exec(location.search), n = /[?&]n=/.test(location.search), i = q ? +q[1] : 0, f = c && c.frames && c.frames[i];
+    if (n || !f || !f.files || /[?&]noworker=1/.test(location.search)) return;
+    var keys = ['color', 'depth', 'bg', 'building', 'env', 'win', 'lights'];
+    if (f.effects && f.effects.wind && f.effects.wind.on) keys.push('crown', 'windfield');
+    keys.forEach(function (k) {
+      if (typeof f.files[k] !== 'string') return;
+      var l = document.createElement('link'); l.rel = 'preload'; l.as = 'fetch'; l.crossOrigin = 'anonymous'; l.href = new URL(f.files[k], location.href).href;
+      // e2.0.105: рисунок (color — он же карандаш приветствия и плоский рисунок до движка) — первым; карты ветра и окон — после остального
+      if (k === 'color') l.setAttribute('fetchpriority', 'high'); else if (/^(crown|windfield|lights|win)$/.test(k)) l.setAttribute('fetchpriority', 'low');
+      document.head.appendChild(l);
+    });
+  } catch (e) { /* без предзагрузки страница работает как раньше */ }
+})();
+</script>
 <script src="{{ENGINE}}welcome-letters.js?v={{VERSION}}"></script>
 <script src="{{ENGINE}}welcome-loader.js?v={{VERSION}}"></script>
 <script>
@@ -632,27 +668,11 @@ window.E2_langPick = function () {
     text: function (k, lg) { return w[lg] || w.en || ''; } });
 })();
 </script>
-<script>
-/* Скорость (П6): файлы первого кадра начинают качаться сразу, параллельно с движком, а не после его запуска и старта воркера. Те же адреса и тот же режим запроса (fetch,
-   cors, cookie своего сайта), что у воркера подготовки (core/prep.js), — браузер берёт файл из своей предзагрузки, второй раз не качает. Личная ссылка ?n= — другой первый кадр: не угадываем. */
-(function () {
-  try {
-    var c = window.E2_BUILDING, q = /[?&]f=(\d+)/.exec(location.search), n = /[?&]n=/.test(location.search), i = q ? +q[1] : 0, f = c && c.frames && c.frames[i];
-    if (n || !f || !f.files || /[?&]noworker=1/.test(location.search)) return;
-    var keys = ['color', 'depth', 'bg', 'building', 'env', 'win', 'lights'];
-    if (f.effects && f.effects.wind && f.effects.wind.on) keys.push('crown', 'windfield');
-    keys.forEach(function (k) {
-      if (typeof f.files[k] !== 'string') return;
-      var l = document.createElement('link'); l.rel = 'preload'; l.as = 'fetch'; l.crossOrigin = 'anonymous'; l.href = new URL(f.files[k], location.href).href; document.head.appendChild(l);
-    });
-  } catch (e) { /* без предзагрузки страница работает как раньше */ }
-})();
-</script>
 <style>
   /* e2.0.89: приветствие «время идёт назад к году здания» (Нарек 09.12 14:37 — смесь A «часы» + B «годы» из report/beta-fb-0311/clock/; docs/ANIMATION.md «Приветствие»).
      Двигаются только transform и opacity (у проявки названия ещё filter): анимации идут на видеокарте, пока главный поток поднимает сцену. Циферблат и стрелки нарисовал Gemini
      (report/beta-fb-0311/clock/A → tools/stanok_intro.mjs --mode assets: только вырезано и сжато); кодом — вращение, тени, блик стекла и свет латуни. Рисунок здания — наш первый кадр и слой здания. */
-  #intro { position: fixed; inset: 0; z-index: 95; overflow: hidden; contain: strict; cursor: default; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none;
+  #intro { position: fixed; inset: 0; z-index: 95; overflow: hidden; contain: strict; cursor: default; pointer-events: none; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none;
     font-family: "Chka Serif", "Noto Serif", serif; font-weight: 400; color: #2b2620; }
   #intro[hidden] { display: none; }
   #intro > * { position: absolute; will-change: transform, opacity; }
@@ -716,17 +736,20 @@ window.E2_langPick = function () {
   try { RM = matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { /* старый браузер */ }
   function mark() { try { localStorage.setItem(VK, String(Date.now())); } catch (e) { /* без памяти */ } }
   if (!REC) { mark(); setInterval(function () { if (document.visibilityState !== 'hidden') mark(); }, 60000); addEventListener('pagehide', mark); document.addEventListener('visibilitychange', mark); }
-  var FULL = mode === 'full', OUT = 'cubic-bezier(0.16, 1, 0.3, 1)', SOFT = 'cubic-bezier(0.45, 0, 0.25, 1)', SPIN = 'cubic-bezier(0.12, 0.7, 0.16, 1)', SETTLE = 'cubic-bezier(0.22, 0.8, 0.24, 1)';
+  var FULL = mode === 'full', SC = FULL && !REC && !/[?&]introslow=1(&|$)/.test(q) ? (RM ? 0.55 : 0.3) : 1, OUT = 'cubic-bezier(0.16, 1, 0.3, 1)', SOFT = 'cubic-bezier(0.45, 0, 0.25, 1)', SPIN = 'cubic-bezier(0.12, 0.7, 0.16, 1)', SETTLE = 'cubic-bezier(0.22, 0.8, 0.24, 1)';
   // моменты, мс: g1/g2 — карандаш (весь кадр светло, здание линией), end — конец действия (начало проявки цвета), out — часы и надписи тают. Полное: 3,82 + 1,2 = 5,02 с;
   // внутри визита: 0,44 + 0,56 = 1,0 с; «Уменьшить движение» (полное): 2,35 + 0,9 с.
-  var LEAVE = FULL ? (RM ? 900 : 1200) : 560;
+  // e2.0.105 (Нарек 23.12 «очень медленно»): полное приветствие сжато ×0,3 (SC) — рисунок виден к ~1,5 с, а не к 3,8 с; прежнее — ?introslow=1
+  var LEAVE = FULL ? (SC < 1 ? (RM ? 700 : 760) : (RM ? 900 : 1200)) : 560;
   var TL = !FULL ? { g1: [0, 380], g2: [40, 400], end: 440 } : RM ? { g1: [1900, 400], g2: [1950, 400], end: 2350, out: [1880, 450] }
     : { g1: [3200, 560], g2: [3260, 560], end: 3820, out: [3180, 520] };
+  if (SC !== 1) TL = { g1: [TL.g1[0] * SC, TL.g1[1] * SC], g2: [TL.g2[0] * SC, TL.g2[1] * SC], end: Math.round(TL.end * SC), out: TL.out ? [TL.out[0] * SC, TL.out[1] * SC] : undefined };
   var root = document.createElement('div'), acts = [], leaves = [], idles = [], T = {}, state = 'wait', loaded = false, actTimer = 0, actEnd = 0, planned = null;
   root.id = 'intro'; root.className = 'wl'; root.setAttribute('aria-hidden', 'true');
   function el(tag, cls, par, txt) { var e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; (par || root).appendChild(e); return e; }
   // одна анимация: t, d — мс; list — куда (действие / уход / «дыхание»)
   function A(e, kf, t, d, ease, list, o) {
+    if (list !== leaves && list !== idles && SC !== 1 && (!o || !o.raw)) { t = (t || 0) * SC; d = d * SC; }     // TL уже сжат — у карандаша свои числа (o.raw)
     var a = e.animate(kf, { delay: Math.round(t || 0), duration: Math.max(1, Math.round(d)), easing: ease || OUT, fill: list === leaves ? 'forwards' : 'both',
       iterations: (o && o.it) || 1, direction: (o && o.dir) || 'normal' });
     (list || acts).push(a); if (REC) a.pause(); return a;
@@ -738,7 +761,10 @@ window.E2_langPick = function () {
   pz.id = 'introP'; pz.setAttribute('aria-hidden', 'true');
   [['g1', 'color'], ['g2', 'building']].forEach(function (p) {     // g1 — весь кадр светлым графитом, g2 — здание линией (наши слои; Gemini-карандаш — когда станок примет его в кадр)
     var s = url(p[1]) || url('color'); if (!s) return;
-    var e = el('img', p[0], pz); e.alt = ''; e.decoding = 'async'; e.crossOrigin = 'anonymous'; e.src = s; im[p[0]] = e; wait.push(e);
+    var e = el('img', p[0], pz); e.alt = ''; e.decoding = 'async'; e.crossOrigin = 'anonymous'; im[p[0]] = e; wait.push(e);
+    // e2.0.105: тот же запрос, что у предзагрузки (fetch, cors) — браузер качает рисунок один раз (картинка <img> качала его второй раз: +0,4 МБ до первого кадра)
+    if (window.fetch && window.URL && URL.createObjectURL) fetch(s, { mode: 'cors', credentials: 'same-origin' }).then(function (r) { if (!r.ok) throw 0; return r.blob(); }).then(function (b) { e.src = URL.createObjectURL(b); }, function () { e.src = s; });
+    else e.src = s;
   });
   // где на экране лежит кадр — тот же ход, что у сцены (core/stage.js resize + project при наклоне 0): cover по #stage, затем baseScale от центра, затем crop кадра
   var FP = c.effects && c.effects.parallax, FX = F[fi] && F[fi].effects && F[fi].effects.parallax, CR = (FX && FX.crop) || (FP && FP.crop) || [0, 0, 1, 1];
@@ -750,7 +776,32 @@ window.E2_langPick = function () {
     geo = { x: X(0), y: Y(0), w: X(1) - X(0), h: Y(1) - Y(0), W: W, H: H };
     Object.keys(im).forEach(function (key) { var s = im[key].style; s.left = geo.x + 'px'; s.top = geo.y + 'px'; s.width = geo.w + 'px'; s.height = geo.h + 'px'; });
   }
-  addEventListener('resize', place);
+  addEventListener('resize', function () { place(); flatPlace(); });
+  // e2.0.105 (Нарек 23.12 «очень медленно»): первый кадр движка опаздывает к концу приветствия (на 4G файлы кадра + подготовка — 2+ с) — приветствие
+  // уходит на ПЛОСКИЙ рисунок кадра: тот же файл color (он уже скачан для карандаша), на том же месте, что у сцены (geo), в #stage под меню и стрелками.
+  // Первый кадр движка пришёл — плоский рисунок тает 420 мс над живой сценой; листнули раньше — тает сразу (core/stage.js зовёт __wlFlat).
+  // ?break=intro-noflat — ждать движок, как до e2.0.105.
+  var flat0 = null, fl0 = null;
+  function flatPlace() { if (fl0 && geo) { var s = fl0.style; s.left = geo.x + 'px'; s.top = geo.y + 'px'; s.width = geo.w + 'px'; s.height = geo.h + 'px'; } }
+  function flatOn() {
+    if (flat0) return true;
+    var st = document.getElementById('stage');
+    if (REC || /[?&]break=intro-noflat(&|$)/.test(q) || !st || !im.g1 || !im.g1.complete || !im.g1.naturalWidth || !geo) return false;
+    flat0 = document.createElement('div'); flat0.id = 'introF'; flat0.setAttribute('aria-hidden', 'true');
+    flat0.style.cssText = 'position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:1;contain:strict';
+    fl0 = document.createElement('img'); fl0.alt = ''; fl0.src = im.g1.src; fl0.style.cssText = 'position:absolute;max-width:none;opacity:1';
+    flat0.appendChild(fl0); flatPlace(); st.appendChild(flat0); T.flat = Math.round(performance.now());
+    document.documentElement.setAttribute('data-flat', '1');
+    return true;
+  }
+  function flatOff(ms) {
+    if (!flat0) return;
+    var f = flat0; flat0 = null; fl0 = null; T.flatOff = Math.round(performance.now()); document.documentElement.removeAttribute('data-flat');
+    var done = function () { if (f.parentNode) f.parentNode.removeChild(f); };
+    if (!ms || !f.animate) { done(); return; }
+    f.animate([{ opacity: 1 }, { opacity: 0 }], { duration: ms, easing: SOFT, fill: 'forwards' }).finished.then(done, done);
+  }
+  window.__wlFlat = function () { flatOff(200); };
   // год здания (building.e2.json → intro): год, к которому катятся годы, и подпись года (что это за год) — на языке посетителя; название — intro.name или text.title
   var IN = c.intro || {}, Y0 = REC ? 2026 : Math.max(2026, new Date().getFullYear()), YEAR = Math.round(+IN.year);
   if (!(YEAR >= 1000 && YEAR < Y0)) YEAR = null;
@@ -815,9 +866,9 @@ window.E2_langPick = function () {
     A(ft, [{ opacity: 0 }, { opacity: 1 }], MOVE ? 2520 : 100, 640, SOFT);
   }
   // рисунок: карандаш (весь кадр светлым графитом + здание линией) проступает на бумаге; масштаб не меняется (e2.0.88 — без подъезда 1,02 → 1)
-  if (im.g1) A(im.g1, [{ opacity: 0 }, { opacity: 0.65 }], TL.g1[0], TL.g1[1], SOFT);
-  if (im.g2) A(im.g2, [{ opacity: 0 }, { opacity: 0.95 }], TL.g2[0], TL.g2[1], SOFT);
-  if (grp) grp.forEach(function (e) { A(e, [{ opacity: 1 }, { opacity: 0 }], TL.out[0], TL.out[1], SOFT); });     // часы и надписи тают, пока проступает карандаш
+  if (im.g1) A(im.g1, [{ opacity: 0 }, { opacity: 0.65 }], TL.g1[0], TL.g1[1], SOFT, acts, { raw: 1 });
+  if (im.g2) A(im.g2, [{ opacity: 0 }, { opacity: 0.95 }], TL.g2[0], TL.g2[1], SOFT, acts, { raw: 1 });
+  if (grp) grp.forEach(function (e) { A(e, [{ opacity: 1 }, { opacity: 0 }], TL.out[0], TL.out[1], SOFT, acts, { raw: 1 }); });     // часы и надписи тают, пока проступает карандаш
   // кадр опаздывает — карандаш тихо «дышит» прозрачностью линии (не масштабом: положение карандаша = положение сцены)
   function idleFx() { if (im.g2) A(im.g2, [{ opacity: 0.95 }, { opacity: 0.78 }], 0, 1400, SOFT, idles, { it: Infinity, dir: 'alternate' }); }
   // проявка цвета (уход): все три части стартуют вместе (один startTime), доли — внутри ключевых кадров.
@@ -862,15 +913,17 @@ window.E2_langPick = function () {
   function actDone() {
     if (state !== 'act') return;
     if (planned) { T.leave = Math.round(performance.now()); state = 'leave'; root.style.pointerEvents = 'none'; root.classList.add('out'); shed(); return; }     // уход уже идёт сам
-    state = 'hold'; if (loaded) leave(0, T.skip ? 0.6 : 1); else idleFx();
+    state = 'hold'; if (loaded || flatOn()) leave(0, T.skip ? 0.6 : 1); else idleFx();     // e2.0.105: кадра нет, а рисунок есть — уход на плоский рисунок
   }
   function skip() {               // касание — сразу к живой сцене: действие в конец, быстрый уход (кадра ещё нет — как только придёт)
     T.skip = Math.round(performance.now());
     if (planned && state === 'act') { var pl = planned; planned = null; leaves.length = 0; pl.forEach(function (a) { a.cancel(); }); }
     if (planned && state === 'leave') { planned.forEach(function (a) { try { a.updatePlaybackRate(2); } catch (e) { a.playbackRate = 2; } }); return; }     // уход уже идёт — вдвое быстрее
     if (state === 'act') { clearTimeout(actTimer); acts.forEach(function (a) { try { a.finish(); } catch (e) { /* бесконечных тут нет */ } }); state = 'hold'; }
-    if (state === 'hold' && loaded) leave(0, 0.6); else if (state === 'hold' && !idles.length) idleFx();
+    if (state === 'hold' && (loaded || flatOn())) leave(0, 0.6); else if (state === 'hold' && !idles.length) idleFx();
   }
+  // рисунок пришёл, когда действие уже кончилось и кадра движка всё нет — уход на плоский рисунок сразу (не ждать движок)
+  if (im.g1) im.g1.addEventListener('load', function () { if (state === 'hold' && !loaded && flatOn()) { idles.forEach(function (a) { a.cancel(); }); leave(0, T.skip ? 0.6 : 1); } });
   body.appendChild(root); body.appendChild(pz); place();
   document.documentElement.setAttribute('data-intro', '1');
   var go = function () {
@@ -883,17 +936,18 @@ window.E2_langPick = function () {
   if (!REC) acts.forEach(function (a) { a.pause(); });
   // действие начинается, когда рисунок (и часы) уже в памяти (файлы первого кадра качаются с начала страницы), но не позже 0,9 с
   Promise.race([Promise.all(wait.map(function (e) { return e.decode ? e.decode().catch(function () {}) : Promise.resolve(); })),
-    new Promise(function (r) { setTimeout(r, REC ? 20000 : 900); })]).then(go);
-  root.addEventListener('pointerdown', function (e) { e.preventDefault(); skip(); }, { passive: false });
+    new Promise(function (r) { setTimeout(r, REC ? 20000 : (SC !== 1 ? 250 : 900)); })]).then(go);     // e2.0.105: не ждать рисунок дольше 0,25 с — часы уже в странице, карандаш проступит, когда придёт
+  // e2.0.105: приветствие касаний не забирает — палец сразу попадает в стрелку, меню, точку или сцену под ним, а приветствие при этом быстро уходит
+  addEventListener('pointerdown', function () { if (state === 'act' || state === 'hold' || state === 'leave') skip(); }, true);
   window.__wl = {     // тот же договор, что у прежнего экрана (core/boot.js): loaded() — первый кадр пришёл, hide() — сбой (под ним плашка «не загрузилась»)
-    loaded: function () { loaded = true; if (state === 'hold') leave(0, T.skip ? 0.6 : 1); else plan(); },
-    hide: function () { acts.concat(leaves, idles).forEach(function (a) { a.cancel(); }); gone(); }
+    loaded: function () { loaded = true; T.loaded = Math.round(performance.now()); flatOff(420); if (state === 'hold') leave(0, T.skip ? 0.6 : 1); else plan(); },
+    hide: function () { flatOff(0); acts.concat(leaves, idles).forEach(function (a) { a.cancel(); }); gone(); }
   };
   window.__intro = { lang: lang, mode: mode, rm: RM, short: mode !== 'full', state: function () { return state; }, ready: function () { return state === 'rec'; },
     total: function () { return actEnd + LEAVE; }, act: function () { return actEnd; }, pic: function () { return TL.g1[0]; }, calm: calm, geo: function () { return geo; }, leaveMs: function () { return LEAVE; },
     info: function () { return { year: YEAR, from: Y0, stops: STOPS, name: NAME, label: LABEL, visitMs: VISIT, key: VK }; },
     // проверкам: часы и годы катятся · год, название и «Добро пожаловать» · карандаш · акварель (сцена под линиями)
-    marks: function () { return !FULL || RM ? null : [1000, 2980, Math.round(TL.g2[0] + TL.g2[1] * 0.9), Math.round(TL.end + LEAVE * 0.42)]; },
+    marks: function () { return !FULL || RM ? null : [Math.round(1000 * SC), Math.round(2980 * SC), Math.round(TL.g2[0] + TL.g2[1] * 0.9), Math.round(TL.end + LEAVE * 0.42)]; },
     seek: function (ms) { acts.concat(leaves).forEach(function (a) { a.pause(); a.currentTime = ms; }); },
     skip: skip, t: T };
 })();

@@ -294,6 +294,12 @@
     "night": 1.4,
     "overcast": 0.12
    }
+  },
+  "wind": {
+   "swayPx": 16,
+   "leanPx": 5,
+   "maxPx": 16,
+   "gustS": 10
   }
  },
  "frames": [

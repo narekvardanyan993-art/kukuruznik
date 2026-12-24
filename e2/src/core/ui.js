@@ -121,7 +121,7 @@ E2.UI = {
       b.type = 'button'; b.setAttribute('aria-label', (i + 1) + ' / ' + cfg.frames.length); b.style.setProperty('--c', i);
       cv.width = 4; cv.height = 5; b.appendChild(cv);
       nm.className = 'th-num'; nm.textContent = String(i + 1); b.appendChild(nm);
-      b.addEventListener('click', function () { E2.Stage.go(i); });
+      b.addEventListener('click', function () { E2.Stage.go(i, 460); });
       thumbsEl.appendChild(b);
     });
     // Миниатюра — маленькая копия кадра (180 px): картинка в полный размер в меню разбирала бы кадры в главном потоке и тормозила шторку. Берётся тот же файл (он уже в кэше
@@ -328,7 +328,7 @@ E2.UI = {
     // Пункт есть только там, где датчик бывает (сенсорный экран + DeviceOrientationEvent); ?tiltui=1 — показать и на ПК (проверки).
     var DOE = window.DeviceOrientationEvent, coarse = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
     var tiltSec = null, tiltAsk = !!DOE && typeof DOE.requestPermission === 'function';
-    if ((DOE && coarse && window.isSecureContext !== false) || E2.query('tiltui') === '1') {
+    if (!E2.RM && ((DOE && coarse && window.isSecureContext !== false) || E2.query('tiltui') === '1')) {     // e2.0.106: «Уменьшить движение» — пункта «Наклон» нет
       tiltSec = document.createElement('section'); tiltSec.className = 'p-sec p-grp p-size'; tiltSec.id = 'pnTilt';
       tiltSec.innerHTML = '<div class="grp-h"><h3 data-i18n="tilt"></h3><div class="chips chips-one size-mini" id="tiltSeg" role="group" style="grid-auto-columns:auto">' +
         '<button type="button" class="chip on" data-tilt="off" style="padding:0 12px"><span data-i18n="tiltOff"></span></button>' +
@@ -500,7 +500,7 @@ E2.UI = {
         E2.Clock.after(400, function () { setPanel(false); E2.Clock.after(260, function () { origWait = false; orig.open(); }); });
       });
     });
-    document.addEventListener('keydown', function (e) { if (e.key === 'ArrowRight') E2.Stage.go(E2.Stage.frame() + 1); if (e.key === 'ArrowLeft') E2.Stage.go(E2.Stage.frame() - 1); });
+    document.addEventListener('keydown', function (e) { if (e.key === 'ArrowRight') E2.Stage.go(E2.Stage.target() + 1, 460); if (e.key === 'ArrowLeft') E2.Stage.go(E2.Stage.target() - 1, 460); });
     // ---------- подписи на языке страницы (и при смене языка в меню) ----------
     function applyLang() {
       var l = lg(), t = cfg.text || {};
@@ -514,7 +514,7 @@ E2.UI = {
       each('[data-go]', function (b) { b.setAttribute('aria-label', tx(+b.getAttribute('data-go') < 0 ? 'prev' : 'next')); });
       each('[data-tip]', function (b) { b.setAttribute('aria-label', tipText(b)); });   // меню без слов: имя кнопки — для диктора и подписи при касании
       each('[data-lang]', function (b) { var on = b.getAttribute('data-lang') === l; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); });
-      if (loc(t.pageTitle)) document.title = loc(t.pageTitle) + ' · e2';
+      if (loc(t.pageTitle)) document.title = loc(t.pageTitle) + (/\/beta\//.test(location.pathname) ? ' · e2' : '');   // e2.0.105: «· e2» в названии вкладки — только на бете
       if (E2.Sale && E2.Sale.relang) E2.Sale.relang();
       if (E2.Card && E2.Card.relang) E2.Card.relang();
       if (E2.Orig && E2.Orig.relang) E2.Orig.relang();
@@ -619,7 +619,8 @@ E2.UI = {
     // Касание у края (невидимая зона .edge) и быстрый смах вбок тоже листают кадры.
     var NX_IDLE = 2400, navFr = -1, nxHello = false, arrT = 0, edgeBusy = false;
     var navEl = document.createElement('div'); navEl.id = 'nav'; navEl.className = 'nav'; document.body.appendChild(navEl);
-    function navGo(d) { E2.Stage.go(E2.Stage.frame() + d, 640); edgesWake(); }
+    var NAV_MS = 460;   // e2.0.105: переход между кадрами ≤ 0,5 с (было 640 мс у стрелок и края, 1,2 с у смаха и точек)
+    function navGo(d) { E2.Stage.go(E2.Stage.target() + d, NAV_MS); edgesWake(); }
     [[-1, 'l', 'prev'], [1, 'r', 'next']].forEach(function (q) {
       var b = document.createElement('button'), s = q[1];
       b.type = 'button'; b.className = 'nav-arr nav-' + s; b.setAttribute('data-go', String(q[0])); b.setAttribute('aria-label', tx(q[2]));
@@ -658,8 +659,8 @@ E2.UI = {
       });
       if (!d) return false;
       edgeBusy = true;
-      E2.Stage.go(E2.Stage.frame() + d, 640);
-      E2.Clock.after(700, function () { edgeBusy = false; });
+      E2.Stage.go(E2.Stage.target() + d, NAV_MS);
+      E2.Clock.after(150, function () { edgeBusy = false; });   // e2.0.105: было 700 мс — второе касание края подряд терялось; теперь только защита от двойного события
       return true;
     }
     var stageEl = $('stage'), sw = null;
@@ -671,7 +672,7 @@ E2.UI = {
     stageEl.addEventListener('pointerup', function (e) {   // быстрый взмах вбок (≥ 50 px, ≤ 600 мс, ≥ 0,25 px/мс, вбок больше, чем вверх-вниз) — кадр; медленная протяжка — наклон, как было; короткое касание у края — соседний кадр
       var s = sw; sw = null; if (!s || e.pointerId !== s.id || swipeOff()) return;
       var dx = e.clientX - s.x, dy = e.clientY - s.y, dt = Math.max(1, e.timeStamp - s.t);
-      if (Math.abs(dx) >= 50 && Math.abs(dy) < Math.abs(dx) * 0.6 && dt <= 600 && Math.abs(dx) / dt >= 0.25) E2.Stage.go(E2.Stage.frame() + (dx < 0 ? 1 : -1));
+      if (Math.abs(dx) >= 50 && Math.abs(dy) < Math.abs(dx) * 0.6 && dt <= 600 && Math.abs(dx) / dt >= 0.25) E2.Stage.go(E2.Stage.target() + (dx < 0 ? 1 : -1), NAV_MS);
       else if (Math.abs(dx) < 14 && Math.abs(dy) < 14 && dt < 600 && !(e.target.closest && e.target.closest('button, a, [role=button], .hs-dot'))) edgeTap(e.clientX, e.clientY);
     }, { passive: true });
     stageEl.addEventListener('pointercancel', function () { sw = null; }, { passive: true });
@@ -750,7 +751,19 @@ E2.UI = {
         return { awake: navEl.classList.contains('nx-on'), vis: xs.length ? Math.max.apply(null, xs) : null, hidden: getComputedStyle(navEl).visibility === 'hidden',
           frame: navFr, arrows: navEl.querySelectorAll('.nav-arr').length };
       },
-      skyT: function (s) { var e = E2.fxGet('sky'); if (e) e.state.pin = (s === null || s === undefined) ? null : +s; return !!e; }   // время неба, с (null — снова по часам): паритет с e1.62
+      skyT: function (s) { var e = E2.fxGet('sky'); if (e) e.state.pin = (s === null || s === undefined) ? null : +s; return !!e; },   // время неба, с (null — снова по часам): паритет с e1.62
+      taps: function () { return E2.Stage.taps(); },   // e2.0.105: касания листания — сколько попросили, сколько прошло, отложенное, плоский рисунок (G25)
+      heroes: function () { var a = E2.fxGet('actors'); return a && a.moving ? a.moving(E2.Frames.get(E2.Stage.frame())) : null; }   // e2.0.105: герои кадра — вес и секунда ролика (G25)
     };
+    // e2.0.105: касания до движка (page.html, window.__e2early — запись с первой миллисекунды страницы): сыграть их сейчас, по порядку.
+    // Смах вбок — соседний кадр; касание — кнопка под пальцем (стрелка, меню, точка) или край. Кадр не загружен — E2.Stage.go запомнит переход.
+    var early = window.__e2early;
+    if (early && early.take && !E2.brk('tap-drop')) early.take().forEach(function (g) {
+      E2.safe('ui.early', function () {
+        if (g.k === 'swipe') { E2.Stage.go(E2.Stage.target() + (g.dx < 0 ? 1 : -1), NAV_MS); edgesWake(); return; }
+        var el = document.elementFromPoint(g.x, g.y), b = el && el.closest ? el.closest('button, a, [role=button], .hs-dot') : null;
+        if (b && b.click) b.click(); else if (!edgeTap(g.x, g.y)) edgesWake();
+      });
+    });
   }
 };

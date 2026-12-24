@@ -27,6 +27,9 @@ import path from 'path';
 const argv = process.argv.slice(2), opt = {};
 for (let i = 0; i < argv.length; i++) if (argv[i].startsWith('--')) { opt[argv[i].slice(2)] = argv[i + 1]; i++; }
 const site = path.resolve(opt.site || '.'), page_ = (opt.page || '').replace(/^\/+|\/+$/g, ''), out = path.resolve(opt.out), MODE = opt.mode || 'shots';
+// первый заход, мс от начала действия: e2.0.105 — вариант A советника (24.12, задача 179): полное приветствие ×0,3 = 1,15 + уход 0,76 ≈ 1,9 с
+// (было 4,5–5,1 с при 5,02 с; прежнее приветствие на странице — ?introslow=1)
+const FIRST_MS = [1700, 2000];
 const FPS = +(opt.fps || 60), VS = (opt.v || '1').split(',').map(Number), VIEW = { width: 390, height: 844 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json', '.webp': 'image/webp', '.png': 'image/png',
@@ -375,7 +378,7 @@ if (MODE === 'timing') {
       if (a.gone < 1000) bad(`${tag}: первый заход короче 1 с (${a.gone} мс)`);
       if (a.t && a.t.go != null) {
         a.dur = (a.t.start != null && a.t.lv != null ? a.t.start + a.t.lv : a.gone) - a.t.go;     // что видит зритель: конец угасания по часам анимаций (gone — снятие узла, оно ждёт главный поток)
-        if (a.first <= a.t.go + a.act && (a.dur < 4500 || a.dur > 5100)) bad(`${tag}: первый заход идёт ${a.dur} мс от начала действия, нужно 4,5–5,1 с (кадр пришёл на ${a.first} мс)`);
+        if (a.first <= a.t.go + a.act && (a.dur < FIRST_MS[0] || a.dur > FIRST_MS[1])) bad(`${tag}: первый заход идёт ${a.dur} мс от начала действия, нужно ${FIRST_MS[0] / 1000}–${FIRST_MS[1] / 1000} с (кадр пришёл на ${a.first} мс)`);
       } else bad(`${tag}: страница не отдала начало действия (__intro.t.go)`);
       if (a.gone < a.first) bad(`${tag}: приветствие ушло раньше первого кадра`);
     }
@@ -447,8 +450,8 @@ if (MODE === 'wk') {
   await p3.close();
   res.m.webkit = { version: wk.version(), first: a, reload: b, reopen: d, stale: f, tap: e };
   const tag = 'WebKit (iPhone 15)';
-  for (const [n, x, want, lo, hi] of [['новый заход', a, 'full', 4500, 5100], ['обновление вкладки', b, 'visit', 800, 1300], ['закрыть и открыть вкладку', d, 'visit', 800, 1300],
-    ['визит кончился (> 30 мин)', f, 'full', 4500, 5100]]) {
+  for (const [n, x, want, lo, hi] of [['новый заход', a, 'full', FIRST_MS[0], FIRST_MS[1]], ['обновление вкладки', b, 'visit', 800, 1300], ['закрыть и открыть вкладку', d, 'visit', 800, 1300],
+    ['визит кончился (> 30 мин)', f, 'full', FIRST_MS[0], FIRST_MS[1]]]) {
     if (!x || x.gone == null) { bad(`${tag} ${n}: приветствие не ушло`); continue; }
     if (x.mode !== want) bad(`${tag} ${n}: показано ${x.mode}, нужно ${want}`);
     if (want === 'full' && (!x.clock || !x.year || !x.name)) bad(`${tag} ${n}: не видно часов, годов или названия здания`);
@@ -564,7 +567,7 @@ if (MODE === 'overlay') {
   await ctx2.close();
   res.m.overlayTiming = { first: a, reload: b, staleTap: e };
   if (!a.has || a.dur == null) bad('OVL первый заход: слой не показан или не ушёл');
-  else if (a.dur < 4500 || a.dur > 5100) bad(`OVL первый заход идёт ${a.dur} мс, нужно 4,5–5,1 с`);
+  else if (a.dur < FIRST_MS[0] || a.dur > FIRST_MS[1]) bad(`OVL первый заход идёт ${a.dur} мс, нужно ${FIRST_MS[0] / 1000}–${FIRST_MS[1] / 1000} с`);
   if (b.has) bad('OVL обновление внутри визита: слой снова показан');
   if (!e.has || e.t.gone == null || e.t.skip == null) bad('OVL визит кончился + касание: слой не показан или не ушёл');
   else if ((e.t.start != null ? e.t.start + e.t.lv : e.t.gone) - e.t.skip > 700) bad(`OVL касание: ушёл через ${(e.t.start != null ? e.t.start + e.t.lv : e.t.gone) - e.t.skip} мс`);

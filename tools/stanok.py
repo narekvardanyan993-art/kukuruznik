@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Станок chka.am — конвейер и гейты движка e2 (docs/STANOK.md). Путь здания: пакет → init → intake → layers → insert → build → check → бета.
-Гейты G1, G2, G3, G5, G6, G7, G8, G9, G10, G12, G13, G14, G15, G16, G17, G18, G19, G20, G21, G22, G23, G24 + гейт пакета, паритет, сверка шоу.
+Гейты G1, G2, G3, G5, G6, G7, G8, G9, G10, G12, G13, G14, G15, G16, G17, G18, G19, G20, G21, G22, G23, G24, G25 + гейт пакета, паритет, сверка шоу.
 
   python3 tools/stanok.py check   --story surb-nikolay [--selftest]   # гейт пакета buildings-next/<slug>/ (tools/stanok_pack.py)
   python3 tools/stanok.py init    surb-nikolay [--spare] [--force]    # пакет → tests/<slug>/building.e2.json (заготовка), zones.json, work/<slug>/
@@ -28,6 +28,7 @@
   python3 tools/stanok.py actor-cut tests/<slug> <кадр> --id <герой> --from <вариант> --keep u0,v0,u1,v1 --name vid_… --slot night [--dry-run]
         вариант героя из его же ролика: вне keep каждый кадр = кадр 0 (рисунок) — только режет (старик Погоса ночью без голубей, e2.0.45)
   python3 tools/stanok.py ends    tests/<slug> [--dry-run]            # у каждого ролика героя end — секунда, где кончилось движение (e2.0.45)
+  python3 tools/stanok.py slim    tests/<slug> <vid_…>[,<vid_…>] [--max-kb 360] [--dry-run]   # e2.0.109: ролик героя в mp4 не крупнее max-kb (crf от 26; кадры те же)
   python3 tools/stanok.py check   tests/<slug> --gate G23             # e2.0.92: герой едет с местом при наклоне ±max (≤ 1 px), tools/stanok_tilt.mjs
   python3 tools/stanok.py tilt    tests/<slug> [--frames 0,4] [--states day,rain] [--out DIR]   # ролик наклона ±max по кадрам с героями + числа G23 (mp4 в DIR)
   python3 tools/stanok.py rec     tests/<slug> [--frames 0,5] [--states day,night] [--url бета] [--tag before|after] [--out DIR]   # ролики кадров до/после (stanok_rec.py)
@@ -1275,6 +1276,39 @@ def selftest_g18(bdir, site, page, chrome):
     return res
 
 
+def g25_run(site, page, chrome, out, query=None, engine=None):
+    """Прогон tools/stanok_g25.mjs (e2.0.105, «первая секунда»: касание стрелки на 1-й секунде не теряется, герой движется к 3-й секунде;
+    Chrome — сеть Fast 4G и процессор ×4, WebKit — движок Safari без замедления). Возвращает список проблем (пустой — зелёный)."""
+    out = Path(out)
+    args = ['node', str(ROOT / 'tools' / 'stanok_g25.mjs'), '--site', str(site), '--page', page, '--out', str(out), '--chrome', chrome]
+    for k, v in (('query', query), ('engine', engine)):
+        if v:
+            args += ['--' + k, str(v)]
+    r = run_node(args, 'G25' + (' WebKit' if engine == 'webkit' else '') + (' ?' + query if query else ''))
+    if r.returncode == 124:
+        return [r.stdout.strip().split('\n')[0]]
+    jp = out / 'g25.json'
+    if not jp.is_file():
+        return ['прогон G25 не дал отчёта: ' + (r.stdout + r.stderr).strip()[-300:]]
+    return json.loads(jp.read_text(encoding='utf-8'))['problems']
+
+
+# красные случаи G25: касание до готовности кадра пропадает (как до e2.0.105), герои стоят первые 4 с, при «Уменьшить движение» героев нет
+G25_CASES = [('break=tap-drop', 'потеряно', '?break=tap-drop — касание до готовности кадра пропадает (как до e2.0.105)'),
+             ('break=actors-late', 'герой не двигается', '?break=actors-late — герои стоят первые 4 с'),
+             ('break=rm-still', 'reduced motion:', '?break=rm-still — при «Уменьшить движение» герои выключены (как до e2.0.106)')]
+
+
+def g25_selftest(site, page, chrome):
+    if not chrome:
+        return [('G25', 'поломки в браузере ПРОПУЩЕНЫ: нет Chrome', None)]
+    res = []
+    for query, expect, title in G25_CASES:
+        probs = g25_run(site, page, chrome, tempfile.mkdtemp(prefix='stanok-g25-self-'), query)
+        res.append(('G25', title, any(expect in p for p in probs)))
+    return res
+
+
 def g19_run(site, page, chrome, out, query=None, parts=None, engine=None):
     """Прогон tools/stanok_g19.mjs (третья волна по iPhone, 21.11: экран ПК, ступень качества, тон героя ночью, шоу ночью — цена и тень).
     Возвращает список проблем (пустой — зелёный)."""
@@ -1933,6 +1967,9 @@ def selftest(bdir, gates, chrome, e1site=None):
     if 'G24' in gates:
         gate_clock('G24 самопроверка')
         res += selftest_g24(bdir)
+    if 'G25' in gates:
+        gate_clock('G25 самопроверка')
+        res += g25_selftest(site, page, chrome)
     if 'G12' in gates:
         gate_clock('G12 самопроверка')
         res += selftest_g12(bdir, site, page, chrome)
@@ -2100,7 +2137,7 @@ def check(bdir, gates, chrome, do_selftest, frames=None, out=None, e1site=None):
     page = build(bdir, site, quiet=True)
     (site / PID_NAME).write_text(str(os.getpid()))
     # 24.11: G16/G17/G19 — ещё раз в WebKit (движок Safari, iPhone 15): Нарек смотрит на iPhone, а Chrome-прогон зелёный «не про то»
-    wk = webkit_path() if chrome and any(g in gates for g in ('G16', 'G17', 'G19', 'G20')) else None
+    wk = webkit_path() if chrome and any(g in gates for g in ('G16', 'G17', 'G19', 'G20', 'G25')) else None
     wk_skip = []
     def show(g, probs, extra=''):
         nonlocal bad
@@ -2233,6 +2270,17 @@ def check(bdir, gates, chrome, do_selftest, frames=None, out=None, e1site=None):
         gate_clock('G24')
         probs, note = gate_g24(bdir, (Path(out) / 'g24') if out else (Path(bdir) / 'report'))
         show('G24', probs, note)
+    if 'G25' in gates:
+        gate_clock('G25')
+        if chrome:
+            g25out = (Path(out) / 'g25') if out else Path(tempfile.mkdtemp(prefix='stanok-g25-'))
+            show('G25', g25_run(site, page, chrome, g25out), ' (касание стрелки на 1-й секунде не теряется, герой движется к 3-й; Fast 4G, процессор ×4; числа: %s)' % g25out)
+            if wk:
+                show('G25 WebKit', g25_run(site, page, chrome, g25out / 'webkit', engine='webkit'), ' (то же в движке Safari, iPhone 15: %s)' % (g25out / 'webkit'))
+            else:
+                wk_skip.append('G25')
+        else:
+            print('G25 ПРОПУЩЕНО: нет Chrome (первая секунда проверяется только в браузере)')
     if 'G12' in gates:
         gate_clock('G12')
         if chrome:
@@ -3368,7 +3416,7 @@ def main(argv):
     elif cmd == 'live':
         return publish_live_e2(bdir, dry=bool(opt.get('dry-run')), message=opt.get('message'), new=bool(opt.get('new')))
     elif cmd == 'check':
-        gates = opt.get('gate', 'G1,G2,G3,G5,G6,G7,G8,G9,G10,G12,G13,G14,G15,G16,G17,G18,G19,G20,G21,G22,G23,G24').split(',')
+        gates = opt.get('gate', 'G1,G2,G3,G5,G6,G7,G8,G9,G10,G12,G13,G14,G15,G16,G17,G18,G19,G20,G21,G22,G23,G24,G25').split(',')
         return check(bdir, gates, chrome, bool(opt.get('selftest')), opt.get('frames'), opt.get('out'), opt.get('e1site'))
     elif cmd == 'parity':
         return parity(bdir, opt.get('out', tempfile.mkdtemp(prefix='stanok-parity-')), chrome, opt.get('frames'), opt.get('states', 'day,sunset,night,rain,snow'),
@@ -3416,6 +3464,10 @@ def main(argv):
         if len(pos) < 2 or not all(opt.get(k) for k in ('from', 'keep', 'name', 'slot', 'id')):
             raise SystemExit('actor-cut: stanok.py actor-cut <здание> <кадр> --id <герой> --from <вариант> --keep u0,v0,u1,v1 --name vid_… --slot night|day|… [--dry-run]')
         stanok_actor.actor_cut(bdir, pos[1], opt['from'], _nums(opt['keep'], 4, '--keep'), opt['name'], opt['slot'], opt['id'], dry=bool(opt.get('dry-run')))
+    elif cmd == 'slim':                                          # e2.0.109: ролик героя в frames/ — mp4 не крупнее --max-kb (кучер Никольского 660–730 КБ)
+        if len(pos) < 2:
+            raise SystemExit('slim: stanok.py slim <здание> <vid_…>[,<vid_…>] [--max-kb 360] [--crf 26] [--key-s с] [--dry-run]')
+        stanok_actor.slim(bdir, pos[1].split(','), max_kb=int(opt.get('max-kb', 360)), crf=int(opt.get('crf', 26)), key_s=float(opt['key-s']) if opt.get('key-s') else None, dry=bool(opt.get('dry-run')))
     elif cmd == 'ends':                                          # e2.0.45: конец движения у каждого ролика героя (variant.end) — тихий хвост не держит героя рисунком
         stanok_actor.ends(bdir, dry=bool(opt.get('dry-run')))
     elif cmd == 'show':

@@ -24,6 +24,12 @@ E2.query = function (name) { var m = new RegExp('[?&]' + name + '=([^&]*)').exec
 E2.offNow = {};   // то же по ходу работы страницы: window.__e2.off(имя, true|false) — только для проверок
 E2.off = function (name) { if (E2.offNow[name] !== undefined) return E2.offNow[name]; var q = E2.query('off'); return !!q && q.split(',').indexOf(name) >= 0; };
 E2.brk = function (name) { var q = E2.query('break'); return !!q && q.split(',').indexOf(name) >= 0; };
+// e2.0.106 «мягкий режим» (Нарек 24.12: при «Уменьшить движение» сайт неделю стоял мёртвой картинкой): системная настройка НЕ выключает жизнь
+// рисунка — герои, свет в окнах, снег, дождь, ветер идут как обычно. Выключены только наклон от датчика, наезды камеры шоу, «дыхание» камеры
+// и приближение при смене кадра (вместо него — чистое растворение); резкие переходы интерфейса — мягким проявлением (page.html).
+// ?rm=1 — мягкий режим без системной настройки (проверки); ?break=rm-still — как до e2.0.106: при настройке герои выключены (красный случай G25).
+// Часы проверок (?vt=1) режим не включают — эталонные кадры гейтов те же при любой настройке Мака.
+E2.RM = (function () { try { return (!!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) && !/[?&]vt=1/.test(location.search)) || E2.query('rm') === '1'; } catch (e) { return false; } })();
 E2.fxGet = function (name) { for (var i = 0; i < E2.fx.length; i++) if (E2.fx[i].name === name) return E2.fx[i]; return null; };
 E2.hash = function (a, b) {   // одно и то же «случайное» число 0..1 для пары целых (без часов и Math.random)
   var h = Math.imul(a | 0, 374761393) + Math.imul(b | 0, 668265263) | 0;

@@ -7,6 +7,56 @@ E2.Stage = (function () {
   var gx = 0, gy = 0, b0 = null, g0 = null, gyroOn = false, hold = false, holdK = 0;
   var frameIndex = 0, fade = null, zoomA = 1, zoomB = 1, lastT = null, natW = 768, natH = 1365;
   var cover = { w: 1, h: 1, x: 0, y: 0 }, base = { w: 1, h: 1, x: 0, y: 0 }, lastW = 0, lastH = 0, drawn = 0;
+  // e2.0.105 (Нарек 23.12 21:47 «вправо-влево нажал, не переходило»): касание не теряется. Кадр ещё не загружен или идёт смена — переход
+  // запоминается (want) и идёт сам, как только можно; до готовности кадра на экране его плоский рисунок (flat — тот же файл color, в той же
+  // геометрии, что сцена: cover × baseScale × crop), глубина и живое подходят под ним. ?break=tap-drop — как было: go() молча возвращал false.
+  var want = null, flat = null, flatFor = -1, flatA = null, asked = 0, done = 0;
+  function flatPlace(i) {
+    var f = cfg.frames[i], c = (f.effects && f.effects.parallax && f.effects.parallax.crop) || [0, 0, 1, 1], BS = cfg.effects.parallax.baseScale || 1;
+    var X = function (u) { return ((((u - c[0]) / (c[2] - c[0])) - 0.5) * BS + 0.5 - base.x) / base.w * lastW; };
+    var Y = function (v) { return ((((v - c[1]) / (c[3] - c[1])) - 0.5) * BS + 0.5 - base.y) / base.h * lastH; };
+    var s = flat.style; s.left = X(0) + 'px'; s.top = Y(0) + 'px'; s.width = (X(1) - X(0)) + 'px'; s.height = (Y(1) - Y(0)) + 'px';
+  }
+  function flatShow(i) {
+    var f = cfg.frames[i], u = f && f.files && f.files.color;
+    if (!u || !stageEl) return;
+    if (window.__wlFlat) window.__wlFlat();     // плоский рисунок первого кадра из приветствия (page.html) — листнули до движка: он тает, под ним рисунок соседа
+    if (!flat) {
+      flat = document.createElement('img'); flat.alt = ''; flat.decoding = 'async'; flat.crossOrigin = 'anonymous'; flat.className = 'e2-flat'; flat.setAttribute('aria-hidden', 'true');
+      flat.style.cssText = 'position:absolute;max-width:none;pointer-events:none;opacity:0;will-change:opacity;z-index:1';
+      stageEl.appendChild(flat);
+    }
+    if (flatFor !== i) { flatFor = i; flat.src = new URL(u, location.href).href; }
+    flatPlace(i);
+    var o = +getComputedStyle(flat).opacity || 0;
+    if (flatA) flatA.cancel();
+    flatA = flat.animate([{ opacity: o }, { opacity: 1 }], { duration: 200, easing: 'cubic-bezier(0.16, 1, 0.3, 1)', fill: 'forwards' });
+  }
+  function flatHide() {
+    if (!flat || flatFor < 0) return;
+    flatFor = -1;
+    var o = +getComputedStyle(flat).opacity || 0;
+    if (flatA) flatA.cancel();
+    flatA = flat.animate([{ opacity: o }, { opacity: 0 }], { duration: 420, easing: 'cubic-bezier(0.45, 0, 0.25, 1)', fill: 'forwards' });
+  }
+  function startFade(i, ms) {
+    var from = frameIndex;
+    fx.forEach(function (e) { if (e.leave) E2.safe(e.name + '.leave', function () { e.leave(from, i); }); });   // уходим с кадра: шоу гаснет сразу (fx/show.js)
+    fade = { from: from, to: i, t0: null, ms: ms > 0 ? ms : 0 };
+  }
+  function jump(i) {   // кадр пришёл под плоским рисунком: сцена встаёт на него сразу (рисунок тот же), плоский рисунок тает над живой сценой
+    var from = frameIndex;
+    if (from !== i) fx.forEach(function (e) { if (e.leave) E2.safe(e.name + '.leave', function () { e.leave(from, i); }); });
+    frameIndex = i; fade = null; S.mix = 0; zoomA = 1; zoomB = 1;
+    flatHide();
+  }
+  function pending() {   // отложенный переход: смена кончилась или кадр догрузился
+    if (!want || fade) return;
+    if (!E2.Frames.get(want.i)) return;
+    var w = want; want = null; done++;
+    if (flatFor === w.i) jump(w.i);
+    else if (w.i !== frameIndex) startFade(w.i, w.ms);
+  }
 
   function resize(force) {
     var cssW = stageEl.clientWidth, cssH = stageEl.clientHeight;
@@ -99,8 +149,9 @@ E2.Stage = (function () {
       if (fade.t0 === null) fade.t0 = now;
       var p = (now - fade.t0) / (fade.ms || P.crossfadeMs);
       if (p >= 1) { frameIndex = fade.to; fade = null; S.mix = 0; zoomA = 1; zoomB = 1; }
-      else { S.mix = E2.clamp(E2.EASE(p), 0, 1); zoomA = 1 + 0.06 * S.mix; zoomB = 1.04 - 0.04 * S.mix; }
+      else { S.mix = E2.clamp(E2.EASE(p), 0, 1); zoomA = E2.RM ? 1 : 1 + 0.06 * S.mix; zoomB = E2.RM ? 1 : 1.04 - 0.04 * S.mix; }     // e2.0.106: «Уменьшить движение» — без приближения, чистое растворение
     }
+    pending();
     if (ret) {
       if (ret.t0 === null) ret.t0 = now;
       var e = E2.EASE((now - ret.t0) / P.returnMs);
@@ -166,13 +217,13 @@ E2.Stage = (function () {
       gx = E2.clamp((e.gamma - g0) / deg, -1, 1); gy = E2.clamp((e.beta - b0) / deg, -1, 1);
       if (!pointer && !hold) { targetX = gx; targetY = gy; }
     });
-    window.addEventListener('resize', function () { resize(true); });
+    window.addEventListener('resize', function () { resize(true); if (flat && flatFor >= 0) flatPlace(flatFor); });
     deg = cfg.effects.parallax.maxTiltDeg;
   }
   var deg = 20;
   // датчик наклона вкл/выкл (только из пункта меню «Наклон»); выключили — сцена плавно возвращается к центру, ноль датчика берётся заново
   function gyro(on) {
-    gyroOn = !!on; b0 = null; g0 = null; gx = 0; gy = 0;
+    gyroOn = !!on && !E2.RM;     // e2.0.106: «Уменьшить движение» — наклон от датчика выключен (палец остаётся) b0 = null; g0 = null; gx = 0; gy = 0;
     if (!gyroOn && !pointer) { targetX = 0; targetY = 0; ret = { t0: null, fx: curX, fy: curY }; }
     return gyroOn;
   }
@@ -204,11 +255,27 @@ E2.Stage = (function () {
     },
     go: function (i, ms) {     // ms — своя длина перетекания (нажатие у светового края, e2.0.80); без неё — effects.parallax.crossfadeMs
       var n = E2.Frames.count(); i = ((i % n) + n) % n;
-      if (fade || i === frameIndex || !E2.Frames.get(i)) return false;
-      var from = frameIndex;
-      fx.forEach(function (e) { if (e.leave) E2.safe(e.name + '.leave', function () { e.leave(from, i); }); });   // уходим с кадра: шоу гаснет сразу (fx/show.js)
-      fade = { from: from, to: i, t0: null, ms: ms > 0 ? ms : 0 }; return true;
+      if (E2.brk('tap-drop')) {     // красный случай гейта G25: как до e2.0.105 — кадр не готов или идёт смена → касание пропало
+        if (fade || i === frameIndex || !E2.Frames.get(i)) return false;
+        startFade(i, ms); return true;
+      }
+      asked++;
+      if (!fade && !want && i === frameIndex) return false;
+      if (fade || !E2.Frames.get(i)) {
+        if (want && want.i === i) return true;
+        if (!want && fade && fade.to === i) return true;
+        want = { i: i, ms: ms };
+        if (!E2.Frames.get(i)) { flatShow(i); E2.Frames.loadDay(i); }
+        else if (flatFor >= 0 && flatFor !== i) flatHide();
+        return true;
+      }
+      if (flatFor >= 0) flatHide();
+      want = null; done++;
+      startFade(i, ms); return true;
     },
+    // куда идёт сцена: отложенный переход, иначе кадр смены, иначе текущий — от него считают «следующий» стрелка, смах и край (касания подряд не теряются)
+    target: function () { return want ? want.i : (fade ? fade.to : frameIndex); },
+    taps: function () { return { asked: asked, done: done, want: want ? want.i : null, flat: flatFor }; },
     gyro: function (on) { return on === undefined ? gyroOn : gyro(on); },
     hold: function (on) { return on === undefined ? hold : setHold(on); },
     tilt: function (x, y) { ret = null; targetX = curX = x; targetY = curY = y; },   // для проверок: наклон сразу, без сглаживания

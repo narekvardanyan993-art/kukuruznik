@@ -63,7 +63,7 @@ E2.effect({
   bind: function (gl, U, f, s) { gl.uniform4fv(U['uCrop' + s], f.crop); gl.uniform3f(U['uKd' + s], f.kd[0], f.kd[1], f.kd[2]); gl.uniform4fv(U['uAtl' + s], f.atl); },
   step: function (S) {
     var P = S.cfg.effects.parallax, t = S.t / 1000;
-    var ba = (S.still || S.tier !== 'full' || E2.off('breath')) ? 0 : P.breath.amp;
+    var ba = (S.still || S.tier !== 'full' || E2.off('breath') || E2.RM) ? 0 : P.breath.amp;     // e2.0.106: «Уменьшить движение» — камера не «дышит»
     var ic = window.__intro && window.__intro.calm;     // e2.0.88: под приветствием сцена стоит (карандаш = сцена попиксельно), после — «дыхание» набирается за 1,6 с
     if (ic) ba *= ic();
     ba *= 1 - (S.hold || 0);                            // e2.0.90: под фото (fx/original.js) сцена стоит — «дыхание» гаснет

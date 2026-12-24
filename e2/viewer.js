@@ -1,7 +1,7 @@
-/* chka.am — движок e2 e2.0.104. СОБРАННЫЙ ФАЙЛ: не править. Исходники — e2/src/, сборка — tools/build_engine.py. */
+/* chka.am — движок e2 e2.0.109. СОБРАННЫЙ ФАЙЛ: не править. Исходники — e2/src/, сборка — tools/build_engine.py. */
 (function () {
 'use strict';
-var E2 = { version: 'e2.0.104', fx: [], effect: function (e) { E2.fx.push(e); return e; } };
+var E2 = { version: 'e2.0.109', fx: [], effect: function (e) { E2.fx.push(e); return e; } };
 window.E2 = E2;
 
 // ===== core/util.js =====
@@ -31,6 +31,12 @@ E2.query = function (name) { var m = new RegExp('[?&]' + name + '=([^&]*)').exec
 E2.offNow = {};   // то же по ходу работы страницы: window.__e2.off(имя, true|false) — только для проверок
 E2.off = function (name) { if (E2.offNow[name] !== undefined) return E2.offNow[name]; var q = E2.query('off'); return !!q && q.split(',').indexOf(name) >= 0; };
 E2.brk = function (name) { var q = E2.query('break'); return !!q && q.split(',').indexOf(name) >= 0; };
+// e2.0.106 «мягкий режим» (Нарек 24.12: при «Уменьшить движение» сайт неделю стоял мёртвой картинкой): системная настройка НЕ выключает жизнь
+// рисунка — герои, свет в окнах, снег, дождь, ветер идут как обычно. Выключены только наклон от датчика, наезды камеры шоу, «дыхание» камеры
+// и приближение при смене кадра (вместо него — чистое растворение); резкие переходы интерфейса — мягким проявлением (page.html).
+// ?rm=1 — мягкий режим без системной настройки (проверки); ?break=rm-still — как до e2.0.106: при настройке герои выключены (красный случай G25).
+// Часы проверок (?vt=1) режим не включают — эталонные кадры гейтов те же при любой настройке Мака.
+E2.RM = (function () { try { return (!!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) && !/[?&]vt=1/.test(location.search)) || E2.query('rm') === '1'; } catch (e) { return false; } })();
 E2.fxGet = function (name) { for (var i = 0; i < E2.fx.length; i++) if (E2.fx[i].name === name) return E2.fx[i]; return null; };
 E2.hash = function (a, b) {   // одно и то же «случайное» число 0..1 для пары целых (без часов и Math.random)
   var h = Math.imul(a | 0, 374761393) + Math.imul(b | 0, 668265263) | 0;
@@ -412,22 +418,60 @@ E2.Frames = (function () {
     });
     return stateP[i];
   }
+  // Герой текущего кадра первым забирает сеть: ждём, пока его ролик готов играть (или 2,5 с — не дольше). Проверки по виртуальным часам — без ожидания.
+  function heroWait() {
+    if (E2.Clock.virtual) return null;
+    return new Promise(function (res) {
+      var t0 = E2.Clock.now();
+      (function poll() {
+        var vs = [].slice.call(document.querySelectorAll('video')), dt = E2.Clock.now() - t0;
+        var ok = vs.length ? vs.every(function (v) { return v.readyState >= 3 || v.error; }) : dt > 400;     // у кадра нет роликов — не ждать
+        if (ok || dt > 2500) res(); else E2.Clock.after(100, poll);
+      })();
+    });
+  }
+  // плоский рисунок соседей (core/stage.js, касание до готовности кадра) — в кэш браузера заранее: тот же адрес и режим, что у подготовки (cors)
+  function flatWarm(list) {
+    list.forEach(function (k) {
+      var u = cfg.frames[k] && cfg.frames[k].files && cfg.frames[k].files.color;
+      if (typeof u !== 'string') return;
+      var im = new Image(); im.crossOrigin = 'anonymous'; im.decoding = 'async'; im.src = abs(u);
+    });
+  }
   return {
     init: function (c, effects) { cfg = c; fx = effects; G = E2.GL; prep = makePrep(); },
     get: function (i) { return store[i]; },
     count: function () { return cfg.frames.length; },
     prepCfg: function () { return prepCfg; },   // что получила подготовка картинок (гейт G8: ключ-эхо)
     loadDay: loadDay, loadStates: loadStates,
-    loadAll: function (first) {   // первый кадр, файлы здания (лист частиц), версии первого кадра, затем остальные кадры по одному
-      var order = [first]; for (var i = 0; i < cfg.frames.length; i++) if (i !== first) order.push(i);
-      var p0 = loadDay(first);
-      fx.forEach(function (e) {
-        (e.assets ? e.assets(cfg) : []).forEach(function (a) {
-          p0 = p0.then(function () { return prep('raw', [abs(a[1])]); }).then(function (r) { e.uploadAsset(G, a[0], r); return E2.Clock.pause(); })
-            .catch(function (err) { E2.err('файл здания ' + a[0], err); });
+    // e2.0.105 (Нарек 23.12 «очень медленно», советник: за 4 с 3–4,3 МБ): сначала текущий кадр и его герой, потом соседние кадры (дневной
+    // рисунок — стрелка и смах готовы), потом версии текущего (закат, ночь) и файлы здания, остальное — по удалению от текущего, по одному.
+    // До e2.0.105 — первый, файлы здания, версии первого, затем кадры подряд 1, 2, 3… (сосед «назад» по кругу грузился последним);
+    // ?break=load-old — так, как было.
+    loadAll: function (first) {
+      var n = cfg.frames.length, i, p0 = loadDay(first);
+      function assets(p) {
+        fx.forEach(function (e) {
+          (e.assets ? e.assets(cfg) : []).forEach(function (a) {
+            p = p.then(function () { return prep('raw', [abs(a[1])]); }).then(function (r) { e.uploadAsset(G, a[0], r); return E2.Clock.pause(); })
+              .catch(function (err) { E2.err('файл здания ' + a[0], err); });
+          });
         });
-      });
-      return order.reduce(function (p, i) { return p.then(function () { return loadDay(i); }).then(function () { return loadStates(i); }); }, p0);
+        return p;
+      }
+      if (E2.brk('load-old')) {
+        var order = [first]; for (i = 0; i < n; i++) if (i !== first) order.push(i);
+        return order.reduce(function (p, k) { return p.then(function () { return loadDay(k); }).then(function () { return loadStates(k); }); }, assets(p0));
+      }
+      var nb = [], rest = [];
+      for (var d = 1; d <= Math.floor(n / 2); d++) [first + d, first - d].forEach(function (k) { k = ((k % n) + n) % n; if (k !== first && nb.concat(rest).indexOf(k) < 0) (d === 1 ? nb : rest).push(k); });
+      var p = p0.then(heroWait).then(function () { flatWarm(nb); });
+      nb.forEach(function (k) { p = p.then(function () { return loadDay(k); }); });
+      p = p.then(function () { return loadStates(first); });
+      p = assets(p);
+      nb.forEach(function (k) { p = p.then(function () { return loadStates(k); }); });
+      rest.forEach(function (k) { p = p.then(function () { return loadDay(k); }).then(function () { return loadStates(k); }); });
+      return p;
     },
     reset: function () { store.length = 0; dayP = []; stateP = []; }
   };
@@ -443,6 +487,56 @@ E2.Stage = (function () {
   var gx = 0, gy = 0, b0 = null, g0 = null, gyroOn = false, hold = false, holdK = 0;
   var frameIndex = 0, fade = null, zoomA = 1, zoomB = 1, lastT = null, natW = 768, natH = 1365;
   var cover = { w: 1, h: 1, x: 0, y: 0 }, base = { w: 1, h: 1, x: 0, y: 0 }, lastW = 0, lastH = 0, drawn = 0;
+  // e2.0.105 (Нарек 23.12 21:47 «вправо-влево нажал, не переходило»): касание не теряется. Кадр ещё не загружен или идёт смена — переход
+  // запоминается (want) и идёт сам, как только можно; до готовности кадра на экране его плоский рисунок (flat — тот же файл color, в той же
+  // геометрии, что сцена: cover × baseScale × crop), глубина и живое подходят под ним. ?break=tap-drop — как было: go() молча возвращал false.
+  var want = null, flat = null, flatFor = -1, flatA = null, asked = 0, done = 0;
+  function flatPlace(i) {
+    var f = cfg.frames[i], c = (f.effects && f.effects.parallax && f.effects.parallax.crop) || [0, 0, 1, 1], BS = cfg.effects.parallax.baseScale || 1;
+    var X = function (u) { return ((((u - c[0]) / (c[2] - c[0])) - 0.5) * BS + 0.5 - base.x) / base.w * lastW; };
+    var Y = function (v) { return ((((v - c[1]) / (c[3] - c[1])) - 0.5) * BS + 0.5 - base.y) / base.h * lastH; };
+    var s = flat.style; s.left = X(0) + 'px'; s.top = Y(0) + 'px'; s.width = (X(1) - X(0)) + 'px'; s.height = (Y(1) - Y(0)) + 'px';
+  }
+  function flatShow(i) {
+    var f = cfg.frames[i], u = f && f.files && f.files.color;
+    if (!u || !stageEl) return;
+    if (window.__wlFlat) window.__wlFlat();     // плоский рисунок первого кадра из приветствия (page.html) — листнули до движка: он тает, под ним рисунок соседа
+    if (!flat) {
+      flat = document.createElement('img'); flat.alt = ''; flat.decoding = 'async'; flat.crossOrigin = 'anonymous'; flat.className = 'e2-flat'; flat.setAttribute('aria-hidden', 'true');
+      flat.style.cssText = 'position:absolute;max-width:none;pointer-events:none;opacity:0;will-change:opacity;z-index:1';
+      stageEl.appendChild(flat);
+    }
+    if (flatFor !== i) { flatFor = i; flat.src = new URL(u, location.href).href; }
+    flatPlace(i);
+    var o = +getComputedStyle(flat).opacity || 0;
+    if (flatA) flatA.cancel();
+    flatA = flat.animate([{ opacity: o }, { opacity: 1 }], { duration: 200, easing: 'cubic-bezier(0.16, 1, 0.3, 1)', fill: 'forwards' });
+  }
+  function flatHide() {
+    if (!flat || flatFor < 0) return;
+    flatFor = -1;
+    var o = +getComputedStyle(flat).opacity || 0;
+    if (flatA) flatA.cancel();
+    flatA = flat.animate([{ opacity: o }, { opacity: 0 }], { duration: 420, easing: 'cubic-bezier(0.45, 0, 0.25, 1)', fill: 'forwards' });
+  }
+  function startFade(i, ms) {
+    var from = frameIndex;
+    fx.forEach(function (e) { if (e.leave) E2.safe(e.name + '.leave', function () { e.leave(from, i); }); });   // уходим с кадра: шоу гаснет сразу (fx/show.js)
+    fade = { from: from, to: i, t0: null, ms: ms > 0 ? ms : 0 };
+  }
+  function jump(i) {   // кадр пришёл под плоским рисунком: сцена встаёт на него сразу (рисунок тот же), плоский рисунок тает над живой сценой
+    var from = frameIndex;
+    if (from !== i) fx.forEach(function (e) { if (e.leave) E2.safe(e.name + '.leave', function () { e.leave(from, i); }); });
+    frameIndex = i; fade = null; S.mix = 0; zoomA = 1; zoomB = 1;
+    flatHide();
+  }
+  function pending() {   // отложенный переход: смена кончилась или кадр догрузился
+    if (!want || fade) return;
+    if (!E2.Frames.get(want.i)) return;
+    var w = want; want = null; done++;
+    if (flatFor === w.i) jump(w.i);
+    else if (w.i !== frameIndex) startFade(w.i, w.ms);
+  }
 
   function resize(force) {
     var cssW = stageEl.clientWidth, cssH = stageEl.clientHeight;
@@ -535,8 +629,9 @@ E2.Stage = (function () {
       if (fade.t0 === null) fade.t0 = now;
       var p = (now - fade.t0) / (fade.ms || P.crossfadeMs);
       if (p >= 1) { frameIndex = fade.to; fade = null; S.mix = 0; zoomA = 1; zoomB = 1; }
-      else { S.mix = E2.clamp(E2.EASE(p), 0, 1); zoomA = 1 + 0.06 * S.mix; zoomB = 1.04 - 0.04 * S.mix; }
+      else { S.mix = E2.clamp(E2.EASE(p), 0, 1); zoomA = E2.RM ? 1 : 1 + 0.06 * S.mix; zoomB = E2.RM ? 1 : 1.04 - 0.04 * S.mix; }     // e2.0.106: «Уменьшить движение» — без приближения, чистое растворение
     }
+    pending();
     if (ret) {
       if (ret.t0 === null) ret.t0 = now;
       var e = E2.EASE((now - ret.t0) / P.returnMs);
@@ -602,13 +697,13 @@ E2.Stage = (function () {
       gx = E2.clamp((e.gamma - g0) / deg, -1, 1); gy = E2.clamp((e.beta - b0) / deg, -1, 1);
       if (!pointer && !hold) { targetX = gx; targetY = gy; }
     });
-    window.addEventListener('resize', function () { resize(true); });
+    window.addEventListener('resize', function () { resize(true); if (flat && flatFor >= 0) flatPlace(flatFor); });
     deg = cfg.effects.parallax.maxTiltDeg;
   }
   var deg = 20;
   // датчик наклона вкл/выкл (только из пункта меню «Наклон»); выключили — сцена плавно возвращается к центру, ноль датчика берётся заново
   function gyro(on) {
-    gyroOn = !!on; b0 = null; g0 = null; gx = 0; gy = 0;
+    gyroOn = !!on && !E2.RM;     // e2.0.106: «Уменьшить движение» — наклон от датчика выключен (палец остаётся) b0 = null; g0 = null; gx = 0; gy = 0;
     if (!gyroOn && !pointer) { targetX = 0; targetY = 0; ret = { t0: null, fx: curX, fy: curY }; }
     return gyroOn;
   }
@@ -640,11 +735,27 @@ E2.Stage = (function () {
     },
     go: function (i, ms) {     // ms — своя длина перетекания (нажатие у светового края, e2.0.80); без неё — effects.parallax.crossfadeMs
       var n = E2.Frames.count(); i = ((i % n) + n) % n;
-      if (fade || i === frameIndex || !E2.Frames.get(i)) return false;
-      var from = frameIndex;
-      fx.forEach(function (e) { if (e.leave) E2.safe(e.name + '.leave', function () { e.leave(from, i); }); });   // уходим с кадра: шоу гаснет сразу (fx/show.js)
-      fade = { from: from, to: i, t0: null, ms: ms > 0 ? ms : 0 }; return true;
+      if (E2.brk('tap-drop')) {     // красный случай гейта G25: как до e2.0.105 — кадр не готов или идёт смена → касание пропало
+        if (fade || i === frameIndex || !E2.Frames.get(i)) return false;
+        startFade(i, ms); return true;
+      }
+      asked++;
+      if (!fade && !want && i === frameIndex) return false;
+      if (fade || !E2.Frames.get(i)) {
+        if (want && want.i === i) return true;
+        if (!want && fade && fade.to === i) return true;
+        want = { i: i, ms: ms };
+        if (!E2.Frames.get(i)) { flatShow(i); E2.Frames.loadDay(i); }
+        else if (flatFor >= 0 && flatFor !== i) flatHide();
+        return true;
+      }
+      if (flatFor >= 0) flatHide();
+      want = null; done++;
+      startFade(i, ms); return true;
     },
+    // куда идёт сцена: отложенный переход, иначе кадр смены, иначе текущий — от него считают «следующий» стрелка, смах и край (касания подряд не теряются)
+    target: function () { return want ? want.i : (fade ? fade.to : frameIndex); },
+    taps: function () { return { asked: asked, done: done, want: want ? want.i : null, flat: flatFor }; },
     gyro: function (on) { return on === undefined ? gyroOn : gyro(on); },
     hold: function (on) { return on === undefined ? hold : setHold(on); },
     tilt: function (x, y) { ret = null; targetX = curX = x; targetY = curY = y; },   // для проверок: наклон сразу, без сглаживания
@@ -801,7 +912,7 @@ E2.UI = {
       b.type = 'button'; b.setAttribute('aria-label', (i + 1) + ' / ' + cfg.frames.length); b.style.setProperty('--c', i);
       cv.width = 4; cv.height = 5; b.appendChild(cv);
       nm.className = 'th-num'; nm.textContent = String(i + 1); b.appendChild(nm);
-      b.addEventListener('click', function () { E2.Stage.go(i); });
+      b.addEventListener('click', function () { E2.Stage.go(i, 460); });
       thumbsEl.appendChild(b);
     });
     // Миниатюра — маленькая копия кадра (180 px): картинка в полный размер в меню разбирала бы кадры в главном потоке и тормозила шторку. Берётся тот же файл (он уже в кэше
@@ -1008,7 +1119,7 @@ E2.UI = {
     // Пункт есть только там, где датчик бывает (сенсорный экран + DeviceOrientationEvent); ?tiltui=1 — показать и на ПК (проверки).
     var DOE = window.DeviceOrientationEvent, coarse = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
     var tiltSec = null, tiltAsk = !!DOE && typeof DOE.requestPermission === 'function';
-    if ((DOE && coarse && window.isSecureContext !== false) || E2.query('tiltui') === '1') {
+    if (!E2.RM && ((DOE && coarse && window.isSecureContext !== false) || E2.query('tiltui') === '1')) {     // e2.0.106: «Уменьшить движение» — пункта «Наклон» нет
       tiltSec = document.createElement('section'); tiltSec.className = 'p-sec p-grp p-size'; tiltSec.id = 'pnTilt';
       tiltSec.innerHTML = '<div class="grp-h"><h3 data-i18n="tilt"></h3><div class="chips chips-one size-mini" id="tiltSeg" role="group" style="grid-auto-columns:auto">' +
         '<button type="button" class="chip on" data-tilt="off" style="padding:0 12px"><span data-i18n="tiltOff"></span></button>' +
@@ -1180,7 +1291,7 @@ E2.UI = {
         E2.Clock.after(400, function () { setPanel(false); E2.Clock.after(260, function () { origWait = false; orig.open(); }); });
       });
     });
-    document.addEventListener('keydown', function (e) { if (e.key === 'ArrowRight') E2.Stage.go(E2.Stage.frame() + 1); if (e.key === 'ArrowLeft') E2.Stage.go(E2.Stage.frame() - 1); });
+    document.addEventListener('keydown', function (e) { if (e.key === 'ArrowRight') E2.Stage.go(E2.Stage.target() + 1, 460); if (e.key === 'ArrowLeft') E2.Stage.go(E2.Stage.target() - 1, 460); });
     // ---------- подписи на языке страницы (и при смене языка в меню) ----------
     function applyLang() {
       var l = lg(), t = cfg.text || {};
@@ -1194,7 +1305,7 @@ E2.UI = {
       each('[data-go]', function (b) { b.setAttribute('aria-label', tx(+b.getAttribute('data-go') < 0 ? 'prev' : 'next')); });
       each('[data-tip]', function (b) { b.setAttribute('aria-label', tipText(b)); });   // меню без слов: имя кнопки — для диктора и подписи при касании
       each('[data-lang]', function (b) { var on = b.getAttribute('data-lang') === l; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); });
-      if (loc(t.pageTitle)) document.title = loc(t.pageTitle) + ' · e2';
+      if (loc(t.pageTitle)) document.title = loc(t.pageTitle) + (/\/beta\//.test(location.pathname) ? ' · e2' : '');   // e2.0.105: «· e2» в названии вкладки — только на бете
       if (E2.Sale && E2.Sale.relang) E2.Sale.relang();
       if (E2.Card && E2.Card.relang) E2.Card.relang();
       if (E2.Orig && E2.Orig.relang) E2.Orig.relang();
@@ -1299,7 +1410,8 @@ E2.UI = {
     // Касание у края (невидимая зона .edge) и быстрый смах вбок тоже листают кадры.
     var NX_IDLE = 2400, navFr = -1, nxHello = false, arrT = 0, edgeBusy = false;
     var navEl = document.createElement('div'); navEl.id = 'nav'; navEl.className = 'nav'; document.body.appendChild(navEl);
-    function navGo(d) { E2.Stage.go(E2.Stage.frame() + d, 640); edgesWake(); }
+    var NAV_MS = 460;   // e2.0.105: переход между кадрами ≤ 0,5 с (было 640 мс у стрелок и края, 1,2 с у смаха и точек)
+    function navGo(d) { E2.Stage.go(E2.Stage.target() + d, NAV_MS); edgesWake(); }
     [[-1, 'l', 'prev'], [1, 'r', 'next']].forEach(function (q) {
       var b = document.createElement('button'), s = q[1];
       b.type = 'button'; b.className = 'nav-arr nav-' + s; b.setAttribute('data-go', String(q[0])); b.setAttribute('aria-label', tx(q[2]));
@@ -1338,8 +1450,8 @@ E2.UI = {
       });
       if (!d) return false;
       edgeBusy = true;
-      E2.Stage.go(E2.Stage.frame() + d, 640);
-      E2.Clock.after(700, function () { edgeBusy = false; });
+      E2.Stage.go(E2.Stage.target() + d, NAV_MS);
+      E2.Clock.after(150, function () { edgeBusy = false; });   // e2.0.105: было 700 мс — второе касание края подряд терялось; теперь только защита от двойного события
       return true;
     }
     var stageEl = $('stage'), sw = null;
@@ -1351,7 +1463,7 @@ E2.UI = {
     stageEl.addEventListener('pointerup', function (e) {   // быстрый взмах вбок (≥ 50 px, ≤ 600 мс, ≥ 0,25 px/мс, вбок больше, чем вверх-вниз) — кадр; медленная протяжка — наклон, как было; короткое касание у края — соседний кадр
       var s = sw; sw = null; if (!s || e.pointerId !== s.id || swipeOff()) return;
       var dx = e.clientX - s.x, dy = e.clientY - s.y, dt = Math.max(1, e.timeStamp - s.t);
-      if (Math.abs(dx) >= 50 && Math.abs(dy) < Math.abs(dx) * 0.6 && dt <= 600 && Math.abs(dx) / dt >= 0.25) E2.Stage.go(E2.Stage.frame() + (dx < 0 ? 1 : -1));
+      if (Math.abs(dx) >= 50 && Math.abs(dy) < Math.abs(dx) * 0.6 && dt <= 600 && Math.abs(dx) / dt >= 0.25) E2.Stage.go(E2.Stage.target() + (dx < 0 ? 1 : -1), NAV_MS);
       else if (Math.abs(dx) < 14 && Math.abs(dy) < 14 && dt < 600 && !(e.target.closest && e.target.closest('button, a, [role=button], .hs-dot'))) edgeTap(e.clientX, e.clientY);
     }, { passive: true });
     stageEl.addEventListener('pointercancel', function () { sw = null; }, { passive: true });
@@ -1430,8 +1542,20 @@ E2.UI = {
         return { awake: navEl.classList.contains('nx-on'), vis: xs.length ? Math.max.apply(null, xs) : null, hidden: getComputedStyle(navEl).visibility === 'hidden',
           frame: navFr, arrows: navEl.querySelectorAll('.nav-arr').length };
       },
-      skyT: function (s) { var e = E2.fxGet('sky'); if (e) e.state.pin = (s === null || s === undefined) ? null : +s; return !!e; }   // время неба, с (null — снова по часам): паритет с e1.62
+      skyT: function (s) { var e = E2.fxGet('sky'); if (e) e.state.pin = (s === null || s === undefined) ? null : +s; return !!e; },   // время неба, с (null — снова по часам): паритет с e1.62
+      taps: function () { return E2.Stage.taps(); },   // e2.0.105: касания листания — сколько попросили, сколько прошло, отложенное, плоский рисунок (G25)
+      heroes: function () { var a = E2.fxGet('actors'); return a && a.moving ? a.moving(E2.Frames.get(E2.Stage.frame())) : null; }   // e2.0.105: герои кадра — вес и секунда ролика (G25)
     };
+    // e2.0.105: касания до движка (page.html, window.__e2early — запись с первой миллисекунды страницы): сыграть их сейчас, по порядку.
+    // Смах вбок — соседний кадр; касание — кнопка под пальцем (стрелка, меню, точка) или край. Кадр не загружен — E2.Stage.go запомнит переход.
+    var early = window.__e2early;
+    if (early && early.take && !E2.brk('tap-drop')) early.take().forEach(function (g) {
+      E2.safe('ui.early', function () {
+        if (g.k === 'swipe') { E2.Stage.go(E2.Stage.target() + (g.dx < 0 ? 1 : -1), NAV_MS); edgesWake(); return; }
+        var el = document.elementFromPoint(g.x, g.y), b = el && el.closest ? el.closest('button, a, [role=button], .hs-dot') : null;
+        if (b && b.click) b.click(); else if (!edgeTap(g.x, g.y)) edgesWake();
+      });
+    });
   }
 };
 
@@ -1501,7 +1625,7 @@ E2.effect({
   bind: function (gl, U, f, s) { gl.uniform4fv(U['uCrop' + s], f.crop); gl.uniform3f(U['uKd' + s], f.kd[0], f.kd[1], f.kd[2]); gl.uniform4fv(U['uAtl' + s], f.atl); },
   step: function (S) {
     var P = S.cfg.effects.parallax, t = S.t / 1000;
-    var ba = (S.still || S.tier !== 'full' || E2.off('breath')) ? 0 : P.breath.amp;
+    var ba = (S.still || S.tier !== 'full' || E2.off('breath') || E2.RM) ? 0 : P.breath.amp;     // e2.0.106: «Уменьшить движение» — камера не «дышит»
     var ic = window.__intro && window.__intro.calm;     // e2.0.88: под приветствием сцена стоит (карандаш = сцена попиксельно), после — «дыхание» набирается за 1,6 с
     if (ic) ba *= ic();
     ba *= 1 - (S.hold || 0);                            // e2.0.90: под фото (fx/original.js) сцена стоит — «дыхание» гаснет
@@ -1984,7 +2108,8 @@ E2.effect({
     var t = st.wt / 1000;
     st.t = t;
     // порыв: слабый фон (кроны почти замирают) + большие порывы раз в ~gustS + мелкие чаще; 1 — в самом сильном порыве
-    var calm = 0.3 + 0.06 * Math.sin(2 * Math.PI * t / 41 + 0.7);
+    // e2.0.105 (Нарек 23.12 «деревья должны двигаться»): между порывами крона не замирает — фон 0,62 (было 0,3: 1,5 px кадра ≈ 0,8 px экрана — не видно)
+    var calm = (E2.brk('wind-calm-old') ? 0.3 : 0.62) + 0.06 * Math.sin(2 * Math.PI * t / 41 + 0.7);
     var g = Math.max(this.gusts(t, W.gustS, 0), 0.55 * this.gusts(t, W.gustS * 0.41, 503));
     var env = calm + (1 - calm) * g;
     // погода: в дождь и снег ветер сильнее (и фон, и порывы); доли дождя и снега — плавные (weather.fade)
@@ -2501,12 +2626,16 @@ E2.effect({
   name: 'actors',
   low: 'on',            // изюминки отключаются последними (§5.1)
   // e2.0.93 (отзыв 09.12 «паузы короче»): днём 2–6 с (было 3–11), ночью 1–3,5 с (было 1,5–5)
-  REST_S: [2, 6],       // пауза героя в рисунке между роликами, секунд (случайно по часам движка, своя у каждого выхода)
+  // e2.0.105 (Нарек 23.12 «всё статично»): герой не стоит дольше 2 с — днём 1–1,5 с, ночью 0,95–1,3 с (G21 ловит «посреди паузы рисунок»
+  // через fadeS + 0,3 с после конца ролика, поэтому пауза не короче ~1 с)
+  // e2.0.109 (задача 179): G21 на 1–1,5 с не находил ни одной паузы — замер «посреди паузы рисунок» ждёт fadeS + 0,3 с от начала паузы и ещё 0,5 с
+  // до следующего выхода (шаг выборки 0,5 с) → пауза нужна ≥ 1,5 с. Днём 1,5–2 с, ночью 1,45–1,9 с — герой по-прежнему не стоит дольше 2 с.
+  REST_S: [1.5, 2],     // пауза героя в рисунке между роликами, секунд (случайно по часам движка, своя у каждого выхода)
   // e2.0.45 (отзыв Нарека 02.12 «ночью всё замерзает — пара на последнем кадре застывает»): ночью рисунок тёмный и неподвижен (ни теней облаков,
   // ни полуденного света), и пауза 3–11 с плюс тихий хвост ролика (у пары 2,5 с) читались как «заморозка» до 14 с. Ночью пауза короче;
   // ролик кончается там, где кончилось движение героя (variant.end — считает станок, `stanok ends`), а не в конце файла.
   // ?break=life-nightrest — ночью дневная пауза; ?break=life-tail — ролик доигрывает тихий хвост (красные случаи G22 «стоит рисунком»).
-  REST_NIGHT_S: [1, 3.5],
+  REST_NIGHT_S: [1.45, 1.9],
   FIRST_S: [0.6, 5],    // первый выход героя после показа кадра — своя задержка у каждого героя (не синхронно)
   loopMode: function () { return E2.query('life') === 'loop' || E2.brk('life-loop'); },
   RELIGHT: [24, 64],    // отличие ролика от дневного рисунка (0..255, наибольший канал): ниже — тон «отличием» (дождь, блики), выше — пиксель ролика в тоне версии (силуэт сдвинулся; e2.0.20)
@@ -2516,7 +2645,7 @@ E2.effect({
     this.nightDim = TN && TN.dim != null ? TN.dim : 1;     // шейдер ночи: тёмное ×dim (fx/tod.js) — ночной кусок героя его возмещает (nightK)
     this.all = [];        // все варианты всех кадров с роликом (пауза, когда кадр не на экране)
     var self = this;
-    this.reduced = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) && !E2.Clock.virtual;
+    this.reduced = E2.RM && E2.brk('rm-still') && !E2.Clock.virtual;     // e2.0.106: мягкий режим — герои идут и при «Уменьшить движение» (core/util.js E2.RM)
     this.tapIn = null;
     var el = document.getElementById('stage');
     if (el) {
@@ -2578,6 +2707,15 @@ E2.effect({
         (Array.isArray(m) ? m : [m]).forEach(function (v) { if (!A.vars[v.name]) A.vars[v.name] = self.variant(entry, st, v); });
       });
       st.actors.push(A);
+      // e2.0.105 (Нарек 23.12 «всё статично», герой — к 3-й секунде): ролик, с которого герой войдёт в кадр (тот же выбор, что у pick при первом
+      // выходе), начинает качаться сразу, вместе с масками, а не после всех масок и картинок непогоды (+0,3–0,6 с на 4G). ?break=actors-lateload — как было.
+      if (!E2.brk('actors-lateload') && !E2.Clock.virtual) E2.safe('actors.early', function () {
+        if (E2.Stage.target && entry.idx !== E2.Stage.target()) return;     // только кадр на экране; соседи — своим чередом (core/frames.js loadAll)
+        var pool = self.poolOf(A, self.slotNow(entry));
+        if (!pool.length) return;
+        var V0 = pool[Math.floor(E2.hash(entry.idx * 131 + k, 1) * pool.length) % pool.length];
+        if (V0 && V0.cfg.video) self.video(V0);
+      });
     });
     entry.actors = st;
   },
@@ -2700,6 +2838,10 @@ E2.effect({
     // свой ночной или погодный ролик Veo уже в своём свете — его отличие от ДНЕВНОГО рисунка во всё окно, подъём рисовал рамку окна
     A.dayClip = slot === 'day' || slot === 'sunset' || fromDay || ((slot === 'rain' || slot === 'snow') && p === undefined);
     if ((slot === 'rain' || slot === 'snow') && p === undefined) p = m.day;     // погоды у героя нет — живёт как днём
+    // e2.0.109 (задача 179, G16 «Ночь + Снег»: фотограф Никольского пропадал — 2726 точек против 7704 днём): погодный слот, записанный тем же
+    // ДНЕВНЫМ роликом (media.snow = vid_e_photographer, как media.day), — тоже дневной ролик: ночью ему нужен тот же подъём тона, что fromDay
+    if (!A.dayClip && (slot === 'rain' || slot === 'snow') && Array.isArray(p) && Array.isArray(m.day) && p.length && !E2.brk('actors-wxdayclip') &&
+        p.every(function (v) { return m.day.some(function (d) { return d.name === v.name; }); })) A.dayClip = true;
     if (p === 'drawing' || !p) return [];
     p = p.map(function (v) { return A.vars[v.name]; }).filter(function (V) { return V && !V.bad; });
     if (slot === 'day' || slot === 'sunset' || fromDay) {                         // часы зрителя: утренний и дневной ролик (?vt=1 — 12:00)
@@ -2719,6 +2861,13 @@ E2.effect({
     if (A.cur && A.cw > 0.01) { if (A.prev && A.prev !== A.cur) this.stopVid(A.prev); A.prev = A.cur; A.pw0 = A.cw; A.tp = now; if (!E2.brk('actors-overlap')) gap = this.C.fadeS * 1000; } else if (A.cur) this.stopVid(A.cur);
     else if (A.prev && A.pw > 0.002 && !E2.brk('actors-overlap')) gap = Math.max(0, this.C.fadeS * 1000 - (now - A.tp));     // прежний ещё гаснет после паузы-нуля
     var off = A.enterOff || 0; A.enterOff = 0;      // e2.0.93: вход в кадр — ролик с середины (enter), с этой секунды
+    // e2.0.109 (задача 179, Никольский: кучер выходил на 5,6 с): середина ролика ещё не скачана — не ждать её, а играть с первого готового куска
+    // (кадр 0 ролика = рисунок, герой просто начинает движение). Проверки по виртуальным часам — как было (там ролик ставится на свой миг).
+    if (off > 0 && V.vid && !E2.Clock.virtual && !E2.brk('actors-midwait')) {
+      var bf = V.vid.buffered, got = 0;
+      try { for (var bi = 0; bi < bf.length; bi++) if (bf.start(bi) <= 0.05) got = Math.max(got, bf.end(bi)); } catch (e) { got = 0; }
+      if (got < off + 0.5) off = got > 1.7 ? got - 1.2 : 0;
+    }
     A.cur = V; A.cw = 0; A.tc = now + gap; V.t0 = now + gap - off * 1000; V.ended = false; V.endAt = 0; V.vT = -1; V.want = -1;
     if (off > 0) A.tc = now - this.C.fadeS * 1000;   // герой уже виден целиком — кадр сам проявляется сменой кадров
     A.phase = 'play'; A.lastV = V; A.plays = (A.plays || 0) + 1;
@@ -2827,6 +2976,7 @@ E2.effect({
   },
   frameStep: function (f, S) {
     var st = f.actors, self = this, now = S.t, C = this.C;
+    if (E2.brk('actors-late') && now < 4000) return;     // красный случай G25: герои стоят первые 4 с
     if (!st.ready && (st.ready = this.prepare(f, st))) st.dirty = true;
     // e2.0.93 (отзыв Нарека 09.12 «при входе на кадр пара сначала стоит, через пару секунд говорит и снова замирает»): кадр вне экрана не шагает,
     // и при возврате расписание шло со старых часов — ролик «давно кончился», и герой вставал в паузу. Теперь каждый вход в кадр (шага не было
@@ -2926,9 +3076,39 @@ E2.effect({
     vd.loop = loop;
     if (frozen) { this.stopVid(V); return; }
     if (now < V.t0) { this.stopVid(V); if (vd.currentTime > 0.01 && !vd.seeking) { try { vd.currentTime = 0; } catch (e) {} } return; }     // e2.0.92: ждёт, пока прежний ролик погаснет
-    if (vd.paused && !V.ended) { var pr = vd.play(); if (pr && pr.catch) pr.catch(function () {}); }
+    // e2.0.105: iPhone в «Экономии энергии» (и любой браузер без автозапуска) отказывает play() даже беззвучному ролику — тогда ролик идёт
+    // перемоткой по часам движка (кадр за кадром, ~15 раз в секунду): герой движется и без play(); первое касание страницы пробует play() снова.
+    // ?break=actors-noplay — отказ play() нарочно (проверка запасного хода G25)
+    if (V.noplay || E2.brk('actors-noplay')) { this.scrub(V, A, st, now, vd, dur, endS, loop); return; }
+    if (vd.paused && !V.ended) {
+      var pr = vd.play(), self = this;
+      if (pr && pr.catch) pr.catch(function (er) { if (er && er.name === 'NotAllowedError') { V.noplay = true; self.noplay = (self.noplay || 0) + 1; self.wakeOnTouch(); } });
+    }
     if (!loop && now - V.t0 > 500 && (vd.ended || (dur > 0 && vd.currentTime >= endS - 0.06))) { V.ended = true; V.endAt = now; }   // 0,5 с — перемотка на 0 после повтора ещё идёт
     if (vd.readyState >= 2 && !vd.seeking && vd.currentTime !== V.vT) this.grab(V, st, vd.currentTime);
+  },
+  scrub: function (V, A, st, now, vd, dur, endS, loop) {
+    if (!(vd.readyState >= 1) || !(dur > 0)) { try { if (vd.preload !== 'auto') vd.preload = 'auto'; if (vd.networkState === 0) vd.load(); } catch (e) {} return; }
+    var tt = Math.max(0, (now - V.t0) / 1000);
+    if (!loop && tt >= endS - 0.05) { if (!V.ended) { V.ended = true; V.endAt = V.t0 + (endS - 0.05) * 1000; } tt = endS - 0.05; }
+    if (loop) tt = tt % Math.max(0.1, dur - 0.05);
+    tt = Math.round(tt * 15) / 15;
+    if (tt !== V.want && !vd.seeking) { V.want = tt; try { vd.currentTime = tt; } catch (e) {} }
+    if (vd.readyState >= 2 && !vd.seeking && vd.currentTime !== V.vT) this.grab(V, st, vd.currentTime);
+  },
+  wakeOnTouch: function () {   // касание страницы — разрешение браузера на play(): ролики снова идут сами, перемотка больше не нужна
+    if (this.woke) return;
+    this.woke = true;
+    var all = this.all;
+    function go() {
+      all.forEach(function (V) { if (V.noplay && V.vid) { var p = V.vid.play(); if (p && p.then) p.then(function () { V.noplay = false; V.vid.pause(); }, function () {}); } });
+    }
+    ['touchend', 'pointerup', 'click'].forEach(function (ev) { document.addEventListener(ev, go, { passive: true, capture: true }); });
+  },
+  moving: function (f) {   // e2.0.105, гейт G25: герои кадра — вес ролика, секунда ролика, перемотка вместо play()
+    var st = f && f.actors;
+    if (!st) return [];
+    return st.actors.map(function (A) { var V = A.cur; return { id: A.cfg.id, loop: !!A.cfg.loop, w: +(A.cw || 0).toFixed(3), vT: V && V.vid ? V.vT : null, phase: A.phase || null, noplay: !!(V && V.noplay), video: !!(V && V.cfg.video) }; });
   },
   grab: function (V, st, t) {
     try { V.cx.drawImage(V.vid, 0, 0, V.bw, V.bh); V.vdata = V.cx.getImageData(0, 0, V.bw, V.bh).data; V.vT = t; st.dirty = true; }
@@ -3417,6 +3597,7 @@ E2.effect({
   },
   // камера шоу (наезд): точка кадра at приезжает в точку экрана to, крупнее в zoom раз; t — [наезд от, до, отъезд от, до] с. Только «cover».
   camera: function (S) {
+    if (E2.RM) { this.cam.k = 0; return null; }     // e2.0.106: «Уменьшить движение» — шоу идёт без наезда камеры
     var ck = this.clock(S.t), f = S.fa, cs = ck && f && ck.fr === f.idx && !S.fb ? (f.cfg.effects.show || {}).cam : null, C = this.cam;
     if (cs) { C.C = cs; C.fr = ck.fr; C.k = this.camCurve(cs.t, ck.t) * (1 - ck.kill); }
     else if (C.k > 0) C.k = (f && C.fr === f.idx && !S.fb && C.k > 0.003) ? C.k * (1 - E2.lerpK(0.05, S.dt)) : 0;
