@@ -146,6 +146,9 @@ def prep_clip(D, name, S):
         a = crop(raw(i0), box)
         if q > 0.03 and fps < 100 and not S.get('hold'):
             b = crop(raw(i0 + 1), box)
+            if S.get('blend'):                                            # меняется только яркость (лампа) — без потока
+                p.stdin.write(cv2.addWeighted(a, 1 - q, b, q, 0).tobytes())
+                continue
             if fk != (i0, box):
                 ga, gb = [cv2.cvtColor(cv2.resize(z, (hW, hH), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY) for z in (a, b)]
                 flow = cv2.resize(cv2.GaussianBlur(dis.calc(ga, gb, None), (0, 0), 2), (W, H)) * 2
