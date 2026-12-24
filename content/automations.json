@@ -1,6 +1,6 @@
 {
- "note": "Реестр всех автоматизаций chka.am (B30). Читает tools/tech_watch.py (сторож без ИИ) и заставка «Музей сегодня». Пути: без префикса — от корня репозитория, «~/» — домашняя папка, «{tmp}/» — /tmp. schedule — для людей; every_min / times / weekday — для сторожа. watch.ts: full — строки «ГГГГ-ММ-ДД ЧЧ:ММ:СС», hms — «ЧЧ:ММ:СС» в начале строки, hm — «ЧЧ:ММ» в начале строки, mtime — только время изменения файла. weekday — как в Python: понедельник 0, воскресенье 6 (в launchd воскресенье — 0). heartbeat:false — лог молчит, когда делать нечего (опоздание проверяется, только если busy_glob не пуст). watch.result — где правда строки, если у неё нет своего журнала: \"r:<id>\" — строка-результат из tools/status_truth.py, \"channel:<канал>\" — исполнитель этого канала. Итог для страницы — _private/status.json (задача 146).",
- "updated": "2026-12-22",
+ "note": "Реестр всех автоматизаций chka.am (B30). Читает tools/tech_watch.py (сторож без ИИ) и заставка «Музей сегодня». Пути: без префикса — от корня репозитория, «~/» — домашняя папка, «{tmp}/» — /tmp. schedule — для людей; every_min / times / weekday — для сторожа. watch.ts: full — строки «ГГГГ-ММ-ДД ЧЧ:ММ:СС», hms — «ЧЧ:ММ:СС» в начале строки, hm — «ЧЧ:ММ» в начале строки, mtime — только время изменения файла. weekday — как в Python: понедельник 0, воскресенье 6 (в launchd воскресенье — 0). heartbeat:false — лог молчит, когда делать нечего (опоздание проверяется, только если busy_glob не пуст). watch.result — где правда строки, если у неё нет своего журнала: \"r:<id>\" — строка-результат из tools/status_truth.py, \"channel:<канал>\" — исполнитель этого канала. Итог для страницы — _private/status.json (задача 146). С 24.12 (дежурный, tools/duty.py): у каждой записи обязательны name, proof (what + max_age_h или on_demand; где смотреть — row строки status.json / file / port) и heal (команды помощника только из белого списка duty.SAFE_HEAL); calls — скрипты, которые запись зовёт по расписанию. Запись без них — tools/test_duty.py красный. Новой автоматизации без записи здесь нет.",
+ "updated": "2026-12-24",
  "items": [
   {
    "id": "comments",
@@ -40,7 +40,18 @@
      "tiktok": "TikTok",
      "youtube": "YouTube"
     }
-   }
+   },
+   "proof": {
+    "what": "в последнем заходе сбора все площадки — «прочитано N»",
+    "row": "r:comments",
+    "max_age_h": 9
+   },
+   "heal": [
+    "run-comments"
+   ],
+   "calls": [
+    "tools/comments_collect.mjs"
+   ]
   },
   {
    "id": "replies",
@@ -71,7 +82,13 @@
     "repeat_re": "→ (DUP|WRONGPLACE)\\b",
     "repeat_reset_re": "^нечего лайкать",
     "repeat_min": 3
-   }
+   },
+   "proof": {
+    "what": "одобренные ответы и лайки ушли, очереди пустеют, комментарий без ответа не ждёт дольше 4 ч",
+    "row": "r:replies",
+    "on_demand": true
+   },
+   "heal": []
   },
   {
    "id": "hypolish",
@@ -93,7 +110,20 @@
     "ts": "mtime",
     "late_grace_min": 15,
     "error_re": "(Error|ОШИБКА|Traceback)"
-   }
+   },
+   "proof": {
+    "what": "журнал вычитки обновляется каждые 30 минут, задания Google доходят до конца",
+    "row": "r:google_jobs",
+    "file": "_private/runs/hypolish.log",
+    "max_age_h": 2
+   },
+   "heal": [
+    "run-hypolish"
+   ],
+   "calls": [
+    "tools/google_jobs.mjs",
+    "tools/hy_polish.mjs"
+   ]
   },
   {
    "id": "geminipump",
@@ -120,7 +150,19 @@
     "error_re": "сдались:",
     "ok_re": "готово:",
     "off_file": "_private/gemini-pump.off"
-   }
+   },
+   "proof": {
+    "what": "запросы уходят из очереди насоса, в журнале «готово»",
+    "row": "t:geminipump",
+    "on_demand": true
+   },
+   "heal": [
+    "run-geminipump"
+   ],
+   "calls": [
+    "tools/gemini_pump.sh",
+    "tools/gemini_pump.mjs"
+   ]
   },
   {
    "id": "idleboard",
@@ -143,7 +185,19 @@
     "late_grace_min": 10,
     "error_re": "(Error|Traceback|idle_tech:|idle_simple:)",
     "ok_re": "^собрано"
-   }
+   },
+   "proof": {
+    "what": "страница «Музей сегодня» пересобрана за последний час",
+    "file": "~/chka-helper/idle/data.js",
+    "max_age_h": 1
+   },
+   "heal": [
+    "run-idleboard"
+   ],
+   "calls": [
+    "tools/idle_board.py",
+    "tools/idle_tech.py"
+   ]
   },
   {
    "id": "techwatch",
@@ -165,7 +219,19 @@
     "ts": "full",
     "late_grace_min": 10,
     "self": true
-   }
+   },
+   "proof": {
+    "what": "_private/tech-status.json свежее 30 минут (его пишет только техработник; status.json дописывает и дежурный)",
+    "file": "_private/tech-status.json",
+    "max_age_h": 0.5
+   },
+   "heal": [
+    "run-techwatch"
+   ],
+   "calls": [
+    "tools/tech_watch.py",
+    "tools/status_truth.py"
+   ]
   },
   {
    "id": "boardwatch",
@@ -186,7 +252,20 @@
    "watch": {
     "ts": "full",
     "late_grace_min": 10
-   }
+   },
+   "proof": {
+    "what": "_private/board.json обновлён за последний час",
+    "file": "_private/board.json",
+    "max_age_h": 1
+   },
+   "heal": [
+    "run-boardwatch",
+    "board"
+   ],
+   "calls": [
+    "tools/board_watch.py",
+    "~/chka-helper/board_run.py"
+   ]
   },
   {
    "id": "stats",
@@ -212,7 +291,19 @@
     "error_re": "(ОШИБКА|Error)",
     "out": "_private/content-stats.json",
     "out_max_h": 26
-   }
+   },
+   "proof": {
+    "what": "цифры просмотров за сегодня собраны и видят последний вышедший ролик",
+    "row": "r:views",
+    "file": "_private/content-stats.json",
+    "max_age_h": 26
+   },
+   "heal": [
+    "run-stats"
+   ],
+   "calls": [
+    "tools/stats_collect.mjs"
+   ]
   },
   {
    "id": "digest",
@@ -238,7 +329,19 @@
     "error_re": "(Traceback|Error)",
     "out": "report/digest/{today}.md",
     "out_after": "10:15"
-   }
+   },
+   "proof": {
+    "what": "есть файл утренней сводки за сегодня (после 10:55)",
+    "row": "r:digest",
+    "file": "report/digest/20*.md",
+    "max_age_h": 25
+   },
+   "heal": [
+    "run-digest"
+   ],
+   "calls": [
+    "tools/morning_digest.py"
+   ]
   },
   {
    "id": "metadue",
@@ -259,7 +362,17 @@
     "ts": "none",
     "err_only": true,
     "result": "r:pub_meta"
-   }
+   },
+   "proof": {
+    "what": "ролик из плана вышел в Instagram и Facebook (строка «ГОТОВО» в журнале Meta)",
+    "row": "r:pub_meta",
+    "on_demand": true
+   },
+   "heal": [],
+   "calls": [
+    "tools/meta_due.sh",
+    "tools/publish_social.mjs"
+   ]
   },
   {
    "id": "optimize",
@@ -282,7 +395,16 @@
     "ts": "full",
     "late_grace_min": 60,
     "error_re": "(ошибка|Error)"
-   }
+   },
+   "proof": {
+    "what": "сегодняшняя запись «свободно N ГБ»",
+    "file": "_private/runs/mac-free.txt",
+    "max_age_h": 26
+   },
+   "heal": [],
+   "calls": [
+    "tools/mac_optimize.sh"
+   ]
   },
   {
    "id": "speedcheck",
@@ -308,7 +430,18 @@
     "error_re": "(Error|не смогли)",
     "out": "report/speed/{today}.md",
     "out_after": "03:30"
-   }
+   },
+   "proof": {
+    "what": "есть замер скорости сайта за сегодня",
+    "file": "report/speed/20*.md",
+    "max_age_h": 26
+   },
+   "heal": [
+    "run-speedcheck"
+   ],
+   "calls": [
+    "tools/speed_check.mjs"
+   ]
   },
   {
    "id": "backup",
@@ -329,7 +462,16 @@
    "watch": {
     "ts": "mtime",
     "late_grace_min": 120
-   }
+   },
+   "proof": {
+    "what": "недельная копия сделана (вывод копии обновлён за 8 дней)",
+    "file": "{tmp}/chka-backup.out",
+    "max_age_h": 192
+   },
+   "heal": [],
+   "calls": [
+    "tools/backup_weekly.sh"
+   ]
   },
   {
    "id": "runner_c",
@@ -354,7 +496,22 @@
     "loop_re": "^\\d\\d:\\d\\d старт (\\S+) \\(",
     "loop_min": 4,
     "board": false
-   }
+   },
+   "proof": {
+    "what": "процесс раннера жив; при непустой очереди журнал не молчит дольше 2 ч",
+    "row": "channel:runner",
+    "on_demand": true
+   },
+   "heal": [
+    "restart-runner"
+   ],
+   "label": "am.chka.brunner",
+   "calls": [
+    "_private/b-runner.sh",
+    "_private/b-pick.py",
+    "tools/run_stream.py",
+    "tools/chrome_guard.sh"
+   ]
   },
   {
    "id": "runner_c_fast",
@@ -377,7 +534,15 @@
     "busy_glob": "_private/queue-fast/*.task",
     "silent_max_min": 120,
     "board": false
-   }
+   },
+   "proof": {
+    "what": "дела быстрой очереди уходят в работу (строки «fast старт» в журнале раннера)",
+    "file": "_private/runs/_runner.out",
+    "on_demand": true
+   },
+   "heal": [
+    "fast-lane"
+   ]
   },
   {
    "id": "helper",
@@ -403,14 +568,24 @@
     "heartbeat": false,
     "error_re": "код=[1-9]",
     "ok_re": "код=0|social-sched \\S+ код=3"
-   }
+   },
+   "proof": {
+    "what": "помощник отвечает на «ping» за 10 минут (дежурный спрашивает, когда журнал помощника молчит 30 минут)",
+    "file": "~/chka-helper/helper.log",
+    "on_demand": true
+   },
+   "heal": [],
+   "label": "am.chka.helper",
+   "calls": [
+    "~/chka-helper/helper.sh"
+   ]
   },
   {
    "id": "chromeguard",
    "name": "Сторож рабочего Chrome",
-   "kind": "tool",
+   "kind": "launchd",
    "what": "Проверяет, что рабочий Chrome отвечает, и закрывает лишние вкладки",
-   "schedule": "часто, по вызову помощника и раннера (обычно каждые 5–10 минут)",
+   "schedule": "каждые 10 минут (launchd) и перед каждой задачей раннера",
    "every_min": 10,
    "script": "tools/chrome_guard.sh",
    "log": "_private/runs/chrome-guard.log",
@@ -421,7 +596,23 @@
     "late_grace_min": 20,
     "error_re": "(молчит|не поднялся)",
     "ok_re": "(ok:|поднят за)"
-   }
+   },
+   "proof": {
+    "what": "рабочий Chrome на порту 9222 отвечает, сторож Chrome писал за последний час",
+    "port": 9222,
+    "file": "_private/runs/chrome-guard.log",
+    "max_age_h": 1
+   },
+   "heal": [
+    "run-chrome-guard",
+    "agent-chrome"
+   ],
+   "label": "am.chka.chrome-guard",
+   "calls": [
+    "tools/chrome_guard.sh",
+    "tools/chrome_tabs_blank.mjs"
+   ],
+   "err": "{tmp}/am.chka.chrome-guard.err"
   },
   {
    "id": "google_jobs",
@@ -439,7 +630,18 @@
     "ts": "none",
     "board": false,
     "result": "r:google_jobs"
-   }
+   },
+   "proof": {
+    "what": "задания Google доходят до «готово», в ожидании не застревают",
+    "row": "r:google_jobs",
+    "on_demand": true
+   },
+   "heal": [
+    "run-hypolish"
+   ],
+   "calls": [
+    "tools/google_jobs.mjs"
+   ]
   },
   {
    "id": "nemo",
@@ -462,7 +664,140 @@
     "error_re": "HTTP 4[0-9][0-9]|ошибка",
     "ok_re": "готово за",
     "result": "channel:nemo"
-   }
+   },
+   "proof": {
+    "what": "задания уходят из nemo-in в done/, failed/ не растёт",
+    "row": "t:nemo",
+    "on_demand": true
+   },
+   "heal": [],
+   "calls": [
+    "tools/nemo_pump.py"
+   ]
+  },
+  {
+   "id": "duty",
+   "name": "Дежурный",
+   "kind": "launchd",
+   "label": "am.chka.duty",
+   "what": "Сам замечает поломку по результату, чинит командой помощника, передаёт «C» и Нареку, если не вышло; следит, чтобы готовое не лежало",
+   "schedule": "каждые 5 минут",
+   "every_min": 5,
+   "script": "tools/duty.py",
+   "calls": [
+    "tools/gotovo.py"
+   ],
+   "log": "_private/runs/duty.log",
+   "err": "{tmp}/am.chka.duty.err",
+   "ok_hint": "_private/duty.json свежее 10 минут",
+   "outputs": [
+    "_private/incidents.json",
+    "_private/gotovo.json",
+    "_private/duty.json"
+   ],
+   "watch": {
+    "ts": "full",
+    "late_grace_min": 10,
+    "error_re": "(Traceback|Error)"
+   },
+   "proof": {
+    "what": "_private/duty.json свежее 15 минут",
+    "file": "_private/duty.json",
+    "max_age_h": 0.25
+   },
+   "heal": [
+    "run-duty"
+   ]
+  },
+  {
+   "id": "watchdog",
+   "name": "Сторож раннера",
+   "kind": "launchd",
+   "label": "am.chka.watchdog",
+   "what": "Каждые 10 минут смотрит, жив ли раннер «C» и открыто ли приложение Claude; упал — поднимает",
+   "schedule": "каждые 10 минут",
+   "every_min": 10,
+   "script": "~/chka-helper/watchdog.sh",
+   "log": "~/chka-helper/helper.log",
+   "ok_hint": "раннер жив; строки «сторож: … перезапуск» редкие",
+   "outputs": [],
+   "watch": {
+    "ts": "none",
+    "board": false,
+    "result": "channel:runner"
+   },
+   "proof": {
+    "what": "раннер жив — сторож поднимает его при падении (результат виден строкой «C» — основная дорожка)",
+    "file": "~/chka-helper/watchdog.sh",
+    "on_demand": true
+   },
+   "heal": []
+  },
+  {
+   "id": "sales",
+   "name": "Недельная сводка продаж",
+   "kind": "launchd",
+   "label": "am.chka.sales",
+   "what": "По понедельникам считает прошлую неделю: визиты сайта, витрина, заказы Polar и вердикт; строка попадает в утреннюю сводку",
+   "schedule": "по понедельникам в 09:50",
+   "times": [
+    "09:50"
+   ],
+   "weekday": 0,
+   "script": "tools/sales_report.py",
+   "log": "_private/runs/sales-week.log",
+   "err": "{tmp}/am.chka.sales.err",
+   "ok_hint": "есть _private/sales/week-<понедельник>.md со строкой «ВЕРДИКТ»",
+   "outputs": [
+    "_private/sales/week-<день>.md"
+   ],
+   "watch": {
+    "ts": "full",
+    "late_grace_min": 60,
+    "error_re": "код=[1-9]",
+    "ok_re": "код=0"
+   },
+   "proof": {
+    "what": "сводка за прошлую неделю со строкой «ВЕРДИКТ» не старше 7,5 дня",
+    "file": "_private/sales/week-*.md",
+    "contains": "ВЕРДИКТ",
+    "max_age_h": 180
+   },
+   "heal": [
+    "run-sales"
+   ]
+  },
+  {
+   "id": "radar",
+   "name": "Радар новинок",
+   "kind": "launchd",
+   "label": "am.chka.radar",
+   "what": "По воскресеньям кладёт «C» (sonnet) задачу найти новое за 2 недели: модели Google и Claude, монтаж, площадки, продажи",
+   "schedule": "по воскресеньям в 08:00",
+   "times": [
+    "08:00"
+   ],
+   "weekday": 6,
+   "script": "tools/duty.py --radar",
+   "log": "_private/runs/radar.log",
+   "err": "{tmp}/am.chka.radar.err",
+   "ok_hint": "в _private/g-out/ свежий radar-<дата>.md",
+   "outputs": [
+    "_private/g-out/radar-<день>.md"
+   ],
+   "watch": {
+    "ts": "full",
+    "late_grace_min": 60,
+    "error_re": "(Traceback|нет заготовки)"
+   },
+   "proof": {
+    "what": "свежий радар _private/g-out/radar-<дата>.md не старше 8 дней",
+    "file": "_private/g-out/radar-*.md",
+    "max_age_h": 192
+   },
+   "heal": [
+    "run-radar"
+   ]
   }
  ]
 }

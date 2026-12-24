@@ -28,7 +28,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import tech_watch as TW
 
 E = html.escape
-VER = 'b146-1'           # меняется вместе с оболочкой: открытая страница перезагрузится один раз
+VER = 'b146-2'           # меняется вместе с оболочкой: открытая страница перезагрузится один раз
 STAGE = (1920, 1080)
 MAC_LOW_GB = 15
 STALE_MIN = 20           # то же число пишет техработник в status.json (stale_min); здесь — если поля нет
@@ -95,6 +95,8 @@ def body(d):
     vt = 'данные устарели' if stale else v.get('text', '')
     vcls = 'broken' if stale else v.get('state', 'unknown')
     vs = ('сломано %d · не знаю %d · без дела %d · работает %d' % (v.get('broken', 0), v.get('unknown', 0), v.get('idle', 0), v.get('works', 0)))
+    top = [str(x) for x in (s.get('top') or [])][:4]          # строки дежурного (tools/duty.py): Нареку и «готово, не забрано»
+    if top: head += '<div class="top" id="top">%s</div>' % ''.join('<p>%s</p>' % E(x) for x in top)
     cols = []
     for title, key in (('Исполнители', 'executors'), ('Результаты', 'results'), ('Техработник', 'automations')):
         rows = sorted(s.get(key) or [], key=lambda r: (ORDER.get(r.get('state'), 1), r.get('name', '')))
@@ -126,6 +128,8 @@ h1{font-size:50px;font-weight:600}h1 b{color:#8a2c33;font-weight:600}
 #stage.stale .verdict .vt,#stage.stale .verdict .age{color:#a3343c!important}
 #stage.stale .cols{opacity:.45}
 .cols{display:flex;gap:26px;margin-top:18px}
+.top{margin-top:10px;padding:10px 30px;border-radius:20px;background:#F6E1DF;border:3px solid #c0393f}
+.top p{font-size:28px;line-height:1.3;color:#7a2228;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .col{flex:1 1 0;min-width:0}.c-automations{flex:1.05 1 0}
 h2{font-size:28px;font-weight:600;letter-spacing:.02em;margin:0 0 8px 4px}
 .hidden{display:none}

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>am.chka.sales</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/bin/zsh</string>
+		<string>-lc</string>
+		<string>cd /Users/narekvardanyan/chka.am &amp;&amp; mkdir -p _private/runs _private/sales &amp;&amp; f=_private/sales/week-$(date +%F).md &amp;&amp; python3 tools/sales_report.py &gt; $f.tmp 2&gt;&gt; _private/runs/sales-week.log; rc=$?; mv $f.tmp $f; echo "$(date '+%F %T') сводка $f код=$rc" &gt;&gt; _private/runs/sales-week.log</string>
+	</array>
+	<key>StandardErrorPath</key>
+	<string>/tmp/am.chka.sales.err</string>
+	<key>StartCalendarInterval</key>
+	<dict>
+		<key>Weekday</key>
+		<integer>1</integer>
+		<key>Hour</key>
+		<integer>9</integer>
+		<key>Minute</key>
+		<integer>50</integer>
+	</dict>
+</dict>
+</plist>

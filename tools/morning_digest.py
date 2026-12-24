@@ -220,6 +220,22 @@ def moves_block(today, notes, res=None, picks=None):
         return ['Не посчитано: %s' % str(e)[:80]]
 
 
+SALES = ROOT / '_private' / 'sales'      # недельная сводка продаж (launchd am.chka.sales, пн 09:50 → week-<понедельник>.md)
+
+
+def sales_week_line(today, sales_dir=None):
+    """Понедельник: одна строка из недельной сводки продаж (tools/sales_report.py); других дней — None."""
+    if today.weekday() != 0: return None
+    f = Path(sales_dir or SALES) / ('week-%s.md' % today.isoformat())
+    t = f.read_text(encoding='utf-8', errors='replace') if f.exists() else ''
+    if 'ВЕРДИКТ' not in t: return 'Продажи за неделю: сводки нет (недельная сводка не вышла — дежурный откроет случай)'
+    get = lambda pre: next((l.strip() for l in t.splitlines() if l.startswith(pre)), '')
+    site = re.search(r'ВИЗИТОВ (\d+)', get('Сайт:')); pol = get('Polar итого:').replace('Polar итого:', '').strip()
+    head = get('НЕДЕЛЯ')
+    return 'Продажи за неделю%s: визитов %s; Polar %s; %s' % ((' ' + head.split(' ', 1)[1]) if head.count(' ') else '',
+                                                              site.group(1) if site else '?', pol or '?', get('ВЕРДИКТ').replace('ВЕРДИКТ: ', ''))
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('--date'); ap.add_argument('--offline', action='store_true')
@@ -241,8 +257,10 @@ def main(argv=None):
     else: main_.append('Сайт и лавка: данных нет')
     main_.append('Комментариев новых: %d; «C» за сутки: готово %d, упало %d' % (c_new, r_done, r_fail))
     if notes: main_[-1] += ' | ⚠ ' + '; '.join(notes[:2])
+    sw = sales_week_line(today)
+    if sw: main_.append(sw)                 # отдельной строкой, только по понедельникам
 
-    out = ['# Утренняя сводка chka.am — %s' % today.isoformat(), '', '## Главное'] + ['- ' + m for m in main_[:3]]
+    out = ['# Утренняя сводка chka.am — %s' % today.isoformat(), '', '## Главное'] + ['- ' + m for m in main_[:4]]
     for title, ls in (('Просмотры роликов', v_lines), ('Приёмы роликов', m_lines), ('Сайт и лавка', s_lines), ('Комментарии', c_lines),
                       ('Флот Google', f_lines), ('Очередь «C»', r_lines), ('Диск', d_lines)):
         out += ['', '## ' + title] + ls

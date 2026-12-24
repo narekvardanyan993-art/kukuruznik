@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>am.chka.duty</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/bin/zsh</string>
+		<string>-lc</string>
+		<string>cd /Users/narekvardanyan/chka.am &amp;&amp; mkdir -p _private/runs &amp;&amp; python3 tools/duty.py &gt;&gt; _private/runs/duty.log 2&gt;&amp;1</string>
+	</array>
+	<key>StandardErrorPath</key>
+	<string>/tmp/am.chka.duty.err</string>
+	<key>StartInterval</key>
+	<integer>300</integer>
+	<key>RunAtLoad</key>
+	<true/>
+</dict>
+</plist>

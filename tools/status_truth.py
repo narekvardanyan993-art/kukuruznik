@@ -736,8 +736,19 @@ def build(c, tw_status, reg, mac_free_gb=None):
     else: v = {'state': 'works', 'text': 'всё живо'}
     v.update(cnt)
     alerts = ['%s: %s' % (r['name'], r['why'] or r['word']) for s in ('broken', 'unknown') for r in allr if r['state'] == s]
-    return {'checked': at(c.now), 'stale_min': STALE_MIN, 'verdict': v, 'mac_free_gb': mac_free_gb,
+    return {'checked': at(c.now), 'stale_min': STALE_MIN, 'verdict': v, 'mac_free_gb': mac_free_gb, 'top': duty_top(c),
             'executors': exs, 'results': res, 'automations': auto, 'alerts': alerts, 'end': 'ok'}
+
+
+DUTY_FRESH_MIN = 30       # duty.json старше — его верхним строкам не верим (молчание дежурного видно строкой «Дежурный» реестра)
+
+
+def duty_top(c):
+    """Верхние строки страницы от дежурного (tools/duty.py → _private/duty.json): что Нареку нужно знать и что готово и не забрано."""
+    d = jload(c.root / '_private' / 'duty.json', {}) or {}
+    t = iso_local(d.get('checked')) if d.get('checked') else None
+    if not t or not dt.timedelta(minutes=-5) <= c.now - t <= dt.timedelta(minutes=DUTY_FRESH_MIN): return []
+    return [str(x) for x in (d.get('top') or []) if str(x).strip()][:4]
 
 
 def alerts_md(s):
@@ -754,7 +765,9 @@ def phone_text(s):
          'Если время старше 20 минут — этим данным не верь.',
          'ИТОГ: %s%s · без дела %d · работает %d' % ('ВСЁ ЖИВО' if v['state'] == 'works' else 'сломано %d · не знаю %d' % (v['broken'], v['unknown']),
                                                      '', v['idle'], v['works'])]
-    allr = s['executors'] + s['results'] + s['automations']
+    top = [str(x) for x in (s.get('top') or [])][:4]
+    if top: L += ['ВАЖНО:'] + ['- ' + x for x in top]
+    allr =s['executors'] + s['results'] + s['automations']
     groups = [('СЛОМАНО', 'broken'), ('НЕ ЗНАЮ', 'unknown'), ('БЕЗ ДЕЛА', 'idle'), ('РАБОТАЕТ', 'works')]
     body = []
     for title, st in groups:
