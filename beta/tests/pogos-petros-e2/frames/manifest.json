@@ -1,6 +1,6 @@
 {
  "building": "pogos-petros",
- "engine": "e2.0.104",
+ "engine": "e2.0.109",
  "files": {
   "pogos_a.webp": {
    "bytes": 205414,
@@ -54,9 +54,9 @@
    "sha256": "4ca81367f194f922e2587fe398a59421bfb48fb555f360c32b8f0ae0e6fc9e0d"
   },
   "pogos_a_windfield.png": {
-   "bytes": 10404,
+   "bytes": 10769,
    "derived": "windfield",
-   "sha256": "e6d77d4ff71b6d5c43b9731781068c7845be109868037e8c0ecdf370751fffb9"
+   "sha256": "5e5f5fbddf0ba0768dcb0513f2e41ed923b0bc4e1c1b425855e70ba27fb962e8"
   },
   "pogos_a_wx.webp": {
    "bytes": 5264,
@@ -119,9 +119,9 @@
    "sha256": "566ae508267debc6379c601cd24cb212cb555e007cf06bc90d8fb4d2d5dd84b3"
   },
   "pogos_b_windfield.png": {
-   "bytes": 8382,
+   "bytes": 9360,
    "derived": "windfield",
-   "sha256": "5e7146e2bb31c482bca75936875ab7d9093889a844c131770e3a493212076187"
+   "sha256": "aee1704fe901e81114a5205d40a0484930cc948170e548af2220fdb8b294da5e"
   },
   "pogos_b_wx.webp": {
    "bytes": 5554,
@@ -180,9 +180,9 @@
    "sha256": "18f0f789a9b93c8304e10f41dee4af0f7aef9c6fc10362fb15b9a3c18ad00fd5"
   },
   "pogos_c_windfield.png": {
-   "bytes": 4720,
+   "bytes": 4791,
    "derived": "windfield",
-   "sha256": "52e76403436b10e1b41dd3e3397f246b71208b7ac3a966ef77ab8af64b416dd2"
+   "sha256": "57a9784bbaab693c056f983407394d64733b350096c646a53970d5c985fe8b60"
   },
   "pogos_c_wx.webp": {
    "bytes": 6412,
