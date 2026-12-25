@@ -481,12 +481,12 @@
    "sha256": "edd2103169638c6fabccec37aac8b7a95ccd5fe050ac15a4a955fbc6cddcbc80"
   },
   "vid_a_old_night.mp4": {
-   "bytes": 130512,
-   "sha256": "ff9e1fd16c7c31c176d05b677659a16d175b0ad721ac38cc4c7443e23467101f"
+   "bytes": 83725,
+   "sha256": "bb05199139554724ec9bbd3f39bfb3175bb675f2819748173674b4d7e641e015"
   },
   "vid_a_old_night.webm": {
-   "bytes": 95186,
-   "sha256": "3d39eb92cfbb9892e1cb7c85b59a2a64bd46a171a34ed5e518b654bcef17ab50"
+   "bytes": 67473,
+   "sha256": "760712e8db63d0df8b5fa575c4c4e25c223edb93ead7385ebe1d27eed02347b3"
   },
   "vid_a_old_night_mask.png": {
    "bytes": 18554,
@@ -498,12 +498,12 @@
    "sha256": "01c330e5a1e56cc8e3705a49865c6aa69724c8f289869d3736a596d5b4b0322b"
   },
   "vid_a_old_night_q.mp4": {
-   "bytes": 30695,
-   "sha256": "a785dc87d1f9fed353d753d20033d3a4b9b389a2673c95349c7e74ff020d398d"
+   "bytes": 30141,
+   "sha256": "e4fe42fede01002282979341c321bc207a0f2a494df5774f578190cb3c0413fb"
   },
   "vid_a_old_night_q.webm": {
-   "bytes": 28723,
-   "sha256": "59cb5252cc14bd2c307e041c50a4ef9a31be06430c44d0cbfc8b8f049a07921f"
+   "bytes": 27768,
+   "sha256": "a741062916b4de74c788ba5d5117547a2df59bfc4b1ee4d419ecc86a2cc8642d"
   },
   "vid_a_old_q.mp4": {
    "bytes": 41310,
