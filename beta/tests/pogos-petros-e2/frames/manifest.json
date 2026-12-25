@@ -1,6 +1,6 @@
 {
  "building": "pogos-petros",
- "engine": "e2.0.110",
+ "engine": "e2.0.117",
  "files": {
   "pogos_a.webp": {
    "bytes": 205414,
@@ -497,6 +497,22 @@
    "lossless": "vid_a_old_night_mask.png",
    "sha256": "01c330e5a1e56cc8e3705a49865c6aa69724c8f289869d3736a596d5b4b0322b"
   },
+  "vid_a_old_night_q.mp4": {
+   "bytes": 30695,
+   "sha256": "a785dc87d1f9fed353d753d20033d3a4b9b389a2673c95349c7e74ff020d398d"
+  },
+  "vid_a_old_night_q.webm": {
+   "bytes": 28723,
+   "sha256": "59cb5252cc14bd2c307e041c50a4ef9a31be06430c44d0cbfc8b8f049a07921f"
+  },
+  "vid_a_old_q.mp4": {
+   "bytes": 41310,
+   "sha256": "04c43863476fd3b7e6f2f9a75863bd9ab64582dcd0330a5bf6be93deacc5278e"
+  },
+  "vid_a_old_q.webm": {
+   "bytes": 40528,
+   "sha256": "95b25ad85452477d0a3e83dd987c31fc7de71f0caac0e16258c55cf3d4161704"
+  },
   "vid_a_old_rain.mp4": {
    "bytes": 290778,
    "sha256": "8a99fa3797b103c79da1fbb5591fceb399fee7f7f42bb0e86422b9919726c5a8"
@@ -514,6 +530,14 @@
    "lossless": "vid_a_old_rain_mask.png",
    "sha256": "c7ef60259cdabc0caefd05e71992e66763c4632d814d8bacdf33350ab8e16b01"
   },
+  "vid_a_old_rain_q.mp4": {
+   "bytes": 48883,
+   "sha256": "30362727334616dcdea80898a5cddf4f09ea44b64c51f104a344483011bc1e23"
+  },
+  "vid_a_old_rain_q.webm": {
+   "bytes": 47833,
+   "sha256": "f0c2fae11513e2d9f6d2a386d322e2d75f1e011e6420568d239fbf0f31b8a658"
+  },
   "vid_a_old_snow.mp4": {
    "bytes": 346967,
    "sha256": "b3473389fa1f7acad92df541d7e105ec50150f3b7c7a6a307c8bd0e8d747267a"
@@ -530,6 +554,14 @@
    "bytes": 9532,
    "lossless": "vid_a_old_snow_mask.png",
    "sha256": "12c32c46effbeb62a21657679dd4a6f8b7d1328a3c35932224936a6f64e90d7c"
+  },
+  "vid_a_old_snow_q.mp4": {
+   "bytes": 51059,
+   "sha256": "9d9b64b0cf20f109a0ffac34cb3752704ea47b7716f32bb486ce6ca68b8b1e6b"
+  },
+  "vid_a_old_snow_q.webm": {
+   "bytes": 45541,
+   "sha256": "2f907363189acc9688a72ed8cc4a6d59795c387fbb337638ccdfe2938168b6c2"
   },
   "vid_a_show.mp4": {
    "bytes": 422773,
@@ -573,6 +605,14 @@
    "lossless": "vid_b_dog_am_mask.png",
    "sha256": "0c4024c1a92611750450b47ff5450956d54eadc2dc09009716e1ffdbf3caba54"
   },
+  "vid_b_dog_am_q.mp4": {
+   "bytes": 78796,
+   "sha256": "8e12ee5d260efb428e881b6bc025c4c85525aa1cd257bc3934b6bfe25caeab33"
+  },
+  "vid_b_dog_am_q.webm": {
+   "bytes": 70253,
+   "sha256": "c341155563ab6e27c2e8961fb402572e5a4299b78682e0bfad3ba43dc0751a0c"
+  },
   "vid_b_dog_butterfly.mp4": {
    "bytes": 329084,
    "sha256": "d409055b2b8642acc030b0e61943a634c906f76f51cf3fd0e31c7736670a40de"
@@ -589,6 +629,14 @@
    "bytes": 13692,
    "lossless": "vid_b_dog_butterfly_mask.png",
    "sha256": "55fd3c29f97b541a10fec0cc5a7ce82543b76d8d68d5d18eea2c6dfa25bf1736"
+  },
+  "vid_b_dog_butterfly_q.mp4": {
+   "bytes": 31613,
+   "sha256": "1dc7a98d41ca3dedca2a8035cb14fe472b9e9652438c73c74d68ae2b40dca5c5"
+  },
+  "vid_b_dog_butterfly_q.webm": {
+   "bytes": 31351,
+   "sha256": "962e073ac4decf4987594803e6b56bd8a5006032375cf3fcaae187b818c59454"
   },
   "vid_b_dog_day.mp4": {
    "bytes": 219831,
@@ -624,6 +672,14 @@
    "lossless": "vid_b_dog_day_mask.png",
    "sha256": "a9db82e18a2b69fc6b7b10dacbfa180e0b43e2e4147a701196b5ee37a15ea892"
   },
+  "vid_b_dog_day_q.mp4": {
+   "bytes": 28498,
+   "sha256": "421cd2ca5542673b504dbf074391b26b7695021175a0f26271edd6971629eb75"
+  },
+  "vid_b_dog_day_q.webm": {
+   "bytes": 27640,
+   "sha256": "095ccc9568620f467e48de39613f15915d92eaaf7ebbdb7ed327a13425c3fde0"
+  },
   "vid_b_dog_kennel.mp4": {
    "bytes": 155692,
    "sha256": "b66d2789ad99e1f4c4c686ffb6c8485d5189b9105be424b2854976212d550ba4"
@@ -641,6 +697,14 @@
    "lossless": "vid_b_dog_kennel_mask.png",
    "sha256": "2befb49a20dea269973ba76e14fd3bc0bc42bf0ae9a3c00e400bf6a4bb25144c"
   },
+  "vid_b_dog_kennel_q.mp4": {
+   "bytes": 32191,
+   "sha256": "986adc2304b2ee22f64feba709dc89cea14578ec749273963b81007c6422928d"
+  },
+  "vid_b_dog_kennel_q.webm": {
+   "bytes": 32057,
+   "sha256": "ad8d89d0ebe848268cfe487bf69343290d99988d14bc0ec1bd6248a8c39ca933"
+  },
   "vid_b_dog_kennel_snow.mp4": {
    "bytes": 228051,
    "sha256": "2bcf7c28214bbf13d996a7a81292f656a7eee4408ec7861fd399b013e187cf1a"
@@ -657,6 +721,14 @@
    "bytes": 7626,
    "lossless": "vid_b_dog_kennel_snow_mask.png",
    "sha256": "035b22a1c5513d38edce3662e8e47a2eeff1f85eaa5d19f37e2cfca9c6115781"
+  },
+  "vid_b_dog_kennel_snow_q.mp4": {
+   "bytes": 47113,
+   "sha256": "daa4a2abb6935ae7b6b0fe13b313c68acb7269bbe79769b5ddd6a5028b615d01"
+  },
+  "vid_b_dog_kennel_snow_q.webm": {
+   "bytes": 42785,
+   "sha256": "9062527f108cecc3a911872228e62c500b1f896daa359a58db1f878f63dad0dd"
   },
   "vid_b_dog_mask.png": {
    "bytes": 17204,
@@ -683,6 +755,14 @@
    "bytes": 23002,
    "lossless": "vid_b_dog_night_mask.png",
    "sha256": "20658e7aec1f1690854fb4085a06520fdd55b1fe7d817c9dd31f1ea93a74d394"
+  },
+  "vid_b_dog_q.mp4": {
+   "bytes": 22972,
+   "sha256": "d9b350079e316c9e58913f9495977778d8d55c26f4e2808571ecdc926dfb92f1"
+  },
+  "vid_b_dog_q.webm": {
+   "bytes": 19324,
+   "sha256": "37f347ff43978fd45afc0b8fdd7a0ca7012e0ded5df7d1b745063b0afb7437ad"
   },
   "vid_b_dog_tap.mp4": {
    "bytes": 185074,
@@ -820,6 +900,22 @@
    "lossless": "vid_f_pair_night_mask.png",
    "sha256": "f691c9ea1e46ba78e4dee0fbb2688b5aa0d34c06c0c85829dde7424049310c28"
   },
+  "vid_f_pair_night_q.mp4": {
+   "bytes": 91015,
+   "sha256": "ec914ac232246878aa003154d259cf2bf197af407f68778e2c843fa682a0d0c6"
+  },
+  "vid_f_pair_night_q.webm": {
+   "bytes": 79264,
+   "sha256": "b8bcc3eebdec1fd39867d2bb5549bb92b1436afc8dffa7d4a1403ade5f7de6aa"
+  },
+  "vid_f_pair_q.mp4": {
+   "bytes": 42522,
+   "sha256": "e29da71bc7e9f97b53f4e20ff8a42ef41e0431f8f59f0bb5b213d2d36d3ac6fb"
+  },
+  "vid_f_pair_q.webm": {
+   "bytes": 37154,
+   "sha256": "9f0153cf2af5e0acd871d6a9b91e3ba9f45ca023143859a072b84e24a73b2620"
+  },
   "vid_f_pair_umbrella.mp4": {
    "bytes": 283660,
    "sha256": "8cf912e249e94e7cb810a044ac4765792f736894f183313d9c39f8b4a944f3be"
@@ -836,6 +932,14 @@
    "bytes": 27346,
    "lossless": "vid_f_pair_umbrella_mask.png",
    "sha256": "261e3c096de1ae194344ceb67f7d1e5d35d9ff31d6ebe8a61c291ab28ffe8ef6"
+  },
+  "vid_f_pair_umbrella_q.mp4": {
+   "bytes": 48733,
+   "sha256": "97a3135921cfe8857525036749b3501d068617eb332d519634ab0f713c807af5"
+  },
+  "vid_f_pair_umbrella_q.webm": {
+   "bytes": 43567,
+   "sha256": "38e924d290017ea0806a685a2a3370e62b21f7ac426a766e9de5935f55ddf8a9"
   },
   "wx_atlas.png": {
    "bytes": 75600,
