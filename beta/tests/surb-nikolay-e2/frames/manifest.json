@@ -1,6 +1,6 @@
 {
  "building": "surb-nikolay",
- "engine": "e2.0.110",
+ "engine": "e2.0.117",
  "files": {
   "nikolay_a.webp": {
    "bytes": 275248,
@@ -432,6 +432,14 @@
    "lossless": "vid_a_coachman_b_mask.png",
    "sha256": "5e131693f2a288dc37049b690b660479e3ae4d974b6a6c758d97840c0085e398"
   },
+  "vid_a_coachman_b_q.mp4": {
+   "bytes": 110646,
+   "sha256": "2ec836f3ec11640ad57e54964b72e0213806a982c02009e932d0ea3c6e019688"
+  },
+  "vid_a_coachman_b_q.webm": {
+   "bytes": 111149,
+   "sha256": "d3e30796cf353209b85b93ff7d8f7d630c776696fa158760edefb756af245e24"
+  },
   "vid_a_coachman_c.mp4": {
    "bytes": 347134,
    "sha256": "f54b3cb03b6b10d8cad6a28b055c3889d02f6a0aed9fddde0edf6745b8294b2d"
@@ -449,6 +457,14 @@
    "lossless": "vid_a_coachman_c_mask.png",
    "sha256": "1f2ff8a8a24d29258e62da06dd08489f16fc47f34b553dea4f1185f015996bbe"
   },
+  "vid_a_coachman_c_q.mp4": {
+   "bytes": 81096,
+   "sha256": "aa96c04d1e2802aacafe78df9f75f91151ea9f9b10a46d048bfa7aa7d3985e5c"
+  },
+  "vid_a_coachman_c_q.webm": {
+   "bytes": 80684,
+   "sha256": "8c84c349d496da65112b1e1146241e7f17d1c990d1d4271f45fed621405b2a31"
+  },
   "vid_a_coachman_d.mp4": {
    "bytes": 316412,
    "sha256": "73985b504a3f626d87b95607b31c16c866f0a4e5f15d9987720f848047edf304"
@@ -465,6 +481,14 @@
    "bytes": 734,
    "lossless": "vid_a_coachman_d_mask.png",
    "sha256": "7513db070ab95ed00b5e2cedc75803a21e1a2ba0d84b398dca4785945c12c1d6"
+  },
+  "vid_a_coachman_d_q.mp4": {
+   "bytes": 84115,
+   "sha256": "196ef18a04910f3c7b8a2b78ccf4835c93252f12136a18c9fac55427a441dd85"
+  },
+  "vid_a_coachman_d_q.webm": {
+   "bytes": 89695,
+   "sha256": "7c98a6a852ed7e8dd1357bdf10804cfdcc5840171d2bdcbc7b117ceaa316b95e"
   },
   "vid_a_coachman_mask.png": {
    "bytes": 1862,
@@ -492,6 +516,22 @@
    "lossless": "vid_a_coachman_night_mask.png",
    "sha256": "725f0d57ec9a0287624bd466b17cbf7db2abc36a336a4a64f7dc245b22f5964c"
   },
+  "vid_a_coachman_night_q.mp4": {
+   "bytes": 52983,
+   "sha256": "b7382105527e4321d9ae0cf36d2512bb34f0b6e88d395caf508f708dc267f3ce"
+  },
+  "vid_a_coachman_night_q.webm": {
+   "bytes": 49437,
+   "sha256": "5cfbb6a02a38019941b6885fa8fa80e9f1b1fa1a5ff325f979c4a23166408f9c"
+  },
+  "vid_a_coachman_q.mp4": {
+   "bytes": 101127,
+   "sha256": "2298f00de79690e96b06a8cebda7b8ac19efa0a9871d994342e30e120315323e"
+  },
+  "vid_a_coachman_q.webm": {
+   "bytes": 97742,
+   "sha256": "bf101dd74c9a89270435cb06c7e1235dc9a9beccd3155607c66f87839afd7029"
+  },
   "vid_a_coachman_rain.mp4": {
    "bytes": 857643,
    "sha256": "10b41b633d7b60641029be68c34055cb2e9a309f3ff456c5acd9da5a04254ddc"
@@ -508,6 +548,14 @@
    "bytes": 1268,
    "lossless": "vid_a_coachman_rain_mask.png",
    "sha256": "e0dafbc2499b6b6f646bfd2e7c5c536bd2dd2421010502cfa301b31fd2737639"
+  },
+  "vid_a_coachman_rain_q.mp4": {
+   "bytes": 147936,
+   "sha256": "bf55cbc7f0b7682218a03735f22f5d294c9225e213062492b58700b7e0d76611"
+  },
+  "vid_a_coachman_rain_q.webm": {
+   "bytes": 142848,
+   "sha256": "1668ff708d69e851053d736ab13d1b27dc8e7eac68ba894eebaba4922154c49b"
   },
   "vid_a_coachman_snow.mp4": {
    "bytes": 632298,
@@ -526,6 +574,14 @@
    "lossless": "vid_a_coachman_snow_mask.png",
    "sha256": "7c158db2cb98708d85707c6402bbab4d5b47c3d3a1911c97633c91ebf1744de4"
   },
+  "vid_a_coachman_snow_q.mp4": {
+   "bytes": 122785,
+   "sha256": "562ca22264ebdcdf501117270e25d014933b29741a4db8f302f3dccfe5337c4e"
+  },
+  "vid_a_coachman_snow_q.webm": {
+   "bytes": 136284,
+   "sha256": "3d2d049671b6c66fcfba4900aff381943ea9c74fd1593073ad6f7653458c8554"
+  },
   "vid_a_dog_g76.mp4": {
    "bytes": 230252,
    "sha256": "052cafbcbfc71e37c78dbf80cb89c48e0cdcede7988638d749ec1a34eba7cfee"
@@ -542,6 +598,14 @@
    "bytes": 9340,
    "lossless": "vid_a_dog_g76_mask.png",
    "sha256": "962934766379e39c6149608bc3a5989137acd267c24775275c914f11605c4665"
+  },
+  "vid_a_dog_g76_q.mp4": {
+   "bytes": 31228,
+   "sha256": "ae30f384ddbbfe812835ca508db7ec5ee3a512f2cebd07a11837b5ffbdf85b31"
+  },
+  "vid_a_dog_g76_q.webm": {
+   "bytes": 30092,
+   "sha256": "4759bcf94a29127f6386668abb3dbb0bcf42853911b0cbcb9a2583f121ceba30"
   },
   "vid_a_dog_night.mp4": {
    "bytes": 229402,
@@ -560,6 +624,14 @@
    "lossless": "vid_a_dog_night_mask.png",
    "sha256": "a1c4190a245e41b53247a47690c180fb824848a46f1f2e665d92be5929b9f7ec"
   },
+  "vid_a_dog_night_q.mp4": {
+   "bytes": 29167,
+   "sha256": "92e91964a5f5324ced80000788e6541ccdfd0a4a0922a1dedf5b0a96818db91b"
+  },
+  "vid_a_dog_night_q.webm": {
+   "bytes": 27123,
+   "sha256": "de3330eae6abbdd87bf78ad4d6baefef28a31c16aeb8aa03b527c68ba7a78c95"
+  },
   "vid_b_caravan_g78.mp4": {
    "bytes": 657331,
    "sha256": "b2c431042e6bd75655b8d33a227aef27fcf0d2f1fc140ed510c82af3c6731b3c"
@@ -576,6 +648,14 @@
    "bytes": 2664,
    "lossless": "vid_b_caravan_g78_mask.png",
    "sha256": "eac627af78d9eb6241dea8ab1ee8237d239c3c844a92703b5ac25542a8315da3"
+  },
+  "vid_b_caravan_g78_q.mp4": {
+   "bytes": 113335,
+   "sha256": "865a267ecb85faf637e050d0d512c71e28e5bd6e93ad794fb3244b59b74d6b9b"
+  },
+  "vid_b_caravan_g78_q.webm": {
+   "bytes": 114427,
+   "sha256": "b05a6e3c2520a3f008046f77412ac310bd20e3679538e83cc2416014f9eeb91f"
   },
   "vid_b_caravan_night.mp4": {
    "bytes": 889778,
@@ -594,22 +674,30 @@
    "lossless": "vid_b_caravan_night_mask.png",
    "sha256": "ada2557c4eae2ba93c0485a7e8cf15701432d131ce53dddb54a2296f73d5d6ad"
   },
+  "vid_b_caravan_night_q.mp4": {
+   "bytes": 90034,
+   "sha256": "278806f601758300442b27f152d998646a715d5be0e10d178eac484c7d7be2d0"
+  },
+  "vid_b_caravan_night_q.webm": {
+   "bytes": 98775,
+   "sha256": "70ff8e1f5da22e0042fb109e282d8ad67d69826433bd3e456c9f7786925c21f2"
+  },
   "vid_b_lavash_g79.mp4": {
-   "bytes": 289225,
-   "sha256": "14069cc4c56798bd0567b8ec8141b85ec8990dc20143ae162d9eeec0bcac9f39"
+   "bytes": 142583,
+   "sha256": "b2c66c9ccebba583be4bfc2179c543d8cb456e1066d0bdde1de5d64893780d2e"
   },
   "vid_b_lavash_g79.webm": {
    "bytes": 151870,
-   "sha256": "d329bc93dd92d2b73c8efca59534d1d98020e9cb0935e1f5059bb5b42ec0755f"
+   "sha256": "069d2117591342ec6ce5a16a76b0e26e94aa9a4b18ad3469b4f4d04618282bb2"
   },
   "vid_b_lavash_g79_mask.png": {
-   "bytes": 1231,
-   "sha256": "5c7a3a84f5a8ff1b1b9b602592ece56298f6025a0db5aa84b153bfcec02038f8"
+   "bytes": 9739,
+   "sha256": "a78f38b13174caf6052b611459caa83b75b2d318f620df90bd701be61fcdf287"
   },
   "vid_b_lavash_g79_mask.webp": {
-   "bytes": 444,
+   "bytes": 7568,
    "lossless": "vid_b_lavash_g79_mask.png",
-   "sha256": "65262c3da958c12968a893b013c6f5a1e6b06a7968a36c1174b5b8cdd00420b3"
+   "sha256": "022751d5cd11e98beb8c530301a0b841eabb4b61f1ead60eec1be26c1038faef"
   },
   "vid_c_candle_g82.mp4": {
    "bytes": 335709,
@@ -628,6 +716,14 @@
    "lossless": "vid_c_candle_g82_mask.png",
    "sha256": "919e401486cf7faef7955dd189bab5bfda4feb0227684b5aa0a0813d253def9e"
   },
+  "vid_c_candle_g82_q.mp4": {
+   "bytes": 33559,
+   "sha256": "1e5ce41e034b3751070665baa9622045deea652541491fea3b9cc976dbc5cf76"
+  },
+  "vid_c_candle_g82_q.webm": {
+   "bytes": 27551,
+   "sha256": "d9c9e84b3e29b644549c111c8ff74fed2846a200d4511f396fead4ea840635bb"
+  },
   "vid_c_candle_night.mp4": {
    "bytes": 276103,
    "sha256": "148c985d8c03c23be09b9b769d622269894ebd2346661ba46b8ac4b22c14982d"
@@ -644,6 +740,14 @@
    "bytes": 22242,
    "lossless": "vid_c_candle_night_mask.png",
    "sha256": "efeafffa5def45de1325a7bbef410291bb6651657b0e42fd45f2cffa00a3e2f3"
+  },
+  "vid_c_candle_night_q.mp4": {
+   "bytes": 37988,
+   "sha256": "c782f8dde6479c040aa6db2a8c5911ac2e03684d8ff9c06981b611611eedb194"
+  },
+  "vid_c_candle_night_q.webm": {
+   "bytes": 27546,
+   "sha256": "1dc400107508799ebf1639fabe119d37fa2f8c4401899a9c044b0813fc82081f"
   },
   "vid_c_cat_g81.mp4": {
    "bytes": 402920,
@@ -662,6 +766,14 @@
    "lossless": "vid_c_cat_g81_mask.png",
    "sha256": "6112b176017f444527385fe88abd1196116f535309f1c46c5e89a66f5f5c5653"
   },
+  "vid_c_cat_g81_q.mp4": {
+   "bytes": 50500,
+   "sha256": "7637e8990208efd5d423f41907da7c52b7f6653c316762aa420202e7670211fa"
+  },
+  "vid_c_cat_g81_q.webm": {
+   "bytes": 54398,
+   "sha256": "1fc4ccf56d0fa7dec296df2bc2f953b2706216851a6ea6bd1ec3714aa547cccb"
+  },
   "vid_c_cat_night.mp4": {
    "bytes": 514567,
    "sha256": "e15313e001befc2d51bff2579e84fd9441b4ca4e80531b19be577eade2434687"
@@ -678,6 +790,39 @@
    "bytes": 31244,
    "lossless": "vid_c_cat_night_mask.png",
    "sha256": "3c5bba622fffcd0d30ef552aee1bcce27ff4b2202f72b355a8831321dd29a0ba"
+  },
+  "vid_c_cat_night_q.mp4": {
+   "bytes": 56788,
+   "sha256": "e6cc0338b072c48556b2b67daba1f323300460af7e3972316f133d5edce1332e"
+  },
+  "vid_c_cat_night_q.webm": {
+   "bytes": 57342,
+   "sha256": "22b3fe46e84510e8610371501a696a22db5d9929a8f1eb375ffc74065cecfd3e"
+  },
+  "vid_c_cat_snow.mp4": {
+   "bytes": 218919,
+   "sha256": "2bbbcada523e89d4238bfe99adfc2d06fd995a6e50d43dad7318da7774e1ceb1"
+  },
+  "vid_c_cat_snow.webm": {
+   "bytes": 238305,
+   "sha256": "e50b4fc96e38456e5ff79480d7f8e0f62d13fe692100b531091b8b058208286c"
+  },
+  "vid_c_cat_snow_mask.png": {
+   "bytes": 55656,
+   "sha256": "45e55038c0b60c6086e58b32155fdd4ef6f1e079ac32d75997b8f90a4855cd74"
+  },
+  "vid_c_cat_snow_mask.webp": {
+   "bytes": 41650,
+   "lossless": "vid_c_cat_snow_mask.png",
+   "sha256": "f5eb30dda2d3eb8319c579c75fb169adbb8f756a6023269364143b32f81bf5e9"
+  },
+  "vid_c_cat_snow_q.mp4": {
+   "bytes": 50741,
+   "sha256": "ea0e48433c02fa81822bf47fdf14a56676268eb12634288bee6c6b0083d84ea1"
+  },
+  "vid_c_cat_snow_q.webm": {
+   "bytes": 53562,
+   "sha256": "b50205cf2182f582aaf632f3717978fa366db97e41812bd2c2e9825b3770e3a0"
   },
   "vid_c_pigeon_g83.mp4": {
    "bytes": 191734,
@@ -696,6 +841,14 @@
    "lossless": "vid_c_pigeon_g83_mask.png",
    "sha256": "d2e9ce984babe7b2d6e4e8b5cc2ebdba445210131ab8beaec6359cacdef524df"
   },
+  "vid_c_pigeon_g83_q.mp4": {
+   "bytes": 29986,
+   "sha256": "4326064b9a1fc86a7f4f557b17cb3d54335e91b8d982849ec678c978df83c583"
+  },
+  "vid_c_pigeon_g83_q.webm": {
+   "bytes": 29229,
+   "sha256": "4727773ca035f45d7994b324ae407a52fdb4332ef70ec7ed0a83a2bb6f3dc851"
+  },
   "vid_d_elder_g84.mp4": {
    "bytes": 697512,
    "sha256": "02358fea6f95bf736dce6b882a386d6dadb298730b38ea59576278cf5d283da3"
@@ -712,6 +865,14 @@
    "bytes": 14766,
    "lossless": "vid_d_elder_g84_mask.png",
    "sha256": "0a9794fc25480f9734917da9f45558076b03e6e3513d660738b31f10d8157a34"
+  },
+  "vid_d_elder_g84_q.mp4": {
+   "bytes": 74799,
+   "sha256": "7e2aac6bb0b317f702c624d1046efa3b901cd0e6c604dcc860f4e6d9e4072ffa"
+  },
+  "vid_d_elder_g84_q.webm": {
+   "bytes": 84175,
+   "sha256": "a1f1c91dddb975dc6c2aec08564990394c73250dc999abe812f982a023c875d4"
   },
   "vid_d_ox_g85.mp4": {
    "bytes": 773890,
@@ -730,6 +891,14 @@
    "lossless": "vid_d_ox_g85_mask.png",
    "sha256": "18b88f35aaa6e8f23222dec11eae4377dbf59278e3cb1b9797ff18bf047ff3da"
   },
+  "vid_d_ox_g85_q.mp4": {
+   "bytes": 78472,
+   "sha256": "6bbc81d849ce02bd88eba309c7948fb05115cb38c3b34b2c8bc51347caa0e429"
+  },
+  "vid_d_ox_g85_q.webm": {
+   "bytes": 86523,
+   "sha256": "7e47d60a449736e152d2aec20adb62cafd9ca21608a9e9327f458dfad9abd750"
+  },
   "vid_e_photographer.mp4": {
    "bytes": 601879,
    "sha256": "05f7168bcaadf869d651b36935bc055215483a8c06d2a37b8a23293019787553"
@@ -747,6 +916,14 @@
    "lossless": "vid_e_photographer_mask.png",
    "sha256": "d0298ab77ddb7586d814dc53d446447e7803d20e20720a3099cb0b8571aed257"
   },
+  "vid_e_photographer_q.mp4": {
+   "bytes": 99140,
+   "sha256": "6e38931fad01620292404df68759af651ad292ff17a65354f119a9e3502b0833"
+  },
+  "vid_e_photographer_q.webm": {
+   "bytes": 95215,
+   "sha256": "620c199fd35cb153b02da5a2837a7f1347a22dc76e2f97c3e15dd8002d204b19"
+  },
   "vid_e_twins_b.mp4": {
    "bytes": 848232,
    "sha256": "d57a81eae6b93be89c10a7b32876a477ba35ec23b678cf8f79ca7c2b01f0891e"
@@ -763,6 +940,14 @@
    "bytes": 16798,
    "lossless": "vid_e_twins_b_mask.png",
    "sha256": "42ec94a607697f9876fa798f40d6fca0315508b843dc675462fcf406386dae5c"
+  },
+  "vid_e_twins_b_q.mp4": {
+   "bytes": 69684,
+   "sha256": "7c9800e7237bff85526021ba03dd6973f5286973451f6aff06947b8a522b5791"
+  },
+  "vid_e_twins_b_q.webm": {
+   "bytes": 80979,
+   "sha256": "5b9f5124c32a0da65fff589920b0da2e9e3bacc27a170e2db1699f949f92bcff"
   },
   "wx_atlas.png": {
    "bytes": 75600,
